@@ -2404,6 +2404,10 @@ void x4jids_c_slot_word_raw(void);
 void x4jids_c_slot_word_raw(void) {
     __builtin_trap();
 }
+void x4join_c_reader_c(void);
+void x4join_c_reader_c(void) {
+    __builtin_trap();
+}
 void x4jpc_c_accept_ui(void);
 void x4jpc_c_accept_ui(void) {
     __builtin_trap();
@@ -10050,6 +10054,10 @@ void x4rsch_c_ui_thread(void) {
 }
 void x4rsch_c_ware_id_cap(void);
 void x4rsch_c_ware_id_cap(void) {
+    __builtin_trap();
+}
+void x4rwalk_c_arm_c(void);
+void x4rwalk_c_arm_c(void) {
     __builtin_trap();
 }
 void x4sclock_c_accept_ui_c(void);

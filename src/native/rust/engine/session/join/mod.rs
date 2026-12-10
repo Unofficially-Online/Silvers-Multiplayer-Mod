@@ -3,6 +3,8 @@
 
 // Modules (one line each, sorted).
 pub mod deflate;
+#[allow(clippy::module_inception)] // the C module session/join/join (join.h and its folder join/)
+pub mod join;
 pub mod join_body;
 pub mod join_ids;
 pub mod join_passes;

@@ -5,6 +5,7 @@
  * Turn on: native_gate_radar_walk = true (on in every session) | 'check' (compares with X4's walk; a
  * difference turns it off for the session). History: docs/native/history/radar_walk.md */
 
+#ifndef X4MP_RUST_RADAR_WALK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/radar/lua/radar_walk_lua.h.
  *   rwalk_arm(mode)                  lua_radar_walk, UI thread before the first step: pins, page, the call
@@ -20,44 +21,12 @@
 
 /* ---- X4's walk and its site ---- */
 
-/* the walk's call in the Gravidar's sector scan */
-#define RWALK_SITE X4_RVA_GRAVIDAR_SCAN_SECTOR_WALK_CALL_SITE
-#define RWALK_WALK X4_RVA_COMPONENT_COLLECT_DESCENDANTS
-#define RWALK_WALK_SIZE 0x11eu
-/* The SHA-256 of the walk with its three addresses (rwalk_masks) as zeros: the same in both X4 builds.
- * In two halves: the build table's tool takes a whole one for a pin of the image. */
-#define RWALK_WALK_SHA                 \
-    "4a0737f79264c5c94ce1b73ac75c37bb" \
-    "08dd38a54b6e4b1b5cb1629c0f9fecae"
-static const unsigned rwalk_masks[3] = {0x3c, 0x48, 0xc9};
-#define RWALK_GROW X4_RVA_VECTOR_GROW_INSERT /* a vector of pointers, full: (vector, place, &value) */
-#define RWALK_BANK X4_RVA_COMPONENT_VIEW_CACHE_INDEX /* g_ComponentViewCacheIndex, and the MoveWorker's own */
-#define RWALK_BANK_MOVER 0x38f4ee0u
-#define RWALK_CHILDREN X4_OFF_COMPONENT_VIEW_CHILDREN
-#define RWALK_PAGE 0x1000u
-#define RWALK_CHECK_MAX 65536u
-enum {
-    RWALK_OFF,
-    RWALK_ON,
-    RWALK_CHECK
-};
-typedef struct {
-    void **begin, **end, **room;
-} rwalk_vector;
-/* after: 0 asks before the accept filter (and drops the child), else after it (its children only). */
-typedef struct {
-    void *filter;
-    unsigned char after;
-} rwalk_descend;
-typedef unsigned char (*rwalk_filter_fn)(void *, void *);
-typedef void (*rwalk_grow_fn)(rwalk_vector *, void **, void **);
-typedef void (*rwalk_fn)(void *, rwalk_vector *, void *, rwalk_descend *, unsigned char);
+#include "determinism/scripts/radar/radar_walk/types.h"
+#include "determinism/scripts/radar/radar_walk/c_kept_site.h"
 
-/* State. The site and its stage: UI thread (arm, restore) and the gate tick (check). */
-static unsigned char *rwalk_page;
-static unsigned char rwalk_original[5], rwalk_patched[5];
-/* Interlocked: arm and restore write them, the radar thread turns the mode off in check mode. */
-static volatile LONG rwalk_any, rwalk_mode;
+/* State. The mode: interlocked (arm and restore write it, the radar thread turns it off in check mode). */
+static volatile LONG rwalk_mode;
+/* The site's stage: UI thread (arm, restore) and the gate tick (check). */
 static int rwalk_installed, rwalk_restored, rwalk_intact;
 static const char *rwalk_stage = "idle";
 /* Counters of the status row: the radar thread's walks. */
@@ -70,24 +39,7 @@ static void *rwalk_own[RWALK_CHECK_MAX]; /* check mode: this walk's vector (the 
 
 /* ---- Copies of X4's bytes ---- */
 
-static int rwalk_overlaps(const void *source, size_t bytes) {
-    if (!*(volatile LONG *)&rwalk_any || !image || !source || !bytes) {
-        return 0;
-    }
-    const unsigned char *p = source, *at = X4P(RWALK_SITE);
-    return p < at + 5 && p + bytes > at;
-}
-static void rwalk_unpatch_copy(const void *source, void *copy, size_t bytes) {
-    if (!rwalk_overlaps(source, bytes)) {
-        return;
-    }
-    const unsigned char *p = source, *at = X4P(RWALK_SITE);
-    const size_t lo = at < p ? (size_t)(p - at) : 0, hi = at + 5 > p + bytes ? (size_t)(p + bytes - at) : 5;
-    unsigned char *c = (unsigned char *)copy + (at + lo - p);
-    if (!memcmp(c, rwalk_patched + lo, hi - lo)) {
-        memcpy(c, rwalk_original + lo, hi - lo);
-    }
-}
+#include "determinism/scripts/radar/radar_walk/c_kept_copy.h"
 
 /* ---- The walk with prefetch ---- */
 
@@ -205,126 +157,7 @@ static __attribute__((noinline)) void rwalk_entry(void *component, rwalk_vector 
 
 /* ---- Install, check, restore ---- */
 
-/* X4's walk as it was read: its code, and that its three addresses are the ones this module uses. */
-static int rwalk_pinned(void) {
-    unsigned char copy[RWALK_WALK_SIZE];
-    char hex[65];
-    const unsigned char *const at = X4P(RWALK_WALK);
-    const unsigned char *const target[3] = {X4P(RWALK_BANK), X4P(RWALK_BANK_MOVER), X4P(RWALK_GROW)};
-    memcpy(copy, at, sizeof(copy));
-    for (unsigned i = 0; i < 3; i++) {
-        int32_t d;
-        memcpy(&d, copy + rwalk_masks[i], 4);
-        if (at + rwalk_masks[i] + 4 + d != target[i]) {
-            return 0;
-        }
-        memset(copy + rwalk_masks[i], 0, 4);
-    }
-    return digest_hex(copy, sizeof(copy), hex) && !strcmp(hex, RWALK_WALK_SHA);
-}
-/* A page within 2 GB of the site, for the call's rel32. */
-static unsigned char *rwalk_alloc_page(void) {
-    const uintptr_t at = (uintptr_t)(X4P(RWALK_SITE)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance), RWALK_PAGE,
-                                            MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            const intptr_t d = (intptr_t)p - (intptr_t)(X4P(RWALK_SITE) + 5);
-            if (d > INT32_MIN + 0x10000 && d < INT32_MAX - 0x10000) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static int rwalk_arm(int mode) {
-    if (rwalk_installed) {
-        if (mode != RWALK_ON && mode != RWALK_CHECK) {
-            return 0;
-        }
-        if (!rwalk_failures) {
-            InterlockedExchange(&rwalk_mode, mode);
-        }
-        return 1;
-    }
-    if ((mode != RWALK_ON && mode != RWALK_CHECK) || !stats.active || !image ||
-        GetCurrentThreadId() != ui_thread) {
-        rwalk_stage = "state";
-        return 0;
-    }
-    int32_t rel = (int32_t)((intptr_t)(X4P(RWALK_WALK)) - (intptr_t)(X4P(RWALK_SITE) + 5));
-    rwalk_original[0] = 0xe8;
-    memcpy(rwalk_original + 1, &rel, 4);
-    if (memcmp(X4P(RWALK_SITE), rwalk_original, 5) || !rwalk_pinned()) {
-        pin_failed_rva = RWALK_SITE;
-        rwalk_stage = "pins";
-        return 0;
-    }
-    DWORD old;
-    if (!rwalk_page && !(rwalk_page = rwalk_alloc_page())) {
-        rwalk_stage = "page";
-        return 0;
-    }
-    if (!VirtualProtect(rwalk_page, RWALK_PAGE, PAGE_READWRITE, &old)) {
-        rwalk_stage = "page";
-        return 0;
-    }
-    void *entry = (void *)rwalk_entry;
-    static const unsigned char jump[6] = {0xff, 0x25, 0, 0, 0, 0}; /* jmp [rip]: no frame of its own */
-    memset(rwalk_page, 0xcc, 0x40);
-    memcpy(rwalk_page, jump, 6);
-    memcpy(rwalk_page + 6, &entry, 8);
-    if (!VirtualProtect(rwalk_page, RWALK_PAGE, PAGE_EXECUTE_READ, &old)) {
-        rwalk_stage = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), rwalk_page, 0x40);
-    rel = (int32_t)((intptr_t)rwalk_page - (intptr_t)(X4P(RWALK_SITE) + 5));
-    rwalk_patched[0] = 0xe8;
-    memcpy(rwalk_patched + 1, &rel, 4);
-    rwalk_failures = 0;
-    rwalk_restored = 0;
-    InterlockedExchange(&rwalk_mode, mode);
-    InterlockedExchange(&rwalk_any, 1);
-    if (!view_cas_bytes(RWALK_SITE, rwalk_original, rwalk_patched, 5)) {
-        InterlockedExchange(&rwalk_any, 0);
-        rwalk_stage = "cas";
-        return 0;
-    }
-    rwalk_installed = rwalk_intact = 1;
-    rwalk_stage = "armed";
-    return 1;
-}
-/* Every gate tick: a site that is no longer ours is counted once. */
-static void rwalk_check(void) {
-    if (!rwalk_installed || !rwalk_intact || !memcmp(X4P(RWALK_SITE), rwalk_patched, 5)) {
-        return;
-    }
-    rwalk_intact = 0;
-    rwalk_stage = "site_changed";
-    ++rwalk_failures;
-}
-/* The stop: X4's call back; the page stays (the radar thread may be in the walk). */
-static void rwalk_restore(void) {
-    if (!rwalk_installed) {
-        return;
-    }
-    InterlockedExchange(&rwalk_mode, RWALK_OFF);
-    if (memcmp(X4P(RWALK_SITE), rwalk_original, 5) &&
-        !view_cas_bytes(RWALK_SITE, rwalk_patched, rwalk_original, 5)) {
-        rwalk_stage = "restore_foreign";
-        rwalk_intact = 0;
-        return;
-    }
-    InterlockedExchange(&rwalk_any, 0);
-    rwalk_installed = 0;
-    rwalk_restored = 1;
-    rwalk_stage = "restored";
-}
+#include "determinism/scripts/radar/radar_walk/c_kept.h"
 
 /* ---- Status row ---- */
 
@@ -343,3 +176,6 @@ static int rwalk_status(char *out, size_t capacity) {
     status_int(&row, "restored", rwalk_restored);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/radar/radar_walk/rust.h"
+#endif

@@ -2,6 +2,7 @@
  * radar_walk_status() reads it.
  * Module: determinism/scripts/radar/radar_walk.h. */
 
+#ifndef X4MP_RUST_RADAR_WALK /* the C Lua methods; Rust: rust_lua.h */
 static int lua_radar_walk(lua_State *L) {
     const double m = p_lua_tonumber(L, 1);
     p_lua_pushnumber(L, accept_ui() && (m == 1 || m == 2) && rwalk_arm((int)m));
@@ -18,3 +19,9 @@ static int lua_radar_walk_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/radar_walk/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/radar_walk/rust_lua.h"
+#endif

@@ -8,3 +8,4 @@ pub mod gravidar_digest;
 pub mod gravidar_players;
 pub mod gravidar_posts;
 pub mod gravidar_shadow;
+pub mod radar_walk;

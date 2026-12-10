@@ -14907,4 +14907,19 @@ X4_API int x4prat_c_slot_someone_c(unsigned k) {
     (void)k;
     return pilot_slot_someone(k, stats.issued) != 0;
 }
+
+/* ---- session/join/join ---- */
+
+X4_API int (*x4join_c_reader_c(void))(const void *, void *, size_t);
+X4_API int (*x4join_c_reader_c(void))(const void *, void *, size_t) {
+    return join_read;
+}
+
+/* ---- determinism/scripts/radar/radar_walk ---- */
+
+X4_API int x4rwalk_c_arm_c(int mode);
+X4_API int x4rwalk_c_arm_c(int mode) {
+    (void)mode;
+    return rwalk_arm(mode);
+}
 #endif

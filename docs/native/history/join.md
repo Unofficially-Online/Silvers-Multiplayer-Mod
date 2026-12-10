@@ -181,7 +181,7 @@ Version 13's sections, each for something the load leaves other than the session
 - BODY, BUPD, LDC, NAVT, NMESH, NOCT, AGTT, AGCB, PBNK, IKV, RCNT, ECOS, SHPW, TRDN, NPCA, JOBG, CODE, ENGR, SHGR, BNDS,
   OMGS, RESV, PCSV, CONN, WARP, ARES, LSTN, UNDK, SRCS, FOBJ, CUEI, ANIS, ANIL, ZREF, SREF, PMOD, NEED, ACCT, KIDS,
   DOOR, DRON, REFP, SPWN, DKEY, DEFR, BCLK, HWCF: see `docs/native/history/join_world.md`. The record layouts are
-  declared in `join/records.h` and `join/records_v13.h`.
+  declared in `join/records.h`.
 - TURT (5 Dec): every weapon's next weapon-mode update time (+0x360): the save keeps none, so a joiner's turrets fell
   due on other ticks.
 - SMOV (5 Dec): a drifting wreck's parts' static controllers: the load left a wreck's engine without one, one object
@@ -347,7 +347,7 @@ its first step on a slot that was still absent there; the probe's later restore 
 ## Appendix: the package's records in detail
 
 What each record of the world side table holds, as the capture reads it (`session/join/join_world.h` captures and
-admits them; the record types are in `join/records.h` and `join/records_v13.h`; the byte format is
+admits them; the record types are in `join/records.h`; the byte format is
 `tools/dev/native_gate_join.py`'s). Offsets are X4 9.00's.
 
 - SHIELD (v3): a destructible's shield group's other census fields (delay `+0x48`, rate `+0x28`, factor `+0x50`, the

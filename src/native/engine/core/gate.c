@@ -5144,7 +5144,7 @@ static int lua_observer_status(lua_State *L) {
 #include "presentation/render/own_throttle/own_throttle_lua.h"
 #include "players/slots/virtual_players/virtual_players_lua.h"
 #include "determinism/physics/hit_native/hit_native_lua.h"
-#include "session/join/join_lua.h" /* hot join (session/join/join.h) */
+#include "session/join/lua/join_kept_lua.h" /* hot join (session/join/join.h) */
 #include "session/lua/periodic_save_lua.h"
 #include "players/factions/lua/research_owner_lua.h"
 #include "session/join/lua/join_passes_lua.h"

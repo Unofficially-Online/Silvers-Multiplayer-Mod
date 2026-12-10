@@ -12,6 +12,7 @@
 #define JOIN_PORD_LOCK 0x90u
 #define JOIN_PORD_LOCK_IAT 0x1bc1408u /* the two imports the dispatch brackets its swap with */
 #define JOIN_PORD_UNLOCK_IAT 0x1bc1410u
+#ifndef X4MP_RUST_JOIN /* PORD's C; Rust: src/native/rust/engine (the numbers above: both builds) */
 static int join_pord_on;
 static uint64_t join_pord_count, join_pord_dropped; /* the saver's count: session/join/join_world.h */
 static uint32_t join_pord_vt[4], join_pord_vtn[4];
@@ -88,3 +89,4 @@ static void join_pord_text(char *out, size_t cap, const uint32_t *v, const uint3
         snprintf(out, cap, "-");
     }
 }
+#endif

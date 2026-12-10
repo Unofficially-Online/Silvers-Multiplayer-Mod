@@ -2397,6 +2397,18 @@ int64_t x4prat_const_PRAT_LIVE(void);
 int64_t x4prat_const_PRAT_PARENT(void);
 int64_t x4prat_const_PRAT_ROOM_COMPUTE(void);
 int64_t x4prat_const_PRAT_SET_ATTENTION(void);
+int64_t x4join_const_JOIN_PORD_MANAGER(void);
+int64_t x4join_const_JOIN_PORD_LIST(void);
+int64_t x4join_const_JOIN_PORD_LOCK(void);
+int64_t x4join_const_JOIN_PORD_LOCK_IAT(void);
+int64_t x4join_const_JOIN_PORD_UNLOCK_IAT(void);
+int64_t x4rwalk_const_RWALK_CHECK_MAX(void);
+int64_t x4rwalk_const_RWALK_OFF(void);
+int64_t x4rwalk_const_RWALK_ON(void);
+int64_t x4rwalk_const_RWALK_CHECK(void);
+int64_t x4rwalk_const_RWALK_CHILDREN(void);
+uint64_t x4rwalk_layout_rwalk_vector(uint32_t index);
+uint64_t x4rwalk_layout_rwalk_descend(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -21826,6 +21838,91 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4prat_const_PRAT_SET_ATTENTION() != X4_RUST_CONST_BITS(PRAT_SET_ATTENTION)) {
         printf("rust shells: players/slots/pilot_room_attention: PRAT_SET_ATTENTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_PORD_MANAGER() != X4_RUST_CONST_BITS(JOIN_PORD_MANAGER)) {
+        printf("rust shells: session/join/join: JOIN_PORD_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_PORD_LIST() != X4_RUST_CONST_BITS(JOIN_PORD_LIST)) {
+        printf("rust shells: session/join/join: JOIN_PORD_LIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_PORD_LOCK() != X4_RUST_CONST_BITS(JOIN_PORD_LOCK)) {
+        printf("rust shells: session/join/join: JOIN_PORD_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_PORD_LOCK_IAT() != X4_RUST_CONST_BITS(JOIN_PORD_LOCK_IAT)) {
+        printf("rust shells: session/join/join: JOIN_PORD_LOCK_IAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_PORD_UNLOCK_IAT() != X4_RUST_CONST_BITS(JOIN_PORD_UNLOCK_IAT)) {
+        printf("rust shells: session/join/join: JOIN_PORD_UNLOCK_IAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_const_RWALK_CHECK_MAX() != X4_RUST_CONST_BITS(RWALK_CHECK_MAX)) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: RWALK_CHECK_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_const_RWALK_OFF() != X4_RUST_CONST_BITS(RWALK_OFF)) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: RWALK_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_const_RWALK_ON() != X4_RUST_CONST_BITS(RWALK_ON)) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: RWALK_ON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_const_RWALK_CHECK() != X4_RUST_CONST_BITS(RWALK_CHECK)) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: RWALK_CHECK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_const_RWALK_CHILDREN() != X4_RUST_CONST_BITS(RWALK_CHILDREN)) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: RWALK_CHILDREN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_vector(0u) != (uint64_t)(sizeof(rwalk_vector))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_vector: sizeof(rwalk_vector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_vector(1u) != (uint64_t)(offsetof(rwalk_vector, begin))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_vector: offsetof(rwalk_vector, begin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_vector(2u) != (uint64_t)(offsetof(rwalk_vector, end))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_vector: offsetof(rwalk_vector, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_vector(3u) != (uint64_t)(offsetof(rwalk_vector, room))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_vector: offsetof(rwalk_vector, room) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_descend(0u) != (uint64_t)(sizeof(rwalk_descend))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_descend: sizeof(rwalk_descend) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_descend(1u) != (uint64_t)(offsetof(rwalk_descend, filter))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_descend: offsetof(rwalk_descend, filter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rwalk_layout_rwalk_descend(2u) != (uint64_t)(offsetof(rwalk_descend, after))) {
+        printf("rust shells: determinism/scripts/radar/radar_walk: rwalk_descend: offsetof(rwalk_descend, after) differs\n");
         abort();
     }
     ++checked;

@@ -5,6 +5,7 @@
  * Limits: the Linux gate has none of the boot hooks; modules listed unaudited in MODULES are not carried.
  * History: docs/native/history/join.md */
 
+#ifndef X4MP_RUST_JOIN /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * After step T every present client calls X4's own save and captures the side tables at the same boundary:
  * AI timed wakes, the MD schedule, identities, gate state and the world table (session/join/join_world.h).
@@ -53,9 +54,10 @@
  *   Stop reason: JOIN_STOP_REASON (200), a strict refusal at the admission.
  *   Status: join_status, the JOIN row (gate.join_status); join_unpaired_row (gate.join_unpaired). */
 
-/* Parts, in include order (each needs only the ones above it); folder session/join/join/.
- *   records.h          the stop reason, section kinds, package versions, the records of versions 1 to 12
- *   records_v13.h      version 13's records and the GATE record
+/* Parts, in include order (each needs only the ones above it); folder session/join/join/, included through
+ * session/join/join_parts.h with the modules the join includes between them (a part in Rust: its C off).
+ *   records.h          the stop reason, section kinds, package versions, the records of versions 1 to 13,
+ *                      the GATE record
  *   tables.h           the tables of one capture or one package, the engine's pointers
  *   state.h            test seams, the saver's and the joiner's state, small helpers
  *   keys.h             refusal notes, context and cue keys
@@ -82,33 +84,13 @@
  *   admit_ai_md.h      wake tree, wake vectors and MD heap restored
  *   admit.h            clocks, counters, runtime IDs, absent slots, the admission itself
  *   status.h           the JOIN status row */
+#else
+#include "session/join/join/rust.h"
+#endif
+#include "session/join/join_parts.h"
+#ifndef X4MP_RUST_JOIN
 
-#include "session/join/join/records.h"
-#include "session/join/join/records_v13.h"
-#include "session/join/join/tables.h"
-#include "session/join/join/state.h"
-#include "session/join/join/keys.h"
-#include "session/join/join/capture.h"
-#include "session/join/join_world.h"
-#include "session/join/join/package_write.h"
-#include "session/join/join/package_read.h"
-#include "session/join/join/files.h"
-#include "session/join/join/pins.h"
-#include "session/join/join_precise.h"
-#include "session/join/join_ids.h"
-#include "session/join/join_sref.h"
-#include "session/join/join/engine_save.h"
-#include "session/join/join/modules_cues.h"
-#include "session/join/join/shape_hold.h"
-#include "session/join/deflate.h"
-#include "session/join/join/writer.h"
-#include "session/join/join/saver.h"
-#include "session/join/join/joiner_import.h"
-#include "session/join/join/jobs.h"
-#include "session/join/join/boot_events.h"
-#include "session/join/join/boot_repost.h"
-#include "session/join/join/path_orders.h"
-#include "session/join/join/joiner_load.h"
-#include "session/join/join/admit_ai_md.h"
-#include "session/join/join/admit.h"
-#include "session/join/join/status.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/join/rust_check.h"
+#endif
+#endif

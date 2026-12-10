@@ -131,3 +131,5 @@ players/slots/pilot_bomb c
 players/slots/pilot_collect c
 players/slots/pilot_transit c
 players/slots/pilot_room_attention c
+session/join/join c
+determinism/scripts/radar/radar_walk c
