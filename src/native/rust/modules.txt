@@ -111,3 +111,6 @@ players/factions/faction_notices c
 players/input/pilot_native c
 session/join/join_precise c
 determinism/scripts/radar/gravidar_shadow c
+players/factions/company_accounts c
+players/on_foot/pilot_foot_body c
+players/on_foot/pilot_foot c

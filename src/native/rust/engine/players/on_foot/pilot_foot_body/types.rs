@@ -1,0 +1,38 @@
+//! Constants and X4's function types for the foot bodies.
+use x4::c::{c_int, void};
+
+/// The last slot number: slots 1..N, players 2..N have bodies (pilot_inputs' PILOT_SLOTS, compared with C at start).
+pub const LAST_SLOT: u32 = 8;
+
+/// Ticks everyone sits before the bodies come back (PFBODY_SETTLE; ours).
+pub const SETTLE_TICKS: u64 = 24;
+
+/// Our stub's offset on pilot_slots' near page, after the foot update's at 0xa0 (PFBODY_KILL_STUB; ours).
+pub const KILL_STUB_OFFSET: u32 = 0xc0;
+
+/// The stand-in camera's size: X4's camera allocation (camera::SIZE).
+pub const CAMERA_BYTES: usize = 0x920;
+
+/// X4's connect by filter: (component, filter, target, NULL) (pfbody_connect_fn).
+pub type ConnectFn = extern "C" fn(*mut void, *const void, *mut void, *mut void);
+
+/// X4's 'in the universe' setter down a component's children: (component, flag) (pfbody_mark_fn).
+pub type MarkFn = extern "C" fn(*mut void, u8);
+
+/// X4's SetAttention: (component, flag) (pfbody_attention_fn).
+pub type AttentionFn = extern "C" fn(*mut void, c_int);
+
+/// X4's first-person controller rebase (slot 34): (controller, old parent, new parent) (pfbody_rebase_fn).
+pub type RebaseFn = extern "C" fn(*mut void, *mut void, *mut void);
+
+/// X4's first-person controller step (slot 33): (controller, game time).
+pub type StepFn = extern "C" fn(*mut void, f64);
+
+/// X4's room handler of an entity (transport_to_room_at_offset, its entity vtable slot): (self, target, time, room, extra,
+/// a, b) (pfbody_room_fn).
+pub type RoomFn = extern "C" fn(*mut void, *mut void, f64, *mut void, *mut void, u8, u8);
+
+/// The bit of slot `k` in a slot mask (bit k-1).
+pub const fn slot_bit(k: u32) -> u32 {
+    1u32 << (k - 1)
+}

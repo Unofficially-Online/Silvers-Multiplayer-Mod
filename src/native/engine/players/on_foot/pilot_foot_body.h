@@ -5,6 +5,7 @@
  * Turn on: native_gate_pilot_foot_bodies (on by default; needs native_gate_pilot_foot). Stop reason 185.
  * History: docs/native/history/pilot_foot_body.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT_BODY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Every connect and disconnect is X4's own ConnectTo, in the slot's scope. For the call the player holds one
  * more hold and a zeroed stand-in camera, so X4 neither kills it as removed nor gives it a camera.
@@ -43,7 +44,7 @@
 /* Parts, in include order (each needs only the ones above it):
  *   players/on_foot/pilot_foot_body/types.h       types and constants (no variable, no function)
  *   players/on_foot/pilot_foot_body/connect.h     connect, disconnect, a parked body's attention, seats
- *   players/on_foot/pilot_foot_body/kill_guard.h  the kill guard
+ *   players/on_foot/pilot_foot_body/c_kept.h      the kill guard (stays C with the module in Rust)
  *   players/on_foot/pilot_foot_body/pass.h        the pass and the park
  *   players/on_foot/pilot_foot_body/moves.h       X4's per-frame Move, in the slot's scope
  *   players/on_foot/pilot_foot_body/rooms.h       a walking slot's controller step and its room
@@ -72,11 +73,7 @@ static uint64_t
 static volatile LONG64 pfbody_returns, pfbody_roomless;
 static int pfslot_any_walking(void);
 static int pfslot_getup_due(uint64_t tick); /* players/on_foot/pilot_foot_slots.h */
-/* The kill guard's site and state. */
-#define PFBODY_KILL_RVA 0x3e5240u /* U::Component::KillRecursive */
-#define PFBODY_KILL_SITE 0x3e525bu /* its first call: call [rax+0x1408], spare this one (1: return at once) */
-#define PFBODY_KILL_SLOT (0x1408u / 8u)
-#define PFBODY_KILL_STUB 0xc0u /* on the slots' near page, after the foot update's (0xa0) */
+/* The kill guard's state. */
 static const unsigned char pfbody_kill_bytes[8] = {0xff, 0x90, 0x08, 0x14,
                                                    0x00, 0x00, 0x84, 0xc0}; /* the call, then test al,al */
 static unsigned char pfbody_kill_patched[5];
@@ -136,9 +133,12 @@ static const struct {
          "5754e5297dee0c7dfece3833ca2a26e2e592e2703831c0e3f3c2369c33961671"}}; /* 'in the universe', down the children */
 
 #include "players/on_foot/pilot_foot_body/connect.h"
-#include "players/on_foot/pilot_foot_body/kill_guard.h"
+#include "players/on_foot/pilot_foot_body/c_kept.h"
 #include "players/on_foot/pilot_foot_body/pass.h"
 #include "players/on_foot/pilot_foot_body/moves.h"
 #include "players/on_foot/pilot_foot_body/rooms.h"
 #include "players/on_foot/pilot_foot_body/arming.h"
 #include "players/on_foot/pilot_foot_body/status.h"
+#else
+#include "players/on_foot/pilot_foot_body/rust.h"
+#endif

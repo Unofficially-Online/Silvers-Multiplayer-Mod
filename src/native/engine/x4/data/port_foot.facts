@@ -7,6 +7,7 @@ const state_fp_move_backward  0x1b  status=proposed  -- input state FP_MOVE_BACK
 const state_fp_strafe_right  0x21  status=proposed  -- input state FP_STRAFE_RIGHT (X4's state name table at 0x22b97c0)
 const range_mouselook_pitch  0x8  status=proposed  -- input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id)
 const range_fp_yaw  0xd  status=proposed  -- input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)
+const range_fp_pitch  0xe  status=proposed  -- input range FP_PITCH (X4's range name table at 0x22b9530 + 0x10 * id); d7ed80 reads its mouse sensitivity
 
 class walking_bank
 global pitch_triple_head  0x38f4e4c  status=proposed  -- 8 bytes: the two lanes before look_pitch (a 12-byte triple ending in it); FP's first update 0xd7cdb0 zeroes them, the walking update 0xd7f8d0 writes them
@@ -35,3 +36,26 @@ const inline_capacity  2  status=proposed  -- the capacity while the faction poi
 
 class player
 const blueprint_entry_size  0x40  status=proposed  -- one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride)
+
+class container
+pin owner_update_player_owner_test  0x3f6464  len=0x4b  status=proposed  -- in Container vfunc 9 (0x3f61d0): the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the load of g into rdx as the money's destination
+pin account_handover_player_owner_test  0x412461  len=0x1e  status=proposed  -- in 0x412300: the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the cmove of g into rbx
+pin surplus_handover_player_owner_test  0x4123c9  len=0x18  status=proposed  -- in 0x412300: the true-owner call through rdx (slot 708), the load of g_PlayerFaction 0x38f4bd0 into rcx and the compare with it
+
+class input_context_set
+field root  0x8  type=address  status=proposed  -- the root of the request set's tree (nodes link at +0, +8, +0x10; context and requester at +0x1c)
+
+class input_sensitivity_map -- the input object's map of mouse sensitivities by range id at xin_base +0x6380 (d7ed80 looks a range up)
+field root  0x8  type=address  status=proposed  -- the root of the map's tree (the header itself ends a walk)
+
+class input_sensitivity_node -- one entry of the sensitivity map: tree links, the range id, its sensitivity
+field left  0x8  type=address  status=proposed  -- the subtree of ranges not below this one (d7ed80's lower-bound walk goes here and keeps the node)
+field right  0x10  type=address  status=proposed  -- the subtree of greater ranges (d7ed80 goes here when the key is below the range)
+field range  0x1c  type=i32  status=proposed  -- the entry's input range id
+field sensitivity  0x20  type=f32  status=proposed  -- the range's mouse sensitivity
+
+class platform_api -- Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568)
+field platform  0x8  type=address  status=proposed  -- the platform object; the look step d7f0c0 takes no mouse look while its byte +0x197 is set
+
+class movement_controller
+field transform_copy  0x100  status=proposed  -- a copy of the current transform (four rows of 16 bytes, +0x100..+0x13f), as PlayerController's at the same offset

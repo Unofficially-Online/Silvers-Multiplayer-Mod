@@ -32,7 +32,6 @@ static int pfoot_own_seated(void) {
 }
 /* This client's own slot k (2..N) walks: players/on_foot/pilot_foot_slots.h. */
 static int pfoot_own_walking(void);
-static int pfslot_armed;
 static int pfslot_own_walking(void);
 /* pstk_space's refresh answer on this client (X4's: the canonical player has a controller). */
 static char pfoot_refresh_answer(char canonical) {

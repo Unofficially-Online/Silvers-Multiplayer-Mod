@@ -3,6 +3,7 @@
  * Turn on: native_gate_company_accounts (on by default).
  * History: docs/native/history/company_accounts.md */
 
+#ifndef X4MP_RUST_COMPANY_ACCOUNTS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_company_accounts(lua_State *L) {
@@ -16,3 +17,9 @@ static int lua_company_accounts_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/factions/company_accounts/rust_check.h"
+#endif
+#else
+#include "players/factions/company_accounts/rust_lua.h"
+#endif

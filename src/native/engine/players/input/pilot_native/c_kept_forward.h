@@ -31,8 +31,15 @@ static void pcol_restore(void); /* players/player_colours.h */
 /* ---- The slot modules' passes and stop stages ---- */
 
 static const char *pdeath_why;
+#ifndef X4MP_RUST_PILOT_FOOT_BODY
 static int pfbody_armed;
 static const char *pfbody_why;
+#else /* the Rust state as players/on_foot/pilot_foot_body/rust.h declares it, needed before it */
+int *x4pfbody_state_pfbody_armed(void);
+#define pfbody_armed (*x4pfbody_state_pfbody_armed())
+const char **x4pfbody_state_pfbody_why(void);
+#define pfbody_why (*x4pfbody_state_pfbody_why())
+#endif
 static int pfbody_pass(uint64_t tick, int phase);
 static void pfbody_restore(void); /* players/on_foot/pilot_foot_body.h */
 static int pfbody_guard(uint64_t tick);

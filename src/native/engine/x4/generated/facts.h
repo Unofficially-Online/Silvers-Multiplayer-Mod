@@ -93,6 +93,13 @@ typedef struct { uintptr_t raw; } x4_input; /*  */
 typedef struct { uintptr_t raw; } x4_walking_bank; /*  */
 typedef struct { uintptr_t raw; } x4_presentation; /*  */
 typedef struct { uintptr_t raw; } x4_character_faction_list; /*  */
+typedef struct { uintptr_t raw; } x4_input_context_set; /*  */
+/* the input object's map of mouse sensitivities by range id at xin_base +0x6380 (d7ed80 looks a range up) */
+typedef struct { uintptr_t raw; } x4_input_sensitivity_map;
+/* one entry of the sensitivity map: tree links, the range id, its sensitivity */
+typedef struct { uintptr_t raw; } x4_input_sensitivity_node;
+/* Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568) */
+typedef struct { uintptr_t raw; } x4_platform_api;
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_npc; /*  */
@@ -171,7 +178,6 @@ typedef struct { uintptr_t raw; } x4_holo_map_camera_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_input_action; /*  */
 typedef struct { uintptr_t raw; } x4_input_config; /*  */
 typedef struct { uintptr_t raw; } x4_input_context_node; /*  */
-typedef struct { uintptr_t raw; } x4_input_context_set; /*  */
 typedef struct { uintptr_t raw; } x4_input_device; /*  */
 typedef struct { uintptr_t raw; } x4_input_feedback_manager; /*  */
 typedef struct { uintptr_t raw; } x4_input_manager; /*  */
@@ -4394,6 +4400,8 @@ static const x4_function x4_fn_undock_movement_controller_get_transform = {0xd6f
 
 /* unverified: get_transform (slot 6): the transform at a given time; the dock (0xd6e810), undock (0xd6fdf0) and base (0x46ff70) controllers override it */
 #define X4_SLOT_MOVEMENT_CONTROLLER_GET_TRANSFORM 6u
+/* unverified: a copy of the current transform (four rows of 16 bytes, +0x100..+0x13f), as PlayerController's at the same offset */
+#define X4_OFF_MOVEMENT_CONTROLLER_TRANSFORM_COPY 0x100u
 /* unverified: four 16-byte rows the pose getter 0x10ba20 returns from its controller (+0x10..+0x4f) */
 #define X4_MOVEMENT_CONTROLLER_STORED_POSE 0x10u
 /* unverified: SHA-256 pin of its first 0x25 bytes on 9.00 */
@@ -4687,6 +4695,15 @@ static const x4_function x4_fn_sector_spatial_query_job_thunk = {0x7bbc70u, 0x0u
 
 /* audited: name audit (blind slots S-48): return address of the call at 0x446a8b of the NavOctreeCache lookup 0x1092300 (kind 1) in 0x446a70 */
 #define X4_RVA_CONTAINER_NAV_OCTREE_LOOKUP_WITH_TRIGGER_PARTS_CALL_CACHE_GET_RETURN 0x446a90u
+/* unverified: in Container vfunc 9 (0x3f61d0): the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the load of g into rdx as the money's destination */
+#define X4_RVA_CONTAINER_OWNER_UPDATE_PLAYER_OWNER_TEST 0x3f6464u
+static const x4_function x4_pin_container_owner_update_player_owner_test = {0x3f6464u, 0x4bu, "25613f36079519895f4ad6b64e6a59c42e5e84cad03f36560cd2a450763da67b", "container.owner_update_player_owner_test"};
+/* unverified: in 0x412300: the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the cmove of g into rbx */
+#define X4_RVA_CONTAINER_ACCOUNT_HANDOVER_PLAYER_OWNER_TEST 0x412461u
+static const x4_function x4_pin_container_account_handover_player_owner_test = {0x412461u, 0x1eu, "6c31b77254c658b3ad5b346ecf73a6885a613facb3598eab90f3689153de35f3", "container.account_handover_player_owner_test"};
+/* unverified: in 0x412300: the true-owner call through rdx (slot 708), the load of g_PlayerFaction 0x38f4bd0 into rcx and the compare with it */
+#define X4_RVA_CONTAINER_SURPLUS_HANDOVER_PLAYER_OWNER_TEST 0x4123c9u
+static const x4_function x4_pin_container_surplus_handover_player_owner_test = {0x4123c9u, 0x18u, "5479394f56dde929f356f61fe2a375cc10e6e4bba509261adbedcf2693af6c3d", "container.surplus_handover_player_owner_test"};
 /* unverified: pin of 32 bytes from the call - 0x10, with the original displacement put back */
 #define X4_RVA_CONTAINER_GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE 0x1e835fu
 static const x4_function x4_pin_container_get_num_supply_order_resources_wanted_site = {0x1e835fu, 0x20u, "95957f0fbcd1f620d94d0af57296d89a3b13a8d95bf0599088df93aa0e089b15", "container.get_num_supply_order_resources_wanted_site"};
@@ -5736,6 +5753,8 @@ static const x4_function x4_fn_multi_action_container_perform = {0x350d60u, 0x0u
 #define X4_INPUT_RANGE_MOUSELOOK_PITCH 0x8u
 /* unverified: input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe) */
 #define X4_INPUT_RANGE_FP_YAW 0xdu
+/* unverified: input range FP_PITCH (X4's range name table at 0x22b9530 + 0x10 * id); d7ed80 reads its mouse sensitivity */
+#define X4_INPUT_RANGE_FP_PITCH 0xeu
 #define X4_RVA_INPUT_WITHDRAW_CONTEXT 0x1252850u /* unverified: pin 241 bytes sha 5fe3f1305271b133... */
 static const x4_function x4_fn_input_withdraw_context = {0x1252850u, 0xf1u, "5fe3f1305271b133209201783f6adffe36e8ab1e64ccdd5eff7ecbbd9302d7f4", "input.withdraw_context"};
 #define X4_RVA_INPUT_BASE_MOVE 0xdcc80u /* unverified: XIn::Base::Move, slot 4 (comment only) */
@@ -5924,6 +5943,34 @@ static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au,
 #define X4_OFF_CHARACTER_FACTION_LIST_SIZE 0x18u /* unverified: its size (faction pointers in it) */
 /* unverified: the capacity while the faction pointers sit inline at +0 (else +0 points at them) */
 #define X4_CHARACTER_FACTION_LIST_INLINE_CAPACITY 2u
+
+/* ---- input_context_set ---- */
+
+/* unverified: the root of the request set's tree (nodes link at +0, +8, +0x10; context and requester at +0x1c) */
+#define X4_OFF_INPUT_CONTEXT_SET_ROOT 0x8u
+#define X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT 0x28u /* unverified: count of the request set */
+
+/* ---- input_sensitivity_map ---- */
+
+/* the input object's map of mouse sensitivities by range id at xin_base +0x6380 (d7ed80 looks a range up) */
+/* unverified: the root of the map's tree (the header itself ends a walk) */
+#define X4_OFF_INPUT_SENSITIVITY_MAP_ROOT 0x8u
+
+/* ---- input_sensitivity_node ---- */
+
+/* one entry of the sensitivity map: tree links, the range id, its sensitivity */
+/* unverified: the subtree of ranges not below this one (d7ed80's lower-bound walk goes here and keeps the node) */
+#define X4_OFF_INPUT_SENSITIVITY_NODE_LEFT 0x8u
+/* unverified: the subtree of greater ranges (d7ed80 goes here when the key is below the range) */
+#define X4_OFF_INPUT_SENSITIVITY_NODE_RIGHT 0x10u
+#define X4_OFF_INPUT_SENSITIVITY_NODE_RANGE 0x1cu /* unverified: the entry's input range id */
+#define X4_OFF_INPUT_SENSITIVITY_NODE_SENSITIVITY 0x20u /* unverified: the range's mouse sensitivity */
+
+/* ---- platform_api ---- */
+
+/* Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568) */
+/* unverified: the platform object; the look step d7f0c0 takes no mouse look while its byte +0x197 is set */
+#define X4_OFF_PLATFORM_API_PLATFORM 0x8u
 
 /* ---- scene ---- */
 
@@ -7359,10 +7406,6 @@ static const x4_function x4_fn_holo_map_camera_movement_controller_holomap_camer
 
 /* unverified: node: context and requester (dwords); links at +0, +8, +0x10 */
 #define X4_OFF_INPUT_CONTEXT_NODE_REQUEST_VALUE 0x1cu
-
-/* ---- input_context_set ---- */
-
-#define X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT 0x28u /* unverified: count of the request set */
 
 /* ---- input_device ---- */
 
@@ -20041,6 +20084,8 @@ static inline void *x4_movement_controller_pointer(x4_movement_controller moveme
 static inline int x4_movement_controller_is_handle(x4_movement_controller handle) {
     return handle.raw != 0;
 }
+#define x4_movement_controller_read_transform_copy(handle, out, size) ((void)sizeof(x4_movement_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOVEMENT_CONTROLLER_TRANSFORM_COPY), (out), (size)))
+#define x4_movement_controller_read_transform_copy_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOVEMENT_CONTROLLER_TRANSFORM_COPY, (out), (size))
 #define x4_movement_controller_read_pose(handle, out, size) ((void)sizeof(x4_movement_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOVEMENT_CONTROLLER_POSE), (out), (size)))
 #define x4_movement_controller_read_pose_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOVEMENT_CONTROLLER_POSE, (out), (size))
 #define x4_movement_controller_read_state_banks(handle, out, size) ((void)sizeof(x4_movement_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOVEMENT_CONTROLLER_STATE_BANKS), (out), (size)))
@@ -21361,6 +21406,122 @@ static inline int x4_character_faction_list_is_handle(x4_character_faction_list 
 #define x4_character_faction_list_read_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CHARACTER_FACTION_LIST_CAPACITY, (out), (size))
 #define x4_character_faction_list_read_size(handle, out, size) ((void)sizeof(x4_character_faction_list_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CHARACTER_FACTION_LIST_SIZE), (out), (size)))
 #define x4_character_faction_list_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CHARACTER_FACTION_LIST_SIZE, (out), (size))
+
+/* ---- input_context_set: sites, tables and accessors ---- */
+
+static inline x4_input_context_set x4_input_context_set_none(void) {
+    x4_input_context_set none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_input_context_set x4_input_context_set_from_raw(uintptr_t raw) {
+    x4_input_context_set handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_input_context_set x4_input_context_set_from_pointer(const void *pointer) {
+    x4_input_context_set handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_input_context_set_pointer(x4_input_context_set input_context_set) {
+    return (void *)input_context_set.raw;
+}
+static inline int x4_input_context_set_is_handle(x4_input_context_set handle) {
+    return handle.raw != 0;
+}
+#define x4_input_context_set_read_root(handle, out, size) ((void)sizeof(x4_input_context_set_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_SET_ROOT), (out), (size)))
+#define x4_input_context_set_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_SET_ROOT, (out), (size))
+#define x4_input_context_set_read_requests_count(handle, out, size) ((void)sizeof(x4_input_context_set_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT), (out), (size)))
+#define x4_input_context_set_read_requests_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT, (out), (size))
+
+/* ---- input_sensitivity_map: sites, tables and accessors ---- */
+
+static inline x4_input_sensitivity_map x4_input_sensitivity_map_none(void) {
+    x4_input_sensitivity_map none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_input_sensitivity_map x4_input_sensitivity_map_from_raw(uintptr_t raw) {
+    x4_input_sensitivity_map handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_input_sensitivity_map x4_input_sensitivity_map_from_pointer(const void *pointer) {
+    x4_input_sensitivity_map handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_input_sensitivity_map_pointer(x4_input_sensitivity_map input_sensitivity_map) {
+    return (void *)input_sensitivity_map.raw;
+}
+static inline int x4_input_sensitivity_map_is_handle(x4_input_sensitivity_map handle) {
+    return handle.raw != 0;
+}
+#define x4_input_sensitivity_map_read_root(handle, out, size) ((void)sizeof(x4_input_sensitivity_map_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITY_MAP_ROOT), (out), (size)))
+#define x4_input_sensitivity_map_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITY_MAP_ROOT, (out), (size))
+
+/* ---- input_sensitivity_node: sites, tables and accessors ---- */
+
+static inline x4_input_sensitivity_node x4_input_sensitivity_node_none(void) {
+    x4_input_sensitivity_node none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_input_sensitivity_node x4_input_sensitivity_node_from_raw(uintptr_t raw) {
+    x4_input_sensitivity_node handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_input_sensitivity_node x4_input_sensitivity_node_from_pointer(const void *pointer) {
+    x4_input_sensitivity_node handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_input_sensitivity_node_pointer(x4_input_sensitivity_node input_sensitivity_node) {
+    return (void *)input_sensitivity_node.raw;
+}
+static inline int x4_input_sensitivity_node_is_handle(x4_input_sensitivity_node handle) {
+    return handle.raw != 0;
+}
+#define x4_input_sensitivity_node_read_left(handle, out, size) ((void)sizeof(x4_input_sensitivity_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITY_NODE_LEFT), (out), (size)))
+#define x4_input_sensitivity_node_read_left_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITY_NODE_LEFT, (out), (size))
+#define x4_input_sensitivity_node_read_right(handle, out, size) ((void)sizeof(x4_input_sensitivity_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITY_NODE_RIGHT), (out), (size)))
+#define x4_input_sensitivity_node_read_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITY_NODE_RIGHT, (out), (size))
+#define x4_input_sensitivity_node_read_range(handle, out) ((void)sizeof(x4_input_sensitivity_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITY_NODE_RANGE), (out), sizeof *(out)))
+#define x4_input_sensitivity_node_read_range_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITY_NODE_RANGE, (out), (size))
+#define x4_input_sensitivity_node_read_sensitivity(handle, out) ((void)sizeof(x4_input_sensitivity_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_SENSITIVITY_NODE_SENSITIVITY), (out), sizeof *(out)))
+#define x4_input_sensitivity_node_read_sensitivity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_SENSITIVITY_NODE_SENSITIVITY, (out), (size))
+/* unverified: the entry's input range id */
+static inline x4_i32 x4_input_sensitivity_node_range(x4_input_sensitivity_node input_sensitivity_node) {
+    return x4_read_i32(input_sensitivity_node.raw + X4_OFF_INPUT_SENSITIVITY_NODE_RANGE);
+}
+/* unverified: the range's mouse sensitivity */
+static inline x4_f32 x4_input_sensitivity_node_sensitivity(x4_input_sensitivity_node input_sensitivity_node) {
+    return x4_read_f32(input_sensitivity_node.raw + X4_OFF_INPUT_SENSITIVITY_NODE_SENSITIVITY);
+}
+
+/* ---- platform_api: sites, tables and accessors ---- */
+
+static inline x4_platform_api x4_platform_api_none(void) {
+    x4_platform_api none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_platform_api x4_platform_api_from_raw(uintptr_t raw) {
+    x4_platform_api handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_platform_api x4_platform_api_from_pointer(const void *pointer) {
+    x4_platform_api handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_platform_api_pointer(x4_platform_api platform_api) {
+    return (void *)platform_api.raw;
+}
+static inline int x4_platform_api_is_handle(x4_platform_api handle) {
+    return handle.raw != 0;
+}
+#define x4_platform_api_read_platform(handle, out, size) ((void)sizeof(x4_platform_api_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLATFORM_API_PLATFORM), (out), (size)))
+#define x4_platform_api_read_platform_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLATFORM_API_PLATFORM, (out), (size))
 
 /* ---- scene: sites, tables and accessors ---- */
 
@@ -23768,31 +23929,6 @@ static inline int x4_input_context_node_is_handle(x4_input_context_node handle) 
 }
 #define x4_input_context_node_read_request_value(handle, out, size) ((void)sizeof(x4_input_context_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_NODE_REQUEST_VALUE), (out), (size)))
 #define x4_input_context_node_read_request_value_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_NODE_REQUEST_VALUE, (out), (size))
-
-/* ---- input_context_set: sites, tables and accessors ---- */
-
-static inline x4_input_context_set x4_input_context_set_none(void) {
-    x4_input_context_set none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_input_context_set x4_input_context_set_from_raw(uintptr_t raw) {
-    x4_input_context_set handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_input_context_set x4_input_context_set_from_pointer(const void *pointer) {
-    x4_input_context_set handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_input_context_set_pointer(x4_input_context_set input_context_set) {
-    return (void *)input_context_set.raw;
-}
-static inline int x4_input_context_set_is_handle(x4_input_context_set handle) {
-    return handle.raw != 0;
-}
-#define x4_input_context_set_read_requests_count(handle, out, size) ((void)sizeof(x4_input_context_set_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT), (out), (size)))
-#define x4_input_context_set_read_requests_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONTEXT_SET_REQUESTS_COUNT, (out), (size))
 
 /* ---- input_device: sites, tables and accessors ---- */
 

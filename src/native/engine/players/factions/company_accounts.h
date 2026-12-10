@@ -5,6 +5,7 @@
  * Limits: Windows gate only. Coop changes nothing. A refused arming stops the session.
  * History: docs/native/history/company_accounts.md */
 
+#ifndef X4MP_RUST_COMPANY_ACCOUNTS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4 asks "is the owner the player faction" at three places: a container's owner update (A), its account's
  * hand-over (B) and the surplus hand-over after a sale (C). Each owner call is rewritten to call ours, which
@@ -25,45 +26,8 @@
  *   Status: cacc_status, one row: company = answers as a player's company, same = player 1's own;
  *   why = what refused arming or restore. */
 
-/* ---- The three X4 places ---- */
-
-/* A: the container's owner update. */
-#define CACC_A 0x3f6464u
-#define CACC_A_OWNER 0x3f646au
-#define CACC_A_DEST 0x3f64a3u
-/* B: the account's hand-over. */
-#define CACC_B 0x412461u
-#define CACC_B_OWNER 0x412464u
-#define CACC_B_DEST 0x412474u
-#define CACC_C 0x4123c9u       /* C: the surplus hand-over after a sale */
-#define CACC_C_OWNER 0x4123cfu /* crosses a 16-byte block: written whole before the first tick (no CAS) */
-#define CACC_C_DEST 0x4123d5u
-/* Our stubs' offsets in the page. */
-#define CACC_STUB_DEST_RDX 0x20u
-#define CACC_STUB_DEST_RBX 0x40u
-#define CACC_STUB_OWNER_REAL 0x60u
-#define CACC_STUB_DEST_RCX 0x80u
-static const unsigned char cacc_a_bytes[] = {
-        0x48, 0x8b, 0x06, 0x48, 0x8b, 0xce, 0xff, 0x90, 0x20, 0x16, 0x00, 0x00, 0x48, 0x3b, 0x05,
-        0x59, 0xe7, 0x4f, 0x03, 0x75, 0x36, 0x45, 0x33, 0xc0, 0x48, 0x8d, 0x94, 0x24, 0xb0, 0x00,
-        0x00, 0x00, 0x48, 0x8b, 0xce, 0xe8, 0xb4, 0x20, 0x00, 0x00, 0x48, 0x8b, 0x94, 0x24, 0xb0,
-        0x00, 0x00, 0x00, 0x48, 0x8b, 0xce, 0x48, 0x85, 0xd2, 0x74, 0x07, 0xe8, 0x3f, 0x24, 0x00,
-        0x00, 0xeb, 0x0c, 0x48, 0x8b, 0x15, 0x26, 0xe7, 0x4f, 0x03, 0xe8, 0x51, 0x25, 0x00, 0x00};
-static const unsigned char cacc_b_bytes[] = {0x48, 0x8b, 0x07, 0xff, 0x90, 0x20, 0x16, 0x00, 0x00, 0x48,
-                                             0x3b, 0x05, 0x5f, 0x27, 0x4e, 0x03, 0x48, 0x8b, 0xcf, 0x48,
-                                             0x0f, 0x44, 0x1d, 0x54, 0x27, 0x4e, 0x03, 0x48, 0x8b, 0xd3};
-static const unsigned char cacc_c_bytes[] = {0x48, 0x8b, 0x17, 0x48, 0x8b, 0xcf, 0xff, 0x92,
-                                             0x20, 0x16, 0x00, 0x00, 0x48, 0x8b, 0x0d, 0xf4,
-                                             0x27, 0x4e, 0x03, 0x48, 0x3b, 0xc1, 0x75, 0x28};
-static const unsigned char cacc_owner_call[6] = {0xff, 0x90, 0x20, 0x16, 0x00, 0x00};
-static const unsigned char cacc_c_owner_call[6] = {0xff, 0x92, 0x20, 0x16, 0x00, 0x00};
-static const unsigned char cacc_c_dest_bytes[7] = {0x48, 0x8b, 0x0d, 0xf4, 0x27, 0x4e, 0x03};
-static const unsigned char cacc_a_dest_bytes[7] = {0x48, 0x8b, 0x15, 0x26, 0xe7, 0x4f, 0x03};
-static const unsigned char cacc_b_dest_bytes[8] = {0x48, 0x0f, 0x44, 0x1d, 0x54, 0x27, 0x4e, 0x03};
-/* the running build's bytes (x4/builds.h X4EXPECT; the macro names the array inside itself) */
-#define cacc_c_dest_bytes ((const unsigned char *)X4EXPECT(CACC_C_DEST, cacc_c_dest_bytes, 7))
-#define cacc_a_dest_bytes ((const unsigned char *)X4EXPECT(CACC_A_DEST, cacc_a_dest_bytes, 7))
-#define cacc_b_dest_bytes ((const unsigned char *)X4EXPECT(CACC_B_DEST, cacc_b_dest_bytes, 8))
+#include "players/factions/company_accounts/types.h"
+#include "players/factions/company_accounts/c_shared.h" /* the regions' and sites' bytes (tests read them) */
 
 /* ---- State ---- */
 
@@ -336,3 +300,6 @@ static int cacc_status(char *out, size_t capacity) {
     status_text(&row, "why", cacc_why);
     return status_end(&row);
 }
+#else
+#include "players/factions/company_accounts/rust.h"
+#endif

@@ -260,6 +260,21 @@ crate::handle!(
     CharacterFactionList
 );
 crate::handle!(
+    InputContextSet
+);
+crate::handle!(
+    /// the input object's map of mouse sensitivities by range id at xin_base +0x6380 (d7ed80 looks a range up)
+    InputSensitivityMap
+);
+crate::handle!(
+    /// one entry of the sensitivity map: tree links, the range id, its sensitivity
+    InputSensitivityNode
+);
+crate::handle!(
+    /// Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568)
+    PlatformApi
+);
+crate::handle!(
     Scene
 );
 crate::handle!(
@@ -492,9 +507,6 @@ crate::handle!(
 );
 crate::handle!(
     InputContextNode
-);
-crate::handle!(
-    InputContextSet
 );
 crate::handle!(
     InputDevice
@@ -10194,6 +10206,8 @@ pub mod movement_controller {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: a copy of the current transform (four rows of 16 bytes, +0x100..+0x13f), as PlayerController's at the same offset
+        pub const TRANSFORM_COPY: usize = 0x100;
         /// unverified: four 16-byte rows the pose getter 0x10ba20 returns from its controller (+0x10..+0x4f)
         pub const STORED_POSE: u32 = 0x10;
         /// unverified: pinned bytes of transform_controller_pose_at_10
@@ -11180,6 +11194,15 @@ pub mod container {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: in Container vfunc 9 (0x3f61d0): the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the load of g into rdx as the money's destination
+            pub const OWNER_UPDATE_PLAYER_OWNER_TEST: Function =
+                Function::new(0x3f6464, 0x4b, c"25613f36079519895f4ad6b64e6a59c42e5e84cad03f36560cd2a450763da67b", c"container.owner_update_player_owner_test");
+            /// unverified: in 0x412300: the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the cmove of g into rbx
+            pub const ACCOUNT_HANDOVER_PLAYER_OWNER_TEST: Function =
+                Function::new(0x412461, 0x1e, c"6c31b77254c658b3ad5b346ecf73a6885a613facb3598eab90f3689153de35f3", c"container.account_handover_player_owner_test");
+            /// unverified: in 0x412300: the true-owner call through rdx (slot 708), the load of g_PlayerFaction 0x38f4bd0 into rcx and the compare with it
+            pub const SURPLUS_HANDOVER_PLAYER_OWNER_TEST: Function =
+                Function::new(0x4123c9, 0x18, c"5479394f56dde929f356f61fe2a375cc10e6e4bba509261adbedcf2693af6c3d", c"container.surplus_handover_player_owner_test");
             /// unverified: pin of 32 bytes from the call - 0x10, with the original displacement put back
             pub const GET_NUM_SUPPLY_ORDER_RESOURCES_WANTED_SITE: Function =
                 Function::new(0x1e835f, 0x20, c"95957f0fbcd1f620d94d0af57296d89a3b13a8d95bf0599088df93aa0e089b15", c"container.get_num_supply_order_resources_wanted_site");
@@ -13261,6 +13284,8 @@ pub mod input {
         pub const RANGE_MOUSELOOK_PITCH: u32 = 0x8;
         /// unverified: input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)
         pub const RANGE_FP_YAW: u32 = 0xd;
+        /// unverified: input range FP_PITCH (X4's range name table at 0x22b9530 + 0x10 * id); d7ed80 reads its mouse sensitivity
+        pub const RANGE_FP_PITCH: u32 = 0xe;
         /// unverified: stick ranges 1..3: yaw, pitch, roll
         pub const RANGE_STICK_AXES: u32 = 0x1;
         /// unverified: the feedback state argument for magnet on
@@ -13555,6 +13580,65 @@ pub mod character_faction_list {
         pub const SIZE: usize = 0x18;
         /// unverified: the capacity while the faction pointers sit inline at +0 (else +0 points at them)
         pub const INLINE_CAPACITY: u32 = 2;
+    }
+}
+
+pub mod input_context_set {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the root of the request set's tree (nodes link at +0, +8, +0x10; context and requester at +0x1c)
+        pub const ROOT: Field<*mut u8> = Field::at(0x8);
+        /// unverified: count of the request set
+        pub const REQUESTS_COUNT: usize = 0x28;
+    }
+}
+
+/// the input object's map of mouse sensitivities by range id at xin_base +0x6380 (d7ed80 looks a range up)
+pub mod input_sensitivity_map {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the root of the map's tree (the header itself ends a walk)
+        pub const ROOT: Field<*mut u8> = Field::at(0x8);
+    }
+}
+
+/// one entry of the sensitivity map: tree links, the range id, its sensitivity
+pub mod input_sensitivity_node {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the subtree of ranges not below this one (d7ed80's lower-bound walk goes here and keeps the node)
+        pub const LEFT: Field<*mut u8> = Field::at(0x8);
+        /// unverified: the subtree of greater ranges (d7ed80 goes here when the key is below the range)
+        pub const RIGHT: Field<*mut u8> = Field::at(0x10);
+        /// unverified: the entry's input range id
+        pub const RANGE: Field<i32> = Field::at(0x1c);
+        /// unverified: the range's mouse sensitivity
+        pub const SENSITIVITY: Field<f32> = Field::at(0x20);
+    }
+}
+
+/// Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568)
+pub mod platform_api {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the platform object; the look step d7f0c0 takes no mouse look while its byte +0x197 is set
+        pub const PLATFORM: Field<*mut u8> = Field::at(0x8);
     }
 }
 
@@ -17155,18 +17239,6 @@ pub mod input_context_node {
         use super::*;
         /// unverified: node: context and requester (dwords); links at +0, +8, +0x10
         pub const REQUEST_VALUE: usize = 0x1c;
-    }
-}
-
-pub mod input_context_set {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: count of the request set
-        pub const REQUESTS_COUNT: usize = 0x28;
     }
 }
 

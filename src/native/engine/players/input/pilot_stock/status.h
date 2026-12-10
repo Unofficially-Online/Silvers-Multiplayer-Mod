@@ -71,7 +71,12 @@ static int pslot_armed;
 static int pslot_status(char *out, size_t capacity); /* players/slots/pilot_slots.h */
 static int pres_armed;
 static int pres_status(char *out, size_t capacity); /* players/slots/pilot_present.h */
+#ifndef X4MP_RUST_PILOT_FOOT_BODY
 static int pfbody_armed;
+#else /* the Rust state as players/on_foot/pilot_foot_body/rust.h declares it, needed before it */
+int *x4pfbody_state_pfbody_armed(void);
+#define pfbody_armed (*x4pfbody_state_pfbody_armed())
+#endif
 static int pfbody_status(char *out, size_t capacity); /* players/on_foot/pilot_foot_body.h */
 static int ptele_armed;
 static int ptele_status(char *out, size_t capacity); /* players/slots/pilot_teleport.h */

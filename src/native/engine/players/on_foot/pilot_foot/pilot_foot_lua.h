@@ -3,6 +3,7 @@
  * Turn on: native_gate_pilot_foot (on by default).
  * History: docs/native/history/pilot_foot.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.pilot_foot(): slot 1 gets up and walks through the stock record on every client
@@ -18,3 +19,9 @@ static int lua_pilot_foot(lua_State *L) {
     p_lua_pushlstring(L, pstk_arm_why, strlen(pstk_arm_why));
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/pilot_foot/rust_check.h"
+#endif
+#else
+#include "players/on_foot/pilot_foot/rust_lua.h"
+#endif

@@ -13,6 +13,13 @@
 typedef void (*pfbody_connect_fn)(void *, const void *, void *, void *);
 #define PFBODY_SETTLE 24u /* ticks everyone sits before the bodies come back */
 
+/* ---- The kill guard's site ---- */
+
+#define PFBODY_KILL_RVA 0x3e5240u /* U::Component::KillRecursive */
+#define PFBODY_KILL_SITE 0x3e525bu /* its first call: call [rax+0x1408], spare this one (1: return at once) */
+#define PFBODY_KILL_SLOT (0x1408u / 8u)
+#define PFBODY_KILL_STUB 0xc0u /* on the slots' near page, after the foot update's (0xa0) */
+
 /* ---- The "in the universe" mark ---- */
 
 #define PFBODY_PLACED 0xd1u /* Component: in the universe (3d9620 reads it, 3d9460 sets it) */

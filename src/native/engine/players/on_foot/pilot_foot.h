@@ -5,6 +5,8 @@
  * Turn on: native_gate_pilot_foot (on by default; needs stock piloting and the UI guard). Stop reason 185.
  * History: docs/native/history/pilot_foot.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT /* the C module; Rust: src/native/rust/engine */
+#include "players/on_foot/pilot_foot/forward.h" /* what it declares of other modules (rust.h too) */
 /* How it works.
  * Slot 1's walking ids, FP_RUN, GET_UP and mouse look are replay ids of the stock record: recorded on slot
  * 1's client and run through X4's own handlers on every PC at the apply tick. X4's FIRST_PERSON context
@@ -61,12 +63,6 @@
 
 /* ---- Needs from other modules, and the state (UI and frame thread; counters interlocked) ---- */
 
-/* Defined later (players/input/pilot_native.h, presentation/ui/replay/pilot_foot_guard.h). */
-static int pstk_arm_refuse(const char *why);
-static char pstk_arm_why[48];
-static unsigned pin_failed_rva;
-static void pnat_async_fail(const char *why);
-static int pfoot_claim(void);
 static int pfoot_armed, pfoot_failed, pfoot_installed, pfoot_restored = 1, pfoot_pins_checked;
 static int pfoot_on; /* replayed: slot 1's FIRST_PERSON context (the last edge applied) */
 static int pfoot_local_fp = -1; /* this client's own FIRST_PERSON context (input side), -1 unknown */
@@ -83,8 +79,6 @@ static volatile LONG64 pfoot_edges_local, pfoot_edges_recorded, pfoot_edges_repl
 static uint64_t pfoot_frame_hash;
 static unsigned char pfoot_frame_flag;
 
-static int uics_hooks_wanted(void); /* presentation/ui/menus/ui_compslot.h: armed */
-
 #include "players/on_foot/pilot_foot/ids.h"
 #include "players/on_foot/pilot_foot/clock.h"
 #include "players/on_foot/pilot_foot/states.h"
@@ -99,3 +93,6 @@ static int uics_hooks_wanted(void); /* presentation/ui/menus/ui_compslot.h: arme
 #include "players/on_foot/pilot_foot/arming.h"
 #include "players/on_foot/pilot_foot/rows.h"
 #include "players/on_foot/pilot_foot/status.h"
+#else
+#include "players/on_foot/pilot_foot/rust.h"
+#endif
