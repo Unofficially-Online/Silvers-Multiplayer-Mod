@@ -3,14 +3,6 @@
  * the text reports the change since then: the loader's queue depths, this module's synchronous loads, the
  * key being waited for, and the asset manager's count per type. */
 
-#define SORDER_QUEUES 4u
-/* the manager's queue i: its record (sorder_hang_text computes where it is) */
-#define SORDER_QUEUE_FIRST 0x1b38u
-#define SORDER_QUEUE_STRIDE 0x199bu
-/* in the record: the queue's count (the load queue raises it, the loader lowers it) */
-#define SORDER_QUEUE_DEPTH 0x10u
-#define SORDER_TYPE_COUNTS 0x6b60ef0u
-#define SORDER_TYPES 16u
 static volatile LONG64 sorder_waiting;
 static uint32_t sorder_hang_types[SORDER_TYPES];
 static uint64_t sorder_hang_loads, sorder_hang_us;

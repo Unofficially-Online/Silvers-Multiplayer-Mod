@@ -55,3 +55,15 @@ pin refresh_whole  0xeaf660  len=0xe57  in=refresh  status=proposed  -- the whol
 
 class cue
 rva resume_after_load_evaluate_delay_return  0x1115bb2  status=proposed  -- the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller
+
+class entity_speak_data
+pin speak_next_line_whole  0x561330  len=0x6db  in=speak_next_line  status=proposed  -- the whole of SpeakNextLine (1755 bytes: the sound start, the text duration and the mute / sound path jumps), hashed before its entry is sent to the speech observer's thunk
+pin tick_whole  0x563d30  len=0x613  in=tick_head  status=proposed  -- the speech ticker from its head through the duration store and the audio-finished test (1555 bytes), hashed before the store or the finished test is sent to a stub
+pin speak_whole  0x561a10  len=0xb71  in=speak  status=proposed  -- the whole of the speech request entry (2929 bytes: the line vector, priority, recipients), hashed before its entry is sent to the enqueue observer's thunk
+pin on_speak_finished_whole  0x562590  len=0x533  in=on_speak_finished  status=proposed  -- the whole of OnSpeakFinished (1331 bytes: the speech events that wake MD cues), hashed before its entry is sent to the finish observer's thunk
+
+class speak_action
+pin execute_whole  0xbf1e80  len=0x2ae  in=execute  status=proposed  -- the whole of SpeakAction::Execute (686 bytes), whose speech request the enqueue observer credits to the running NPC action
+
+class text
+pin duration_whole  0x1263650  len=0xc3  status=proposed  -- the whole of the text duration function (195 bytes: a line's length from its text and the language factor), which every client must compute alike for the speak timer

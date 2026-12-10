@@ -2,6 +2,7 @@
  * Module: determinism/threads/worker_layout.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/worker_layout.md */
 
+#ifndef X4MP_RUST_WORKER_LAYOUT /* the C Lua methods; Rust: rust_lua.h */
 /* worker_layout(W[, P]): native_gate_worker_layout, from the probe before the load.
  * P, test only: first lay the batches out as X4 does on a PC with P workers. */
 static int lua_worker_layout(lua_State *L) {
@@ -18,3 +19,9 @@ static int lua_worker_layout_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/threads/worker_layout/rust_check.h"
+#endif
+#else
+#include "determinism/threads/worker_layout/rust_lua.h"
+#endif

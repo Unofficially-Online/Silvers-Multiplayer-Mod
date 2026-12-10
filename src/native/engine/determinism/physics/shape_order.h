@@ -6,6 +6,7 @@
  * On in every session: native_gate_shape_order = 'sync', native_gate_shape_keep = true.
  * History: docs/native/history/shape_order.md */
 
+#ifndef X4MP_RUST_SHAPE_ORDER /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named; X4's calls come through the stubs).
  *   sorder_arm(mode)                  Lua gate.shape_order(mode), frame thread, before the first frame
  *   sorder_keep(on)                   Lua gate.shape_keep(on), before or after arming
@@ -38,54 +39,15 @@
 
 /* ---- X4 sites and pins ---- */
 
-#define SORDER_REMOVE 0x140ce60u
-#define SORDER_ADD 0x140cb10u
-#define SORDER_BOUNDS 0x140c5c0u
-#define SORDER_PREPASS 0xbdc80u
-#define SORDER_SHAPE_REQUEST 0xb1d40u
-#define SORDER_MESH_REQUEST 0xb2060u
-#define SORDER_ASSET 0x14bab90u
-#define SORDER_ASSET_MANAGER X4_RVA_ASSET_MANAGER_INSTANCE
-#define SORDER_QUEUE 0x14bb1d0u
-#define SORDER_ASSET_LIMITS X4_RVA_ASSET_MANAGER_TYPE_LIMITS
-#define SORDER_SYNC_LOCK 0x6b60ec0u
-#define SORDER_SYNC_DONE X4_RVA_ASSET_MANAGER_SYNC_LOAD_SEMAPHORE
-#define SORDER_SYNC_FLAGS 0x21u
-#define SORDER_ENTRY_TABLE 0xad68u
-#define SORDER_ENTRY_SIZE 0x58u
-#define SORDER_CACHE X4_RVA_COLLISION_FILE_CACHE_INSTANCE
-/* the asset manager's loading flag: while it is set, X4 loads synchronously itself */
-#define SORDER_LOADING 0x104660u
-#define SORDER_NOTIFY 0x14061e0u
-#define SORDER_CALLS 6u
-#define SORDER_WAIT_MS 5000u
-#define SORDER_STOP_REASON 135u
-#define SORDER_SUBSHAPE 0x28u
-#define SORDER_MAX_CHILDREN 65536u
-#define SORDER_RING 4096u
-#define SORDER_STUB_SIZE 0x1000u
-/* the collector's test of a file's reference count, which keep relies on */
-#define SORDER_COLLECT 0xb2bd0u
-#define SORDER_FILE_NODE 0xb1e22u   /* the shape lookup's hit: the node's file */
-/* the builder's reference on the file it got */
-#define SORDER_FILE_REF 0xc0e17u
-#define SORDER_SEEN 65536u        /* distinct files a session (a power of two) */
+#include "determinism/physics/shape_order/types.h"
 static const unsigned char sorder_collect_bytes[14] = {0x48, 0x8b, 0x43, 0x28, 0x8b, 0x48, 0x08,
                                                        0x48, 0x8b, 0x7b, 0x10, 0x83, 0xf9, 0x01};
 static const unsigned char sorder_file_node_bytes[4] = {0x48, 0x8b, 0x7f, 0x28};
 static const unsigned char sorder_file_ref_bytes[10] = {0xb8, 0x01, 0x00, 0x00, 0x00,
                                                         0xf0, 0x0f, 0xc1, 0x47, 0x08};
-static const struct {
-    unsigned rva, target;
-} sorder_calls[SORDER_CALLS] = {{0xc8044u, SORDER_REMOVE},       {0xc8290u, SORDER_ADD},
-                                {0xba65du, SORDER_PREPASS},      {0xc0dcau, SORDER_SHAPE_REQUEST},
-                                {0xc0dc3u, SORDER_MESH_REQUEST}, {0xc7efeu, SORDER_NOTIFY}};
-enum {
-    SORDER_OFF,
-    SORDER_PLACE,
-    SORDER_WAIT,
-    SORDER_SYNC
-};
+static const sorder_call sorder_calls[SORDER_CALLS] = {
+        {0xc8044u, SORDER_REMOVE},        {0xc8290u, SORDER_ADD},          {0xba65du, SORDER_PREPASS},
+        {0xc0dcau, SORDER_SHAPE_REQUEST}, {0xc0dc3u, SORDER_MESH_REQUEST}, {0xc7efeu, SORDER_NOTIFY}};
 static const struct {
     unsigned rva, size;
     const char *sha;
@@ -135,33 +97,10 @@ static const struct {
 
 /* ---- Records and state, shared by the parts ---- */
 
-typedef void (*sorder_remove_fn)(void *, uint32_t);
-typedef uint64_t (*sorder_add_fn)(void *, void *, void *, void *, uint64_t, uint64_t);
-typedef void (*sorder_bounds_fn)(void *, uint32_t, uint32_t);
-typedef void (*sorder_pass_fn)(void *);
-typedef uint64_t (*sorder_request_fn)(void *, void *, void *, void *, uint64_t, uint64_t, uint64_t);
-typedef uint8_t (*sorder_queue_fn)(void *, const uint64_t *, uint32_t);
-/* The engine's synchronous load: queue, its lock and the loader's semaphore. */
-typedef struct {
-    sorder_queue_fn queue;
-    unsigned char *manager;
-    CRITICAL_SECTION *lock;
-    HANDLE done;
-    const unsigned char *limits;
-} sorder_loader;
-typedef void (*sorder_notify_fn)(void *, void *, void *, uint64_t, uint64_t);
-typedef struct {
-    uint64_t tick;
-    uint32_t from, to, count;
-} sorder_row;
 static int sorder_installed, sorder_restored, sorder_mode;
 static unsigned sorder_done;
 static unsigned char *sorder_stubs;
-static struct {
-    unsigned char *compound;
-    uint32_t index;
-    int pending;
-} sorder_cur;
+static sorder_current sorder_cur;
 static sorder_row sorder_ring[SORDER_RING];
 static volatile LONG64 sorder_rows, sorder_failures;
 static uint64_t sorder_removals, sorder_moves, sorder_appends, sorder_native, sorder_tick = UINT64_MAX,
@@ -171,9 +110,6 @@ static uint64_t sorder_requests, sorder_cached_hits, sorder_loads, sorder_load_u
         sorder_passed, sorder_alt_keys, sorder_mass_forced;
 static uint64_t sorder_resident, sorder_invalid, sorder_unloaded, sorder_boot_moves, sorder_boot_forced,
         sorder_boot_loads, sorder_boot_native;
-/* a scene's flag: the next step's write-back syncs every body to its owner */
-#define SORDER_SCENE_SYNC 0x4bu
-#define SORDER_SCENES 16u
 static void *sorder_scenes_seen[SORDER_SCENES];
 static unsigned sorder_scenes_count;
 static uint64_t sorder_scene_syncs, sorder_sync_tick;
@@ -210,3 +146,6 @@ static int sorder_live(void) {
 #include "determinism/physics/shape_order/sync_load.h"
 #include "determinism/physics/shape_order/sites.h"
 #include "determinism/physics/shape_order/rows.h"
+#else
+#include "determinism/physics/shape_order/rust.h"
+#endif

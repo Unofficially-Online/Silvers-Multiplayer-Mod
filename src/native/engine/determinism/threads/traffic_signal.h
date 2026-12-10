@@ -5,6 +5,7 @@
  * Limits: a site someone else changes is left alone and counted (failures=); nothing stops.
  * History: docs/native/history/traffic_signal.md */
 
+#ifndef X4MP_RUST_TRAFFIC_SIGNAL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A writer takes the lock's critical section, resets the event, and waits while the reader count is above 0.
  * The last reader takes the count to 0, then reads the section's LockCount. Both are locked instructions, so a
@@ -20,52 +21,10 @@
  *   tsig_status(out, capacity)         the TRAFFIC_SIGNAL status row
  * The stubs are called by X4 at the thirteen sites, on any thread. */
 
-/* ---- X4 facts ---- */
-
-enum {
-    TSIG_RSI,
-    TSIG_RAX,
-    TSIG_R14,
-    TSIG_R15,
-    TSIG_VIEW
-}; /* where the lock is; TSIG_VIEW: the view caches' */
-#define TSIG_SITES 13u
-#define TSIG_VIEW_COUNT 0x3d79110u
-#define TSIG_VIEW_SECTION 0x3d79118u
-#define TSIG_VIEW_EVENT 0x3d79140u
-#define TSIG_PAGE 0x1000u /* the stubs; behind it, on a page of its own, the slots and the counters */
-#define TSIG_STRIDE 0x40u
-#define TSIG_BEFORE 18u
-static const struct {
-    unsigned rva, lock, before;
-    unsigned char bytes[TSIG_BEFORE];
-} tsig_sites[TSIG_SITES] = {
-        /* lock xadd [lock],-1; cmp,1; jne behind the call; rcx = the lock's event */
-        // clang-format off: tools/dev/x4_build_table.py reads the numbers near these bytes by line
-    {0x83141fu,TSIG_RSI,13,{0xf0,0x0f,0xc1,0x0e,0x83,0xf9,0x01,0x75,0x0a,0x48,0x8b,0x4e,0x30}},                          /* the network's ready test 0x831390 */
-    {0x834d6du,TSIG_RSI,13,{0xf0,0x0f,0xc1,0x06,0x83,0xf8,0x01,0x75,0x0a,0x48,0x8b,0x4e,0x30}},                          /* U::Zone::Move, twice */
-    {0x834e16u,TSIG_RSI,13,{0xf0,0x0f,0xc1,0x2e,0x83,0xfd,0x01,0x75,0x0a,0x48,0x8b,0x4e,0x30}},
-    {0x82f364u,TSIG_RSI,13,{0xf0,0x0f,0xc1,0x06,0x83,0xf8,0x01,0x75,0x0a,0x48,0x8b,0x4e,0x30}},
-    {0x8acce3u,TSIG_RAX,18,{0xf0,0x0f,0xc1,0x18,0x83,0xfb,0x01,0x75,0x0f,0x48,0x8b,0x4c,0x24,0x48,0x48,0x8b,0x49,0x30}},
-    {0x8beb5du,TSIG_RAX,17,{0xf0,0x0f,0xc1,0x38,0x83,0xff,0x01,0x75,0x0e,0x48,0x8b,0x4d,0x60,0x48,0x8b,0x49,0x30}},      /* the temp component update 0x8be450, twice */
-    {0x8be928u,TSIG_R14,14,{0xf0,0x41,0x0f,0xc1,0x06,0x83,0xf8,0x01,0x75,0x0a,0x49,0x8b,0x4e,0x30}},
-    {0x82f1c5u,TSIG_RSI,13,{0xf0,0x0f,0xc1,0x06,0x83,0xf8,0x01,0x75,0x0a,0x48,0x8b,0x4e,0x30}},                          /* a network's switch-off 0x82f110 */
-    {0x8314fdu,TSIG_R15,14,{0xf0,0x41,0x0f,0xc1,0x07,0x83,0xf8,0x01,0x75,0x0a,0x49,0x8b,0x4f,0x30}},                     /* its update 0x831440 */
-    {0x82ee8cu,TSIG_R14,14,{0xf0,0x41,0x0f,0xc1,0x06,0x83,0xf8,0x01,0x75,0x0a,0x49,0x8b,0x4e,0x30}},                     /* its switch-on 0x82ed50 */
-    /* the view caches' lock: before = 20 (a short jump over the call) or 24 (a long one); tsig_view_ok reads the operands */
-        // clang-format on
-        {0x83f2cbu, TSIG_VIEW, 20, {0}},
-        {0x83f28du, TSIG_VIEW, 24, {0}}, /* the zone test 0x83ef20, twice */
-        {0xee64b3u, TSIG_VIEW, 20, {0}}}; /* a view's region fields 0xee62f0 */
+#include "determinism/threads/traffic_signal/types.h"
 
 /* ---- State ---- */
 
-typedef struct {
-    void *slot[TSIG_SITES];
-    void *set_event;
-    volatile uint64_t spared, signalled;
-} tsig_data;
-_Static_assert(offsetof(CRITICAL_SECTION, LockCount) == 8, "the lock's LockCount is at +0x10");
 static unsigned char *tsig_page;
 static tsig_data *tsig_live;
 static unsigned char tsig_original[TSIG_SITES][6], tsig_patched[TSIG_SITES][6];
@@ -404,3 +363,6 @@ static int tsig_status(char *out, size_t capacity) {
     status_int(&row, "restored", tsig_restored);
     return status_end(&row);
 }
+#else
+#include "determinism/threads/traffic_signal/rust.h"
+#endif

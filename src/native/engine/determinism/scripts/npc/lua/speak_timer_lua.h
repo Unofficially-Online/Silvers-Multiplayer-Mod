@@ -2,6 +2,7 @@
  * it.
  * Module: determinism/scripts/npc/speak_timer.h. */
 
+#ifndef X4MP_RUST_SPEAK_TIMER /* the C Lua methods; Rust: rust_lua.h */
 static int lua_speak_timer(lua_State *L) {
     p_lua_pushnumber(L, speak_timer_arm());
     return 1;
@@ -18,3 +19,9 @@ static int lua_speak_timer_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/npc/speak_timer/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/npc/speak_timer/rust_lua.h"
+#endif

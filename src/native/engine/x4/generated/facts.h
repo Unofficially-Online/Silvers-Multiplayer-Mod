@@ -100,6 +100,23 @@ typedef struct { uintptr_t raw; } x4_input_sensitivity_map;
 typedef struct { uintptr_t raw; } x4_input_sensitivity_node;
 /* Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568) */
 typedef struct { uintptr_t raw; } x4_platform_api;
+typedef struct { uintptr_t raw; } x4_destructible; /*  */
+typedef struct { uintptr_t raw; } x4_shield_recharge_source; /*  */
+typedef struct { uintptr_t raw; } x4_motion_solver; /*  */
+typedef struct { uintptr_t raw; } x4_jolt_mutable_compound_shape; /*  */
+typedef struct { uintptr_t raw; } x4_jolt_body_interface; /*  */
+typedef struct { uintptr_t raw; } x4_physics_scene; /*  */
+typedef struct { uintptr_t raw; } x4_collision_file_cache; /*  */
+typedef struct { uintptr_t raw; } x4_collision_description; /*  */
+typedef struct { uintptr_t raw; } x4_asset_manager; /*  */
+typedef struct { uintptr_t raw; } x4_asset_key; /*  */
+typedef struct { uintptr_t raw; } x4_asset_handle; /*  */
+typedef struct { uintptr_t raw; } x4_spline_calculator; /*  */
+typedef struct { uintptr_t raw; } x4_steering_flight_control_model; /*  */
+typedef struct { uintptr_t raw; } x4_steering_path_job; /*  */
+typedef struct { uintptr_t raw; } x4_jolt_physics_system; /*  */
+typedef struct { uintptr_t raw; } x4_jolt_contact_constraint_manager; /*  */
+typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_npc; /*  */
@@ -114,7 +131,6 @@ typedef struct { uintptr_t raw; } x4_ik_value; /*  */
 typedef struct { uintptr_t raw; } x4_ffi; /*  */
 typedef struct { uintptr_t raw; } x4_anark; /*  */
 typedef struct { uintptr_t raw; } x4_effect_object; /*  */
-typedef struct { uintptr_t raw; } x4_steering_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_find_space_in_range_action; /*  */
 typedef struct { uintptr_t raw; } x4_std_vector; /*  */
 typedef struct { uintptr_t raw; } x4_small_vector; /*  */
@@ -124,6 +140,9 @@ typedef struct { uintptr_t raw; } x4_pathing_list_node; /*  */
 typedef struct { uintptr_t raw; } x4_job_payload; /*  */
 typedef struct { uintptr_t raw; } x4_avoidance_cache; /*  */
 typedef struct { uintptr_t raw; } x4_cue; /*  */
+typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
+typedef struct { uintptr_t raw; } x4_speak_action; /*  */
+typedef struct { uintptr_t raw; } x4_text; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 typedef struct { uintptr_t raw; } x4_teleport_event; /*  */
@@ -132,7 +151,6 @@ typedef struct { uintptr_t raw; } x4_blackboard; /*  */
 typedef struct { uintptr_t raw; } x4_blackboard_value; /*  */
 typedef struct { uintptr_t raw; } x4_ship_macro_data; /*  */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
-typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_activity_entry; /*  */
 typedef struct { uintptr_t raw; } x4_x_lib_object; /*  */
 typedef struct { uintptr_t raw; } x4_map_behavior; /*  */
@@ -157,7 +175,6 @@ typedef struct { uintptr_t raw; } x4_component_registry; /*  */
 typedef struct { uintptr_t raw; } x4_component_view_cache; /*  */
 typedef struct { uintptr_t raw; } x4_controllable_defaults; /*  */
 typedef struct { uintptr_t raw; } x4_defensible; /*  */
-typedef struct { uintptr_t raw; } x4_destructible; /*  */
 typedef struct { uintptr_t raw; } x4_destructible_definition; /*  */
 typedef struct { uintptr_t raw; } x4_destructible_repaired_event; /*  */
 typedef struct { uintptr_t raw; } x4_module; /*  */
@@ -216,7 +233,6 @@ typedef struct { uintptr_t raw; } x4_spline_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_static_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_steering_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_steering_model; /*  */
-typedef struct { uintptr_t raw; } x4_steering_path_job; /*  */
 typedef struct { uintptr_t raw; } x4_target_speed_controller; /*  */
 typedef struct { uintptr_t raw; } x4_towing_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_ui_anchor_camera_movement_controller; /*  */
@@ -336,7 +352,6 @@ typedef struct { uintptr_t raw; } x4_player_pick; /*  */
 typedef struct { uintptr_t raw; } x4_player_research_added_event; /*  */
 typedef struct { uintptr_t raw; } x4_player_shoot_controller; /*  */
 typedef struct { uintptr_t raw; } x4_player_weapon_control; /*  */
-typedef struct { uintptr_t raw; } x4_speak_action; /*  */
 typedef struct { uintptr_t raw; } x4_speak_data_set_node; /*  */
 typedef struct { uintptr_t raw; } x4_speak_line; /*  */
 typedef struct { uintptr_t raw; } x4_speech; /*  */
@@ -367,10 +382,7 @@ typedef struct { uintptr_t raw; } x4_area; /*  */
 typedef struct { uintptr_t raw; } x4_area_damage_sensor; /*  */
 typedef struct { uintptr_t raw; } x4_asset; /*  */
 typedef struct { uintptr_t raw; } x4_asset_entry; /*  */
-typedef struct { uintptr_t raw; } x4_asset_handle; /*  */
-typedef struct { uintptr_t raw; } x4_asset_key; /*  */
 typedef struct { uintptr_t raw; } x4_asset_load_thread; /*  */
-typedef struct { uintptr_t raw; } x4_asset_manager; /*  */
 typedef struct { uintptr_t raw; } x4_asset_queue; /*  */
 typedef struct { uintptr_t raw; } x4_attachment; /*  */
 typedef struct { uintptr_t raw; } x4_attacked_event; /*  */
@@ -558,7 +570,6 @@ typedef struct { uintptr_t raw; } x4_mining_node; /*  */
 typedef struct { uintptr_t raw; } x4_moon; /*  */
 typedef struct { uintptr_t raw; } x4_motion3; /*  */
 typedef struct { uintptr_t raw; } x4_motion_asset; /*  */
-typedef struct { uintptr_t raw; } x4_motion_solver; /*  */
 typedef struct { uintptr_t raw; } x4_mouse; /*  */
 typedef struct { uintptr_t raw; } x4_music; /*  */
 typedef struct { uintptr_t raw; } x4_music_action; /*  */
@@ -643,7 +654,6 @@ typedef struct { uintptr_t raw; } x4_solver; /*  */
 typedef struct { uintptr_t raw; } x4_spatial_query; /*  */
 typedef struct { uintptr_t raw; } x4_sphere_boundary; /*  */
 typedef struct { uintptr_t raw; } x4_spiral_behaviour; /*  */
-typedef struct { uintptr_t raw; } x4_spline_calculator; /*  */
 typedef struct { uintptr_t raw; } x4_spline_flow_force_effect; /*  */
 typedef struct { uintptr_t raw; } x4_spline_request; /*  */
 typedef struct { uintptr_t raw; } x4_spline_segment; /*  */
@@ -715,7 +725,6 @@ typedef struct { uintptr_t raw; } x4_windows; /*  */
 typedef struct { uintptr_t raw; } x4_world_position; /*  */
 typedef struct { uintptr_t raw; } x4_world_queue_job; /*  */
 typedef struct { uintptr_t raw; } x4_x_anark_text_render_object; /*  */
-typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_x_lib; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_body; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_child_shape; /*  */
@@ -774,9 +783,7 @@ typedef struct { uintptr_t raw; } x4_body_record; /*  */
 typedef struct { uintptr_t raw; } x4_body_state; /*  */
 typedef struct { uintptr_t raw; } x4_bullet; /*  */
 typedef struct { uintptr_t raw; } x4_bullet_defaults; /*  */
-typedef struct { uintptr_t raw; } x4_collision_description; /*  */
 typedef struct { uintptr_t raw; } x4_collision_file; /*  */
-typedef struct { uintptr_t raw; } x4_collision_file_cache; /*  */
 typedef struct { uintptr_t raw; } x4_collision_file_cache_node; /*  */
 typedef struct { uintptr_t raw; } x4_collision_shape; /*  */
 typedef struct { uintptr_t raw; } x4_contact_listener; /*  */
@@ -786,15 +793,11 @@ typedef struct { uintptr_t raw; } x4_damage; /*  */
 typedef struct { uintptr_t raw; } x4_damage_field; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_body; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_body_id; /*  */
-typedef struct { uintptr_t raw; } x4_jolt_body_interface; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_body_lock_interface; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_cached_contact_point; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_compound_shape; /*  */
-typedef struct { uintptr_t raw; } x4_jolt_contact_constraint_manager; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_contact_manifold; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_decorated_shape; /*  */
-typedef struct { uintptr_t raw; } x4_jolt_mutable_compound_shape; /*  */
-typedef struct { uintptr_t raw; } x4_jolt_physics_system; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_sub_shape; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_world_contact_point; /*  */
 typedef struct { uintptr_t raw; } x4_mass_traffic; /*  */
@@ -812,7 +815,6 @@ typedef struct { uintptr_t raw; } x4_missile_turret; /*  */
 typedef struct { uintptr_t raw; } x4_physics; /*  */
 typedef struct { uintptr_t raw; } x4_physics_body; /*  */
 typedef struct { uintptr_t raw; } x4_physics_record; /*  */
-typedef struct { uintptr_t raw; } x4_physics_scene; /*  */
 typedef struct { uintptr_t raw; } x4_physics_shape_holder; /*  */
 typedef struct { uintptr_t raw; } x4_physics_system; /*  */
 typedef struct { uintptr_t raw; } x4_scene_manager; /*  */
@@ -923,7 +925,6 @@ typedef struct { uintptr_t raw; } x4_engine_parameters; /*  */
 typedef struct { uintptr_t raw; } x4_shield_generator; /*  */
 typedef struct { uintptr_t raw; } x4_shield_group; /*  */
 typedef struct { uintptr_t raw; } x4_shield_modifiers; /*  */
-typedef struct { uintptr_t raw; } x4_shield_recharge_source; /*  */
 typedef struct { uintptr_t raw; } x4_ship_defaults; /*  */
 typedef struct { uintptr_t raw; } x4_ship_extra_large; /*  */
 typedef struct { uintptr_t raw; } x4_ship_extra_small; /*  */
@@ -978,7 +979,6 @@ typedef struct { uintptr_t raw; } x4_notification; /*  */
 typedef struct { uintptr_t raw; } x4_options; /*  */
 typedef struct { uintptr_t raw; } x4_radar; /*  */
 typedef struct { uintptr_t raw; } x4_radar_behavior; /*  */
-typedef struct { uintptr_t raw; } x4_text; /*  */
 typedef struct { uintptr_t raw; } x4_text_database; /*  */
 typedef struct { uintptr_t raw; } x4_text_display; /*  */
 typedef struct { uintptr_t raw; } x4_texture_entry; /*  */
@@ -3519,6 +3519,8 @@ static const x4_function x4_pin_pathing_manager_update_batch_after_agent_call = 
 /* unverified: the manager constructor's store of the pass budget: movabs rax (0.001) at 0xeabb8d, mov [r14+0x218],rax at 0xeabb97 */
 #define X4_RVA_PATHING_MANAGER_CONSTRUCT_BUDGET_STORE 0xeabb8du
 static const x4_function x4_pin_pathing_manager_construct_budget_store = {0xeabb8du, 0x11u, "13ac1795954cab2bc61fac315ec5635c94ac92bf19c51d5c079da5ec9a4d05f7", "pathing_manager.construct_budget_store"};
+/* unverified: capacity end of the first batch vector {begin +0x180, end +0x188, capacity +0x190}: the batch vector's _Reallocate_exactly 0xf1fad0 stores the new capacity end at vector+0x10 */
+#define X4_OFF_PATHING_MANAGER_BATCHES_CAPACITY 0x190u
 /* unverified: sha256=4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e; SHA of 0xe89e40's 0x8d bytes (appends to the pending points +0x6c0) */
 #define X4_RVA_PATHING_MANAGER_QUEUE_APPEND 0xe89e40u
 static const x4_function x4_fn_pathing_manager_queue_append = {0xe89e40u, 0x8du, "4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e", "pathing_manager.queue_append"};
@@ -3660,6 +3662,9 @@ static const x4_function x4_pin_player_controller_get_transform_whole = {0xd8a68
 #define X4_RVA_PLAYER_CONTROLLER_MOVE_STRAFE_LEFT_SOUND_START 0xd98622u
 /* unverified: the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it */
 #define X4_OFF_PLAYER_CONTROLLER_CONTROLLED 0x28u
+/* unverified: PlayerController's integration, whole: it fills the block and calls the solver at the call site the gate takes, checked first */
+#define X4_RVA_PLAYER_CONTROLLER_INTEGRATE_WHOLE 0xd93440u
+static const x4_function x4_pin_player_controller_integrate_whole = {0xd93440u, 0x1231u, "b6342c28509fe6964c27cea83c31e82867b38b5e20634afafb93d0d38bb4e5af", "player_controller.integrate_whole"};
 /* unverified: the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation */
 #define X4_RVA_PLAYER_CONTROLLER_MAKE_COCKPIT_HEAD_START 0xd895a0u
 static const x4_function x4_pin_player_controller_make_cockpit_head_start = {0xd895a0u, 0x40u, "0b59be90a0c73c5ec6bcd16ab2a59764159136aebb00c2b8b4f9bb8eca581509", "player_controller.make_cockpit_head_start"};
@@ -4950,6 +4955,9 @@ static const x4_function x4_fn_container_fn_f28360 = {0xf28360u, 0x0u, "", "cont
 #define X4_RVA_WEAPON_DRAW_AIM_INDICATOR_THEN_BASE_AIM_INDICATOR_WANTED_RETURN 0x81b92au
 /* audited: name audit (blind slots S-71): return address of the slot-1041 call (aim indicator wanted) at 0x81badf in Weapon slot 695 0x81b960 */
 #define X4_RVA_WEAPON_DRAW_CHILDREN_AND_AIM_INDICATOR_AIM_INDICATOR_WANTED_RETURN 0x81bae5u
+/* unverified: the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674 */
+#define X4_RVA_WEAPON_MOVE_HEAD 0x8132d0u
+static const x4_function x4_pin_weapon_move_head = {0x8132d0u, 0x20u, "2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993", "weapon.move_head"};
 #define X4_RVA_WEAPON_GET_DAMAGE 0xf1140u /* unverified: pin of per-weapon damage */
 static const x4_function x4_fn_weapon_get_damage = {0xf1140u, 0x27cu, "ea0a487acb82d1ab9aed20b77ccd6255442bf75364d1ef1a34ebfa56ea712af8", "weapon.get_damage"};
 /* unverified: U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80 */
@@ -6007,6 +6015,545 @@ static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au,
 /* unverified: the platform object; the look step d7f0c0 takes no mouse look while its byte +0x197 is set */
 #define X4_OFF_PLATFORM_API_PLATFORM 0x8u
 
+/* ---- destructible ---- */
+
+/* unverified: the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it */
+#define X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT_HEAD 0x51f5b0u
+static const x4_function x4_pin_destructible_get_shield_percent_head = {0x51f5b0u, 0xd2u, "08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243", "destructible.get_shield_percent_head"};
+/* unverified: SHA-256 pin of its 32 bytes (924d84d3...) */
+#define X4_RVA_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER 0x51b710u
+static const x4_function x4_fn_destructible_set_movement_controller = {0x51b710u, 0x20u, "924d84d3ca43cfd32ed104d4ea7a7545f9b593bd1ee240f4aa96227aa4250bd5", "destructible.set_movement_controller"};
+/* unverified: SHA-256 pin of its first 0xef bytes on 9.00 */
+#define X4_RVA_DESTRUCTIBLE_CREATE_PHYSICS_BODIES 0x51bb90u
+static const x4_function x4_pin_destructible_create_physics_bodies = {0x51bb90u, 0xefu, "9c81bb958eb4ae13a5ad69aa480e66d39e99c922f0eca66398578a42d0802546", "destructible.create_physics_bodies"};
+/* unverified: pin 0x11b; queues an object for the pass (takes a reference) */
+#define X4_RVA_DESTRUCTIBLE_ENQUEUE_PHYSICS 0x51c790u
+static const x4_function x4_fn_destructible_enqueue_physics = {0x51c790u, 0x11bu, "60e937ec21eb46448e1bf84ffb424bf78bda93741e28dc7c550cae56498294ae", "destructible.enqueue_physics"};
+/* unverified: U::Destructible::vfunc150: the hull at zero (eject, kill, game over); pinned 1396 bytes */
+#define X4_RVA_DESTRUCTIBLE_HULL_ZERO 0x518210u
+static const x4_function x4_fn_destructible_hull_zero = {0x518210u, 0x0u, "", "destructible.hull_zero"};
+#define X4_RVA_DESTRUCTIBLE_CREATE_BODY 0x51b730u /* audited: U::Destructible::CreateBody */
+static const x4_function x4_fn_destructible_create_body = {0x51b730u, 0x0u, "", "destructible.create_body"};
+/* unverified: vfunc904: the two XPhys records' maker calls */
+#define X4_RVA_DESTRUCTIBLE_CREATE_PHYSICS_BODIES_51BB90 0x51bb90u
+static const x4_function x4_fn_destructible_create_physics_bodies_51bb90 = {0x51bb90u, 0x0u, "", "destructible.create_physics_bodies_51bb90"};
+/* audited: U::Destructible::GetShieldPercent (lazy recharge getter, writes) */
+#define X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT 0x51f5b0u
+static const x4_function x4_fn_destructible_get_shield_percent = {0x51f5b0u, 0x0u, "", "destructible.get_shield_percent"};
+/* unverified: the attacked-event poster (every hit: bullets, missiles, turrets, rams); pinned from its start 0x262 bytes up to the decision */
+#define X4_RVA_DESTRUCTIBLE_POST_ATTACKED_EVENT 0x51ff10u
+static const x4_function x4_fn_destructible_post_attacked_event = {0x51ff10u, 0x0u, "", "destructible.post_attacked_event"};
+/* unverified: Destructible attacked-by handler (method, attacker, weapon, victim, time); relation boost; pinned 0x3d3 bytes */
+#define X4_RVA_DESTRUCTIBLE_ATTACKED_BY 0x5203f0u
+static const x4_function x4_fn_destructible_attacked_by = {0x5203f0u, 0x0u, "", "destructible.attacked_by"};
+#define X4_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER_SIZE 0x20u /* unverified: pinned length, 32 bytes */
+/* unverified: pinned bytes of destructible_create_physics_bodies */
+#define X4_DESTRUCTIBLE_CREATE_PHYSICS_BODIES_SIZE 0xefu
+/* audited: two XPhys body-record pointers, written only by U::Destructible code (0x51bb90, 0x51bc80, 0x515360) */
+#define X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS 0x260u
+#define X4_OFF_DESTRUCTIBLE_HULL 0x280u /* checked: the hull value, a double */
+#define X4_OFF_DESTRUCTIBLE_SHIELD_GROUP 0x290u /* checked: the shield group the object reads */
+#define X4_OFF_DESTRUCTIBLE_ATTACKER 0x298u /* checked: attacker's runtime ID */
+#define X4_OFF_DESTRUCTIBLE_ATTACK_METHOD 0x2a8u /* checked: attack method */
+#define X4_OFF_DESTRUCTIBLE_ATTACK_TIMES 0x2b0u /* checked: attack, ship attack +0x2b8, intentional +0x2c0 */
+/* unverified: inside Destructible::CreateBody 0x51b730 (comment stack) */
+#define X4_DESTRUCTIBLE_CREATE_BODY_SIZE 0x51b85fu
+/* unverified: CreatePhysicsBodies (vfunc904) +0xa1: the body maker's call for record +0x260 */
+#define X4_DESTRUCTIBLE_CREATE_BODIES_FIRST_RETURN 0x51bc31u
+/* unverified: CreatePhysicsBodies +0xd5: the call for record +0x268 */
+#define X4_DESTRUCTIBLE_CREATE_BODIES_SECOND_RETURN 0x51bc65u
+#define X4_DESTRUCTIBLE_CALL_OCTREE_REQUEST_A 0x51c25au /* unverified: a caller of the request (comment) */
+#define X4_DESTRUCTIBLE_CALL_OCTREE_REQUEST_B 0x51c8a6u /* unverified: a caller of the request (comment) */
+/* unverified: code address: the AttackedComponentEvent posted on the player (rbp); pinned 0x159 bytes from here */
+#define X4_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_PATH 0x52017cu
+/* unverified: code address: the attacked object's attacked-by handler path (NPC rule) */
+#define X4_DESTRUCTIBLE_ATTACKED_EVENT_ATTACKED_BY_PATH 0x5201c1u
+/* unverified: code address: the stray-shot test (0.01 unless already fighting) */
+#define X4_DESTRUCTIBLE_ATTACKED_BY_STRAY_PATH 0x520641u
+/* unverified: code address: the relation boost at X4's full weight */
+#define X4_DESTRUCTIBLE_ATTACKED_BY_FULL_BOOST_PATH 0x52066eu
+#define X4_RVA_DESTRUCTIBLE_VTABLE 0x2adfec8u /* checked: vtable of U::Destructible */
+
+/* ---- shield_recharge_source ---- */
+
+/* unverified: ShieldRechargeSource vtable slot 1 (the maximum), whole, as the canonical shield form reproduces it */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_MAX_WHOLE 0x790950u
+static const x4_function x4_pin_shield_recharge_source_max_whole = {0x790950u, 0x34u, "30fd22408fd8abc4111aa92c26be9f75678b662721c4bf92bff8d458a0e5d70c", "shield_recharge_source.max_whole"};
+/* unverified: ShieldRechargeSource vtable slot 2 (the recharge delay), whole, as the canonical shield form reproduces it */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_DELAY_WHOLE 0x790990u
+static const x4_function x4_pin_shield_recharge_source_delay_whole = {0x790990u, 0x11u, "f276621c3747d4e3f9021682b677d9a8c760a339fd837aaabac595ba5cb48608", "shield_recharge_source.delay_whole"};
+/* unverified: ShieldRechargeSource vtable slot 3 (the recharge rate), whole, as the canonical shield form reproduces it */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_RATE_WHOLE 0x7909b0u
+static const x4_function x4_pin_shield_recharge_source_rate_whole = {0x7909b0u, 0x11u, "30626c23cdd7e1d2278aeff331998995f66b7197da7053f9f9221e0cefa7fe81", "shield_recharge_source.rate_whole"};
+/* unverified: ShieldRechargeSource vtable slot 1: the maximum shield value (0x790950 in the 9.00 vtable) */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_MAXIMUM 1u
+/* unverified: ShieldRechargeSource vtable slot 2: the recharge delay (0x790990 in the 9.00 vtable) */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_RECHARGE_DELAY 2u
+/* unverified: ShieldRechargeSource vtable slot 3: the recharge rate (0x7909b0 in the 9.00 vtable) */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_RECHARGE_RATE 3u
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_MAX 0x790950u /* unverified: vtable slot 1, pin 0x34 */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_DELAY 0x790990u /* unverified: vtable slot 2, pin 0x11 */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_RATE 0x7909b0u /* unverified: vtable slot 3, pin 0x11 */
+#define X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP 0x8u /* checked: back pointer to its group */
+#define X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98 0x98u /* unverified: back link to the group (group + 0x98) */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_MAX 5649121u /* unverified: vtable entry of slot 1 */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_DELAY 5649122u /* unverified: vtable entry of slot 2 */
+#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_RATE 5649123u /* unverified: vtable entry of slot 3 */
+#define X4_RVA_SHIELD_RECHARGE_SOURCE_VTABLE 0x2b19700u /* audited: U::ShieldRechargeSource vftable */
+
+/* ---- motion_solver ---- */
+
+/* unverified: the solver's fixed substep (s): the block's clock 0xd94700 divides the step's time plus the remainder (+0x8) by it into whole substeps (+0x18) */
+#define X4_OFF_MOTION_SOLVER_SUBSTEP_LENGTH 0x0u
+/* unverified: this step's time (s): the block's clock 0xd94700 adds it to the remainder (+0x8) before it counts the substeps, and to the clock (+0x40) */
+#define X4_OFF_MOTION_SOLVER_STEP_DT 0x10u
+/* unverified: the motion solver's solve, whole: the gate calls it on its own copy of the block, checked first */
+#define X4_RVA_MOTION_SOLVER_SOLVE_WHOLE 0x1197fe0u
+static const x4_function x4_pin_motion_solver_solve_whole = {0x1197fe0u, 0xe0u, "51bfe36495c5f64db4c3c10acd96d19dd5248d0d60f271e12aa3d4829a9e1f28", "motion_solver.solve_whole"};
+/* unverified: SHA-256 pin of its first 0x68c bytes on 9.00 */
+#define X4_RVA_MOTION_SOLVER_CONSTRUCT 0xd47ac0u
+static const x4_function x4_fn_motion_solver_construct = {0xd47ac0u, 0x68cu, "b6ca142e4a9713bdd14f9f9676bdc1621b6185186d0aec7572d0cf7e014ca396", "motion_solver.construct"};
+#define X4_RVA_MOTION_SOLVER_STEP 0x1197970u /* unverified: SHA-256 pin of its first 0x663 bytes on 9.00 */
+static const x4_function x4_fn_motion_solver_step = {0x1197970u, 0x663u, "9c1b408beba4208821aa973fc2d1e729389872624a533e0105766e0cab09fe9b", "motion_solver.step"};
+/* unverified: compares the incoming transform with the controller's */
+#define X4_RVA_MOTION_SOLVER_CHECK_TRANSFORM 0x1191740u
+static const x4_function x4_fn_motion_solver_check_transform = {0x1191740u, 0x0u, "", "motion_solver.check_transform"};
+#define X4_RVA_MOTION_SOLVER_FN_1191A70 0x1191a70u /* unverified: pinned; role not named */
+static const x4_function x4_fn_motion_solver_fn_1191a70 = {0x1191a70u, 0x0u, "", "motion_solver.fn_1191a70"};
+#define X4_RVA_MOTION_SOLVER_STEP_CORE 0x1195570u /* unverified: inner step of 0x1197970 */
+static const x4_function x4_fn_motion_solver_step_core = {0x1195570u, 0x0u, "", "motion_solver.step_core"};
+#define X4_RVA_MOTION_SOLVER_FN_1197470 0x1197470u /* unverified: pinned; role not named */
+static const x4_function x4_fn_motion_solver_fn_1197470 = {0x1197470u, 0x0u, "", "motion_solver.fn_1197470"};
+#define X4_RVA_MOTION_SOLVER_SOLVE 0x1197fe0u /* audited: pinned 224 bytes (same as SOLVER_RVA) */
+static const x4_function x4_fn_motion_solver_solve = {0x1197fe0u, 0x0u, "", "motion_solver.solve"};
+#define X4_RVA_MOTION_SOLVER_FN_11980C0 0x11980c0u /* unverified: pinned; role not named */
+static const x4_function x4_fn_motion_solver_fn_11980c0 = {0x11980c0u, 0x0u, "", "motion_solver.fn_11980c0"};
+#define X4_OFF_MOTION_SOLVER_REMAINDER 0x8u /* unverified: fixed-step remainder */
+#define X4_OFF_MOTION_SOLVER_SUBSTEPS 0x18u /* unverified: sub-step count */
+#define X4_OFF_MOTION_SOLVER_FLAG_1C 0x1cu /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FLAG_1D 0x1du /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FLAG_22 0x22u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FLAG_23 0x23u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FLAG_24 0x24u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FLAG_31 0x31u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_CLOCK 0x40u /* unverified: solver clock */
+#define X4_OFF_MOTION_SOLVER_WORD_48 0x48u /* unverified: a solver state word (4 bytes) */
+#define X4_OFF_MOTION_SOLVER_WORD_50 0x50u /* unverified: a solver state word (4 bytes) */
+/* unverified: int: 0 off, 1, 2 rolling upright (decided before every call) */
+#define X4_OFF_MOTION_SOLVER_AUTOROLL_MODE 0x58u
+/* unverified: bytes of the solver's header read (no vtables or self-pointers) */
+#define X4_MOTION_SOLVER_HEADER_SIZE 0x78u
+#define X4_MOTION_SOLVER_FIELD_18E40_SIZE 0x120u /* unverified: bytes read at 0x18e40 */
+/* unverified: double: the time the block has reached (read for the 2 s guard) */
+#define X4_OFF_MOTION_SOLVER_TIME_DONE 0x218u
+#define X4_MOTION_SOLVER_STEP_SIZE 0x663u /* unverified: pinned bytes of motion_solver_step */
+#define X4_MOTION_SOLVER_CONSTRUCT_SIZE 0x68cu /* unverified: pinned bytes of motion_solver_construct */
+#define X4_OFF_MOTION_SOLVER_FLAG_55B0 0x55b0u /* unverified: a solver state byte */
+/* unverified: the linear velocity controller (axes x y z) */
+#define X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER 0x6a00u
+#define X4_OFF_MOTION_SOLVER_JPM_OMEGA 0x6a08u /* unverified: the JPM::Omega at solver +0x6a08 (comment) */
+#define X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED 0xa0c8u /* unverified: first OmegaSwitched; second +0x16398 */
+#define X4_OFF_MOTION_SOLVER_FLAG_A0D0 0xa0d0u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FIELD_A0D8 0xa0d8u /* unverified: 0x30 bytes read */
+#define X4_OFF_MOTION_SOLVER_LINEAR_GAINS 0xa258u /* unverified: 24 bytes of the linear controller's gains */
+#define X4_OFF_MOTION_SOLVER_FLAG_118A8 0x118a8u /* unverified: a solver state byte */
+/* unverified: the angular velocity controller (pitch yaw roll) */
+#define X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER 0x12cd0u
+#define X4_OFF_MOTION_SOLVER_FLAG_163A0 0x163a0u /* unverified: a solver state byte */
+#define X4_OFF_MOTION_SOLVER_FIELD_163A8 0x163a8u /* unverified: 0x30 bytes read */
+/* unverified: 24 bytes of the angular controller's gains */
+#define X4_OFF_MOTION_SOLVER_ANGULAR_GAINS 0x16528u
+/* unverified: 0x120 bytes read (limits region, see own_solver OSOLV_LIMITS 0x18e88) */
+#define X4_OFF_MOTION_SOLVER_FIELD_18E40 0x18e40u
+/* unverified: limits as X4 last set them (0xd94700): back left down .. x y z each way */
+#define X4_OFF_MOTION_SOLVER_LIMITS 0x18e88u
+/* unverified: floats per axis: turning back, turning, both accelerations */
+#define X4_OFF_MOTION_SOLVER_TURNS 0x18eb8u
+#define X4_OFF_MOTION_SOLVER_LIMITS_TURN 0x18ec4u /* unverified: pitch yaw roll limits */
+#define X4_MOTION_SOLVER_SIZE 0x18f60u /* unverified: bytes of a motion solver block (0x18f60) */
+
+/* ---- jolt_mutable_compound_shape ---- */
+
+/* unverified: AddShape, whole: the apply's append of a real child, which the gate's call site leads through its hook */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_ADD_SHAPE_WHOLE 0x140cb10u
+static const x4_function x4_pin_jolt_mutable_compound_shape_add_shape_whole = {0x140cb10u, 0x34eu, "7c56f905c1d78e60d31686d852fdf33bfe739d9b75556ec3785ab18925b2b2c6", "jolt_mutable_compound_shape.add_shape_whole"};
+/* unverified: RemoveShape, whole: the apply's removal of a stand-in child, led through the gate's hook */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_REMOVE_SHAPE_WHOLE 0x140ce60u
+static const x4_function x4_pin_jolt_mutable_compound_shape_remove_shape_whole = {0x140ce60u, 0xb3u, "2b84cc564f6897e9f817c14598d16de87d2d8cbe5d2faa61caf10e2fa140cb37", "jolt_mutable_compound_shape.remove_shape_whole"};
+/* unverified: CalculateSubShapeBounds, whole: the gate calls it after it moves a child back to its index */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_CALCULATE_SUB_SHAPE_BOUNDS_WHOLE 0x140c5c0u
+static const x4_function x4_pin_jolt_mutable_compound_shape_calculate_sub_shape_bounds_whole = {0x140c5c0u, 0x4au, "958ea9112821ff3db9f24aa43db949341f2e2591d7f18d93312d9994b8bcd2d8", "jolt_mutable_compound_shape.calculate_sub_shape_bounds_whole"};
+/* unverified: CalculateSubShapeBounds */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_CALCULATE_SUB_SHAPE_BOUNDS 0x140c5c0u
+static const x4_function x4_fn_jolt_mutable_compound_shape_calculate_sub_shape_bounds = {0x140c5c0u, 0x0u, "", "jolt_mutable_compound_shape.calculate_sub_shape_bounds"};
+/* unverified: AddShape (append; called at 0xc8290) */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_ADD_SHAPE 0x140cb10u
+static const x4_function x4_fn_jolt_mutable_compound_shape_add_shape = {0x140cb10u, 0x0u, "", "jolt_mutable_compound_shape.add_shape"};
+/* unverified: RemoveShape (called by the apply at 0xc8044) */
+#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_REMOVE_SHAPE 0x140ce60u
+static const x4_function x4_fn_jolt_mutable_compound_shape_remove_shape = {0x140ce60u, 0x0u, "", "jolt_mutable_compound_shape.remove_shape"};
+#define X4_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_SIZE 0x28u /* unverified: one sub-shape entry */
+#define X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT 0x50u /* unverified: mSubShapes size */
+#define X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES 0x60u /* unverified: mSubShapes data */
+
+/* ---- jolt_body_interface ---- */
+
+/* unverified: NotifyShapeChanged, whole: the apply calls it with the update flags the gate's hook may raise */
+#define X4_RVA_JOLT_BODY_INTERFACE_NOTIFY_SHAPE_CHANGED_WHOLE 0x14061e0u
+static const x4_function x4_pin_jolt_body_interface_notify_shape_changed_whole = {0x14061e0u, 0x274u, "10a072513db8d1e35618df6e84d2c9fa875a6325355748788f61c8b0defe22b5", "jolt_body_interface.notify_shape_changed_whole"};
+/* unverified: NotifyShapeChanged (the apply's call at 0xc7efe) */
+#define X4_RVA_JOLT_BODY_INTERFACE_NOTIFY_SHAPE_CHANGED 0x14061e0u
+static const x4_function x4_fn_jolt_body_interface_notify_shape_changed = {0x14061e0u, 0x0u, "", "jolt_body_interface.notify_shape_changed"};
+#define X4_OFF_JOLT_BODY_INTERFACE_LOCK 0x0u /* unverified: the interface's body lock interface */
+#define X4_OFF_JOLT_BODY_INTERFACE_MANAGER 0x8u /* unverified: BodyManager behind the interface */
+/* unverified: entry + 10: after the relocated mov rax,rsp; sub rsp,0xd8 */
+#define X4_JOLT_BODY_INTERFACE_ADD_IMPULSE_RESUME 0x140591au
+
+/* ---- physics_scene ---- */
+
+/* unverified: Scene::Step's pre-pass, whole: it applies the ready file requests; the gate repeats it while requests wait */
+#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS_WHOLE 0xbdc80u
+static const x4_function x4_pin_physics_scene_step_prepass_whole = {0xbdc80u, 0x8ceu, "c4133b41f4e9cb76c1da194ed74afb47da251a8cde0ea4050ebbbb262c641f42", "physics_scene.step_prepass_whole"};
+#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS_CALL 0xba640u /* unverified: pin 0x28 around the call */
+static const x4_function x4_pin_physics_scene_step_prepass_call = {0xba640u, 0x28u, "d21fe222fce5a3c59cd5ecab8a6d1a828dc6ec75c4cc94d429dce72cb89a4381", "physics_scene.step_prepass_call"};
+/* unverified: SHA-256 pin of Scene::Step's 0x96-byte call block (the call's rel32 taken as the original) */
+#define X4_RVA_PHYSICS_SCENE_STEP_UPDATE_CALL_BLOCK 0xba864u
+static const x4_function x4_pin_physics_scene_step_update_call_block = {0xba864u, 0x96u, "bac954d4eb804e0307c58e0eab8d461fd8d64b16cd4f32f496d461fdd0af7c5b", "physics_scene.step_update_call_block"};
+/* unverified: the write-back's flag +0x4b: read, call, clear (pin 0x23) */
+#define X4_RVA_PHYSICS_SCENE_STEP_WRITE_BACK_SYNC 0xbb031u
+static const x4_function x4_pin_physics_scene_step_write_back_sync = {0xbb031u, 0x23u, "93a1306fd130506d7cdf9ccdad4251fa0f0941a1cab5e068fc5915cee82b7a5a", "physics_scene.step_write_back_sync"};
+/* unverified: SHA-256 pin of Scene::Init's 0x123-byte settings block (f3b64e33...) */
+#define X4_RVA_PHYSICS_SCENE_INIT_SETTINGS_BLOCK 0xc6c00u
+static const x4_function x4_pin_physics_scene_init_settings_block = {0xc6c00u, 0x123u, "f3b64e33f727a76d426cb380845b1454d53296388c1ce5662fa29bc8f5ed81e2", "physics_scene.init_settings_block"};
+/* audited: the physics scene step (runs the Jolt update of one scene) */
+#define X4_RVA_PHYSICS_SCENE_STEP 0xba600u
+static const x4_function x4_fn_physics_scene_step = {0xba600u, 0x0u, "", "physics_scene.step"};
+/* unverified: Scene::Step pre-pass: applies the requests of ready collision files */
+#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS 0xbdc80u
+static const x4_function x4_fn_physics_scene_step_prepass = {0xbdc80u, 0x0u, "", "physics_scene.step_prepass"};
+#define X4_OFF_PHYSICS_SCENE_SYSTEM 0x20u /* unverified: the scene's PhysicsSystem */
+/* unverified: the scene's anchor zone; bodies and casts are relative to it */
+#define X4_OFF_PHYSICS_SCENE_ANCHOR 0x40u
+/* unverified: flag: the next step's write-back syncs every static body to its owner */
+#define X4_OFF_PHYSICS_SCENE_SYNC_BODIES 0x4bu
+#define X4_PHYSICS_SCENE_SIZE 0x50u /* unverified: a scene object, as 0x83f7d0 allocates it */
+#define X4_PHYSICS_SCENE_STEP_UPDATE_CALL_BLOCK_SIZE 0x96u /* unverified: pinned length, 150 bytes */
+#define X4_PHYSICS_SCENE_INIT_SETTINGS_BLOCK_SIZE 0x123u /* unverified: pinned length, 291 bytes */
+/* unverified: the three sizes X4 passes when it makes a scene (0x83f7d0), used for C, D.. (VSC_BODIES) */
+#define X4_PHYSICS_SCENE_BODY_CAPACITY 0x10000u
+#define X4_RVA_PHYSICS_SCENE_THIRD 0x38f0738u /* checked: the third physics scene */
+#define X4_RVA_PHYSICS_SCENE_CUTSCENE 0x38f0740u /* audited: the global physics scene X4 names Cutscene */
+/* audited: the physics scene X4 creates as "Main" (Zone slot 943 returns it) */
+#define X4_RVA_PHYSICS_SCENE_MAIN 0x38f0748u
+/* audited: the lock of the navigation physics scene */
+#define X4_RVA_PHYSICS_SCENE_NAVIGATION_LOCK 0x3949b98u
+
+/* ---- collision_file_cache ---- */
+
+/* unverified: the shape file lookup, whole: it finds the file in the cache map +0x30 or asks the asset manager */
+#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_SHAPE_FILE_WHOLE 0xb1d40u
+static const x4_function x4_pin_collision_file_cache_request_shape_file_whole = {0xb1d40u, 0x311u, "e8a4d750c189f2f79e28f8ace27e45b2c8f3ecf49fd4e78350dd89a46f32e87c", "collision_file_cache.request_shape_file_whole"};
+/* unverified: the mesh file lookup, whole: it finds the file in the cache map +0x70 or asks the asset manager */
+#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_MESH_FILE_WHOLE 0xb2060u
+static const x4_function x4_pin_collision_file_cache_request_mesh_file_whole = {0xb2060u, 0x319u, "057b39a5bdccb2e0957d9e7de4dfe56e4c8fe8e208cdf5eed2cf29fac76f6f11", "collision_file_cache.request_mesh_file_whole"};
+/* unverified: the cache collector's test of a file's reference count (it drops a file whose count is 1) */
+#define X4_RVA_COLLISION_FILE_CACHE_COLLECT_REFERENCE_TEST 0xb2bd0u
+static const x4_function x4_pin_collision_file_cache_collect_reference_test = {0xb2bd0u, 0xeu, "6c738fbf700ae01e859b827b1698eaea3561cc2ca765ea78457f95b6ce8e0ed3", "collision_file_cache.collect_reference_test"};
+/* unverified: the shape lookup's hit: it loads the node's file from +0x28 */
+#define X4_RVA_COLLISION_FILE_CACHE_LOOKUP_HIT_FILE 0xb1e22u
+static const x4_function x4_pin_collision_file_cache_lookup_hit_file = {0xb1e22u, 0x4u, "470ab3ad1cdb70c6f165d68f6ef2a946bec36bcd889ed18c9eead4071a3fc088", "collision_file_cache.lookup_hit_file"};
+/* unverified: the shape builder's interlocked increment of the reference count (+8) of the file it got */
+#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_FILE_REFERENCE 0xc0e17u
+static const x4_function x4_pin_collision_file_cache_builder_file_reference = {0xc0e17u, 0xau, "4660197144052dc76b94993d91f564c629d72569e9a3d37ce96acdc0bd36cd4b", "collision_file_cache.builder_file_reference"};
+/* unverified: the cache's CRITICAL_SECTION: the lookups and the collector enter it around the maps */
+#define X4_OFF_COLLISION_FILE_CACHE_LOCK 0x0u
+/* unverified: the map of cached shape files by asset key (the shape lookup searches it) */
+#define X4_OFF_COLLISION_FILE_CACHE_SHAPE_FILES 0x30u
+/* unverified: the map of cached mesh files by asset key (the mesh lookup searches it) */
+#define X4_OFF_COLLISION_FILE_CACHE_MESH_FILES 0x70u
+/* unverified: the builder's two calls (pin 0x44) */
+#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_REQUEST_CALLS 0xc0d8bu
+static const x4_function x4_pin_collision_file_cache_builder_request_calls = {0xc0d8bu, 0x44u, "ece608be0bdba263b8e67ad9ea1be38f3a005f28c5dad6126e900a0ac1e27b2f", "collision_file_cache.builder_request_calls"};
+/* unverified: shape file lookup/request (key at desc +0x28) */
+#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_SHAPE_FILE 0xb1d40u
+static const x4_function x4_fn_collision_file_cache_request_shape_file = {0xb1d40u, 0x0u, "", "collision_file_cache.request_shape_file"};
+/* unverified: mesh file lookup/request (key at desc +0x20) */
+#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_MESH_FILE 0xb2060u
+static const x4_function x4_fn_collision_file_cache_request_mesh_file = {0xb2060u, 0x0u, "", "collision_file_cache.request_mesh_file"};
+/* audited: pointer to the cache (lock +0, shape files +0x30, mesh files +0x70) */
+#define X4_RVA_COLLISION_FILE_CACHE_INSTANCE 0x6cf1518u
+
+/* ---- collision_description ---- */
+
+#define X4_OFF_COLLISION_DESCRIPTION_MESH_KEY 0x20u /* unverified: the asset key the mesh file lookup loads */
+/* unverified: the asset key the shape file lookup loads */
+#define X4_OFF_COLLISION_DESCRIPTION_SHAPE_KEY 0x28u
+/* unverified: the second key the original uses for a null key */
+#define X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY 0x30u
+
+/* ---- asset_manager ---- */
+
+/* unverified: GetAssetIntern, whole: its synchronous branch locks the queue, queues the key with 0x20 and waits on the semaphore */
+#define X4_RVA_ASSET_MANAGER_GET_ASSET_WHOLE 0x14bab90u
+static const x4_function x4_pin_asset_manager_get_asset_whole = {0x14bab90u, 0x246u, "252b92d6ae56a121c5f2ff3c64296a212541a4b8e647bbbd41450e557a4e4e7d", "asset_manager.get_asset_whole"};
+/* unverified: the load queue, whole: the synchronous load calls it under the queue lock */
+#define X4_RVA_ASSET_MANAGER_QUEUE_LOAD_WHOLE 0x14bb1d0u
+static const x4_function x4_pin_asset_manager_queue_load_whole = {0x14bb1d0u, 0x158u, "3d8ea0dfd151fa903d557af2356a2483deb04dd2d075de83f51c067733d201c4", "asset_manager.queue_load_whole"};
+/* unverified: the highest asset type byte GetAssetIntern accepts (it rejects a type outside 1..15) */
+#define X4_ASSET_MANAGER_LAST_TYPE 0xfu
+/* unverified: bytes of one queue record: queue i is at (i * queue_stride + queues) records */
+#define X4_ASSET_MANAGER_QUEUE_RECORD_SIZE 0x28u
+/* unverified: pin AssetManager::GetAssetIntern table walk, sha 4b6fe8b7ebdccfe9... */
+#define X4_RVA_ASSET_MANAGER_GET_ASSET 0x14bab90u
+static const x4_function x4_fn_asset_manager_get_asset = {0x14bab90u, 0x80u, "4b6fe8b7ebdccfe95c09d599d4de163f457fc539783d2c6a60d27da7932e2cf4", "asset_manager.get_asset"};
+/* unverified: the collision meshes through the AssetManager (comment) */
+#define X4_RVA_ASSET_MANAGER_NAV_MESH_LOAD_COLLISION_MESHES 0x10885a0u
+static const x4_function x4_fn_asset_manager_nav_mesh_load_collision_meshes = {0x10885a0u, 0x0u, "", "asset_manager.nav_mesh_load_collision_meshes"};
+#define X4_RVA_ASSET_MANAGER_QUEUE_LOAD 0x14bb1d0u /* unverified: queue a key for the loader thread */
+static const x4_function x4_fn_asset_manager_queue_load = {0x14bb1d0u, 0x0u, "", "asset_manager.queue_load"};
+/* unverified: stride of the per-type table records (raw in code) */
+#define X4_ASSET_MANAGER_TABLE_STRIDE 0x18u
+/* unverified: queue flags of the engine's synchronous load (shape_order's SORDER_SYNC_FLAGS) (comment only) */
+#define X4_ASSET_MANAGER_QUEUE_SYNC_FLAGS 0x21u
+#define X4_ASSET_MANAGER_ENTRY_SIZE 0x58u /* unverified: bytes per asset table entry; the object at +0 */
+/* unverified: stride of the four queues, in 0x28-byte records */
+#define X4_ASSET_MANAGER_QUEUE_STRIDE 0x199bu
+/* unverified: queue i's 0x28-byte record at (i * 0x199b + 0x1b38) * 0x28 */
+#define X4_OFF_ASSET_MANAGER_QUEUES 0x1b38u
+/* unverified: index of the per-type table pointers: [manager + (0xad68 + type) * 0x18] */
+#define X4_OFF_ASSET_MANAGER_TABLES 0xad68u
+/* unverified: the loading flag: set, GetAssetIntern loads synchronously itself */
+#define X4_OFF_ASSET_MANAGER_LOADING 0x104660u
+#define X4_RVA_ASSET_MANAGER_TYPE_LIMITS 0x297b7e0u /* audited: per-type table size (index must be below) */
+#define X4_RVA_ASSET_MANAGER_INSTANCE 0x391bd78u /* audited: pointer to the asset manager */
+#define X4_RVA_ASSET_MANAGER_QUEUE_LOCK 0x6b60ec0u /* checked: the load queue's lock (comment only) */
+/* audited: the semaphore a synchronous asset load waits on (the loader releases it) */
+#define X4_RVA_ASSET_MANAGER_SYNC_LOAD_SEMAPHORE 0x6b60ee8u
+/* checked: 16 uint32 counts per type (raised by the item load 0x14ba980) */
+#define X4_RVA_ASSET_MANAGER_TYPE_COUNTS 0x6b60ef0u
+
+/* ---- asset_key ---- */
+
+/* unverified: the index word of the null asset key (its type byte is null_type) */
+#define X4_RVA_ASSET_KEY_NULL_INDEX 0x2f529d8u
+/* unverified: the key's 24-bit index (the low three bytes of its first word) */
+#define X4_OFF_ASSET_KEY_INDEX 0x0u
+/* unverified: the key's type byte: the cache maps sort by it before the index */
+#define X4_OFF_ASSET_KEY_TYPE_ID 0x4u
+/* audited: the type byte of the null asset key (the key is at 0x2f529d8) */
+#define X4_RVA_ASSET_KEY_NULL_TYPE 0x2f529dcu
+
+/* ---- asset_handle ---- */
+
+/* unverified: the index word of X4's invalid asset handle (its type byte is invalid_type) */
+#define X4_RVA_ASSET_HANDLE_INVALID_INDEX 0x31beb00u
+/* audited: the type byte of X4's invalid asset handle (the handle is at 0x31beb00) */
+#define X4_RVA_ASSET_HANDLE_INVALID_TYPE 0x31beb04u
+
+/* ---- spline_calculator ---- */
+
+/* unverified: the first 256 bytes of the route request job, checked before the spline phase jumps its entry to our stub */
+#define X4_RVA_SPLINE_CALCULATOR_RUN_HEAD 0xec0cb0u
+static const x4_function x4_pin_spline_calculator_run_head = {0xec0cb0u, 0x100u, "814c2328b986198ce9699f0dba5ad127a2be2813789eb7cd1e0cbcfc86d5f8bc", "spline_calculator.run_head"};
+#define X4_RVA_SPLINE_CALCULATOR_RUN 0xec0cb0u /* audited: SHA-256 of the first 256 bytes */
+static const x4_function x4_fn_spline_calculator_run = {0xec0cb0u, 0x2d5bu, "7e3e1114c607d8ea4717ae26dc7516471ea9aaf3dd0130b761151bda1faa7ffb", "spline_calculator.run"};
+#define X4_RVA_SPLINE_CALCULATOR_ENQUEUE 0xeb6760u /* audited: the calculator queue (pinned 90) */
+static const x4_function x4_fn_spline_calculator_enqueue = {0xeb6760u, 0x0u, "", "spline_calculator.enqueue"};
+/* unverified: the route calculator's search caller (comment) */
+#define X4_RVA_SPLINE_CALCULATOR_ROUTE 0xebdd10u
+static const x4_function x4_fn_spline_calculator_route = {0xebdd10u, 0x0u, "", "spline_calculator.route"};
+#define X4_RVA_SPLINE_CALCULATOR_THREAD_LOOP 0x1099650u /* audited: the spline calculator thread's loop */
+static const x4_function x4_fn_spline_calculator_thread_loop = {0x1099650u, 0x0u, "", "spline_calculator.thread_loop"};
+#define X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING 0x58u /* audited: byte, 1 while the worker runs */
+#define X4_SPLINE_CALCULATOR_RUN_SIZE 0x100u /* unverified: 256 pinned bytes from the entry */
+#define X4_RVA_SPLINE_CALCULATOR_WORKER_VTABLE 0x2c68f98u /* audited: the worker's virtual table */
+/* checked: CRITICAL_SECTION the worker pops route requests under */
+#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE_LOCK 0x3d74910u
+/* audited: the critical section results are published under */
+#define X4_RVA_SPLINE_CALCULATOR_RESULT_LOCK 0x3d74938u
+/* checked: the route queue, an MSVC std::deque<T*> (map, map size, offset, size; block size 2) */
+#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE 0x3d74968u
+/* checked: route queue count, decremented only after the job is published */
+#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE_COUNT 0x3d74980u
+/* checked: CRITICAL_SECTION of the steering job queue */
+#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE_LOCK 0x3d74998u
+/* checked: the steering job queue, an MSVC std::deque<T*> */
+#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE 0x3d749f0u
+/* checked: steering job count, decremented after publication */
+#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE_COUNT 0x3d74a08u
+#define X4_RVA_SPLINE_CALCULATOR_WORKER 0x6cf29c0u /* audited: pointer to the calculator worker */
+
+/* ---- steering_flight_control_model ---- */
+
+/* unverified: the first 256 bytes of the steering path job, checked before the spline phase jumps its entry to our stub */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB_HEAD 0xecc6f0u
+static const x4_function x4_pin_steering_flight_control_model_dock_path_job_head = {0xecc6f0u, 0x100u, "04b4281ce2924529b63dd2a65012ab45dfcbc4c5a9b843994bcb2eb86484c713", "steering_flight_control_model.dock_path_job_head"};
+/* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED 0x68u
+/* unverified: the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_WHOLE 0xec7200u
+static const x4_function x4_pin_steering_flight_control_model_step_whole = {0xec7200u, 0x277du, "bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796", "steering_flight_control_model.step_whole"};
+/* unverified: SHA-256 pin of its first 0x331 bytes on 9.00 */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_SET_STATE 0xec5170u
+static const x4_function x4_fn_steering_flight_control_model_set_state = {0xec5170u, 0x331u, "c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e", "steering_flight_control_model.set_state"};
+/* unverified: SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_1 0xec91c7u
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_1 = {0xec91c7u, 0x5u, "63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e", "steering_flight_control_model.step_request_call_1"};
+/* unverified: SHA-256 pin of the 5-byte call of the second request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_2 0xec91e9u
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_2 = {0xec91e9u, 0x5u, "c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3", "steering_flight_control_model.step_request_call_2"};
+/* unverified: SHA-256 pin of the 5-byte call of the third request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_3 0xec920bu
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_3 = {0xec920bu, 0x5u, "a758f665596b9690079ab7f214579f51486195e394cfac6917b974c60f497cf8", "steering_flight_control_model.step_request_call_3"};
+/* unverified: SHA-256 pin of the 5-byte call of the fourth request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_4 0xec922bu
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_4 = {0xec922bu, 0x5u, "e147e23010699a356a075bdf80b5ce746b8cb7a83b9b9b64e05fe4d6a46aff32", "steering_flight_control_model.step_request_call_4"};
+/* unverified: SHA-256 pin of the 5-byte call of the fifth request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_5 0xec924du
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_5 = {0xec924du, 0x5u, "e9e7351993e36ff6bd05550b036968b03c6d572a1c35e352958ddd2ff391e973", "steering_flight_control_model.step_request_call_5"};
+/* unverified: SHA-256 pin of the 5-byte call of the sixth request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_6 0xec926fu
+static const x4_function x4_pin_steering_flight_control_model_step_request_call_6 = {0xec926fu, 0x5u, "a8ce9a44abb9c4d5dd86e745bba614dcf005ac1755f07bf185c80f593a27f903", "steering_flight_control_model.step_request_call_6"};
+/* audited: the Steering step that makes the six requests */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP 0xec7200u
+static const x4_function x4_fn_steering_flight_control_model_step = {0xec7200u, 0x0u, "", "steering_flight_control_model.step"};
+/* unverified: return address of the step's first velocity request (angular controller, axis 0) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_1 0xec91ccu
+/* unverified: return address of the angular controller, axis 1 request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_2 0xec91eeu
+/* unverified: return address of the angular controller, axis 2 request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_3 0xec9210u
+/* unverified: return address of the linear controller, axis 0 request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_4 0xec9230u
+/* unverified: return address of the linear controller, axis 1 request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_5 0xec9252u
+/* unverified: return address of the linear controller, axis 2 request */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_6 0xec9274u
+/* unverified: the wander, the only reader of the angles (comment) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_WANDER 0xecc2d0u
+static const x4_function x4_fn_steering_flight_control_model_wander = {0xecc2d0u, 0x0u, "", "steering_flight_control_model.wander"};
+/* unverified: the steering model's dock path job (comment) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB 0xecc6f0u
+static const x4_function x4_fn_steering_flight_control_model_dock_path_job = {0xecc6f0u, 0x0u, "", "steering_flight_control_model.dock_path_job"};
+/* unverified: carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390 */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_STATE_RANGES 0x20u
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID 0x60u /* checked: target's runtime ID */
+/* unverified: Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78) */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET 0x70u
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR 0x70u /* audited: the active steering behaviour */
+/* audited: the behaviour when +0x70 is null */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK 0x78u
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE 0x80u /* unverified: bytes per obstacle entry */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID 0x80u /* checked: class 0x49 ancestor ID */
+/* checked: obstacle publication time (set to -1 to rebuild contact geometry) */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME 0x88u
+/* audited: obstacle vector {begin +0x90, end +0x98, capacity +0xa0} */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES 0x90u
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END 0x98u /* audited: (see 0x90) */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY 0xa0u /* audited: (see 0x90) */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8 0xa8u /* checked: 3 bytes of model state */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC 0xacu /* checked: 8 bytes of model state */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES 0x1d0u /* checked: 32 bytes */
+/* audited: the target's position relative to the ship, in the ship's frame */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET 0x2c0u
+/* unverified: pinned bytes of steering_flight_control_model_set_state */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_SET_STATE_SIZE 0x331u
+/* audited: two random angles the run-away and mine steering wander by */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES 0x33cu
+/* checked: wander polar angle; also Agent +0x340 the flight parameters (0x60 / 0x1a0 bytes read) */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR 0x340u
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH 0x360u /* audited: vector of FlightPoints */
+/* audited: model +0x378: the next check time */
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK 0x378u
+#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB 0x388u /* audited: pending async path job */
+/* unverified: bytes of the model copied raw (diagnostic) */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_SIZE 0x3a0u
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_STEP_SIZE 0x277du /* unverified: pinned length, 10109 bytes */
+/* unverified: argument setup of dock_point (0x17 bytes pinned) */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_DOCK_POINT_SETUP 0xec7cecu
+/* unverified: argument setup of dock_frame (0x17 pinned) */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_DOCK_FRAME_SETUP 0xec7e09u
+/* checked: vtable of U::Path::SteeringFlightControlModel */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_VTABLE 0x2c4e9c8u
+/* unverified: FLIGHT_ENTRY - 0x70 = the Steering model's vtable (0x2c4e9c8) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEERING_FLIGHT_MODEL_VTABLE_UPDATE 0x2c4ea38u
+/* unverified: pi as float: the constructor's polar limit */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR_LIMIT 0x40490fdbu
+/* unverified: 2*pi as float: the constructor's azimuth limit */
+#define X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_AZIMUTH_LIMIT 0x40c90fdbu
+
+/* ---- steering_path_job ---- */
+
+/* unverified: the job's second point (x, y, z; w a copy), after the first at +0x10 */
+#define X4_OFF_STEERING_PATH_JOB_TO 0x20u
+/* unverified: the job's first point (x, y, z; w a copy); the second at +0x20 */
+#define X4_OFF_STEERING_PATH_JOB_FROM 0x10u
+#define X4_OFF_STEERING_PATH_JOB_RADIUS 0x50u /* unverified: the job's radius, float; +0x54 its flag byte */
+#define X4_OFF_STEERING_PATH_JOB_PUBLISHED 0x58u /* unverified: the job's published flag (xchg target) */
+
+/* ---- jolt_physics_system ---- */
+
+/* unverified: ProcessBodyPair's block around the BodyID compare contact orient replaces (X4's bytes put back where the jump stands) */
+#define X4_RVA_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER_BLOCK 0x13d5fdfu
+static const x4_function x4_pin_jolt_physics_system_process_body_pair_order_block = {0x13d5fdfu, 0x24u, "cc447324efff09734352a38830261f397428118f4124655ae6dad79d85bfbabb", "jolt_physics_system.process_body_pair_order_block"};
+/* unverified: resume after the replaced compare */
+#define X4_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER_RESUME 0x13d5ff7u
+/* unverified: jae target (keep the order) */
+#define X4_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER_KEEP 0x13d6000u
+
+/* ---- jolt_contact_constraint_manager ---- */
+
+/* unverified: GetContactsFromCache's block around the BodyID compare and the cmovae swap contact orient replaces */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_GET_CONTACTS_FROM_CACHE_ORDER_BLOCK 0x13e10e6u
+static const x4_function x4_pin_jolt_contact_constraint_manager_get_contacts_from_cache_order_block = {0x13e10e6u, 0x22u, "225b57072bf1c51b58e5acb9977c9ff34bd13eb889422b67fc6d0228c84ee85d", "jolt_contact_constraint_manager.get_contacts_from_cache_order_block"};
+/* unverified: AddBodyPair's block around the BodyID compare and the cmovae swap contact orient replaces */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_BODY_PAIR_ORDER_BLOCK 0x13e1b0du
+static const x4_function x4_pin_jolt_contact_constraint_manager_add_body_pair_order_block = {0x13e1b0du, 0x24u, "059144f5f1b9a3169f8bd880fdbe462860db18c31fd0edea686b2ba8ca40e9c9", "jolt_contact_constraint_manager.add_body_pair_order_block"};
+/* unverified: AddContactConstraint's block around the BodyID compare and its jae contact orient replaces */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER_BLOCK 0x13e1e2du
+static const x4_function x4_pin_jolt_contact_constraint_manager_add_contact_constraint_order_block = {0x13e1e2du, 0x53u, "3100839628da2adaf6325d1aa6a7a08ea35ee60b4c7e7b3280a9c0aef4d5d94c", "jolt_contact_constraint_manager.add_contact_constraint_order_block"};
+/* unverified: OnCCDContactAdded's block around the BodyID compare and its jae contact orient replaces */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER_BLOCK 0x13e2068u
+static const x4_function x4_pin_jolt_contact_constraint_manager_on_ccd_contact_added_order_block = {0x13e2068u, 0x63u, "f3578e924f97f985b6d0e65d43c22644d0a207abe901cde2aed16db5b6c24071", "jolt_contact_constraint_manager.on_ccd_contact_added_order_block"};
+/* unverified: pin 0x32 bytes: the deterministic block with the sort call (call restored) */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_SOLVE_DETERMINISTIC_BLOCK 0x13d71b0u
+static const x4_function x4_pin_jolt_contact_constraint_manager_solve_deterministic_block = {0x13d71b0u, 0x32u, "743c199599b6f654802c8fe34c4c32c06d2884aa0b73c47e0ac6f03b5001dc52", "jolt_contact_constraint_manager.solve_deterministic_block"};
+/* unverified: pin 0x2e bytes: AddContactConstraint stores 0x360, bodies, key */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_STORE 0x13e4776u
+static const x4_function x4_pin_jolt_contact_constraint_manager_add_contact_constraint_store = {0x13e4776u, 0x2eu, "6a8c3a3ec82bb8168bc8cf46c98e90a026bef597ef42435c3958063dfc0cd7e5", "jolt_contact_constraint_manager.add_contact_constraint_store"};
+/* unverified: pin 0x49 bytes: the comparator (key +0x10, then BodyIDs) */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_COMPARE 0x13eb280u
+static const x4_function x4_pin_jolt_contact_constraint_manager_compare = {0x13eb280u, 0x49u, "43ea1f4363b09227a14024d60460bc9c684b71d78ab179e78a4fbd4a420fea3a", "jolt_contact_constraint_manager.compare"};
+/* unverified: QuickSort of constraint indices (comparator captured: the manager) */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_QUICK_SORT_CONTACTS 0x13eb190u
+static const x4_function x4_fn_jolt_contact_constraint_manager_quick_sort_contacts = {0x13eb190u, 0x0u, "", "jolt_contact_constraint_manager.quick_sort_contacts"};
+#define X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS 0xa8u /* unverified: the constraint array */
+/* unverified: an address in the contact manager's code: the stub page is allocated near it */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_CODE_NEAR 0x13e0000u
+/* unverified: resume address */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_GET_CONTACTS_FROM_CACHE_ORDER_RESUME 0x13e1104u
+/* unverified: resume address */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_BODY_PAIR_ORDER_RESUME 0x13e1b2eu
+/* unverified: resume address */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER_RESUME 0x13e1e46u
+/* unverified: jae target */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER_KEEP 0x13e1e72u
+/* unverified: resume address */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER_RESUME 0x13e20a1u
+/* unverified: jae target */
+#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER_KEEP 0x13e20cbu
+
+/* ---- x_job_system ---- */
+
+/* unverified: XPhys::XJobSystem's vtable 0x2a2aba0, slot 1: holds GetMaxConcurrency 0xc5940; Jolt asks the job system for its concurrency through it (the worker layout swaps it while armed) */
+#define X4_RVA_X_JOB_SYSTEM_MAX_CONCURRENCY_ENTRY 0x2a2aba8u
+#define X4_RVA_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY 0xc5940u /* unverified: pin, 24 bytes */
+static const x4_function x4_pin_x_job_system_xjob_system_get_max_concurrency = {0xc5940u, 0x18u, "ea41983c8853e368253719bebeee39612ea260cb5719e633669388722b04aaa6", "x_job_system.xjob_system_get_max_concurrency"};
+/* unverified: GetMaxConcurrency: min([JTM+0x528], INT_MAX) (WLAY_JOLT_FN); the slot's original value */
+#define X4_RVA_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY_C5940 0xc5940u
+/* unverified: XPhys::XJobSystem vtable 0x2a2aba0, slot 1 (WLAY_JOLT_SLOT); patched to our function */
+#define X4_SLOT_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY 5526901u
+
 /* ---- scene ---- */
 
 /* unverified: U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables */
@@ -6376,102 +6923,6 @@ static const x4_function x4_fn_effect_object_scale = {0xd7b280u, 0x0u, "", "effe
 /* checked: of which culled by the camera distance (RC_EFFECT_CULLS) */
 #define X4_RVA_EFFECT_OBJECT_CREATE_CULLS 0x6adfd2cu
 
-/* ---- steering_flight_control_model ---- */
-
-/* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED 0x68u
-/* unverified: the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_WHOLE 0xec7200u
-static const x4_function x4_pin_steering_flight_control_model_step_whole = {0xec7200u, 0x277du, "bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796", "steering_flight_control_model.step_whole"};
-/* unverified: SHA-256 pin of its first 0x331 bytes on 9.00 */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_SET_STATE 0xec5170u
-static const x4_function x4_fn_steering_flight_control_model_set_state = {0xec5170u, 0x331u, "c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e", "steering_flight_control_model.set_state"};
-/* unverified: SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_1 0xec91c7u
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_1 = {0xec91c7u, 0x5u, "63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e", "steering_flight_control_model.step_request_call_1"};
-/* unverified: SHA-256 pin of the 5-byte call of the second request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_2 0xec91e9u
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_2 = {0xec91e9u, 0x5u, "c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3", "steering_flight_control_model.step_request_call_2"};
-/* unverified: SHA-256 pin of the 5-byte call of the third request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_3 0xec920bu
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_3 = {0xec920bu, 0x5u, "a758f665596b9690079ab7f214579f51486195e394cfac6917b974c60f497cf8", "steering_flight_control_model.step_request_call_3"};
-/* unverified: SHA-256 pin of the 5-byte call of the fourth request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_4 0xec922bu
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_4 = {0xec922bu, 0x5u, "e147e23010699a356a075bdf80b5ce746b8cb7a83b9b9b64e05fe4d6a46aff32", "steering_flight_control_model.step_request_call_4"};
-/* unverified: SHA-256 pin of the 5-byte call of the fifth request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_5 0xec924du
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_5 = {0xec924du, 0x5u, "e9e7351993e36ff6bd05550b036968b03c6d572a1c35e352958ddd2ff391e973", "steering_flight_control_model.step_request_call_5"};
-/* unverified: SHA-256 pin of the 5-byte call of the sixth request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_CALL_6 0xec926fu
-static const x4_function x4_pin_steering_flight_control_model_step_request_call_6 = {0xec926fu, 0x5u, "a8ce9a44abb9c4d5dd86e745bba614dcf005ac1755f07bf185c80f593a27f903", "steering_flight_control_model.step_request_call_6"};
-/* audited: the Steering step that makes the six requests */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP 0xec7200u
-static const x4_function x4_fn_steering_flight_control_model_step = {0xec7200u, 0x0u, "", "steering_flight_control_model.step"};
-/* unverified: return address of the step's first velocity request (angular controller, axis 0) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_1 0xec91ccu
-/* unverified: return address of the angular controller, axis 1 request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_2 0xec91eeu
-/* unverified: return address of the angular controller, axis 2 request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_3 0xec9210u
-/* unverified: return address of the linear controller, axis 0 request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_4 0xec9230u
-/* unverified: return address of the linear controller, axis 1 request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_5 0xec9252u
-/* unverified: return address of the linear controller, axis 2 request */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_REQUEST_RETURN_6 0xec9274u
-/* unverified: the wander, the only reader of the angles (comment) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_WANDER 0xecc2d0u
-static const x4_function x4_fn_steering_flight_control_model_wander = {0xecc2d0u, 0x0u, "", "steering_flight_control_model.wander"};
-/* unverified: the steering model's dock path job (comment) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB 0xecc6f0u
-static const x4_function x4_fn_steering_flight_control_model_dock_path_job = {0xecc6f0u, 0x0u, "", "steering_flight_control_model.dock_path_job"};
-/* unverified: carried ranges (join_steer_ranges): +0x20, +0x68, +0xa8, +0xb8, +0x120, +0x1c0, +0x1d0, +0x1f0, +0x270, +0x280, +0x330, +0x350, +0x378, +0x390 */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_STATE_RANGES 0x20u
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID 0x60u /* checked: target's runtime ID */
-/* unverified: Update's offset in the vtable (slot 14); also model +0x70 the behaviour (else +0x78) */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET 0x70u
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR 0x70u /* audited: the active steering behaviour */
-/* audited: the behaviour when +0x70 is null */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK 0x78u
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLE_SIZE 0x80u /* unverified: bytes per obstacle entry */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID 0x80u /* checked: class 0x49 ancestor ID */
-/* checked: obstacle publication time (set to -1 to rebuild contact geometry) */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME 0x88u
-/* audited: obstacle vector {begin +0x90, end +0x98, capacity +0xa0} */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES 0x90u
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END 0x98u /* audited: (see 0x90) */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY 0xa0u /* audited: (see 0x90) */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8 0xa8u /* checked: 3 bytes of model state */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC 0xacu /* checked: 8 bytes of model state */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES 0x1d0u /* checked: 32 bytes */
-/* audited: the target's position relative to the ship, in the ship's frame */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET 0x2c0u
-/* unverified: pinned bytes of steering_flight_control_model_set_state */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_SET_STATE_SIZE 0x331u
-/* audited: two random angles the run-away and mine steering wander by */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES 0x33cu
-/* checked: wander polar angle; also Agent +0x340 the flight parameters (0x60 / 0x1a0 bytes read) */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR 0x340u
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH 0x360u /* audited: vector of FlightPoints */
-/* audited: model +0x378: the next check time */
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK 0x378u
-#define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB 0x388u /* audited: pending async path job */
-/* unverified: bytes of the model copied raw (diagnostic) */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_SIZE 0x3a0u
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_STEP_SIZE 0x277du /* unverified: pinned length, 10109 bytes */
-/* unverified: argument setup of dock_point (0x17 bytes pinned) */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_DOCK_POINT_SETUP 0xec7cecu
-/* unverified: argument setup of dock_frame (0x17 pinned) */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_DOCK_FRAME_SETUP 0xec7e09u
-/* checked: vtable of U::Path::SteeringFlightControlModel */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_VTABLE 0x2c4e9c8u
-/* unverified: FLIGHT_ENTRY - 0x70 = the Steering model's vtable (0x2c4e9c8) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEERING_FLIGHT_MODEL_VTABLE_UPDATE 0x2c4ea38u
-/* unverified: pi as float: the constructor's polar limit */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR_LIMIT 0x40490fdbu
-/* unverified: 2*pi as float: the constructor's azimuth limit */
-#define X4_STEERING_FLIGHT_CONTROL_MODEL_WANDER_AZIMUTH_LIMIT 0x40c90fdbu
-
 /* ---- find_space_in_range_action ---- */
 
 /* unverified: the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk */
@@ -6659,95 +7110,20 @@ static const x4_function x4_fn_cue_raise_cue_event = {0x111e370u, 0x0u, "", "cue
 /* audited: comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT */
 #define X4_RVA_CUE_VTABLE 0x2c75170u
 
-/* ---- notification_manager ---- */
-
-/* unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it */
-#define X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID 0x50u
-/* unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_INTERACTION_FIND 0x151d10u
-/* unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_FIND 0x151dc0u
-/* unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's */
-#define X4_RVA_NOTIFICATION_MANAGER_ADD 0x156f30u
-static const x4_function x4_fn_notification_manager_add = {0x156f30u, 0x0u, "", "notification_manager.add"};
-/* unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_REMOVE 0x157860u
-static const x4_function x4_fn_notification_manager_remove = {0x157860u, 0x0u, "", "notification_manager.remove"};
-/* unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes */
-#define X4_RVA_NOTIFICATION_MANAGER_RAISE_INTERACTION 0x157950u
-static const x4_function x4_fn_notification_manager_raise_interaction = {0x157950u, 0x0u, "", "notification_manager.raise_interaction"};
-/* checked: the notification manager singleton pointer (MDV_NOTES) */
-#define X4_RVA_NOTIFICATION_MANAGER_INSTANCE 0x6cf1798u
-
-/* ---- thread_block ---- */
-
-/* X4's per-thread block (TEB +0x58, slot 0) */
-/* unverified: this thread's game time copy; the canonical shields read it as their clock */
-#define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
-
-/* ---- teleport_event ---- */
-
-/* unverified: the dispatch whole: the event's fields into the listener's slot 76 */
-#define X4_RVA_TELEPORT_EVENT_DISPATCH_WHOLE 0x9b1f80u
-static const x4_function x4_pin_teleport_event_dispatch_whole = {0x9b1f80u, 0xcdu, "40f56590a12b083aa33625da39d3a2fa7633684c49f396943b7a12270522c211", "teleport_event.dispatch_whole"};
-/* checked: resolves the room and calls the listener's slot 76; pinned 0xcd */
-#define X4_RVA_TELEPORT_EVENT_DISPATCH 0x9b1f80u
-static const x4_function x4_fn_teleport_event_dispatch = {0x9b1f80u, 0x0u, "", "teleport_event.dispatch"};
-/* checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT) */
-#define X4_RVA_TELEPORT_EVENT_VTABLE 0x2ba9890u
-/* unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch */
-#define X4_RVA_TELEPORT_EVENT_VTABLE_DISPATCH_ENTRY 0x2ba98a0u
-
-/* ---- shape ---- */
-
-/* unverified: the volume test whole (bit 40 of the connection's tag) */
-#define X4_RVA_SHAPE_CONTAINS_POINT_WHOLE 0x74cd30u
-static const x4_function x4_pin_shape_contains_point_whole = {0x74cd30u, 0x182u, "9920467f27e46e6d87922129f93ea58885d2dae1535ce8619a782b4f7b2bf228", "shape.contains_point_whole"};
-/* unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182 */
-#define X4_RVA_SHAPE_CONTAINS_POINT 0x74cd30u
-static const x4_function x4_fn_shape_contains_point = {0x74cd30u, 0x0u, "", "shape.contains_point"};
-#define X4_SLOT_SHAPE_GET_BOUNDS 24u /* checked: slot 3: bounds (shape, &box) */
-
-/* ---- blackboard ---- */
-
-/* unverified: a blackboard tree node's +8: the walk goes there when the node's key is not below the asked one (the header's +8 is the root) */
-#define X4_OFF_BLACKBOARD_NODE_LEFT 0x8u
-/* unverified: a blackboard tree node's +0x10: the walk goes there when the node's key is below the asked one */
-#define X4_OFF_BLACKBOARD_NODE_RIGHT 0x10u
-/* unverified: a blackboard tree node's key (u64), compared with the asked key (CanPlayerActivateCoverAbility, 0x177680) */
-#define X4_OFF_BLACKBOARD_NODE_KEY 0x20u
-/* unverified: the blackboard value kind of a time: CanPlayerActivateCoverAbility reads the cooldown's double only then */
-#define X4_BLACKBOARD_VALUE_KIND_TIME 0x8u
-/* unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key */
-#define X4_OFF_BLACKBOARD_NODE_VALUE 0x48u
-/* checked: the blackboard key of $x4ep1_player_cover_ability_cooldown */
-#define X4_RVA_BLACKBOARD_KEY_PLAYER_COVER_COOLDOWN 0x2f59b68u
-
-/* ---- blackboard_value ---- */
-
-/* unverified: a blackboard value's kind (i32; a time is value_kind_time) */
-#define X4_OFF_BLACKBOARD_VALUE_KIND 0x0u
-/* unverified: a time value's double (the cover ability's cooldown end) */
-#define X4_OFF_BLACKBOARD_VALUE_TIME 0x8u
-
-/* ---- ship_macro_data ---- */
-
-/* unverified: the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch */
-#define X4_SHIP_MACRO_DATA_KIND_DEPLOYABLE 0x6u
-/* unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers) */
-#define X4_OFF_SHIP_MACRO_DATA_KIND 0x1410u
-
-/* ---- ware_faction_vector ---- */
-
-/* unverified: a ware's illegal-factions vector keeps 2 inline: capacity 2 means its data is the vector itself (X4's illegal test, 0x8fa710) */
-#define X4_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_INLINE_CAPACITY 0x2u
-/* unverified: capacity of a ware's illegal-factions vector (2 inline) */
-#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY 0x10u
-/* unverified: size of a ware's illegal-factions vector (+0x148+0x18) */
-#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE 0x18u
-
 /* ---- entity_speak_data ---- */
 
+/* unverified: the whole of SpeakNextLine (1755 bytes: the sound start, the text duration and the mute / sound path jumps), hashed before its entry is sent to the speech observer's thunk */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_WHOLE 0x561330u
+static const x4_function x4_pin_entity_speak_data_speak_next_line_whole = {0x561330u, 0x6dbu, "b12df7d08158c17fb56d9d31c4605e65ab7c5de1a677b92c103adec1575ba457", "entity_speak_data.speak_next_line_whole"};
+/* unverified: the speech ticker from its head through the duration store and the audio-finished test (1555 bytes), hashed before the store or the finished test is sent to a stub */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_WHOLE 0x563d30u
+static const x4_function x4_pin_entity_speak_data_tick_whole = {0x563d30u, 0x613u, "8567c0d7897abe3c839a6485e88f7330b1061d635d422a50ce9d8fce0c0ee576", "entity_speak_data.tick_whole"};
+/* unverified: the whole of the speech request entry (2929 bytes: the line vector, priority, recipients), hashed before its entry is sent to the enqueue observer's thunk */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_WHOLE 0x561a10u
+static const x4_function x4_pin_entity_speak_data_speak_whole = {0x561a10u, 0xb71u, "d792806fec28f4635fd8411e3b085784c2ce27a47edd4f8065b971b4d7f0c568", "entity_speak_data.speak_whole"};
+/* unverified: the whole of OnSpeakFinished (1331 bytes: the speech events that wake MD cues), hashed before its entry is sent to the finish observer's thunk */
+#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_WHOLE 0x562590u
+static const x4_function x4_pin_entity_speak_data_on_speak_finished_whole = {0x562590u, 0x533u, "906a0fe860fd06dfaa55bcc9db2988c2eddd83d28a98c764f490bd94e8429446", "entity_speak_data.on_speak_finished_whole"};
 /* unverified: the speak state X4's subtitle picker 0x563bb0 takes even with the hidden byte (+0x61) set */
 #define X4_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN_IGNORED_STATE 0x4u
 /* unverified: SpeakNextLine body from +0x10, 0x6c6 bytes, sites reset before hashing */
@@ -6842,6 +7218,116 @@ static const x4_function x4_fn_entity_speak_data_set_insert = {0x5b65f0u, 0x0u, 
 #define X4_RVA_ENTITY_SPEAK_DATA_SET 0x2f57660u
 /* checked: pointer to the speak data set's first node */
 #define X4_RVA_ENTITY_SPEAK_DATA_SET_FIRST 0x2f57680u
+
+/* ---- speak_action ---- */
+
+/* unverified: the whole of SpeakAction::Execute (686 bytes), whose speech request the enqueue observer credits to the running NPC action */
+#define X4_RVA_SPEAK_ACTION_EXECUTE_WHOLE 0xbf1e80u
+static const x4_function x4_pin_speak_action_execute_whole = {0xbf1e80u, 0x2aeu, "9b4b323f2f897ab13159e7c1bf9ecfc4575fb0d1e5e2b843cb960a7c15131a8e", "speak_action.execute_whole"};
+/* audited: SpeakAction::Execute, compared as an action's image offset (also pinned in npc_enqueue) */
+#define X4_RVA_SPEAK_ACTION_EXECUTE 0xbf1e80u
+static const x4_function x4_fn_speak_action_execute = {0xbf1e80u, 0x0u, "", "speak_action.execute"};
+
+/* ---- text ---- */
+
+/* unverified: the whole of the text duration function (195 bytes: a line's length from its text and the language factor), which every client must compute alike for the speak timer */
+#define X4_RVA_TEXT_DURATION_WHOLE 0x1263650u
+static const x4_function x4_pin_text_duration_whole = {0x1263650u, 0xc3u, "f7cf46737b50cff9608a6a90e7fb2c4a68f92cf75da5d95c5ece5863be8ff04e", "text.duration_whole"};
+/* unverified: pin of the stock decimal reader, binary32 form (the binary64 result narrowed) */
+#define X4_RVA_TEXT_PARSE_FLOAT 0x14c2bd0u
+static const x4_function x4_fn_text_parse_float = {0x14c2bd0u, 0x4b8u, "dad25ab672216a403a8d765e4fb2f5875121939000480425c7dafa402f732af6", "text.parse_float"};
+/* unverified: pin of the stock decimal reader, binary64 form (separator ;, fallback on the stack) */
+#define X4_RVA_TEXT_PARSE_DOUBLE 0x14c3090u
+static const x4_function x4_fn_text_parse_double = {0x14c3090u, 0x4b4u, "2cdc7e8eb8fe0a5de5594a3ef478e1cf3381777a7d3ac0adf7beba54e12ec944", "text.parse_double"};
+/* unverified: a text's spoken duration: UTF-8 characters x 0.08 x the language factor */
+#define X4_RVA_TEXT_DURATION 0x1263650u
+
+/* ---- notification_manager ---- */
+
+/* unverified: the ID of the notification the UI says it displays: NotifyDisplayNotification writes it, CheckCanActivateSeta's reason 6 reads it */
+#define X4_OFF_NOTIFICATION_MANAGER_DISPLAYED_ID 0x50u
+/* unverified: an interaction descriptor by its ID, own handle table (MDV_INTERACTION); pinned, 0xa8 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_INTERACTION_FIND 0x151d10u
+/* unverified: a notification by its ID (MDV_FIND); pinned, 0xa8 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_FIND 0x151dc0u
+/* unverified: the notification's add: to the manager, the UI told (MDV_ADD); the action's and Move's */
+#define X4_RVA_NOTIFICATION_MANAGER_ADD 0x156f30u
+static const x4_function x4_fn_notification_manager_add = {0x156f30u, 0x0u, "", "notification_manager.add"};
+/* unverified: (manager, &ID): the notification goes, its event is posted (MDV_REMOVE); pinned, 0xe7 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_REMOVE 0x157860u
+static const x4_function x4_fn_notification_manager_remove = {0x157860u, 0x0u, "", "notification_manager.remove"};
+/* unverified: (manager, std::string *error, interaction ID): the player's answer (MDV_RAISE); pinned, 0x1e7 bytes */
+#define X4_RVA_NOTIFICATION_MANAGER_RAISE_INTERACTION 0x157950u
+static const x4_function x4_fn_notification_manager_raise_interaction = {0x157950u, 0x0u, "", "notification_manager.raise_interaction"};
+/* checked: the notification manager singleton pointer (MDV_NOTES) */
+#define X4_RVA_NOTIFICATION_MANAGER_INSTANCE 0x6cf1798u
+
+/* ---- thread_block ---- */
+
+/* X4's per-thread block (TEB +0x58, slot 0) */
+/* unverified: this thread's game time copy; the canonical shields read it as their clock */
+#define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
+
+/* ---- teleport_event ---- */
+
+/* unverified: the dispatch whole: the event's fields into the listener's slot 76 */
+#define X4_RVA_TELEPORT_EVENT_DISPATCH_WHOLE 0x9b1f80u
+static const x4_function x4_pin_teleport_event_dispatch_whole = {0x9b1f80u, 0xcdu, "40f56590a12b083aa33625da39d3a2fa7633684c49f396943b7a12270522c211", "teleport_event.dispatch_whole"};
+/* checked: resolves the room and calls the listener's slot 76; pinned 0xcd */
+#define X4_RVA_TELEPORT_EVENT_DISPATCH 0x9b1f80u
+static const x4_function x4_fn_teleport_event_dispatch = {0x9b1f80u, 0x0u, "", "teleport_event.dispatch"};
+/* checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT) */
+#define X4_RVA_TELEPORT_EVENT_VTABLE 0x2ba9890u
+/* unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch */
+#define X4_RVA_TELEPORT_EVENT_VTABLE_DISPATCH_ENTRY 0x2ba98a0u
+
+/* ---- shape ---- */
+
+/* unverified: the volume test whole (bit 40 of the connection's tag) */
+#define X4_RVA_SHAPE_CONTAINS_POINT_WHOLE 0x74cd30u
+static const x4_function x4_pin_shape_contains_point_whole = {0x74cd30u, 0x182u, "9920467f27e46e6d87922129f93ea58885d2dae1535ce8619a782b4f7b2bf228", "shape.contains_point_whole"};
+/* unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182 */
+#define X4_RVA_SHAPE_CONTAINS_POINT 0x74cd30u
+static const x4_function x4_fn_shape_contains_point = {0x74cd30u, 0x0u, "", "shape.contains_point"};
+#define X4_SLOT_SHAPE_GET_BOUNDS 24u /* checked: slot 3: bounds (shape, &box) */
+
+/* ---- blackboard ---- */
+
+/* unverified: a blackboard tree node's +8: the walk goes there when the node's key is not below the asked one (the header's +8 is the root) */
+#define X4_OFF_BLACKBOARD_NODE_LEFT 0x8u
+/* unverified: a blackboard tree node's +0x10: the walk goes there when the node's key is below the asked one */
+#define X4_OFF_BLACKBOARD_NODE_RIGHT 0x10u
+/* unverified: a blackboard tree node's key (u64), compared with the asked key (CanPlayerActivateCoverAbility, 0x177680) */
+#define X4_OFF_BLACKBOARD_NODE_KEY 0x20u
+/* unverified: the blackboard value kind of a time: CanPlayerActivateCoverAbility reads the cooldown's double only then */
+#define X4_BLACKBOARD_VALUE_KIND_TIME 0x8u
+/* unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key */
+#define X4_OFF_BLACKBOARD_NODE_VALUE 0x48u
+/* checked: the blackboard key of $x4ep1_player_cover_ability_cooldown */
+#define X4_RVA_BLACKBOARD_KEY_PLAYER_COVER_COOLDOWN 0x2f59b68u
+
+/* ---- blackboard_value ---- */
+
+/* unverified: a blackboard value's kind (i32; a time is value_kind_time) */
+#define X4_OFF_BLACKBOARD_VALUE_KIND 0x0u
+/* unverified: a time value's double (the cover ability's cooldown end) */
+#define X4_OFF_BLACKBOARD_VALUE_TIME 0x8u
+
+/* ---- ship_macro_data ---- */
+
+/* unverified: the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch */
+#define X4_SHIP_MACRO_DATA_KIND_DEPLOYABLE 0x6u
+/* unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers) */
+#define X4_OFF_SHIP_MACRO_DATA_KIND 0x1410u
+
+/* ---- ware_faction_vector ---- */
+
+/* unverified: a ware's illegal-factions vector keeps 2 inline: capacity 2 means its data is the vector itself (X4's illegal test, 0x8fa710) */
+#define X4_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_INLINE_CAPACITY 0x2u
+/* unverified: capacity of a ware's illegal-factions vector (2 inline) */
+#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY 0x10u
+/* unverified: size of a ware's illegal-factions vector (+0x148+0x18) */
+#define X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE 0x18u
 
 /* ---- activity_entry ---- */
 
@@ -7163,62 +7649,6 @@ static const x4_function x4_fn_defensible_generate_ammo_loadout = {0x505730u, 0x
 #define X4_DEFENSIBLE_LOADOUT_RANDOM_CALLER_SIZE 0x1624u /* unverified: pinned length, 5668 bytes */
 #define X4_DEFENSIBLE_GENERATE_LOADOUT_SIZE 0x3473u /* unverified: pinned length, 13427 bytes */
 #define X4_RVA_DEFENSIBLE_VTABLE 0x2ae1fc0u /* checked: vtable of U::Defensible */
-
-/* ---- destructible ---- */
-
-/* unverified: SHA-256 pin of its 32 bytes (924d84d3...) */
-#define X4_RVA_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER 0x51b710u
-static const x4_function x4_fn_destructible_set_movement_controller = {0x51b710u, 0x20u, "924d84d3ca43cfd32ed104d4ea7a7545f9b593bd1ee240f4aa96227aa4250bd5", "destructible.set_movement_controller"};
-/* unverified: SHA-256 pin of its first 0xef bytes on 9.00 */
-#define X4_RVA_DESTRUCTIBLE_CREATE_PHYSICS_BODIES 0x51bb90u
-static const x4_function x4_pin_destructible_create_physics_bodies = {0x51bb90u, 0xefu, "9c81bb958eb4ae13a5ad69aa480e66d39e99c922f0eca66398578a42d0802546", "destructible.create_physics_bodies"};
-/* unverified: pin 0x11b; queues an object for the pass (takes a reference) */
-#define X4_RVA_DESTRUCTIBLE_ENQUEUE_PHYSICS 0x51c790u
-static const x4_function x4_fn_destructible_enqueue_physics = {0x51c790u, 0x11bu, "60e937ec21eb46448e1bf84ffb424bf78bda93741e28dc7c550cae56498294ae", "destructible.enqueue_physics"};
-/* unverified: U::Destructible::vfunc150: the hull at zero (eject, kill, game over); pinned 1396 bytes */
-#define X4_RVA_DESTRUCTIBLE_HULL_ZERO 0x518210u
-static const x4_function x4_fn_destructible_hull_zero = {0x518210u, 0x0u, "", "destructible.hull_zero"};
-#define X4_RVA_DESTRUCTIBLE_CREATE_BODY 0x51b730u /* audited: U::Destructible::CreateBody */
-static const x4_function x4_fn_destructible_create_body = {0x51b730u, 0x0u, "", "destructible.create_body"};
-/* unverified: vfunc904: the two XPhys records' maker calls */
-#define X4_RVA_DESTRUCTIBLE_CREATE_PHYSICS_BODIES_51BB90 0x51bb90u
-static const x4_function x4_fn_destructible_create_physics_bodies_51bb90 = {0x51bb90u, 0x0u, "", "destructible.create_physics_bodies_51bb90"};
-/* audited: U::Destructible::GetShieldPercent (lazy recharge getter, writes) */
-#define X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT 0x51f5b0u
-static const x4_function x4_fn_destructible_get_shield_percent = {0x51f5b0u, 0x0u, "", "destructible.get_shield_percent"};
-/* unverified: the attacked-event poster (every hit: bullets, missiles, turrets, rams); pinned from its start 0x262 bytes up to the decision */
-#define X4_RVA_DESTRUCTIBLE_POST_ATTACKED_EVENT 0x51ff10u
-static const x4_function x4_fn_destructible_post_attacked_event = {0x51ff10u, 0x0u, "", "destructible.post_attacked_event"};
-/* unverified: Destructible attacked-by handler (method, attacker, weapon, victim, time); relation boost; pinned 0x3d3 bytes */
-#define X4_RVA_DESTRUCTIBLE_ATTACKED_BY 0x5203f0u
-static const x4_function x4_fn_destructible_attacked_by = {0x5203f0u, 0x0u, "", "destructible.attacked_by"};
-#define X4_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER_SIZE 0x20u /* unverified: pinned length, 32 bytes */
-/* unverified: pinned bytes of destructible_create_physics_bodies */
-#define X4_DESTRUCTIBLE_CREATE_PHYSICS_BODIES_SIZE 0xefu
-/* audited: two XPhys body-record pointers, written only by U::Destructible code (0x51bb90, 0x51bc80, 0x515360) */
-#define X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS 0x260u
-#define X4_OFF_DESTRUCTIBLE_HULL 0x280u /* checked: the hull value, a double */
-#define X4_OFF_DESTRUCTIBLE_SHIELD_GROUP 0x290u /* checked: the shield group the object reads */
-#define X4_OFF_DESTRUCTIBLE_ATTACKER 0x298u /* checked: attacker's runtime ID */
-#define X4_OFF_DESTRUCTIBLE_ATTACK_METHOD 0x2a8u /* checked: attack method */
-#define X4_OFF_DESTRUCTIBLE_ATTACK_TIMES 0x2b0u /* checked: attack, ship attack +0x2b8, intentional +0x2c0 */
-/* unverified: inside Destructible::CreateBody 0x51b730 (comment stack) */
-#define X4_DESTRUCTIBLE_CREATE_BODY_SIZE 0x51b85fu
-/* unverified: CreatePhysicsBodies (vfunc904) +0xa1: the body maker's call for record +0x260 */
-#define X4_DESTRUCTIBLE_CREATE_BODIES_FIRST_RETURN 0x51bc31u
-/* unverified: CreatePhysicsBodies +0xd5: the call for record +0x268 */
-#define X4_DESTRUCTIBLE_CREATE_BODIES_SECOND_RETURN 0x51bc65u
-#define X4_DESTRUCTIBLE_CALL_OCTREE_REQUEST_A 0x51c25au /* unverified: a caller of the request (comment) */
-#define X4_DESTRUCTIBLE_CALL_OCTREE_REQUEST_B 0x51c8a6u /* unverified: a caller of the request (comment) */
-/* unverified: code address: the AttackedComponentEvent posted on the player (rbp); pinned 0x159 bytes from here */
-#define X4_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_PATH 0x52017cu
-/* unverified: code address: the attacked object's attacked-by handler path (NPC rule) */
-#define X4_DESTRUCTIBLE_ATTACKED_EVENT_ATTACKED_BY_PATH 0x5201c1u
-/* unverified: code address: the stray-shot test (0.01 unless already fighting) */
-#define X4_DESTRUCTIBLE_ATTACKED_BY_STRAY_PATH 0x520641u
-/* unverified: code address: the relation boost at X4's full weight */
-#define X4_DESTRUCTIBLE_ATTACKED_BY_FULL_BOOST_PATH 0x52066eu
-#define X4_RVA_DESTRUCTIBLE_VTABLE 0x2adfec8u /* checked: vtable of U::Destructible */
 
 /* ---- destructible_definition ---- */
 
@@ -8281,13 +8711,6 @@ static const x4_function x4_fn_steering_behaviour_mine_steering_behaviour = {0xe
 /* ---- steering_model ---- */
 
 #define X4_OFF_STEERING_MODEL_AGENT 0x10u /* unverified: the steering model's agent */
-
-/* ---- steering_path_job ---- */
-
-/* unverified: the job's first point (x, y, z; w a copy); the second at +0x20 */
-#define X4_OFF_STEERING_PATH_JOB_FROM 0x10u
-#define X4_OFF_STEERING_PATH_JOB_RADIUS 0x50u /* unverified: the job's radius, float; +0x54 its flag byte */
-#define X4_OFF_STEERING_PATH_JOB_PUBLISHED 0x58u /* unverified: the job's published flag (xchg target) */
 
 /* ---- target_speed_controller ---- */
 
@@ -9785,12 +10208,6 @@ static const x4_function x4_fn_player_shoot_controller_aim = {0x7e8650u, 0x0u, "
 #define X4_OFF_PLAYER_WEAPON_CONTROL_SHOOT_STATE_B0 0xb0u /* unverified: shoot self +0xb0: 8 bytes */
 #define X4_OFF_PLAYER_WEAPON_CONTROL_SHOOT_STATE_B8 0xb8u /* unverified: shoot self +0xb8: 1 byte */
 
-/* ---- speak_action ---- */
-
-/* audited: SpeakAction::Execute, compared as an action's image offset (also pinned in npc_enqueue) */
-#define X4_RVA_SPEAK_ACTION_EXECUTE 0xbf1e80u
-static const x4_function x4_fn_speak_action_execute = {0xbf1e80u, 0x0u, "", "speak_action.execute"};
-
 /* ---- speak_data_set_node ---- */
 
 /* unverified: a set node's left child (+0 the parent; also lines 446, 676) */
@@ -10010,51 +10427,10 @@ static const x4_function x4_fn_app_on_activate = {0xeb0f0u, 0x0u, "", "app.on_ac
 #define X4_OFF_ASSET_ENTRY_EXPIRY 0x18u
 #define X4_OFF_ASSET_ENTRY_FLAGS 0x20u /* unverified: an asset entry's flags; bit 4 holds it (comment only) */
 
-/* ---- asset_handle ---- */
-
-/* audited: the type byte of X4's invalid asset handle (the handle is at 0x31beb00) */
-#define X4_RVA_ASSET_HANDLE_INVALID_TYPE 0x31beb04u
-
-/* ---- asset_key ---- */
-
-/* audited: the type byte of the null asset key (the key is at 0x2f529d8) */
-#define X4_RVA_ASSET_KEY_NULL_TYPE 0x2f529dcu
-
 /* ---- asset_load_thread ---- */
 
 #define X4_RVA_ASSET_LOAD_THREAD_LOOP 0x14dc750u /* unverified: XLib::AssetLoadThread's loop (pin 0x1d0) */
 static const x4_function x4_fn_asset_load_thread_loop = {0x14dc750u, 0x1d0u, "c955b702b116e56312397c65147b13ed9420c56507e809875b0ff523a643b479", "asset_load_thread.loop"};
-
-/* ---- asset_manager ---- */
-
-/* unverified: pin AssetManager::GetAssetIntern table walk, sha 4b6fe8b7ebdccfe9... */
-#define X4_RVA_ASSET_MANAGER_GET_ASSET 0x14bab90u
-static const x4_function x4_fn_asset_manager_get_asset = {0x14bab90u, 0x80u, "4b6fe8b7ebdccfe95c09d599d4de163f457fc539783d2c6a60d27da7932e2cf4", "asset_manager.get_asset"};
-/* unverified: the collision meshes through the AssetManager (comment) */
-#define X4_RVA_ASSET_MANAGER_NAV_MESH_LOAD_COLLISION_MESHES 0x10885a0u
-static const x4_function x4_fn_asset_manager_nav_mesh_load_collision_meshes = {0x10885a0u, 0x0u, "", "asset_manager.nav_mesh_load_collision_meshes"};
-#define X4_RVA_ASSET_MANAGER_QUEUE_LOAD 0x14bb1d0u /* unverified: queue a key for the loader thread */
-static const x4_function x4_fn_asset_manager_queue_load = {0x14bb1d0u, 0x0u, "", "asset_manager.queue_load"};
-/* unverified: stride of the per-type table records (raw in code) */
-#define X4_ASSET_MANAGER_TABLE_STRIDE 0x18u
-/* unverified: queue flags of the engine's synchronous load (shape_order's SORDER_SYNC_FLAGS) (comment only) */
-#define X4_ASSET_MANAGER_QUEUE_SYNC_FLAGS 0x21u
-#define X4_ASSET_MANAGER_ENTRY_SIZE 0x58u /* unverified: bytes per asset table entry; the object at +0 */
-/* unverified: stride of the four queues, in 0x28-byte records */
-#define X4_ASSET_MANAGER_QUEUE_STRIDE 0x199bu
-/* unverified: queue i's 0x28-byte record at (i * 0x199b + 0x1b38) * 0x28 */
-#define X4_OFF_ASSET_MANAGER_QUEUES 0x1b38u
-/* unverified: index of the per-type table pointers: [manager + (0xad68 + type) * 0x18] */
-#define X4_OFF_ASSET_MANAGER_TABLES 0xad68u
-/* unverified: the loading flag: set, GetAssetIntern loads synchronously itself */
-#define X4_OFF_ASSET_MANAGER_LOADING 0x104660u
-#define X4_RVA_ASSET_MANAGER_TYPE_LIMITS 0x297b7e0u /* audited: per-type table size (index must be below) */
-#define X4_RVA_ASSET_MANAGER_INSTANCE 0x391bd78u /* audited: pointer to the asset manager */
-#define X4_RVA_ASSET_MANAGER_QUEUE_LOCK 0x6b60ec0u /* checked: the load queue's lock (comment only) */
-/* audited: the semaphore a synchronous asset load waits on (the loader releases it) */
-#define X4_RVA_ASSET_MANAGER_SYNC_LOAD_SEMAPHORE 0x6b60ee8u
-/* checked: 16 uint32 counts per type (raised by the item load 0x14ba980) */
-#define X4_RVA_ASSET_MANAGER_TYPE_COUNTS 0x6b60ef0u
 
 /* ---- asset_queue ---- */
 
@@ -11642,70 +12018,6 @@ static const x4_function x4_fn_motion3_construct = {0xd48bd0u, 0x9bu, "d101e98f9
 
 #define X4_OFF_MOTION_ASSET_DATA 0xc0u /* unverified: the motion asset's data (compared with a control's) */
 
-/* ---- motion_solver ---- */
-
-/* unverified: SHA-256 pin of its first 0x68c bytes on 9.00 */
-#define X4_RVA_MOTION_SOLVER_CONSTRUCT 0xd47ac0u
-static const x4_function x4_fn_motion_solver_construct = {0xd47ac0u, 0x68cu, "b6ca142e4a9713bdd14f9f9676bdc1621b6185186d0aec7572d0cf7e014ca396", "motion_solver.construct"};
-#define X4_RVA_MOTION_SOLVER_STEP 0x1197970u /* unverified: SHA-256 pin of its first 0x663 bytes on 9.00 */
-static const x4_function x4_fn_motion_solver_step = {0x1197970u, 0x663u, "9c1b408beba4208821aa973fc2d1e729389872624a533e0105766e0cab09fe9b", "motion_solver.step"};
-/* unverified: compares the incoming transform with the controller's */
-#define X4_RVA_MOTION_SOLVER_CHECK_TRANSFORM 0x1191740u
-static const x4_function x4_fn_motion_solver_check_transform = {0x1191740u, 0x0u, "", "motion_solver.check_transform"};
-#define X4_RVA_MOTION_SOLVER_FN_1191A70 0x1191a70u /* unverified: pinned; role not named */
-static const x4_function x4_fn_motion_solver_fn_1191a70 = {0x1191a70u, 0x0u, "", "motion_solver.fn_1191a70"};
-#define X4_RVA_MOTION_SOLVER_STEP_CORE 0x1195570u /* unverified: inner step of 0x1197970 */
-static const x4_function x4_fn_motion_solver_step_core = {0x1195570u, 0x0u, "", "motion_solver.step_core"};
-#define X4_RVA_MOTION_SOLVER_FN_1197470 0x1197470u /* unverified: pinned; role not named */
-static const x4_function x4_fn_motion_solver_fn_1197470 = {0x1197470u, 0x0u, "", "motion_solver.fn_1197470"};
-#define X4_RVA_MOTION_SOLVER_SOLVE 0x1197fe0u /* audited: pinned 224 bytes (same as SOLVER_RVA) */
-static const x4_function x4_fn_motion_solver_solve = {0x1197fe0u, 0x0u, "", "motion_solver.solve"};
-#define X4_RVA_MOTION_SOLVER_FN_11980C0 0x11980c0u /* unverified: pinned; role not named */
-static const x4_function x4_fn_motion_solver_fn_11980c0 = {0x11980c0u, 0x0u, "", "motion_solver.fn_11980c0"};
-#define X4_OFF_MOTION_SOLVER_REMAINDER 0x8u /* unverified: fixed-step remainder */
-#define X4_OFF_MOTION_SOLVER_SUBSTEPS 0x18u /* unverified: sub-step count */
-#define X4_OFF_MOTION_SOLVER_FLAG_1C 0x1cu /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FLAG_1D 0x1du /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FLAG_22 0x22u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FLAG_23 0x23u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FLAG_24 0x24u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FLAG_31 0x31u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_CLOCK 0x40u /* unverified: solver clock */
-#define X4_OFF_MOTION_SOLVER_WORD_48 0x48u /* unverified: a solver state word (4 bytes) */
-#define X4_OFF_MOTION_SOLVER_WORD_50 0x50u /* unverified: a solver state word (4 bytes) */
-/* unverified: int: 0 off, 1, 2 rolling upright (decided before every call) */
-#define X4_OFF_MOTION_SOLVER_AUTOROLL_MODE 0x58u
-/* unverified: bytes of the solver's header read (no vtables or self-pointers) */
-#define X4_MOTION_SOLVER_HEADER_SIZE 0x78u
-#define X4_MOTION_SOLVER_FIELD_18E40_SIZE 0x120u /* unverified: bytes read at 0x18e40 */
-/* unverified: double: the time the block has reached (read for the 2 s guard) */
-#define X4_OFF_MOTION_SOLVER_TIME_DONE 0x218u
-#define X4_MOTION_SOLVER_STEP_SIZE 0x663u /* unverified: pinned bytes of motion_solver_step */
-#define X4_MOTION_SOLVER_CONSTRUCT_SIZE 0x68cu /* unverified: pinned bytes of motion_solver_construct */
-#define X4_OFF_MOTION_SOLVER_FLAG_55B0 0x55b0u /* unverified: a solver state byte */
-/* unverified: the linear velocity controller (axes x y z) */
-#define X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER 0x6a00u
-#define X4_OFF_MOTION_SOLVER_JPM_OMEGA 0x6a08u /* unverified: the JPM::Omega at solver +0x6a08 (comment) */
-#define X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED 0xa0c8u /* unverified: first OmegaSwitched; second +0x16398 */
-#define X4_OFF_MOTION_SOLVER_FLAG_A0D0 0xa0d0u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FIELD_A0D8 0xa0d8u /* unverified: 0x30 bytes read */
-#define X4_OFF_MOTION_SOLVER_LINEAR_GAINS 0xa258u /* unverified: 24 bytes of the linear controller's gains */
-#define X4_OFF_MOTION_SOLVER_FLAG_118A8 0x118a8u /* unverified: a solver state byte */
-/* unverified: the angular velocity controller (pitch yaw roll) */
-#define X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER 0x12cd0u
-#define X4_OFF_MOTION_SOLVER_FLAG_163A0 0x163a0u /* unverified: a solver state byte */
-#define X4_OFF_MOTION_SOLVER_FIELD_163A8 0x163a8u /* unverified: 0x30 bytes read */
-/* unverified: 24 bytes of the angular controller's gains */
-#define X4_OFF_MOTION_SOLVER_ANGULAR_GAINS 0x16528u
-/* unverified: 0x120 bytes read (limits region, see own_solver OSOLV_LIMITS 0x18e88) */
-#define X4_OFF_MOTION_SOLVER_FIELD_18E40 0x18e40u
-/* unverified: limits as X4 last set them (0xd94700): back left down .. x y z each way */
-#define X4_OFF_MOTION_SOLVER_LIMITS 0x18e88u
-/* unverified: floats per axis: turning back, turning, both accelerations */
-#define X4_OFF_MOTION_SOLVER_TURNS 0x18eb8u
-#define X4_OFF_MOTION_SOLVER_LIMITS_TURN 0x18ec4u /* unverified: pitch yaw roll limits */
-#define X4_MOTION_SOLVER_SIZE 0x18f60u /* unverified: bytes of a motion solver block (0x18f60) */
-
 /* ---- mouse ---- */
 
 #define X4_OFF_MOUSE_X 0x248u /* checked: (comment only) */
@@ -12298,36 +12610,6 @@ static const x4_function x4_pin_sphere_boundary_shape_test = {0x970bd0u, 0x30u, 
 
 #define X4_RVA_SPIRAL_BEHAVIOUR_VTABLE 0x2c4e3c0u /* checked: vtable of U::Path::SpiralBehaviour */
 
-/* ---- spline_calculator ---- */
-
-#define X4_RVA_SPLINE_CALCULATOR_RUN 0xec0cb0u /* audited: SHA-256 of the first 256 bytes */
-static const x4_function x4_fn_spline_calculator_run = {0xec0cb0u, 0x2d5bu, "7e3e1114c607d8ea4717ae26dc7516471ea9aaf3dd0130b761151bda1faa7ffb", "spline_calculator.run"};
-#define X4_RVA_SPLINE_CALCULATOR_ENQUEUE 0xeb6760u /* audited: the calculator queue (pinned 90) */
-static const x4_function x4_fn_spline_calculator_enqueue = {0xeb6760u, 0x0u, "", "spline_calculator.enqueue"};
-/* unverified: the route calculator's search caller (comment) */
-#define X4_RVA_SPLINE_CALCULATOR_ROUTE 0xebdd10u
-static const x4_function x4_fn_spline_calculator_route = {0xebdd10u, 0x0u, "", "spline_calculator.route"};
-#define X4_RVA_SPLINE_CALCULATOR_THREAD_LOOP 0x1099650u /* audited: the spline calculator thread's loop */
-static const x4_function x4_fn_spline_calculator_thread_loop = {0x1099650u, 0x0u, "", "spline_calculator.thread_loop"};
-#define X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING 0x58u /* audited: byte, 1 while the worker runs */
-#define X4_SPLINE_CALCULATOR_RUN_SIZE 0x100u /* unverified: 256 pinned bytes from the entry */
-#define X4_RVA_SPLINE_CALCULATOR_WORKER_VTABLE 0x2c68f98u /* audited: the worker's virtual table */
-/* checked: CRITICAL_SECTION the worker pops route requests under */
-#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE_LOCK 0x3d74910u
-/* audited: the critical section results are published under */
-#define X4_RVA_SPLINE_CALCULATOR_RESULT_LOCK 0x3d74938u
-/* checked: the route queue, an MSVC std::deque<T*> (map, map size, offset, size; block size 2) */
-#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE 0x3d74968u
-/* checked: route queue count, decremented only after the job is published */
-#define X4_RVA_SPLINE_CALCULATOR_ROUTE_QUEUE_COUNT 0x3d74980u
-/* checked: CRITICAL_SECTION of the steering job queue */
-#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE_LOCK 0x3d74998u
-/* checked: the steering job queue, an MSVC std::deque<T*> */
-#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE 0x3d749f0u
-/* checked: steering job count, decremented after publication */
-#define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE_COUNT 0x3d74a08u
-#define X4_RVA_SPLINE_CALCULATOR_WORKER 0x6cf29c0u /* audited: pointer to the calculator worker */
-
 /* ---- spline_flow_force_effect ---- */
 
 
@@ -12853,15 +13135,6 @@ static const x4_function x4_pin_world_position_create_position_outer_call_5 = {0
 /* unverified: UI element update that asks for its texture by path (vfunc3) (comment only) */
 #define X4_RVA_X_ANARK_TEXT_RENDER_OBJECT_UI_ANARK_TEXT_RENDER_OBJECT_UPDATE 0xb350d0u
 static const x4_function x4_fn_x_anark_text_render_object_ui_anark_text_render_object_update = {0xb350d0u, 0x0u, "", "x_anark_text_render_object.ui_anark_text_render_object_update"};
-
-/* ---- x_job_system ---- */
-
-#define X4_RVA_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY 0xc5940u /* unverified: pin, 24 bytes */
-static const x4_function x4_pin_x_job_system_xjob_system_get_max_concurrency = {0xc5940u, 0x18u, "ea41983c8853e368253719bebeee39612ea260cb5719e633669388722b04aaa6", "x_job_system.xjob_system_get_max_concurrency"};
-/* unverified: GetMaxConcurrency: min([JTM+0x528], INT_MAX) (WLAY_JOLT_FN); the slot's original value */
-#define X4_RVA_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY_C5940 0xc5940u
-/* unverified: XPhys::XJobSystem vtable 0x2a2aba0, slot 1 (WLAY_JOLT_SLOT); patched to our function */
-#define X4_SLOT_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY 5526901u
 
 /* ---- x_lib ---- */
 
@@ -13707,28 +13980,9 @@ static const x4_function x4_fn_bullet_get_defaults = {0xe645b0u, 0x0u, "", "bull
 #define X4_OFF_BULLET_DEFAULTS_HIT_LIMIT 0x354u /* unverified: hits before the bullet ends (>1 piercing) */
 #define X4_OFF_BULLET_DEFAULTS_IS_BEAM 0x4a0u /* unverified: beam flag (byte) */
 
-/* ---- collision_description ---- */
-
-/* unverified: the second key the original uses for a null key */
-#define X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY 0x30u
-
 /* ---- collision_file ---- */
 
 #define X4_OFF_COLLISION_FILE_REFERENCES 0x8u /* unverified: intrusive reference count */
-
-/* ---- collision_file_cache ---- */
-
-/* unverified: the builder's two calls (pin 0x44) */
-#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_REQUEST_CALLS 0xc0d8bu
-static const x4_function x4_pin_collision_file_cache_builder_request_calls = {0xc0d8bu, 0x44u, "ece608be0bdba263b8e67ad9ea1be38f3a005f28c5dad6126e900a0ac1e27b2f", "collision_file_cache.builder_request_calls"};
-/* unverified: shape file lookup/request (key at desc +0x28) */
-#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_SHAPE_FILE 0xb1d40u
-static const x4_function x4_fn_collision_file_cache_request_shape_file = {0xb1d40u, 0x0u, "", "collision_file_cache.request_shape_file"};
-/* unverified: mesh file lookup/request (key at desc +0x20) */
-#define X4_RVA_COLLISION_FILE_CACHE_REQUEST_MESH_FILE 0xb2060u
-static const x4_function x4_fn_collision_file_cache_request_mesh_file = {0xb2060u, 0x0u, "", "collision_file_cache.request_mesh_file"};
-/* audited: pointer to the cache (lock +0, shape files +0x30, mesh files +0x70) */
-#define X4_RVA_COLLISION_FILE_CACHE_INSTANCE 0x6cf1518u
 
 /* ---- collision_file_cache_node ---- */
 
@@ -13812,16 +14066,6 @@ static const x4_function x4_fn_damage_field_pass = {0xee16a0u, 0x3acu, "9717109c
 #define X4_JOLT_BODY_ID_INDEX_MASK 0x7fffffu /* unverified: Jolt BodyID: low 23 bits are the index */
 #define X4_JOLT_BODY_ID_INVALID 0xffffffffu /* unverified: BodyID cInvalidBodyID */
 
-/* ---- jolt_body_interface ---- */
-
-/* unverified: NotifyShapeChanged (the apply's call at 0xc7efe) */
-#define X4_RVA_JOLT_BODY_INTERFACE_NOTIFY_SHAPE_CHANGED 0x14061e0u
-static const x4_function x4_fn_jolt_body_interface_notify_shape_changed = {0x14061e0u, 0x0u, "", "jolt_body_interface.notify_shape_changed"};
-#define X4_OFF_JOLT_BODY_INTERFACE_LOCK 0x0u /* unverified: the interface's body lock interface */
-#define X4_OFF_JOLT_BODY_INTERFACE_MANAGER 0x8u /* unverified: BodyManager behind the interface */
-/* unverified: entry + 10: after the relocated mov rax,rsp; sub rsp,0xd8 */
-#define X4_JOLT_BODY_INTERFACE_ADD_IMPULSE_RESUME 0x140591au
-
 /* ---- jolt_body_lock_interface ---- */
 
 #define X4_OFF_JOLT_BODY_LOCK_INTERFACE_MANAGER 0x8u /* unverified: BodyManager behind the lock interface */
@@ -13838,36 +14082,6 @@ static const x4_function x4_fn_jolt_body_interface_notify_shape_changed = {0x140
 #define X4_OFF_JOLT_COMPOUND_SHAPE_SUB_SHAPE_COUNT 0x50u /* unverified: CompoundShape::mSubShapes size */
 #define X4_OFF_JOLT_COMPOUND_SHAPE_SUB_SHAPES 0x60u /* unverified: the sub-shape array */
 
-/* ---- jolt_contact_constraint_manager ---- */
-
-/* unverified: pin 0x32 bytes: the deterministic block with the sort call (call restored) */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_SOLVE_DETERMINISTIC_BLOCK 0x13d71b0u
-static const x4_function x4_pin_jolt_contact_constraint_manager_solve_deterministic_block = {0x13d71b0u, 0x32u, "743c199599b6f654802c8fe34c4c32c06d2884aa0b73c47e0ac6f03b5001dc52", "jolt_contact_constraint_manager.solve_deterministic_block"};
-/* unverified: pin 0x2e bytes: AddContactConstraint stores 0x360, bodies, key */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_STORE 0x13e4776u
-static const x4_function x4_pin_jolt_contact_constraint_manager_add_contact_constraint_store = {0x13e4776u, 0x2eu, "6a8c3a3ec82bb8168bc8cf46c98e90a026bef597ef42435c3958063dfc0cd7e5", "jolt_contact_constraint_manager.add_contact_constraint_store"};
-/* unverified: pin 0x49 bytes: the comparator (key +0x10, then BodyIDs) */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_COMPARE 0x13eb280u
-static const x4_function x4_pin_jolt_contact_constraint_manager_compare = {0x13eb280u, 0x49u, "43ea1f4363b09227a14024d60460bc9c684b71d78ab179e78a4fbd4a420fea3a", "jolt_contact_constraint_manager.compare"};
-/* unverified: QuickSort of constraint indices (comparator captured: the manager) */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_QUICK_SORT_CONTACTS 0x13eb190u
-static const x4_function x4_fn_jolt_contact_constraint_manager_quick_sort_contacts = {0x13eb190u, 0x0u, "", "jolt_contact_constraint_manager.quick_sort_contacts"};
-#define X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS 0xa8u /* unverified: the constraint array */
-/* unverified: an address in the contact manager's code: the stub page is allocated near it */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_CODE_NEAR 0x13e0000u
-/* unverified: resume address */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_GET_CONTACTS_FROM_CACHE_ORDER_RESUME 0x13e1104u
-/* unverified: resume address */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_BODY_PAIR_ORDER_RESUME 0x13e1b2eu
-/* unverified: resume address */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER_RESUME 0x13e1e46u
-/* unverified: jae target */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER_KEEP 0x13e1e72u
-/* unverified: resume address */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER_RESUME 0x13e20a1u
-/* unverified: jae target */
-#define X4_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER_KEEP 0x13e20cbu
-
 /* ---- jolt_contact_manifold ---- */
 
 #define X4_OFF_JOLT_CONTACT_MANIFOLD_BASE_OFFSET 0x0u /* unverified: ContactManifold::mBaseOffset */
@@ -13883,28 +14097,6 @@ static const x4_function x4_fn_jolt_contact_constraint_manager_quick_sort_contac
 /* ---- jolt_decorated_shape ---- */
 
 #define X4_OFF_JOLT_DECORATED_SHAPE_INNER 0x20u /* unverified: DecoratedShape::mInnerShape */
-
-/* ---- jolt_mutable_compound_shape ---- */
-
-/* unverified: CalculateSubShapeBounds */
-#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_CALCULATE_SUB_SHAPE_BOUNDS 0x140c5c0u
-static const x4_function x4_fn_jolt_mutable_compound_shape_calculate_sub_shape_bounds = {0x140c5c0u, 0x0u, "", "jolt_mutable_compound_shape.calculate_sub_shape_bounds"};
-/* unverified: AddShape (append; called at 0xc8290) */
-#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_ADD_SHAPE 0x140cb10u
-static const x4_function x4_fn_jolt_mutable_compound_shape_add_shape = {0x140cb10u, 0x0u, "", "jolt_mutable_compound_shape.add_shape"};
-/* unverified: RemoveShape (called by the apply at 0xc8044) */
-#define X4_RVA_JOLT_MUTABLE_COMPOUND_SHAPE_REMOVE_SHAPE 0x140ce60u
-static const x4_function x4_fn_jolt_mutable_compound_shape_remove_shape = {0x140ce60u, 0x0u, "", "jolt_mutable_compound_shape.remove_shape"};
-#define X4_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_SIZE 0x28u /* unverified: one sub-shape entry */
-#define X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT 0x50u /* unverified: mSubShapes size */
-#define X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES 0x60u /* unverified: mSubShapes data */
-
-/* ---- jolt_physics_system ---- */
-
-/* unverified: resume after the replaced compare */
-#define X4_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER_RESUME 0x13d5ff7u
-/* unverified: jae target (keep the order) */
-#define X4_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER_KEEP 0x13d6000u
 
 /* ---- jolt_sub_shape ---- */
 
@@ -14129,42 +14321,6 @@ static const x4_function x4_fn_physics_cast_ray_closest = {0xbc4d0u, 0x0u, "", "
 #define X4_OFF_PHYSICS_RECORD_SHAPE_HOLDER 0x20u /* unverified: the shape holder */
 /* unverified: last pre-sync velocities +0x40..+0x60 and the write-back's delta +0x60..+0x80 */
 #define X4_OFF_PHYSICS_RECORD_VELOCITIES 0x40u
-
-/* ---- physics_scene ---- */
-
-#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS_CALL 0xba640u /* unverified: pin 0x28 around the call */
-static const x4_function x4_pin_physics_scene_step_prepass_call = {0xba640u, 0x28u, "d21fe222fce5a3c59cd5ecab8a6d1a828dc6ec75c4cc94d429dce72cb89a4381", "physics_scene.step_prepass_call"};
-/* unverified: SHA-256 pin of Scene::Step's 0x96-byte call block (the call's rel32 taken as the original) */
-#define X4_RVA_PHYSICS_SCENE_STEP_UPDATE_CALL_BLOCK 0xba864u
-static const x4_function x4_pin_physics_scene_step_update_call_block = {0xba864u, 0x96u, "bac954d4eb804e0307c58e0eab8d461fd8d64b16cd4f32f496d461fdd0af7c5b", "physics_scene.step_update_call_block"};
-/* unverified: the write-back's flag +0x4b: read, call, clear (pin 0x23) */
-#define X4_RVA_PHYSICS_SCENE_STEP_WRITE_BACK_SYNC 0xbb031u
-static const x4_function x4_pin_physics_scene_step_write_back_sync = {0xbb031u, 0x23u, "93a1306fd130506d7cdf9ccdad4251fa0f0941a1cab5e068fc5915cee82b7a5a", "physics_scene.step_write_back_sync"};
-/* unverified: SHA-256 pin of Scene::Init's 0x123-byte settings block (f3b64e33...) */
-#define X4_RVA_PHYSICS_SCENE_INIT_SETTINGS_BLOCK 0xc6c00u
-static const x4_function x4_pin_physics_scene_init_settings_block = {0xc6c00u, 0x123u, "f3b64e33f727a76d426cb380845b1454d53296388c1ce5662fa29bc8f5ed81e2", "physics_scene.init_settings_block"};
-/* audited: the physics scene step (runs the Jolt update of one scene) */
-#define X4_RVA_PHYSICS_SCENE_STEP 0xba600u
-static const x4_function x4_fn_physics_scene_step = {0xba600u, 0x0u, "", "physics_scene.step"};
-/* unverified: Scene::Step pre-pass: applies the requests of ready collision files */
-#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS 0xbdc80u
-static const x4_function x4_fn_physics_scene_step_prepass = {0xbdc80u, 0x0u, "", "physics_scene.step_prepass"};
-#define X4_OFF_PHYSICS_SCENE_SYSTEM 0x20u /* unverified: the scene's PhysicsSystem */
-/* unverified: the scene's anchor zone; bodies and casts are relative to it */
-#define X4_OFF_PHYSICS_SCENE_ANCHOR 0x40u
-/* unverified: flag: the next step's write-back syncs every static body to its owner */
-#define X4_OFF_PHYSICS_SCENE_SYNC_BODIES 0x4bu
-#define X4_PHYSICS_SCENE_SIZE 0x50u /* unverified: a scene object, as 0x83f7d0 allocates it */
-#define X4_PHYSICS_SCENE_STEP_UPDATE_CALL_BLOCK_SIZE 0x96u /* unverified: pinned length, 150 bytes */
-#define X4_PHYSICS_SCENE_INIT_SETTINGS_BLOCK_SIZE 0x123u /* unverified: pinned length, 291 bytes */
-/* unverified: the three sizes X4 passes when it makes a scene (0x83f7d0), used for C, D.. (VSC_BODIES) */
-#define X4_PHYSICS_SCENE_BODY_CAPACITY 0x10000u
-#define X4_RVA_PHYSICS_SCENE_THIRD 0x38f0738u /* checked: the third physics scene */
-#define X4_RVA_PHYSICS_SCENE_CUTSCENE 0x38f0740u /* audited: the global physics scene X4 names Cutscene */
-/* audited: the physics scene X4 creates as "Main" (Zone slot 943 returns it) */
-#define X4_RVA_PHYSICS_SCENE_MAIN 0x38f0748u
-/* audited: the lock of the navigation physics scene */
-#define X4_RVA_PHYSICS_SCENE_NAVIGATION_LOCK 0x3949b98u
 
 /* ---- physics_shape_holder ---- */
 
@@ -15409,18 +15565,6 @@ static const x4_function x4_fn_shield_group_current_value_79ddb0 = {0x79ddb0u, 0
 
 #define X4_OFF_SHIELD_MODIFIERS_FACTORS 0x18u /* unverified: three float factors */
 
-/* ---- shield_recharge_source ---- */
-
-#define X4_RVA_SHIELD_RECHARGE_SOURCE_MAX 0x790950u /* unverified: vtable slot 1, pin 0x34 */
-#define X4_RVA_SHIELD_RECHARGE_SOURCE_DELAY 0x790990u /* unverified: vtable slot 2, pin 0x11 */
-#define X4_RVA_SHIELD_RECHARGE_SOURCE_RATE 0x7909b0u /* unverified: vtable slot 3, pin 0x11 */
-#define X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP 0x8u /* checked: back pointer to its group */
-#define X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98 0x98u /* unverified: back link to the group (group + 0x98) */
-#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_MAX 5649121u /* unverified: vtable entry of slot 1 */
-#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_DELAY 5649122u /* unverified: vtable entry of slot 2 */
-#define X4_SLOT_SHIELD_RECHARGE_SOURCE_VTABLE_SLOT_RATE 5649123u /* unverified: vtable entry of slot 3 */
-#define X4_RVA_SHIELD_RECHARGE_SOURCE_VTABLE 0x2b19700u /* audited: U::ShieldRechargeSource vftable */
-
 /* ---- ship_defaults ---- */
 
 /* unverified: ship defaults +0x1450: the stance list (begin, end) */
@@ -16153,17 +16297,6 @@ static const x4_function x4_fn_radar_behavior_axis_test = {0xdfa040u, 0x0u, "", 
 #define X4_SLOT_RADAR_BEHAVIOR_REFERENCE 13u /* checked: slot 13 -> 0xdf9f10 (checked) */
 #define X4_SLOT_RADAR_BEHAVIOR_AXIS_TEST 24u /* checked: slot 24 -> 0xdfa040 (checked) */
 #define X4_RVA_RADAR_BEHAVIOR_VTABLE 0x2c2eca0u /* checked: RRADAR_BEHAVIOR_VT */
-
-/* ---- text ---- */
-
-/* unverified: pin of the stock decimal reader, binary32 form (the binary64 result narrowed) */
-#define X4_RVA_TEXT_PARSE_FLOAT 0x14c2bd0u
-static const x4_function x4_fn_text_parse_float = {0x14c2bd0u, 0x4b8u, "dad25ab672216a403a8d765e4fb2f5875121939000480425c7dafa402f732af6", "text.parse_float"};
-/* unverified: pin of the stock decimal reader, binary64 form (separator ;, fallback on the stack) */
-#define X4_RVA_TEXT_PARSE_DOUBLE 0x14c3090u
-static const x4_function x4_fn_text_parse_double = {0x14c3090u, 0x4b4u, "2cdc7e8eb8fe0a5de5594a3ef478e1cf3381777a7d3ac0adf7beba54e12ec944", "text.parse_double"};
-/* unverified: a text's spoken duration: UTF-8 characters x 0.08 x the language factor */
-#define X4_RVA_TEXT_DURATION 0x1263650u
 
 /* ---- text_database ---- */
 
@@ -19553,6 +19686,8 @@ static inline int x4_pathing_manager_is_handle(x4_pathing_manager handle) {
 }
 #define x4_pathing_manager_read_batches_second_end(handle, out, size) ((void)sizeof(x4_pathing_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_MANAGER_BATCHES_SECOND_END), (out), (size)))
 #define x4_pathing_manager_read_batches_second_end_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_MANAGER_BATCHES_SECOND_END, (out), (size))
+#define x4_pathing_manager_read_batches_capacity(handle, out, size) ((void)sizeof(x4_pathing_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_MANAGER_BATCHES_CAPACITY), (out), (size)))
+#define x4_pathing_manager_read_batches_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_MANAGER_BATCHES_CAPACITY, (out), (size))
 #define x4_pathing_manager_read_done_semaphore(handle, out, size) ((void)sizeof(x4_pathing_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_MANAGER_DONE_SEMAPHORE), (out), (size)))
 #define x4_pathing_manager_read_done_semaphore_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_MANAGER_DONE_SEMAPHORE, (out), (size))
 #define x4_pathing_manager_read_start_semaphore(handle, out, size) ((void)sizeof(x4_pathing_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_MANAGER_START_SEMAPHORE), (out), (size)))
@@ -21606,6 +21741,684 @@ static inline int x4_platform_api_is_handle(x4_platform_api handle) {
 #define x4_platform_api_read_platform(handle, out, size) ((void)sizeof(x4_platform_api_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLATFORM_API_PLATFORM), (out), (size)))
 #define x4_platform_api_read_platform_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLATFORM_API_PLATFORM, (out), (size))
 
+/* ---- destructible: sites, tables and accessors ---- */
+
+/* unverified: U::Destructible::vfunc31: the repaired event's constructor call (its posts cross 16-byte blocks; actor in rbx) */
+#define X4_RVA_DESTRUCTIBLE_REPAIRED_NOTICE_CTOR_CALL 0x518158u
+static const x4_site x4_site_destructible_repaired_notice_ctor_call = {0x518158u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: original bytes of the call of the creation setter (5 bytes; return address 0x51b71e), rechecked per call */
+#define X4_RVA_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER_SETTER_CALL_SITE 0x51b719u
+static const x4_site x4_site_destructible_set_movement_controller_setter_call_site = {0x51b719u, 0u, NULL, &x4_fn_destructible_set_movement_controller, 0x745e00u, X4_SITE_CALL, 0x00};
+/* unverified: CreateBody's call of GetWorldTransform (the view-cache branch) */
+#define X4_RVA_DESTRUCTIBLE_CREATE_BODY_VIEW_TRANSFORM_CALL 0x51b975u
+static const x4_site x4_site_destructible_create_body_view_transform_call = {0x51b975u, 0u, NULL, &x4_fn_destructible_create_body, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: call the disrupt in the damage routine (Destructible 0x51fa70) */
+#define X4_RVA_DESTRUCTIBLE_DAMAGE_DISRUPT_TRAVEL_CALL 0x51fb14u
+static const x4_site x4_site_destructible_damage_disrupt_travel_call = {0x51fb14u, 0u, NULL, NULL, 0x6d9600u, X4_SITE_CALL, 0x00};
+/* unverified: 10 bytes test rbp,rbp; je; cmp rsi,rdi; jne: is the shooter the player's controlled ship (jump to our stub) */
+#define X4_RVA_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_DECISION 0x520172u
+static const x4_site x4_site_destructible_attacked_event_player_decision = {0x520172u, 0u, NULL, &x4_fn_destructible_post_attacked_event, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: call 0x99a3f0 (e8 rel32): the player path's post on rbp */
+#define X4_RVA_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_POST_CALL 0x5201bau
+static const x4_site x4_site_destructible_attacked_event_player_post_call = {0x5201bau, 0u, NULL, &x4_fn_destructible_post_attacked_event, 0x99a3f0u, X4_SITE_CALL, 0x00};
+/* unverified: 7 bytes mov rcx,[rsi+0x318]: the weapon's controller for the player's-own-shot test */
+#define X4_RVA_DESTRUCTIBLE_ATTACKED_BY_WEAPON_CONTROLLER_LOAD 0x520628u
+static const x4_site x4_site_destructible_attacked_by_weapon_controller_load = {0x520628u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_destructible x4_destructible_none(void) {
+    x4_destructible none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_destructible x4_destructible_from_raw(uintptr_t raw) {
+    x4_destructible handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_destructible x4_destructible_from_pointer(const void *pointer) {
+    x4_destructible handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_destructible_pointer(x4_destructible destructible) {
+    return (void *)destructible.raw;
+}
+static inline int x4_destructible_is_handle(x4_destructible handle) {
+    return handle.raw != 0;
+}
+#define x4_destructible_read_physics_records(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS), (out), (size)))
+#define x4_destructible_read_physics_records_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS, (out), (size))
+#define x4_destructible_read_hull(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_HULL), (out), (size)))
+#define x4_destructible_read_hull_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_HULL, (out), (size))
+#define x4_destructible_read_shield_group(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_SHIELD_GROUP), (out), (size)))
+#define x4_destructible_read_shield_group_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_SHIELD_GROUP, (out), (size))
+#define x4_destructible_read_attacker(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACKER), (out), (size)))
+#define x4_destructible_read_attacker_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACKER, (out), (size))
+#define x4_destructible_read_attack_method(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACK_METHOD), (out), (size)))
+#define x4_destructible_read_attack_method_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACK_METHOD, (out), (size))
+#define x4_destructible_read_attack_times(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACK_TIMES), (out), (size)))
+#define x4_destructible_read_attack_times_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACK_TIMES, (out), (size))
+
+/* ---- shield_recharge_source: sites, tables and accessors ---- */
+
+static inline x4_shield_recharge_source x4_shield_recharge_source_none(void) {
+    x4_shield_recharge_source none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_shield_recharge_source x4_shield_recharge_source_from_raw(uintptr_t raw) {
+    x4_shield_recharge_source handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_shield_recharge_source x4_shield_recharge_source_from_pointer(const void *pointer) {
+    x4_shield_recharge_source handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_shield_recharge_source_pointer(x4_shield_recharge_source shield_recharge_source) {
+    return (void *)shield_recharge_source.raw;
+}
+static inline int x4_shield_recharge_source_is_handle(x4_shield_recharge_source handle) {
+    return handle.raw != 0;
+}
+#define x4_shield_recharge_source_read_group(handle, out, size) ((void)sizeof(x4_shield_recharge_source_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP), (out), (size)))
+#define x4_shield_recharge_source_read_group_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP, (out), (size))
+#define x4_shield_recharge_source_read_group_98(handle, out, size) ((void)sizeof(x4_shield_recharge_source_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98), (out), (size)))
+#define x4_shield_recharge_source_read_group_98_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98, (out), (size))
+
+/* ---- motion_solver: sites, tables and accessors ---- */
+
+/* unverified: entry of the motion solver (acceleration, local velocity, pose, velocity); first 6 bytes become jmp + nop */
+#define X4_RVA_MOTION_SOLVER_SOLVE_1197FE0 0x1197fe0u
+static const x4_site x4_site_motion_solver_solve_1197fe0 = {0x1197fe0u, 0u, NULL, &x4_fn_motion_solver_solve, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_motion_solver x4_motion_solver_none(void) {
+    x4_motion_solver none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_motion_solver x4_motion_solver_from_raw(uintptr_t raw) {
+    x4_motion_solver handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_motion_solver x4_motion_solver_from_pointer(const void *pointer) {
+    x4_motion_solver handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_motion_solver_pointer(x4_motion_solver motion_solver) {
+    return (void *)motion_solver.raw;
+}
+static inline int x4_motion_solver_is_handle(x4_motion_solver handle) {
+    return handle.raw != 0;
+}
+#define x4_motion_solver_read_substep_length(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_SUBSTEP_LENGTH), (out), (size)))
+#define x4_motion_solver_read_substep_length_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_SUBSTEP_LENGTH, (out), (size))
+#define x4_motion_solver_read_step_dt(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_STEP_DT), (out), (size)))
+#define x4_motion_solver_read_step_dt_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_STEP_DT, (out), (size))
+#define x4_motion_solver_read_remainder(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_REMAINDER), (out), (size)))
+#define x4_motion_solver_read_remainder_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_REMAINDER, (out), (size))
+#define x4_motion_solver_read_substeps(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_SUBSTEPS), (out), (size)))
+#define x4_motion_solver_read_substeps_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_SUBSTEPS, (out), (size))
+#define x4_motion_solver_read_flag_1c(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_1C), (out), (size)))
+#define x4_motion_solver_read_flag_1c_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_1C, (out), (size))
+#define x4_motion_solver_read_flag_1d(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_1D), (out), (size)))
+#define x4_motion_solver_read_flag_1d_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_1D, (out), (size))
+#define x4_motion_solver_read_flag_22(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_22), (out), (size)))
+#define x4_motion_solver_read_flag_22_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_22, (out), (size))
+#define x4_motion_solver_read_flag_23(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_23), (out), (size)))
+#define x4_motion_solver_read_flag_23_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_23, (out), (size))
+#define x4_motion_solver_read_flag_24(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_24), (out), (size)))
+#define x4_motion_solver_read_flag_24_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_24, (out), (size))
+#define x4_motion_solver_read_flag_31(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_31), (out), (size)))
+#define x4_motion_solver_read_flag_31_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_31, (out), (size))
+#define x4_motion_solver_read_clock(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_CLOCK), (out), (size)))
+#define x4_motion_solver_read_clock_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_CLOCK, (out), (size))
+#define x4_motion_solver_read_word_48(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_WORD_48), (out), (size)))
+#define x4_motion_solver_read_word_48_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_WORD_48, (out), (size))
+#define x4_motion_solver_read_word_50(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_WORD_50), (out), (size)))
+#define x4_motion_solver_read_word_50_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_WORD_50, (out), (size))
+#define x4_motion_solver_read_autoroll_mode(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_AUTOROLL_MODE), (out), (size)))
+#define x4_motion_solver_read_autoroll_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_AUTOROLL_MODE, (out), (size))
+#define x4_motion_solver_read_time_done(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_TIME_DONE), (out), (size)))
+#define x4_motion_solver_read_time_done_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_TIME_DONE, (out), (size))
+#define x4_motion_solver_read_flag_55b0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_55B0), (out), (size)))
+#define x4_motion_solver_read_flag_55b0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_55B0, (out), (size))
+#define x4_motion_solver_read_linear_controller(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER), (out), (size)))
+#define x4_motion_solver_read_linear_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER, (out), (size))
+#define x4_motion_solver_read_jpm_omega(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_JPM_OMEGA), (out), (size)))
+#define x4_motion_solver_read_jpm_omega_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_JPM_OMEGA, (out), (size))
+#define x4_motion_solver_read_omega_switched(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED), (out), (size)))
+#define x4_motion_solver_read_omega_switched_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED, (out), (size))
+#define x4_motion_solver_read_flag_a0d0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_A0D0), (out), (size)))
+#define x4_motion_solver_read_flag_a0d0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_A0D0, (out), (size))
+#define x4_motion_solver_read_field_a0d8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_A0D8), (out), (size)))
+#define x4_motion_solver_read_field_a0d8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_A0D8, (out), (size))
+#define x4_motion_solver_read_linear_gains(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LINEAR_GAINS), (out), (size)))
+#define x4_motion_solver_read_linear_gains_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LINEAR_GAINS, (out), (size))
+#define x4_motion_solver_read_flag_118a8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_118A8), (out), (size)))
+#define x4_motion_solver_read_flag_118a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_118A8, (out), (size))
+#define x4_motion_solver_read_angular_controller(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER), (out), (size)))
+#define x4_motion_solver_read_angular_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER, (out), (size))
+#define x4_motion_solver_read_flag_163a0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_163A0), (out), (size)))
+#define x4_motion_solver_read_flag_163a0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_163A0, (out), (size))
+#define x4_motion_solver_read_field_163a8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_163A8), (out), (size)))
+#define x4_motion_solver_read_field_163a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_163A8, (out), (size))
+#define x4_motion_solver_read_angular_gains(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_ANGULAR_GAINS), (out), (size)))
+#define x4_motion_solver_read_angular_gains_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_ANGULAR_GAINS, (out), (size))
+#define x4_motion_solver_read_field_18e40(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_18E40), (out), (size)))
+#define x4_motion_solver_read_field_18e40_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_18E40, (out), (size))
+#define x4_motion_solver_read_limits(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LIMITS), (out), (size)))
+#define x4_motion_solver_read_limits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LIMITS, (out), (size))
+#define x4_motion_solver_read_turns(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_TURNS), (out), (size)))
+#define x4_motion_solver_read_turns_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_TURNS, (out), (size))
+#define x4_motion_solver_read_limits_turn(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LIMITS_TURN), (out), (size)))
+#define x4_motion_solver_read_limits_turn_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LIMITS_TURN, (out), (size))
+
+/* ---- jolt_mutable_compound_shape: sites, tables and accessors ---- */
+
+static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_none(void) {
+    x4_jolt_mutable_compound_shape none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_from_raw(uintptr_t raw) {
+    x4_jolt_mutable_compound_shape handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_from_pointer(const void *pointer) {
+    x4_jolt_mutable_compound_shape handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_jolt_mutable_compound_shape_pointer(x4_jolt_mutable_compound_shape jolt_mutable_compound_shape) {
+    return (void *)jolt_mutable_compound_shape.raw;
+}
+static inline int x4_jolt_mutable_compound_shape_is_handle(x4_jolt_mutable_compound_shape handle) {
+    return handle.raw != 0;
+}
+#define x4_jolt_mutable_compound_shape_read_sub_shape_count(handle, out, size) ((void)sizeof(x4_jolt_mutable_compound_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT), (out), (size)))
+#define x4_jolt_mutable_compound_shape_read_sub_shape_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT, (out), (size))
+#define x4_jolt_mutable_compound_shape_read_sub_shapes(handle, out, size) ((void)sizeof(x4_jolt_mutable_compound_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES), (out), (size)))
+#define x4_jolt_mutable_compound_shape_read_sub_shapes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES, (out), (size))
+
+/* ---- jolt_body_interface: sites, tables and accessors ---- */
+
+/* unverified: JPH::BodyInterface::AddImpulse entry (5-byte jmp to a stub) */
+#define X4_RVA_JOLT_BODY_INTERFACE_ADD_IMPULSE 0x1405910u
+static const x4_site x4_site_jolt_body_interface_add_impulse = {0x1405910u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: NotifyShapeChanged entry (jmp to thunk slot 512) */
+#define X4_RVA_JOLT_BODY_INTERFACE_NOTIFY_SHAPE_CHANGED_14061E0 0x14061e0u
+static const x4_site x4_site_jolt_body_interface_notify_shape_changed_14061e0 = {0x14061e0u, 0u, NULL, &x4_fn_jolt_body_interface_notify_shape_changed, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_jolt_body_interface x4_jolt_body_interface_none(void) {
+    x4_jolt_body_interface none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_jolt_body_interface x4_jolt_body_interface_from_raw(uintptr_t raw) {
+    x4_jolt_body_interface handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_jolt_body_interface x4_jolt_body_interface_from_pointer(const void *pointer) {
+    x4_jolt_body_interface handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_jolt_body_interface_pointer(x4_jolt_body_interface jolt_body_interface) {
+    return (void *)jolt_body_interface.raw;
+}
+static inline int x4_jolt_body_interface_is_handle(x4_jolt_body_interface handle) {
+    return handle.raw != 0;
+}
+#define x4_jolt_body_interface_read_lock(handle, out, size) ((void)sizeof(x4_jolt_body_interface_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_BODY_INTERFACE_LOCK), (out), (size)))
+#define x4_jolt_body_interface_read_lock_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_BODY_INTERFACE_LOCK, (out), (size))
+#define x4_jolt_body_interface_read_manager(handle, out, size) ((void)sizeof(x4_jolt_body_interface_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_BODY_INTERFACE_MANAGER), (out), (size)))
+#define x4_jolt_body_interface_read_manager_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_BODY_INTERFACE_MANAGER, (out), (size))
+
+/* ---- physics_scene: sites, tables and accessors ---- */
+
+#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS_CALL_BA65D 0xba65du /* unverified: Scene::Step's pre-pass call */
+static const x4_site x4_site_physics_scene_step_prepass_call_ba65d = {0xba65du, 0u, NULL, &x4_fn_physics_scene_step, 0xbdc80u, X4_SITE_CALL, 0x00};
+/* checked: Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub */
+#define X4_RVA_PHYSICS_SCENE_STEP_UPDATE_CALL_SITE 0xba8f0u
+static const x4_site x4_site_physics_scene_step_update_call_site = {0xba8f0u, 0u, NULL, &x4_fn_physics_scene_step, 0x13d3460u, X4_SITE_CALL, 0x00};
+static inline x4_physics_scene x4_physics_scene_none(void) {
+    x4_physics_scene none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_physics_scene x4_physics_scene_from_raw(uintptr_t raw) {
+    x4_physics_scene handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_physics_scene x4_physics_scene_from_pointer(const void *pointer) {
+    x4_physics_scene handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_physics_scene_pointer(x4_physics_scene physics_scene) {
+    return (void *)physics_scene.raw;
+}
+static inline int x4_physics_scene_is_handle(x4_physics_scene handle) {
+    return handle.raw != 0;
+}
+#define x4_physics_scene_read_system(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_SYSTEM), (out), (size)))
+#define x4_physics_scene_read_system_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_SYSTEM, (out), (size))
+#define x4_physics_scene_read_anchor(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_ANCHOR), (out), (size)))
+#define x4_physics_scene_read_anchor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_ANCHOR, (out), (size))
+#define x4_physics_scene_read_sync_bodies(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_SYNC_BODIES), (out), (size)))
+#define x4_physics_scene_read_sync_bodies_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_SYNC_BODIES, (out), (size))
+
+/* ---- collision_file_cache: sites, tables and accessors ---- */
+
+/* unverified: the shape builder's mesh-file lookup call */
+#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_MESH_REQUEST_CALL 0xc0dc3u
+static const x4_site x4_site_collision_file_cache_builder_mesh_request_call = {0xc0dc3u, 0u, NULL, NULL, 0xb2060u, X4_SITE_CALL, 0x00};
+/* unverified: the shape builder's shape-file lookup call */
+#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_SHAPE_REQUEST_CALL 0xc0dcau
+static const x4_site x4_site_collision_file_cache_builder_shape_request_call = {0xc0dcau, 0u, NULL, NULL, 0xb1d40u, X4_SITE_CALL, 0x00};
+static inline x4_collision_file_cache x4_collision_file_cache_none(void) {
+    x4_collision_file_cache none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_collision_file_cache x4_collision_file_cache_from_raw(uintptr_t raw) {
+    x4_collision_file_cache handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_collision_file_cache x4_collision_file_cache_from_pointer(const void *pointer) {
+    x4_collision_file_cache handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_collision_file_cache_pointer(x4_collision_file_cache collision_file_cache) {
+    return (void *)collision_file_cache.raw;
+}
+static inline int x4_collision_file_cache_is_handle(x4_collision_file_cache handle) {
+    return handle.raw != 0;
+}
+#define x4_collision_file_cache_read_lock(handle, out, size) ((void)sizeof(x4_collision_file_cache_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_FILE_CACHE_LOCK), (out), (size)))
+#define x4_collision_file_cache_read_lock_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_FILE_CACHE_LOCK, (out), (size))
+#define x4_collision_file_cache_read_shape_files(handle, out, size) ((void)sizeof(x4_collision_file_cache_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_FILE_CACHE_SHAPE_FILES), (out), (size)))
+#define x4_collision_file_cache_read_shape_files_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_FILE_CACHE_SHAPE_FILES, (out), (size))
+#define x4_collision_file_cache_read_mesh_files(handle, out, size) ((void)sizeof(x4_collision_file_cache_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_FILE_CACHE_MESH_FILES), (out), (size)))
+#define x4_collision_file_cache_read_mesh_files_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_FILE_CACHE_MESH_FILES, (out), (size))
+
+/* ---- collision_description: sites, tables and accessors ---- */
+
+static inline x4_collision_description x4_collision_description_none(void) {
+    x4_collision_description none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_collision_description x4_collision_description_from_raw(uintptr_t raw) {
+    x4_collision_description handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_collision_description x4_collision_description_from_pointer(const void *pointer) {
+    x4_collision_description handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_collision_description_pointer(x4_collision_description collision_description) {
+    return (void *)collision_description.raw;
+}
+static inline int x4_collision_description_is_handle(x4_collision_description handle) {
+    return handle.raw != 0;
+}
+#define x4_collision_description_read_mesh_key(handle, out, size) ((void)sizeof(x4_collision_description_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_DESCRIPTION_MESH_KEY), (out), (size)))
+#define x4_collision_description_read_mesh_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_DESCRIPTION_MESH_KEY, (out), (size))
+#define x4_collision_description_read_shape_key(handle, out, size) ((void)sizeof(x4_collision_description_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_DESCRIPTION_SHAPE_KEY), (out), (size)))
+#define x4_collision_description_read_shape_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_DESCRIPTION_SHAPE_KEY, (out), (size))
+#define x4_collision_description_read_alternate_key(handle, out, size) ((void)sizeof(x4_collision_description_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY), (out), (size)))
+#define x4_collision_description_read_alternate_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY, (out), (size))
+
+/* ---- asset_manager: sites, tables and accessors ---- */
+
+static inline x4_asset_manager x4_asset_manager_none(void) {
+    x4_asset_manager none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_asset_manager x4_asset_manager_from_raw(uintptr_t raw) {
+    x4_asset_manager handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_asset_manager x4_asset_manager_from_pointer(const void *pointer) {
+    x4_asset_manager handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_asset_manager_pointer(x4_asset_manager asset_manager) {
+    return (void *)asset_manager.raw;
+}
+static inline int x4_asset_manager_is_handle(x4_asset_manager handle) {
+    return handle.raw != 0;
+}
+#define x4_asset_manager_read_queues(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_QUEUES), (out), (size)))
+#define x4_asset_manager_read_queues_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_QUEUES, (out), (size))
+#define x4_asset_manager_read_tables(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_TABLES), (out), (size)))
+#define x4_asset_manager_read_tables_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_TABLES, (out), (size))
+#define x4_asset_manager_read_loading(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_LOADING), (out), (size)))
+#define x4_asset_manager_read_loading_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_LOADING, (out), (size))
+
+/* ---- asset_key: sites, tables and accessors ---- */
+
+static inline x4_asset_key x4_asset_key_none(void) {
+    x4_asset_key none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_asset_key x4_asset_key_from_raw(uintptr_t raw) {
+    x4_asset_key handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_asset_key x4_asset_key_from_pointer(const void *pointer) {
+    x4_asset_key handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_asset_key_pointer(x4_asset_key asset_key) {
+    return (void *)asset_key.raw;
+}
+static inline int x4_asset_key_is_handle(x4_asset_key handle) {
+    return handle.raw != 0;
+}
+#define x4_asset_key_read_index(handle, out, size) ((void)sizeof(x4_asset_key_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_KEY_INDEX), (out), (size)))
+#define x4_asset_key_read_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_KEY_INDEX, (out), (size))
+#define x4_asset_key_read_type_id(handle, out, size) ((void)sizeof(x4_asset_key_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_KEY_TYPE_ID), (out), (size)))
+#define x4_asset_key_read_type_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_KEY_TYPE_ID, (out), (size))
+
+/* ---- asset_handle: sites, tables and accessors ---- */
+
+static inline x4_asset_handle x4_asset_handle_none(void) {
+    x4_asset_handle none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_asset_handle x4_asset_handle_from_raw(uintptr_t raw) {
+    x4_asset_handle handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_asset_handle x4_asset_handle_from_pointer(const void *pointer) {
+    x4_asset_handle handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_asset_handle_pointer(x4_asset_handle asset_handle) {
+    return (void *)asset_handle.raw;
+}
+static inline int x4_asset_handle_is_handle(x4_asset_handle handle) {
+    return handle.raw != 0;
+}
+
+/* ---- spline_calculator: sites, tables and accessors ---- */
+
+/* unverified: original bytes of the entry (mov rax,rsp; mov [rax+8],rbx), 7 bytes, replaced by jmp rel32 + int3 */
+#define X4_RVA_SPLINE_CALCULATOR_RUN_ENTRY_SITE 0xec0cb0u
+static const x4_site x4_site_spline_calculator_run_entry_site = {0xec0cb0u, 0u, NULL, &x4_fn_spline_calculator_run, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: where the trampoline resumes (entry + 7) */
+#define X4_RVA_SPLINE_CALCULATOR_RUN_RESUME_SITE 0xec0cb7u
+static const x4_site x4_site_spline_calculator_run_resume_site = {0xec0cb7u, 0u, NULL, &x4_fn_spline_calculator_run, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call rel32 to 0x3dde10 inside the route job (first of two) */
+#define X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE 0xec13dbu
+static const x4_site x4_site_spline_calculator_run_transform_call_site = {0xec13dbu, 0u, NULL, &x4_fn_spline_calculator_run, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: call rel32 to 0x3dde10 inside the route job (second) */
+#define X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE_2 0xec1ebdu
+static const x4_site x4_site_spline_calculator_run_transform_call_site_2 = {0xec1ebdu, 0u, NULL, &x4_fn_spline_calculator_run, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: pinned: lea rcx,[route queue lock] in the worker loop 0x1099650 */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_LOCK_SITE 0x1099722u
+static const x4_site x4_site_spline_calculator_publish_route_lock_site = {0x1099722u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+/* checked: pinned: call 0xec0cb0 in the worker loop */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_CALL_SITE 0x109976cu
+static const x4_site x4_site_spline_calculator_publish_route_call_site = {0x109976cu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0xec0cb0u, X4_SITE_CALL, 0x00};
+/* unverified: pinned: xchg [rbx+0xa8],eax, the route published */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_PUBLISH_SITE 0x1099792u
+static const x4_site x4_site_spline_calculator_publish_route_publish_site = {0x1099792u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: pinned: sub qword [route count],1 after publication */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_COUNT_SITE 0x10997b3u
+static const x4_site x4_site_spline_calculator_publish_route_count_site = {0x10997b3u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: pinned: lea rcx,[steering queue lock] */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_LOCK_SITE 0x1099807u
+static const x4_site x4_site_spline_calculator_publish_steer_lock_site = {0x1099807u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_CALL_SITE 0x1099851u /* unverified: pinned: call 0xecc6f0 */
+static const x4_site x4_site_spline_calculator_publish_steer_call_site = {0x1099851u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0xecc6f0u, X4_SITE_CALL, 0x00};
+/* unverified: pinned: xchg [rbx+0x58],eax, the job published */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_PUBLISH_SITE 0x109985bu
+static const x4_site x4_site_spline_calculator_publish_steer_publish_site = {0x109985bu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: pinned: sub qword [steering count],1 after publication */
+#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_COUNT_SITE 0x109986bu
+static const x4_site x4_site_spline_calculator_publish_steer_count_site = {0x109986bu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_spline_calculator x4_spline_calculator_none(void) {
+    x4_spline_calculator none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_spline_calculator x4_spline_calculator_from_raw(uintptr_t raw) {
+    x4_spline_calculator handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_spline_calculator x4_spline_calculator_from_pointer(const void *pointer) {
+    x4_spline_calculator handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_spline_calculator_pointer(x4_spline_calculator spline_calculator) {
+    return (void *)spline_calculator.raw;
+}
+static inline int x4_spline_calculator_is_handle(x4_spline_calculator handle) {
+    return handle.raw != 0;
+}
+#define x4_spline_calculator_read_worker_running(handle, out, size) ((void)sizeof(x4_spline_calculator_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING), (out), (size)))
+#define x4_spline_calculator_read_worker_running_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING, (out), (size))
+
+/* ---- steering_flight_control_model: sites, tables and accessors ---- */
+
+/* unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_CONSTRUCT 0xec40c0u
+static const x4_site x4_site_steering_flight_control_model_construct = {0xec40c0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in SetState +0x23f */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EC53AF_SITE 0xec53afu
+static const x4_site x4_site_steering_flight_control_model_exact_reciprocal_window_ec53af_site = {0xec53afu, 0u, NULL, &x4_fn_steering_flight_control_model_set_state, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: site 'dock_point': the dock's position for the range test */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_POINT_CALL 0xec7cfeu
+static const x4_site x4_site_steering_flight_control_model_dock_point_call = {0xec7cfeu, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: site 'dock_frame': the dock's frame for the approach */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_FRAME_CALL 0xec7e1bu
+static const x4_site x4_site_steering_flight_control_model_dock_frame_call = {0xec7e1bu, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_flight_update +0x1303 */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EC8503_SITE 0xec8503u
+static const x4_site x4_site_steering_flight_control_model_exact_reciprocal_window_ec8503_site = {0xec8503u, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: original bytes of the entry (the same 7 bytes as the route job's) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB_ENTRY_SITE 0xecc6f0u
+static const x4_site x4_site_steering_flight_control_model_dock_path_job_entry_site = {0xecc6f0u, 0u, NULL, &x4_fn_steering_flight_control_model_dock_path_job, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: where the trampoline resumes (entry + 7) */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB_RESUME_SITE 0xecc6f7u
+static const x4_site x4_site_steering_flight_control_model_dock_path_job_resume_site = {0xecc6f7u, 0u, NULL, &x4_fn_steering_flight_control_model_dock_path_job, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the Update entry of SteeringFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE 0x2c4ea38u
+static const x4_site x4_site_steering_flight_control_model_vtable_update = {0x2c4ea38u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_steering_flight_control_model x4_steering_flight_control_model_none(void) {
+    x4_steering_flight_control_model none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_steering_flight_control_model x4_steering_flight_control_model_from_raw(uintptr_t raw) {
+    x4_steering_flight_control_model handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_steering_flight_control_model x4_steering_flight_control_model_from_pointer(const void *pointer) {
+    x4_steering_flight_control_model handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_steering_flight_control_model_pointer(x4_steering_flight_control_model steering_flight_control_model) {
+    return (void *)steering_flight_control_model.raw;
+}
+static inline int x4_steering_flight_control_model_is_handle(x4_steering_flight_control_model handle) {
+    return handle.raw != 0;
+}
+#define x4_steering_flight_control_model_read_dock_allowed(handle, out) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED), (out), sizeof *(out)))
+#define x4_steering_flight_control_model_read_dock_allowed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED, (out), (size))
+#define x4_steering_flight_control_model_read_target_id(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID), (out), (size)))
+#define x4_steering_flight_control_model_read_target_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID, (out), (size))
+#define x4_steering_flight_control_model_read_behaviour(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR), (out), (size)))
+#define x4_steering_flight_control_model_read_behaviour_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR, (out), (size))
+#define x4_steering_flight_control_model_read_behaviour_fallback(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK), (out), (size)))
+#define x4_steering_flight_control_model_read_behaviour_fallback_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK, (out), (size))
+#define x4_steering_flight_control_model_read_target_ancestor_id(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID), (out), (size)))
+#define x4_steering_flight_control_model_read_target_ancestor_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID, (out), (size))
+#define x4_steering_flight_control_model_read_obstacles_time(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME), (out), (size)))
+#define x4_steering_flight_control_model_read_obstacles_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME, (out), (size))
+#define x4_steering_flight_control_model_read_obstacles(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES), (out), (size)))
+#define x4_steering_flight_control_model_read_obstacles_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES, (out), (size))
+#define x4_steering_flight_control_model_read_obstacles_end(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END), (out), (size)))
+#define x4_steering_flight_control_model_read_obstacles_end_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END, (out), (size))
+#define x4_steering_flight_control_model_read_obstacles_capacity(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY), (out), (size)))
+#define x4_steering_flight_control_model_read_obstacles_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY, (out), (size))
+#define x4_steering_flight_control_model_read_state_a8(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8), (out), (size)))
+#define x4_steering_flight_control_model_read_state_a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8, (out), (size))
+#define x4_steering_flight_control_model_read_state_ac(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC), (out), (size)))
+#define x4_steering_flight_control_model_read_state_ac_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC, (out), (size))
+#define x4_steering_flight_control_model_read_wanted_velocities(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES), (out), (size)))
+#define x4_steering_flight_control_model_read_wanted_velocities_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES, (out), (size))
+#define x4_steering_flight_control_model_read_target_offset(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET), (out), (size)))
+#define x4_steering_flight_control_model_read_target_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET, (out), (size))
+#define x4_steering_flight_control_model_read_wander_angles(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES), (out), (size)))
+#define x4_steering_flight_control_model_read_wander_angles_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES, (out), (size))
+#define x4_steering_flight_control_model_read_wander_polar(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR), (out), (size)))
+#define x4_steering_flight_control_model_read_wander_polar_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR, (out), (size))
+#define x4_steering_flight_control_model_read_path(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH), (out), (size)))
+#define x4_steering_flight_control_model_read_path_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH, (out), (size))
+#define x4_steering_flight_control_model_read_dock_next_check(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK), (out), (size)))
+#define x4_steering_flight_control_model_read_dock_next_check_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK, (out), (size))
+#define x4_steering_flight_control_model_read_path_job(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB), (out), (size)))
+#define x4_steering_flight_control_model_read_path_job_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB, (out), (size))
+/* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
+static inline x4_i32 x4_steering_flight_control_model_dock_allowed(x4_steering_flight_control_model steering_flight_control_model) {
+    return x4_read_i32(steering_flight_control_model.raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED);
+}
+
+/* ---- steering_path_job: sites, tables and accessors ---- */
+
+static inline x4_steering_path_job x4_steering_path_job_none(void) {
+    x4_steering_path_job none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_steering_path_job x4_steering_path_job_from_raw(uintptr_t raw) {
+    x4_steering_path_job handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_steering_path_job x4_steering_path_job_from_pointer(const void *pointer) {
+    x4_steering_path_job handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_steering_path_job_pointer(x4_steering_path_job steering_path_job) {
+    return (void *)steering_path_job.raw;
+}
+static inline int x4_steering_path_job_is_handle(x4_steering_path_job handle) {
+    return handle.raw != 0;
+}
+#define x4_steering_path_job_read_to(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_TO), (out), (size)))
+#define x4_steering_path_job_read_to_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_TO, (out), (size))
+#define x4_steering_path_job_read_from(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_FROM), (out), (size)))
+#define x4_steering_path_job_read_from_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_FROM, (out), (size))
+#define x4_steering_path_job_read_radius(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_RADIUS), (out), (size)))
+#define x4_steering_path_job_read_radius_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_RADIUS, (out), (size))
+#define x4_steering_path_job_read_published(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_PUBLISHED), (out), (size)))
+#define x4_steering_path_job_read_published_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_PUBLISHED, (out), (size))
+
+/* ---- jolt_physics_system: sites, tables and accessors ---- */
+
+/* unverified: ProcessBodyPair: cmp r8d,r10d; jae keep (equal motion types: lower BodyID is body 1) */
+#define X4_RVA_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER 0x13d5ff2u
+static const x4_site x4_site_jolt_physics_system_process_body_pair_order = {0x13d5ff2u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_jolt_physics_system x4_jolt_physics_system_none(void) {
+    x4_jolt_physics_system none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_jolt_physics_system x4_jolt_physics_system_from_raw(uintptr_t raw) {
+    x4_jolt_physics_system handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_jolt_physics_system x4_jolt_physics_system_from_pointer(const void *pointer) {
+    x4_jolt_physics_system handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_jolt_physics_system_pointer(x4_jolt_physics_system jolt_physics_system) {
+    return (void *)jolt_physics_system.raw;
+}
+static inline int x4_jolt_physics_system_is_handle(x4_jolt_physics_system handle) {
+    return handle.raw != 0;
+}
+
+/* ---- jolt_contact_constraint_manager: sites, tables and accessors ---- */
+
+/* unverified: call QuickSort on an island's contact indices in the velocity solve (inside 0x13d6cc0) */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_SOLVE_SORT_CONTACTS_CALL 0x13d71ddu
+static const x4_site x4_site_jolt_contact_constraint_manager_solve_sort_contacts_call = {0x13d71ddu, 0u, NULL, NULL, 0x13eb190u, X4_SITE_CALL, 0x00};
+/* unverified: GetContactsFromCache: cmp r10d,[r9+0x70]; cmovae swap */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_GET_CONTACTS_FROM_CACHE_ORDER 0x13e10f1u
+static const x4_site x4_site_jolt_contact_constraint_manager_get_contacts_from_cache_order = {0x13e10f1u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: AddBodyPair: cmp r10d,[r9+0x70]; cmovae swap */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_BODY_PAIR_ORDER 0x13e1b14u
+static const x4_site x4_site_jolt_contact_constraint_manager_add_body_pair_order = {0x13e1b14u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: AddContactConstraint: mov eax,[r9+0x70]; mov rbp,rdx; cmp [rcx+0x70],eax; jae keep */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER 0x13e1e3au
+static const x4_site x4_site_jolt_contact_constraint_manager_add_contact_constraint_order = {0x13e1e3au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: OnCCDContactAdded: cmp [r15+0x70],eax; jae keep */
+#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER 0x13e209bu
+static const x4_site x4_site_jolt_contact_constraint_manager_on_ccd_contact_added_order = {0x13e209bu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_none(void) {
+    x4_jolt_contact_constraint_manager none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_from_raw(uintptr_t raw) {
+    x4_jolt_contact_constraint_manager handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_from_pointer(const void *pointer) {
+    x4_jolt_contact_constraint_manager handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_jolt_contact_constraint_manager_pointer(x4_jolt_contact_constraint_manager jolt_contact_constraint_manager) {
+    return (void *)jolt_contact_constraint_manager.raw;
+}
+static inline int x4_jolt_contact_constraint_manager_is_handle(x4_jolt_contact_constraint_manager handle) {
+    return handle.raw != 0;
+}
+#define x4_jolt_contact_constraint_manager_read_constraints(handle, out, size) ((void)sizeof(x4_jolt_contact_constraint_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS), (out), (size)))
+#define x4_jolt_contact_constraint_manager_read_constraints_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS, (out), (size))
+
+/* ---- x_job_system: sites, tables and accessors ---- */
+
+/* unverified: call [Sleep] after each job in XPhys::XJobSystem::XBarrier::Wait */
+#define X4_RVA_X_JOB_SYSTEM_BARRIER_WAIT_SLEEP_CALL 0xc5eb1u
+static const x4_site x4_site_x_job_system_barrier_wait_sleep_call = {0xc5eb1u, 0u, NULL, &x4_fn_job_system_barrier_wait_c5dc0, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_x_job_system x4_x_job_system_none(void) {
+    x4_x_job_system none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_x_job_system x4_x_job_system_from_raw(uintptr_t raw) {
+    x4_x_job_system handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_x_job_system x4_x_job_system_from_pointer(const void *pointer) {
+    x4_x_job_system handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_x_job_system_pointer(x4_x_job_system x_job_system) {
+    return (void *)x_job_system.raw;
+}
+static inline int x4_x_job_system_is_handle(x4_x_job_system handle) {
+    return handle.raw != 0;
+}
+
 /* ---- scene: sites, tables and accessors ---- */
 
 /* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440 */
@@ -22077,93 +22890,6 @@ static inline int x4_effect_object_is_handle(x4_effect_object handle) {
 #define x4_effect_object_read_create_frame_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME), (out), (size)))
 #define x4_effect_object_read_create_frame_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME, (out), (size))
 
-/* ---- steering_flight_control_model: sites, tables and accessors ---- */
-
-/* unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_CONSTRUCT 0xec40c0u
-static const x4_site x4_site_steering_flight_control_model_construct = {0xec40c0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in SetState +0x23f */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EC53AF_SITE 0xec53afu
-static const x4_site x4_site_steering_flight_control_model_exact_reciprocal_window_ec53af_site = {0xec53afu, 0u, NULL, &x4_fn_steering_flight_control_model_set_state, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: site 'dock_point': the dock's position for the range test */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_POINT_CALL 0xec7cfeu
-static const x4_site x4_site_steering_flight_control_model_dock_point_call = {0xec7cfeu, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: site 'dock_frame': the dock's frame for the approach */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_FRAME_CALL 0xec7e1bu
-static const x4_site x4_site_steering_flight_control_model_dock_frame_call = {0xec7e1bu, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_flight_update +0x1303 */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EC8503_SITE 0xec8503u
-static const x4_site x4_site_steering_flight_control_model_exact_reciprocal_window_ec8503_site = {0xec8503u, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: original bytes of the entry (the same 7 bytes as the route job's) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB_ENTRY_SITE 0xecc6f0u
-static const x4_site x4_site_steering_flight_control_model_dock_path_job_entry_site = {0xecc6f0u, 0u, NULL, &x4_fn_steering_flight_control_model_dock_path_job, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: where the trampoline resumes (entry + 7) */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_DOCK_PATH_JOB_RESUME_SITE 0xecc6f7u
-static const x4_site x4_site_steering_flight_control_model_dock_path_job_resume_site = {0xecc6f7u, 0u, NULL, &x4_fn_steering_flight_control_model_dock_path_job, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the Update entry of SteeringFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper */
-#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE 0x2c4ea38u
-static const x4_site x4_site_steering_flight_control_model_vtable_update = {0x2c4ea38u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_steering_flight_control_model x4_steering_flight_control_model_none(void) {
-    x4_steering_flight_control_model none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_steering_flight_control_model x4_steering_flight_control_model_from_raw(uintptr_t raw) {
-    x4_steering_flight_control_model handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_steering_flight_control_model x4_steering_flight_control_model_from_pointer(const void *pointer) {
-    x4_steering_flight_control_model handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_steering_flight_control_model_pointer(x4_steering_flight_control_model steering_flight_control_model) {
-    return (void *)steering_flight_control_model.raw;
-}
-static inline int x4_steering_flight_control_model_is_handle(x4_steering_flight_control_model handle) {
-    return handle.raw != 0;
-}
-#define x4_steering_flight_control_model_read_dock_allowed(handle, out) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED), (out), sizeof *(out)))
-#define x4_steering_flight_control_model_read_dock_allowed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED, (out), (size))
-#define x4_steering_flight_control_model_read_target_id(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID), (out), (size)))
-#define x4_steering_flight_control_model_read_target_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ID, (out), (size))
-#define x4_steering_flight_control_model_read_behaviour(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR), (out), (size)))
-#define x4_steering_flight_control_model_read_behaviour_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR, (out), (size))
-#define x4_steering_flight_control_model_read_behaviour_fallback(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK), (out), (size)))
-#define x4_steering_flight_control_model_read_behaviour_fallback_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_BEHAVIOUR_FALLBACK, (out), (size))
-#define x4_steering_flight_control_model_read_target_ancestor_id(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID), (out), (size)))
-#define x4_steering_flight_control_model_read_target_ancestor_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_ANCESTOR_ID, (out), (size))
-#define x4_steering_flight_control_model_read_obstacles_time(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME), (out), (size)))
-#define x4_steering_flight_control_model_read_obstacles_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME, (out), (size))
-#define x4_steering_flight_control_model_read_obstacles(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES), (out), (size)))
-#define x4_steering_flight_control_model_read_obstacles_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES, (out), (size))
-#define x4_steering_flight_control_model_read_obstacles_end(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END), (out), (size)))
-#define x4_steering_flight_control_model_read_obstacles_end_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_END, (out), (size))
-#define x4_steering_flight_control_model_read_obstacles_capacity(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY), (out), (size)))
-#define x4_steering_flight_control_model_read_obstacles_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_OBSTACLES_CAPACITY, (out), (size))
-#define x4_steering_flight_control_model_read_state_a8(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8), (out), (size)))
-#define x4_steering_flight_control_model_read_state_a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_A8, (out), (size))
-#define x4_steering_flight_control_model_read_state_ac(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC), (out), (size)))
-#define x4_steering_flight_control_model_read_state_ac_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_STATE_AC, (out), (size))
-#define x4_steering_flight_control_model_read_wanted_velocities(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES), (out), (size)))
-#define x4_steering_flight_control_model_read_wanted_velocities_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANTED_VELOCITIES, (out), (size))
-#define x4_steering_flight_control_model_read_target_offset(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET), (out), (size)))
-#define x4_steering_flight_control_model_read_target_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_TARGET_OFFSET, (out), (size))
-#define x4_steering_flight_control_model_read_wander_angles(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES), (out), (size)))
-#define x4_steering_flight_control_model_read_wander_angles_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_ANGLES, (out), (size))
-#define x4_steering_flight_control_model_read_wander_polar(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR), (out), (size)))
-#define x4_steering_flight_control_model_read_wander_polar_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_WANDER_POLAR, (out), (size))
-#define x4_steering_flight_control_model_read_path(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH), (out), (size)))
-#define x4_steering_flight_control_model_read_path_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH, (out), (size))
-#define x4_steering_flight_control_model_read_dock_next_check(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK), (out), (size)))
-#define x4_steering_flight_control_model_read_dock_next_check_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_NEXT_CHECK, (out), (size))
-#define x4_steering_flight_control_model_read_path_job(handle, out, size) ((void)sizeof(x4_steering_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB), (out), (size)))
-#define x4_steering_flight_control_model_read_path_job_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_PATH_JOB, (out), (size))
-/* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
-static inline x4_i32 x4_steering_flight_control_model_dock_allowed(x4_steering_flight_control_model steering_flight_control_model) {
-    return x4_read_i32(steering_flight_control_model.raw + X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED);
-}
-
 /* ---- find_space_in_range_action: sites, tables and accessors ---- */
 
 /* audited: E8 to the range store; rel32 CAS to a thunk slot */
@@ -22456,6 +23182,149 @@ static inline int x4_cue_is_handle(x4_cue handle) {
 #define x4_cue_read_block(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_BLOCK), (out), (size)))
 #define x4_cue_read_block_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_BLOCK, (out), (size))
 
+/* ---- entity_speak_data: sites, tables and accessors ---- */
+
+/* unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement) */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_CLOCK_READ_SITE 0x561392u
+static const x4_site x4_site_entity_speak_data_speak_next_line_clock_read_site = {0x561392u, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_MUTE_SITE 0x56163bu
+static const x4_site x4_site_entity_speak_data_speak_next_line_mute_site = {0x56163bu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_SOUND_PATH_SITE 0x5617cdu
+static const x4_site x4_site_entity_speak_data_speak_next_line_sound_path_site = {0x5617cdu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h */
+#define X4_RVA_ENTITY_SPEAK_DATA_SPEECH_REQUEST_ENTRY_SITE 0x561a10u
+static const x4_site x4_site_entity_speak_data_speech_request_entry_site = {0x561a10u, 0u, NULL, &x4_fn_entity_speak_data_speak, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_TEST_SITE 0x562028u
+static const x4_site x4_site_entity_speak_data_request_first_walk_test_site = {0x562028u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_CUT_CALL_SITE 0x562212u
+static const x4_site x4_site_entity_speak_data_request_cut_call_site = {0x562212u, 0u, NULL, NULL, 0x562ba0u, X4_SITE_CALL, 0x00};
+/* unverified: a call of SpeakNextLine in the request; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_SPEAK_NEXT_LINE_CALL_SITE 0x562575u
+static const x4_site x4_site_entity_speak_data_request_speak_next_line_call_site = {0x562575u, 0u, NULL, NULL, 0x561330u, X4_SITE_CALL, 0x00};
+/* unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE 0x5628cbu
+static const x4_site x4_site_entity_speak_data_on_speak_finished_speak_next_line_call_site = {0x5628cbu, 0u, NULL, &x4_fn_entity_speak_data_on_speak_finished, 0x561330u, X4_SITE_CALL, 0x00};
+/* unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_AUDIO_FINISHED_SITE 0x563e80u
+static const x4_site x4_site_entity_speak_data_tick_audio_finished_site = {0x563e80u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1 */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE 0x563fb0u
+static const x4_site x4_site_entity_speak_data_tick_store_duration_site = {0x563fb0u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd) */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_CLOCK_READ_SITE 0x5640d4u
+static const x4_site x4_site_entity_speak_data_tick_clock_read_site = {0x5640d4u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed */
+#define X4_RVA_ENTITY_SPEAK_DATA_TICK_SPEAK_NEXT_LINE_CALL_SITE 0x564108u
+static const x4_site x4_site_entity_speak_data_tick_speak_next_line_call_site = {0x564108u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x561330u, X4_SITE_CALL, 0x00};
+static inline x4_entity_speak_data x4_entity_speak_data_none(void) {
+    x4_entity_speak_data none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_entity_speak_data x4_entity_speak_data_from_raw(uintptr_t raw) {
+    x4_entity_speak_data handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_entity_speak_data x4_entity_speak_data_from_pointer(const void *pointer) {
+    x4_entity_speak_data handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_entity_speak_data_pointer(x4_entity_speak_data entity_speak_data) {
+    return (void *)entity_speak_data.raw;
+}
+static inline int x4_entity_speak_data_is_handle(x4_entity_speak_data handle) {
+    return handle.raw != 0;
+}
+#define x4_entity_speak_data_read_entity_id(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID), (out), (size)))
+#define x4_entity_speak_data_read_entity_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID, (out), (size))
+#define x4_entity_speak_data_read_state(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_STATE), (out), (size)))
+#define x4_entity_speak_data_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_STATE, (out), (size))
+#define x4_entity_speak_data_read_voice_handle(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE), (out), (size)))
+#define x4_entity_speak_data_read_voice_handle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE, (out), (size))
+#define x4_entity_speak_data_read_duration(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_DURATION), (out), (size)))
+#define x4_entity_speak_data_read_duration_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_DURATION, (out), (size))
+#define x4_entity_speak_data_read_line_start(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_START), (out), (size)))
+#define x4_entity_speak_data_read_line_start_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_START, (out), (size))
+#define x4_entity_speak_data_read_page(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PAGE), (out), (size)))
+#define x4_entity_speak_data_read_page_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PAGE, (out), (size))
+#define x4_entity_speak_data_read_line(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE), (out), (size)))
+#define x4_entity_speak_data_read_line_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE, (out), (size))
+#define x4_entity_speak_data_read_offset(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_OFFSET), (out), (size)))
+#define x4_entity_speak_data_read_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_OFFSET, (out), (size))
+#define x4_entity_speak_data_read_lines(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINES), (out), (size)))
+#define x4_entity_speak_data_read_lines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINES, (out), (size))
+#define x4_entity_speak_data_read_line_index(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX), (out), (size)))
+#define x4_entity_speak_data_read_line_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX, (out), (size))
+#define x4_entity_speak_data_read_variant(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VARIANT), (out), (size)))
+#define x4_entity_speak_data_read_variant_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VARIANT, (out), (size))
+#define x4_entity_speak_data_read_priority(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY), (out), (size)))
+#define x4_entity_speak_data_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY, (out), (size))
+#define x4_entity_speak_data_read_npc_to_npc(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC), (out), (size)))
+#define x4_entity_speak_data_read_npc_to_npc_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC, (out), (size))
+#define x4_entity_speak_data_read_subtitle_waiting(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING), (out), (size)))
+#define x4_entity_speak_data_read_subtitle_waiting_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING, (out), (size))
+#define x4_entity_speak_data_read_subtitle_hidden(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN), (out), (size)))
+#define x4_entity_speak_data_read_subtitle_hidden_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN, (out), (size))
+#define x4_entity_speak_data_read_flags(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_FLAGS), (out), (size)))
+#define x4_entity_speak_data_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_FLAGS, (out), (size))
+
+/* ---- speak_action: sites, tables and accessors ---- */
+
+static inline x4_speak_action x4_speak_action_none(void) {
+    x4_speak_action none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_speak_action x4_speak_action_from_raw(uintptr_t raw) {
+    x4_speak_action handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_speak_action x4_speak_action_from_pointer(const void *pointer) {
+    x4_speak_action handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_speak_action_pointer(x4_speak_action speak_action) {
+    return (void *)speak_action.raw;
+}
+static inline int x4_speak_action_is_handle(x4_speak_action handle) {
+    return handle.raw != 0;
+}
+
+/* ---- text: sites, tables and accessors ---- */
+
+/* unverified: first 5 bytes become jmp rel32 to our stub (pdec_read32) */
+#define X4_RVA_TEXT_PARSE_FLOAT_ENTRY_SITE 0x14c2bd0u
+static const x4_site x4_site_text_parse_float_entry_site = {0x14c2bd0u, 0u, NULL, &x4_fn_text_parse_float, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: first 5 bytes become jmp rel32 to our stub (pdec_read64) */
+#define X4_RVA_TEXT_PARSE_DOUBLE_ENTRY_SITE 0x14c3090u
+static const x4_site x4_site_text_parse_double_entry_site = {0x14c3090u, 0u, NULL, &x4_fn_text_parse_double, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_text x4_text_none(void) {
+    x4_text none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_text x4_text_from_raw(uintptr_t raw) {
+    x4_text handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_text x4_text_from_pointer(const void *pointer) {
+    x4_text handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_text_pointer(x4_text text) {
+    return (void *)text.raw;
+}
+static inline int x4_text_is_handle(x4_text handle) {
+    return handle.raw != 0;
+}
+
 /* ---- notification_manager: sites, tables and accessors ---- */
 
 static inline x4_notification_manager x4_notification_manager_none(void) {
@@ -22665,97 +23534,6 @@ static inline int x4_ware_faction_vector_is_handle(x4_ware_faction_vector handle
 #define x4_ware_faction_vector_read_illegal_factions_capacity_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_CAPACITY, (out), (size))
 #define x4_ware_faction_vector_read_illegal_factions_size(handle, out, size) ((void)sizeof(x4_ware_faction_vector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE), (out), (size)))
 #define x4_ware_faction_vector_read_illegal_factions_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_WARE_FACTION_VECTOR_ILLEGAL_FACTIONS_SIZE, (out), (size))
-
-/* ---- entity_speak_data: sites, tables and accessors ---- */
-
-/* unverified: SpeakNextLine reads the unpaused clock as the line's start (pinned movsd, rip displacement) */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_CLOCK_READ_SITE 0x561392u
-static const x4_site x4_site_entity_speak_data_speak_next_line_clock_read_site = {0x561392u, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: je rel8 past the voice sound start (+0x30b); speech_local patches it to two nops */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_MUTE_SITE 0x56163bu
-static const x4_site x4_site_entity_speak_data_speak_next_line_mute_site = {0x56163bu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: jne rel8 to the sound path in SpeakNextLine (+0x49d); patched to two nops */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE_SOUND_PATH_SITE 0x5617cdu
-static const x4_site x4_site_entity_speak_data_speak_next_line_sound_path_site = {0x5617cdu, 0u, NULL, &x4_fn_entity_speak_data_speak_next_line, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 5-byte jmp at the entry to thunk 1216; original bytes in thunk_emit.h */
-#define X4_RVA_ENTITY_SPEAK_DATA_SPEECH_REQUEST_ENTRY_SITE 0x561a10u
-static const x4_site x4_site_entity_speak_data_speech_request_entry_site = {0x561a10u, 0u, NULL, &x4_fn_entity_speak_data_speak, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: cmp r10d,7 / je 0x562040 (5 bytes); becomes a jmp to the stub */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_FIRST_WALK_TEST_SITE 0x562028u
-static const x4_site x4_site_entity_speak_data_request_first_walk_test_site = {0x562028u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the request's call of 0x562ba0 for the line its walk met; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_CUT_CALL_SITE 0x562212u
-static const x4_site x4_site_entity_speak_data_request_cut_call_site = {0x562212u, 0u, NULL, NULL, 0x562ba0u, X4_SITE_CALL, 0x00};
-/* unverified: a call of SpeakNextLine in the request; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_REQUEST_SPEAK_NEXT_LINE_CALL_SITE 0x562575u
-static const x4_site x4_site_entity_speak_data_request_speak_next_line_call_site = {0x562575u, 0u, NULL, NULL, 0x561330u, X4_SITE_CALL, 0x00};
-/* unverified: a call of SpeakNextLine in OnSpeakFinished; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED_SPEAK_NEXT_LINE_CALL_SITE 0x5628cbu
-static const x4_site x4_site_entity_speak_data_on_speak_finished_speak_next_line_call_site = {0x5628cbu, 0u, NULL, &x4_fn_entity_speak_data_on_speak_finished, 0x561330u, X4_SITE_CALL, 0x00};
-/* unverified: 16 bytes in the speech ticker (+0x150); jmp at +5 and 3 nops over cmp dword [r10+0x128],0xb */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_AUDIO_FINISHED_SITE 0x563e80u
-static const x4_site x4_site_entity_speak_data_tick_audio_finished_site = {0x563e80u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 16 bytes in the speech ticker (+0x280); jmp at +7 over movsd [rdi+0x18],xmm1 */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_STORE_DURATION_SITE 0x563fb0u
-static const x4_site x4_site_entity_speak_data_tick_store_duration_site = {0x563fb0u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the 0.05 s speech ticker reads the clock to end a line (pinned movsd) */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_CLOCK_READ_SITE 0x5640d4u
-static const x4_site x4_site_entity_speak_data_tick_clock_read_site = {0x5640d4u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: a call of SpeakNextLine in the 0.05 s ticker 0x563d30; re-pointed */
-#define X4_RVA_ENTITY_SPEAK_DATA_TICK_SPEAK_NEXT_LINE_CALL_SITE 0x564108u
-static const x4_site x4_site_entity_speak_data_tick_speak_next_line_call_site = {0x564108u, 0u, NULL, &x4_fn_entity_speak_data_tick_head, 0x561330u, X4_SITE_CALL, 0x00};
-static inline x4_entity_speak_data x4_entity_speak_data_none(void) {
-    x4_entity_speak_data none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_entity_speak_data x4_entity_speak_data_from_raw(uintptr_t raw) {
-    x4_entity_speak_data handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_entity_speak_data x4_entity_speak_data_from_pointer(const void *pointer) {
-    x4_entity_speak_data handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_entity_speak_data_pointer(x4_entity_speak_data entity_speak_data) {
-    return (void *)entity_speak_data.raw;
-}
-static inline int x4_entity_speak_data_is_handle(x4_entity_speak_data handle) {
-    return handle.raw != 0;
-}
-#define x4_entity_speak_data_read_entity_id(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID), (out), (size)))
-#define x4_entity_speak_data_read_entity_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_ENTITY_ID, (out), (size))
-#define x4_entity_speak_data_read_state(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_STATE), (out), (size)))
-#define x4_entity_speak_data_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_STATE, (out), (size))
-#define x4_entity_speak_data_read_voice_handle(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE), (out), (size)))
-#define x4_entity_speak_data_read_voice_handle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VOICE_HANDLE, (out), (size))
-#define x4_entity_speak_data_read_duration(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_DURATION), (out), (size)))
-#define x4_entity_speak_data_read_duration_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_DURATION, (out), (size))
-#define x4_entity_speak_data_read_line_start(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_START), (out), (size)))
-#define x4_entity_speak_data_read_line_start_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_START, (out), (size))
-#define x4_entity_speak_data_read_page(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PAGE), (out), (size)))
-#define x4_entity_speak_data_read_page_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PAGE, (out), (size))
-#define x4_entity_speak_data_read_line(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE), (out), (size)))
-#define x4_entity_speak_data_read_line_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE, (out), (size))
-#define x4_entity_speak_data_read_offset(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_OFFSET), (out), (size)))
-#define x4_entity_speak_data_read_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_OFFSET, (out), (size))
-#define x4_entity_speak_data_read_lines(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINES), (out), (size)))
-#define x4_entity_speak_data_read_lines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINES, (out), (size))
-#define x4_entity_speak_data_read_line_index(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX), (out), (size)))
-#define x4_entity_speak_data_read_line_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_LINE_INDEX, (out), (size))
-#define x4_entity_speak_data_read_variant(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_VARIANT), (out), (size)))
-#define x4_entity_speak_data_read_variant_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_VARIANT, (out), (size))
-#define x4_entity_speak_data_read_priority(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY), (out), (size)))
-#define x4_entity_speak_data_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_PRIORITY, (out), (size))
-#define x4_entity_speak_data_read_npc_to_npc(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC), (out), (size)))
-#define x4_entity_speak_data_read_npc_to_npc_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_NPC_TO_NPC, (out), (size))
-#define x4_entity_speak_data_read_subtitle_waiting(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING), (out), (size)))
-#define x4_entity_speak_data_read_subtitle_waiting_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_WAITING, (out), (size))
-#define x4_entity_speak_data_read_subtitle_hidden(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN), (out), (size)))
-#define x4_entity_speak_data_read_subtitle_hidden_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_SUBTITLE_HIDDEN, (out), (size))
-#define x4_entity_speak_data_read_flags(handle, out, size) ((void)sizeof(x4_entity_speak_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ENTITY_SPEAK_DATA_FLAGS), (out), (size)))
-#define x4_entity_speak_data_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ENTITY_SPEAK_DATA_FLAGS, (out), (size))
 
 /* ---- activity_entry: sites, tables and accessors ---- */
 
@@ -23436,62 +24214,6 @@ static inline int x4_defensible_is_handle(x4_defensible handle) {
 #define x4_defensible_read_drone_modes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DEFENSIBLE_DRONE_MODES, (out), (size))
 #define x4_defensible_read_drones_armed(handle, out, size) ((void)sizeof(x4_defensible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DEFENSIBLE_DRONES_ARMED), (out), (size)))
 #define x4_defensible_read_drones_armed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DEFENSIBLE_DRONES_ARMED, (out), (size))
-
-/* ---- destructible: sites, tables and accessors ---- */
-
-/* unverified: U::Destructible::vfunc31: the repaired event's constructor call (its posts cross 16-byte blocks; actor in rbx) */
-#define X4_RVA_DESTRUCTIBLE_REPAIRED_NOTICE_CTOR_CALL 0x518158u
-static const x4_site x4_site_destructible_repaired_notice_ctor_call = {0x518158u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: original bytes of the call of the creation setter (5 bytes; return address 0x51b71e), rechecked per call */
-#define X4_RVA_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER_SETTER_CALL_SITE 0x51b719u
-static const x4_site x4_site_destructible_set_movement_controller_setter_call_site = {0x51b719u, 0u, NULL, &x4_fn_destructible_set_movement_controller, 0x745e00u, X4_SITE_CALL, 0x00};
-/* unverified: CreateBody's call of GetWorldTransform (the view-cache branch) */
-#define X4_RVA_DESTRUCTIBLE_CREATE_BODY_VIEW_TRANSFORM_CALL 0x51b975u
-static const x4_site x4_site_destructible_create_body_view_transform_call = {0x51b975u, 0u, NULL, &x4_fn_destructible_create_body, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: call the disrupt in the damage routine (Destructible 0x51fa70) */
-#define X4_RVA_DESTRUCTIBLE_DAMAGE_DISRUPT_TRAVEL_CALL 0x51fb14u
-static const x4_site x4_site_destructible_damage_disrupt_travel_call = {0x51fb14u, 0u, NULL, NULL, 0x6d9600u, X4_SITE_CALL, 0x00};
-/* unverified: 10 bytes test rbp,rbp; je; cmp rsi,rdi; jne: is the shooter the player's controlled ship (jump to our stub) */
-#define X4_RVA_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_DECISION 0x520172u
-static const x4_site x4_site_destructible_attacked_event_player_decision = {0x520172u, 0u, NULL, &x4_fn_destructible_post_attacked_event, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: call 0x99a3f0 (e8 rel32): the player path's post on rbp */
-#define X4_RVA_DESTRUCTIBLE_ATTACKED_EVENT_PLAYER_POST_CALL 0x5201bau
-static const x4_site x4_site_destructible_attacked_event_player_post_call = {0x5201bau, 0u, NULL, &x4_fn_destructible_post_attacked_event, 0x99a3f0u, X4_SITE_CALL, 0x00};
-/* unverified: 7 bytes mov rcx,[rsi+0x318]: the weapon's controller for the player's-own-shot test */
-#define X4_RVA_DESTRUCTIBLE_ATTACKED_BY_WEAPON_CONTROLLER_LOAD 0x520628u
-static const x4_site x4_site_destructible_attacked_by_weapon_controller_load = {0x520628u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_destructible x4_destructible_none(void) {
-    x4_destructible none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_destructible x4_destructible_from_raw(uintptr_t raw) {
-    x4_destructible handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_destructible x4_destructible_from_pointer(const void *pointer) {
-    x4_destructible handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_destructible_pointer(x4_destructible destructible) {
-    return (void *)destructible.raw;
-}
-static inline int x4_destructible_is_handle(x4_destructible handle) {
-    return handle.raw != 0;
-}
-#define x4_destructible_read_physics_records(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS), (out), (size)))
-#define x4_destructible_read_physics_records_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_PHYSICS_RECORDS, (out), (size))
-#define x4_destructible_read_hull(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_HULL), (out), (size)))
-#define x4_destructible_read_hull_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_HULL, (out), (size))
-#define x4_destructible_read_shield_group(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_SHIELD_GROUP), (out), (size)))
-#define x4_destructible_read_shield_group_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_SHIELD_GROUP, (out), (size))
-#define x4_destructible_read_attacker(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACKER), (out), (size)))
-#define x4_destructible_read_attacker_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACKER, (out), (size))
-#define x4_destructible_read_attack_method(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACK_METHOD), (out), (size)))
-#define x4_destructible_read_attack_method_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACK_METHOD, (out), (size))
-#define x4_destructible_read_attack_times(handle, out, size) ((void)sizeof(x4_destructible_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_DESTRUCTIBLE_ATTACK_TIMES), (out), (size)))
-#define x4_destructible_read_attack_times_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_DESTRUCTIBLE_ATTACK_TIMES, (out), (size))
 
 /* ---- destructible_definition: sites, tables and accessors ---- */
 
@@ -25242,35 +25964,6 @@ static inline int x4_steering_model_is_handle(x4_steering_model handle) {
 }
 #define x4_steering_model_read_agent(handle, out, size) ((void)sizeof(x4_steering_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_MODEL_AGENT), (out), (size)))
 #define x4_steering_model_read_agent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_MODEL_AGENT, (out), (size))
-
-/* ---- steering_path_job: sites, tables and accessors ---- */
-
-static inline x4_steering_path_job x4_steering_path_job_none(void) {
-    x4_steering_path_job none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_steering_path_job x4_steering_path_job_from_raw(uintptr_t raw) {
-    x4_steering_path_job handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_steering_path_job x4_steering_path_job_from_pointer(const void *pointer) {
-    x4_steering_path_job handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_steering_path_job_pointer(x4_steering_path_job steering_path_job) {
-    return (void *)steering_path_job.raw;
-}
-static inline int x4_steering_path_job_is_handle(x4_steering_path_job handle) {
-    return handle.raw != 0;
-}
-#define x4_steering_path_job_read_from(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_FROM), (out), (size)))
-#define x4_steering_path_job_read_from_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_FROM, (out), (size))
-#define x4_steering_path_job_read_radius(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_RADIUS), (out), (size)))
-#define x4_steering_path_job_read_radius_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_RADIUS, (out), (size))
-#define x4_steering_path_job_read_published(handle, out, size) ((void)sizeof(x4_steering_path_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_STEERING_PATH_JOB_PUBLISHED), (out), (size)))
-#define x4_steering_path_job_read_published_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_STEERING_PATH_JOB_PUBLISHED, (out), (size))
 
 /* ---- target_speed_controller: sites, tables and accessors ---- */
 
@@ -28934,29 +29627,6 @@ static inline int x4_player_weapon_control_is_handle(x4_player_weapon_control ha
 #define x4_player_weapon_control_read_shoot_state_b8(handle, out, size) ((void)sizeof(x4_player_weapon_control_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLAYER_WEAPON_CONTROL_SHOOT_STATE_B8), (out), (size)))
 #define x4_player_weapon_control_read_shoot_state_b8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLAYER_WEAPON_CONTROL_SHOOT_STATE_B8, (out), (size))
 
-/* ---- speak_action: sites, tables and accessors ---- */
-
-static inline x4_speak_action x4_speak_action_none(void) {
-    x4_speak_action none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_speak_action x4_speak_action_from_raw(uintptr_t raw) {
-    x4_speak_action handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_speak_action x4_speak_action_from_pointer(const void *pointer) {
-    x4_speak_action handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_speak_action_pointer(x4_speak_action speak_action) {
-    return (void *)speak_action.raw;
-}
-static inline int x4_speak_action_is_handle(x4_speak_action handle) {
-    return handle.raw != 0;
-}
-
 /* ---- speak_data_set_node: sites, tables and accessors ---- */
 
 static inline x4_speak_data_set_node x4_speak_data_set_node_none(void) {
@@ -29703,52 +30373,6 @@ static inline int x4_asset_entry_is_handle(x4_asset_entry handle) {
 #define x4_asset_entry_read_flags(handle, out, size) ((void)sizeof(x4_asset_entry_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_ENTRY_FLAGS), (out), (size)))
 #define x4_asset_entry_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_ENTRY_FLAGS, (out), (size))
 
-/* ---- asset_handle: sites, tables and accessors ---- */
-
-static inline x4_asset_handle x4_asset_handle_none(void) {
-    x4_asset_handle none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_asset_handle x4_asset_handle_from_raw(uintptr_t raw) {
-    x4_asset_handle handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_asset_handle x4_asset_handle_from_pointer(const void *pointer) {
-    x4_asset_handle handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_asset_handle_pointer(x4_asset_handle asset_handle) {
-    return (void *)asset_handle.raw;
-}
-static inline int x4_asset_handle_is_handle(x4_asset_handle handle) {
-    return handle.raw != 0;
-}
-
-/* ---- asset_key: sites, tables and accessors ---- */
-
-static inline x4_asset_key x4_asset_key_none(void) {
-    x4_asset_key none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_asset_key x4_asset_key_from_raw(uintptr_t raw) {
-    x4_asset_key handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_asset_key x4_asset_key_from_pointer(const void *pointer) {
-    x4_asset_key handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_asset_key_pointer(x4_asset_key asset_key) {
-    return (void *)asset_key.raw;
-}
-static inline int x4_asset_key_is_handle(x4_asset_key handle) {
-    return handle.raw != 0;
-}
-
 /* ---- asset_load_thread: sites, tables and accessors ---- */
 
 static inline x4_asset_load_thread x4_asset_load_thread_none(void) {
@@ -29771,35 +30395,6 @@ static inline void *x4_asset_load_thread_pointer(x4_asset_load_thread asset_load
 static inline int x4_asset_load_thread_is_handle(x4_asset_load_thread handle) {
     return handle.raw != 0;
 }
-
-/* ---- asset_manager: sites, tables and accessors ---- */
-
-static inline x4_asset_manager x4_asset_manager_none(void) {
-    x4_asset_manager none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_asset_manager x4_asset_manager_from_raw(uintptr_t raw) {
-    x4_asset_manager handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_asset_manager x4_asset_manager_from_pointer(const void *pointer) {
-    x4_asset_manager handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_asset_manager_pointer(x4_asset_manager asset_manager) {
-    return (void *)asset_manager.raw;
-}
-static inline int x4_asset_manager_is_handle(x4_asset_manager handle) {
-    return handle.raw != 0;
-}
-#define x4_asset_manager_read_queues(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_QUEUES), (out), (size)))
-#define x4_asset_manager_read_queues_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_QUEUES, (out), (size))
-#define x4_asset_manager_read_tables(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_TABLES), (out), (size)))
-#define x4_asset_manager_read_tables_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_TABLES, (out), (size))
-#define x4_asset_manager_read_loading(handle, out, size) ((void)sizeof(x4_asset_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ASSET_MANAGER_LOADING), (out), (size)))
-#define x4_asset_manager_read_loading_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ASSET_MANAGER_LOADING, (out), (size))
 
 /* ---- asset_queue: sites, tables and accessors ---- */
 
@@ -36735,90 +37330,6 @@ static inline int x4_motion_asset_is_handle(x4_motion_asset handle) {
 #define x4_motion_asset_read_data(handle, out, size) ((void)sizeof(x4_motion_asset_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_ASSET_DATA), (out), (size)))
 #define x4_motion_asset_read_data_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_ASSET_DATA, (out), (size))
 
-/* ---- motion_solver: sites, tables and accessors ---- */
-
-/* unverified: entry of the motion solver (acceleration, local velocity, pose, velocity); first 6 bytes become jmp + nop */
-#define X4_RVA_MOTION_SOLVER_SOLVE_1197FE0 0x1197fe0u
-static const x4_site x4_site_motion_solver_solve_1197fe0 = {0x1197fe0u, 0u, NULL, &x4_fn_motion_solver_solve, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_motion_solver x4_motion_solver_none(void) {
-    x4_motion_solver none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_motion_solver x4_motion_solver_from_raw(uintptr_t raw) {
-    x4_motion_solver handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_motion_solver x4_motion_solver_from_pointer(const void *pointer) {
-    x4_motion_solver handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_motion_solver_pointer(x4_motion_solver motion_solver) {
-    return (void *)motion_solver.raw;
-}
-static inline int x4_motion_solver_is_handle(x4_motion_solver handle) {
-    return handle.raw != 0;
-}
-#define x4_motion_solver_read_remainder(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_REMAINDER), (out), (size)))
-#define x4_motion_solver_read_remainder_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_REMAINDER, (out), (size))
-#define x4_motion_solver_read_substeps(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_SUBSTEPS), (out), (size)))
-#define x4_motion_solver_read_substeps_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_SUBSTEPS, (out), (size))
-#define x4_motion_solver_read_flag_1c(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_1C), (out), (size)))
-#define x4_motion_solver_read_flag_1c_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_1C, (out), (size))
-#define x4_motion_solver_read_flag_1d(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_1D), (out), (size)))
-#define x4_motion_solver_read_flag_1d_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_1D, (out), (size))
-#define x4_motion_solver_read_flag_22(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_22), (out), (size)))
-#define x4_motion_solver_read_flag_22_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_22, (out), (size))
-#define x4_motion_solver_read_flag_23(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_23), (out), (size)))
-#define x4_motion_solver_read_flag_23_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_23, (out), (size))
-#define x4_motion_solver_read_flag_24(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_24), (out), (size)))
-#define x4_motion_solver_read_flag_24_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_24, (out), (size))
-#define x4_motion_solver_read_flag_31(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_31), (out), (size)))
-#define x4_motion_solver_read_flag_31_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_31, (out), (size))
-#define x4_motion_solver_read_clock(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_CLOCK), (out), (size)))
-#define x4_motion_solver_read_clock_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_CLOCK, (out), (size))
-#define x4_motion_solver_read_word_48(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_WORD_48), (out), (size)))
-#define x4_motion_solver_read_word_48_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_WORD_48, (out), (size))
-#define x4_motion_solver_read_word_50(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_WORD_50), (out), (size)))
-#define x4_motion_solver_read_word_50_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_WORD_50, (out), (size))
-#define x4_motion_solver_read_autoroll_mode(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_AUTOROLL_MODE), (out), (size)))
-#define x4_motion_solver_read_autoroll_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_AUTOROLL_MODE, (out), (size))
-#define x4_motion_solver_read_time_done(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_TIME_DONE), (out), (size)))
-#define x4_motion_solver_read_time_done_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_TIME_DONE, (out), (size))
-#define x4_motion_solver_read_flag_55b0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_55B0), (out), (size)))
-#define x4_motion_solver_read_flag_55b0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_55B0, (out), (size))
-#define x4_motion_solver_read_linear_controller(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER), (out), (size)))
-#define x4_motion_solver_read_linear_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LINEAR_CONTROLLER, (out), (size))
-#define x4_motion_solver_read_jpm_omega(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_JPM_OMEGA), (out), (size)))
-#define x4_motion_solver_read_jpm_omega_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_JPM_OMEGA, (out), (size))
-#define x4_motion_solver_read_omega_switched(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED), (out), (size)))
-#define x4_motion_solver_read_omega_switched_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_OMEGA_SWITCHED, (out), (size))
-#define x4_motion_solver_read_flag_a0d0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_A0D0), (out), (size)))
-#define x4_motion_solver_read_flag_a0d0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_A0D0, (out), (size))
-#define x4_motion_solver_read_field_a0d8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_A0D8), (out), (size)))
-#define x4_motion_solver_read_field_a0d8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_A0D8, (out), (size))
-#define x4_motion_solver_read_linear_gains(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LINEAR_GAINS), (out), (size)))
-#define x4_motion_solver_read_linear_gains_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LINEAR_GAINS, (out), (size))
-#define x4_motion_solver_read_flag_118a8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_118A8), (out), (size)))
-#define x4_motion_solver_read_flag_118a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_118A8, (out), (size))
-#define x4_motion_solver_read_angular_controller(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER), (out), (size)))
-#define x4_motion_solver_read_angular_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_ANGULAR_CONTROLLER, (out), (size))
-#define x4_motion_solver_read_flag_163a0(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FLAG_163A0), (out), (size)))
-#define x4_motion_solver_read_flag_163a0_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FLAG_163A0, (out), (size))
-#define x4_motion_solver_read_field_163a8(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_163A8), (out), (size)))
-#define x4_motion_solver_read_field_163a8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_163A8, (out), (size))
-#define x4_motion_solver_read_angular_gains(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_ANGULAR_GAINS), (out), (size)))
-#define x4_motion_solver_read_angular_gains_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_ANGULAR_GAINS, (out), (size))
-#define x4_motion_solver_read_field_18e40(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_FIELD_18E40), (out), (size)))
-#define x4_motion_solver_read_field_18e40_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_FIELD_18E40, (out), (size))
-#define x4_motion_solver_read_limits(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LIMITS), (out), (size)))
-#define x4_motion_solver_read_limits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LIMITS, (out), (size))
-#define x4_motion_solver_read_turns(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_TURNS), (out), (size)))
-#define x4_motion_solver_read_turns_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_TURNS, (out), (size))
-#define x4_motion_solver_read_limits_turn(handle, out, size) ((void)sizeof(x4_motion_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MOTION_SOLVER_LIMITS_TURN), (out), (size)))
-#define x4_motion_solver_read_limits_turn_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MOTION_SOLVER_LIMITS_TURN, (out), (size))
-
 /* ---- mouse: sites, tables and accessors ---- */
 
 static inline x4_mouse x4_mouse_none(void) {
@@ -38988,66 +39499,6 @@ static inline int x4_spiral_behaviour_is_handle(x4_spiral_behaviour handle) {
     return handle.raw != 0;
 }
 
-/* ---- spline_calculator: sites, tables and accessors ---- */
-
-/* unverified: original bytes of the entry (mov rax,rsp; mov [rax+8],rbx), 7 bytes, replaced by jmp rel32 + int3 */
-#define X4_RVA_SPLINE_CALCULATOR_RUN_ENTRY_SITE 0xec0cb0u
-static const x4_site x4_site_spline_calculator_run_entry_site = {0xec0cb0u, 0u, NULL, &x4_fn_spline_calculator_run, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: where the trampoline resumes (entry + 7) */
-#define X4_RVA_SPLINE_CALCULATOR_RUN_RESUME_SITE 0xec0cb7u
-static const x4_site x4_site_spline_calculator_run_resume_site = {0xec0cb7u, 0u, NULL, &x4_fn_spline_calculator_run, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call rel32 to 0x3dde10 inside the route job (first of two) */
-#define X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE 0xec13dbu
-static const x4_site x4_site_spline_calculator_run_transform_call_site = {0xec13dbu, 0u, NULL, &x4_fn_spline_calculator_run, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: call rel32 to 0x3dde10 inside the route job (second) */
-#define X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE_2 0xec1ebdu
-static const x4_site x4_site_spline_calculator_run_transform_call_site_2 = {0xec1ebdu, 0u, NULL, &x4_fn_spline_calculator_run, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: pinned: lea rcx,[route queue lock] in the worker loop 0x1099650 */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_LOCK_SITE 0x1099722u
-static const x4_site x4_site_spline_calculator_publish_route_lock_site = {0x1099722u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-/* checked: pinned: call 0xec0cb0 in the worker loop */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_CALL_SITE 0x109976cu
-static const x4_site x4_site_spline_calculator_publish_route_call_site = {0x109976cu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0xec0cb0u, X4_SITE_CALL, 0x00};
-/* unverified: pinned: xchg [rbx+0xa8],eax, the route published */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_PUBLISH_SITE 0x1099792u
-static const x4_site x4_site_spline_calculator_publish_route_publish_site = {0x1099792u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: pinned: sub qword [route count],1 after publication */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_ROUTE_COUNT_SITE 0x10997b3u
-static const x4_site x4_site_spline_calculator_publish_route_count_site = {0x10997b3u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: pinned: lea rcx,[steering queue lock] */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_LOCK_SITE 0x1099807u
-static const x4_site x4_site_spline_calculator_publish_steer_lock_site = {0x1099807u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_CALL_SITE 0x1099851u /* unverified: pinned: call 0xecc6f0 */
-static const x4_site x4_site_spline_calculator_publish_steer_call_site = {0x1099851u, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0xecc6f0u, X4_SITE_CALL, 0x00};
-/* unverified: pinned: xchg [rbx+0x58],eax, the job published */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_PUBLISH_SITE 0x109985bu
-static const x4_site x4_site_spline_calculator_publish_steer_publish_site = {0x109985bu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: pinned: sub qword [steering count],1 after publication */
-#define X4_RVA_SPLINE_CALCULATOR_PUBLISH_STEER_COUNT_SITE 0x109986bu
-static const x4_site x4_site_spline_calculator_publish_steer_count_site = {0x109986bu, 0u, NULL, &x4_fn_spline_calculator_thread_loop, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_spline_calculator x4_spline_calculator_none(void) {
-    x4_spline_calculator none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_spline_calculator x4_spline_calculator_from_raw(uintptr_t raw) {
-    x4_spline_calculator handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_spline_calculator x4_spline_calculator_from_pointer(const void *pointer) {
-    x4_spline_calculator handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_spline_calculator_pointer(x4_spline_calculator spline_calculator) {
-    return (void *)spline_calculator.raw;
-}
-static inline int x4_spline_calculator_is_handle(x4_spline_calculator handle) {
-    return handle.raw != 0;
-}
-#define x4_spline_calculator_read_worker_running(handle, out, size) ((void)sizeof(x4_spline_calculator_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING), (out), (size)))
-#define x4_spline_calculator_read_worker_running_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING, (out), (size))
-
 /* ---- spline_flow_force_effect: sites, tables and accessors ---- */
 
 /* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::SplineFlowForceEffect::vfunc3 +0xd7 */
@@ -40972,32 +41423,6 @@ static inline int x4_x_anark_text_render_object_is_handle(x4_x_anark_text_render
     return handle.raw != 0;
 }
 
-/* ---- x_job_system: sites, tables and accessors ---- */
-
-/* unverified: call [Sleep] after each job in XPhys::XJobSystem::XBarrier::Wait */
-#define X4_RVA_X_JOB_SYSTEM_BARRIER_WAIT_SLEEP_CALL 0xc5eb1u
-static const x4_site x4_site_x_job_system_barrier_wait_sleep_call = {0xc5eb1u, 0u, NULL, &x4_fn_job_system_barrier_wait_c5dc0, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_x_job_system x4_x_job_system_none(void) {
-    x4_x_job_system none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_x_job_system x4_x_job_system_from_raw(uintptr_t raw) {
-    x4_x_job_system handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_x_job_system x4_x_job_system_from_pointer(const void *pointer) {
-    x4_x_job_system handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_x_job_system_pointer(x4_x_job_system x_job_system) {
-    return (void *)x_job_system.raw;
-}
-static inline int x4_x_job_system_is_handle(x4_x_job_system handle) {
-    return handle.raw != 0;
-}
-
 /* ---- x_lib: sites, tables and accessors ---- */
 
 static inline x4_x_lib x4_x_lib_none(void) {
@@ -42793,31 +43218,6 @@ static inline int x4_bullet_defaults_is_handle(x4_bullet_defaults handle) {
 #define x4_bullet_defaults_read_is_beam(handle, out, size) ((void)sizeof(x4_bullet_defaults_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_DEFAULTS_IS_BEAM), (out), (size)))
 #define x4_bullet_defaults_read_is_beam_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_DEFAULTS_IS_BEAM, (out), (size))
 
-/* ---- collision_description: sites, tables and accessors ---- */
-
-static inline x4_collision_description x4_collision_description_none(void) {
-    x4_collision_description none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_collision_description x4_collision_description_from_raw(uintptr_t raw) {
-    x4_collision_description handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_collision_description x4_collision_description_from_pointer(const void *pointer) {
-    x4_collision_description handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_collision_description_pointer(x4_collision_description collision_description) {
-    return (void *)collision_description.raw;
-}
-static inline int x4_collision_description_is_handle(x4_collision_description handle) {
-    return handle.raw != 0;
-}
-#define x4_collision_description_read_alternate_key(handle, out, size) ((void)sizeof(x4_collision_description_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY), (out), (size)))
-#define x4_collision_description_read_alternate_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_DESCRIPTION_ALTERNATE_KEY, (out), (size))
-
 /* ---- collision_file: sites, tables and accessors ---- */
 
 static inline x4_collision_file x4_collision_file_none(void) {
@@ -42842,35 +43242,6 @@ static inline int x4_collision_file_is_handle(x4_collision_file handle) {
 }
 #define x4_collision_file_read_references(handle, out, size) ((void)sizeof(x4_collision_file_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COLLISION_FILE_REFERENCES), (out), (size)))
 #define x4_collision_file_read_references_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COLLISION_FILE_REFERENCES, (out), (size))
-
-/* ---- collision_file_cache: sites, tables and accessors ---- */
-
-/* unverified: the shape builder's mesh-file lookup call */
-#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_MESH_REQUEST_CALL 0xc0dc3u
-static const x4_site x4_site_collision_file_cache_builder_mesh_request_call = {0xc0dc3u, 0u, NULL, NULL, 0xb2060u, X4_SITE_CALL, 0x00};
-/* unverified: the shape builder's shape-file lookup call */
-#define X4_RVA_COLLISION_FILE_CACHE_BUILDER_SHAPE_REQUEST_CALL 0xc0dcau
-static const x4_site x4_site_collision_file_cache_builder_shape_request_call = {0xc0dcau, 0u, NULL, NULL, 0xb1d40u, X4_SITE_CALL, 0x00};
-static inline x4_collision_file_cache x4_collision_file_cache_none(void) {
-    x4_collision_file_cache none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_collision_file_cache x4_collision_file_cache_from_raw(uintptr_t raw) {
-    x4_collision_file_cache handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_collision_file_cache x4_collision_file_cache_from_pointer(const void *pointer) {
-    x4_collision_file_cache handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_collision_file_cache_pointer(x4_collision_file_cache collision_file_cache) {
-    return (void *)collision_file_cache.raw;
-}
-static inline int x4_collision_file_cache_is_handle(x4_collision_file_cache handle) {
-    return handle.raw != 0;
-}
 
 /* ---- collision_file_cache_node: sites, tables and accessors ---- */
 
@@ -43151,39 +43522,6 @@ static inline int x4_jolt_body_id_is_handle(x4_jolt_body_id handle) {
     return handle.raw != 0;
 }
 
-/* ---- jolt_body_interface: sites, tables and accessors ---- */
-
-/* unverified: JPH::BodyInterface::AddImpulse entry (5-byte jmp to a stub) */
-#define X4_RVA_JOLT_BODY_INTERFACE_ADD_IMPULSE 0x1405910u
-static const x4_site x4_site_jolt_body_interface_add_impulse = {0x1405910u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: NotifyShapeChanged entry (jmp to thunk slot 512) */
-#define X4_RVA_JOLT_BODY_INTERFACE_NOTIFY_SHAPE_CHANGED_14061E0 0x14061e0u
-static const x4_site x4_site_jolt_body_interface_notify_shape_changed_14061e0 = {0x14061e0u, 0u, NULL, &x4_fn_jolt_body_interface_notify_shape_changed, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_jolt_body_interface x4_jolt_body_interface_none(void) {
-    x4_jolt_body_interface none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_jolt_body_interface x4_jolt_body_interface_from_raw(uintptr_t raw) {
-    x4_jolt_body_interface handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_jolt_body_interface x4_jolt_body_interface_from_pointer(const void *pointer) {
-    x4_jolt_body_interface handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_jolt_body_interface_pointer(x4_jolt_body_interface jolt_body_interface) {
-    return (void *)jolt_body_interface.raw;
-}
-static inline int x4_jolt_body_interface_is_handle(x4_jolt_body_interface handle) {
-    return handle.raw != 0;
-}
-#define x4_jolt_body_interface_read_lock(handle, out, size) ((void)sizeof(x4_jolt_body_interface_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_BODY_INTERFACE_LOCK), (out), (size)))
-#define x4_jolt_body_interface_read_lock_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_BODY_INTERFACE_LOCK, (out), (size))
-#define x4_jolt_body_interface_read_manager(handle, out, size) ((void)sizeof(x4_jolt_body_interface_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_BODY_INTERFACE_MANAGER), (out), (size)))
-#define x4_jolt_body_interface_read_manager_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_BODY_INTERFACE_MANAGER, (out), (size))
-
 /* ---- jolt_body_lock_interface: sites, tables and accessors ---- */
 
 static inline x4_jolt_body_lock_interface x4_jolt_body_lock_interface_none(void) {
@@ -43259,46 +43597,6 @@ static inline int x4_jolt_compound_shape_is_handle(x4_jolt_compound_shape handle
 #define x4_jolt_compound_shape_read_sub_shapes(handle, out, size) ((void)sizeof(x4_jolt_compound_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_COMPOUND_SHAPE_SUB_SHAPES), (out), (size)))
 #define x4_jolt_compound_shape_read_sub_shapes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_COMPOUND_SHAPE_SUB_SHAPES, (out), (size))
 
-/* ---- jolt_contact_constraint_manager: sites, tables and accessors ---- */
-
-/* unverified: call QuickSort on an island's contact indices in the velocity solve (inside 0x13d6cc0) */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_SOLVE_SORT_CONTACTS_CALL 0x13d71ddu
-static const x4_site x4_site_jolt_contact_constraint_manager_solve_sort_contacts_call = {0x13d71ddu, 0u, NULL, NULL, 0x13eb190u, X4_SITE_CALL, 0x00};
-/* unverified: GetContactsFromCache: cmp r10d,[r9+0x70]; cmovae swap */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_GET_CONTACTS_FROM_CACHE_ORDER 0x13e10f1u
-static const x4_site x4_site_jolt_contact_constraint_manager_get_contacts_from_cache_order = {0x13e10f1u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: AddBodyPair: cmp r10d,[r9+0x70]; cmovae swap */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_BODY_PAIR_ORDER 0x13e1b14u
-static const x4_site x4_site_jolt_contact_constraint_manager_add_body_pair_order = {0x13e1b14u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: AddContactConstraint: mov eax,[r9+0x70]; mov rbp,rdx; cmp [rcx+0x70],eax; jae keep */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ADD_CONTACT_CONSTRAINT_ORDER 0x13e1e3au
-static const x4_site x4_site_jolt_contact_constraint_manager_add_contact_constraint_order = {0x13e1e3au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: OnCCDContactAdded: cmp [r15+0x70],eax; jae keep */
-#define X4_RVA_JOLT_CONTACT_CONSTRAINT_MANAGER_ON_CCD_CONTACT_ADDED_ORDER 0x13e209bu
-static const x4_site x4_site_jolt_contact_constraint_manager_on_ccd_contact_added_order = {0x13e209bu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_none(void) {
-    x4_jolt_contact_constraint_manager none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_from_raw(uintptr_t raw) {
-    x4_jolt_contact_constraint_manager handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_jolt_contact_constraint_manager x4_jolt_contact_constraint_manager_from_pointer(const void *pointer) {
-    x4_jolt_contact_constraint_manager handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_jolt_contact_constraint_manager_pointer(x4_jolt_contact_constraint_manager jolt_contact_constraint_manager) {
-    return (void *)jolt_contact_constraint_manager.raw;
-}
-static inline int x4_jolt_contact_constraint_manager_is_handle(x4_jolt_contact_constraint_manager handle) {
-    return handle.raw != 0;
-}
-#define x4_jolt_contact_constraint_manager_read_constraints(handle, out, size) ((void)sizeof(x4_jolt_contact_constraint_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS), (out), (size)))
-#define x4_jolt_contact_constraint_manager_read_constraints_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_CONTACT_CONSTRAINT_MANAGER_CONSTRAINTS, (out), (size))
-
 /* ---- jolt_contact_manifold: sites, tables and accessors ---- */
 
 static inline x4_jolt_contact_manifold x4_jolt_contact_manifold_none(void) {
@@ -43362,59 +43660,6 @@ static inline int x4_jolt_decorated_shape_is_handle(x4_jolt_decorated_shape hand
 }
 #define x4_jolt_decorated_shape_read_inner(handle, out, size) ((void)sizeof(x4_jolt_decorated_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_DECORATED_SHAPE_INNER), (out), (size)))
 #define x4_jolt_decorated_shape_read_inner_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_DECORATED_SHAPE_INNER, (out), (size))
-
-/* ---- jolt_mutable_compound_shape: sites, tables and accessors ---- */
-
-static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_none(void) {
-    x4_jolt_mutable_compound_shape none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_from_raw(uintptr_t raw) {
-    x4_jolt_mutable_compound_shape handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_jolt_mutable_compound_shape x4_jolt_mutable_compound_shape_from_pointer(const void *pointer) {
-    x4_jolt_mutable_compound_shape handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_jolt_mutable_compound_shape_pointer(x4_jolt_mutable_compound_shape jolt_mutable_compound_shape) {
-    return (void *)jolt_mutable_compound_shape.raw;
-}
-static inline int x4_jolt_mutable_compound_shape_is_handle(x4_jolt_mutable_compound_shape handle) {
-    return handle.raw != 0;
-}
-#define x4_jolt_mutable_compound_shape_read_sub_shape_count(handle, out, size) ((void)sizeof(x4_jolt_mutable_compound_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT), (out), (size)))
-#define x4_jolt_mutable_compound_shape_read_sub_shape_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPE_COUNT, (out), (size))
-#define x4_jolt_mutable_compound_shape_read_sub_shapes(handle, out, size) ((void)sizeof(x4_jolt_mutable_compound_shape_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES), (out), (size)))
-#define x4_jolt_mutable_compound_shape_read_sub_shapes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOLT_MUTABLE_COMPOUND_SHAPE_SUB_SHAPES, (out), (size))
-
-/* ---- jolt_physics_system: sites, tables and accessors ---- */
-
-/* unverified: ProcessBodyPair: cmp r8d,r10d; jae keep (equal motion types: lower BodyID is body 1) */
-#define X4_RVA_JOLT_PHYSICS_SYSTEM_PROCESS_BODY_PAIR_ORDER 0x13d5ff2u
-static const x4_site x4_site_jolt_physics_system_process_body_pair_order = {0x13d5ff2u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_jolt_physics_system x4_jolt_physics_system_none(void) {
-    x4_jolt_physics_system none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_jolt_physics_system x4_jolt_physics_system_from_raw(uintptr_t raw) {
-    x4_jolt_physics_system handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_jolt_physics_system x4_jolt_physics_system_from_pointer(const void *pointer) {
-    x4_jolt_physics_system handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_jolt_physics_system_pointer(x4_jolt_physics_system jolt_physics_system) {
-    return (void *)jolt_physics_system.raw;
-}
-static inline int x4_jolt_physics_system_is_handle(x4_jolt_physics_system handle) {
-    return handle.raw != 0;
-}
 
 /* ---- jolt_sub_shape: sites, tables and accessors ---- */
 
@@ -43986,40 +44231,6 @@ static inline int x4_physics_record_is_handle(x4_physics_record handle) {
 #define x4_physics_record_read_shape_holder_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_RECORD_SHAPE_HOLDER, (out), (size))
 #define x4_physics_record_read_velocities(handle, out, size) ((void)sizeof(x4_physics_record_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_RECORD_VELOCITIES), (out), (size)))
 #define x4_physics_record_read_velocities_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_RECORD_VELOCITIES, (out), (size))
-
-/* ---- physics_scene: sites, tables and accessors ---- */
-
-#define X4_RVA_PHYSICS_SCENE_STEP_PREPASS_CALL_BA65D 0xba65du /* unverified: Scene::Step's pre-pass call */
-static const x4_site x4_site_physics_scene_step_prepass_call_ba65d = {0xba65du, 0u, NULL, &x4_fn_physics_scene_step, 0xbdc80u, X4_SITE_CALL, 0x00};
-/* checked: Scene::Step's e8 call of PhysicsSystem::Update; its rel32 is retargeted to our stub */
-#define X4_RVA_PHYSICS_SCENE_STEP_UPDATE_CALL_SITE 0xba8f0u
-static const x4_site x4_site_physics_scene_step_update_call_site = {0xba8f0u, 0u, NULL, &x4_fn_physics_scene_step, 0x13d3460u, X4_SITE_CALL, 0x00};
-static inline x4_physics_scene x4_physics_scene_none(void) {
-    x4_physics_scene none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_physics_scene x4_physics_scene_from_raw(uintptr_t raw) {
-    x4_physics_scene handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_physics_scene x4_physics_scene_from_pointer(const void *pointer) {
-    x4_physics_scene handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_physics_scene_pointer(x4_physics_scene physics_scene) {
-    return (void *)physics_scene.raw;
-}
-static inline int x4_physics_scene_is_handle(x4_physics_scene handle) {
-    return handle.raw != 0;
-}
-#define x4_physics_scene_read_system(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_SYSTEM), (out), (size)))
-#define x4_physics_scene_read_system_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_SYSTEM, (out), (size))
-#define x4_physics_scene_read_anchor(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_ANCHOR), (out), (size)))
-#define x4_physics_scene_read_anchor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_ANCHOR, (out), (size))
-#define x4_physics_scene_read_sync_bodies(handle, out, size) ((void)sizeof(x4_physics_scene_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PHYSICS_SCENE_SYNC_BODIES), (out), (size)))
-#define x4_physics_scene_read_sync_bodies_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PHYSICS_SCENE_SYNC_BODIES, (out), (size))
 
 /* ---- physics_shape_holder: sites, tables and accessors ---- */
 
@@ -47178,33 +47389,6 @@ static inline int x4_shield_modifiers_is_handle(x4_shield_modifiers handle) {
 #define x4_shield_modifiers_read_factors(handle, out, size) ((void)sizeof(x4_shield_modifiers_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIELD_MODIFIERS_FACTORS), (out), (size)))
 #define x4_shield_modifiers_read_factors_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIELD_MODIFIERS_FACTORS, (out), (size))
 
-/* ---- shield_recharge_source: sites, tables and accessors ---- */
-
-static inline x4_shield_recharge_source x4_shield_recharge_source_none(void) {
-    x4_shield_recharge_source none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_shield_recharge_source x4_shield_recharge_source_from_raw(uintptr_t raw) {
-    x4_shield_recharge_source handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_shield_recharge_source x4_shield_recharge_source_from_pointer(const void *pointer) {
-    x4_shield_recharge_source handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_shield_recharge_source_pointer(x4_shield_recharge_source shield_recharge_source) {
-    return (void *)shield_recharge_source.raw;
-}
-static inline int x4_shield_recharge_source_is_handle(x4_shield_recharge_source handle) {
-    return handle.raw != 0;
-}
-#define x4_shield_recharge_source_read_group(handle, out, size) ((void)sizeof(x4_shield_recharge_source_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP), (out), (size)))
-#define x4_shield_recharge_source_read_group_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP, (out), (size))
-#define x4_shield_recharge_source_read_group_98(handle, out, size) ((void)sizeof(x4_shield_recharge_source_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98), (out), (size)))
-#define x4_shield_recharge_source_read_group_98_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIELD_RECHARGE_SOURCE_GROUP_98, (out), (size))
-
 /* ---- ship_defaults: sites, tables and accessors ---- */
 
 static inline x4_ship_defaults x4_ship_defaults_none(void) {
@@ -48790,35 +48974,6 @@ static inline void *x4_radar_behavior_pointer(x4_radar_behavior radar_behavior) 
     return (void *)radar_behavior.raw;
 }
 static inline int x4_radar_behavior_is_handle(x4_radar_behavior handle) {
-    return handle.raw != 0;
-}
-
-/* ---- text: sites, tables and accessors ---- */
-
-/* unverified: first 5 bytes become jmp rel32 to our stub (pdec_read32) */
-#define X4_RVA_TEXT_PARSE_FLOAT_ENTRY_SITE 0x14c2bd0u
-static const x4_site x4_site_text_parse_float_entry_site = {0x14c2bd0u, 0u, NULL, &x4_fn_text_parse_float, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: first 5 bytes become jmp rel32 to our stub (pdec_read64) */
-#define X4_RVA_TEXT_PARSE_DOUBLE_ENTRY_SITE 0x14c3090u
-static const x4_site x4_site_text_parse_double_entry_site = {0x14c3090u, 0u, NULL, &x4_fn_text_parse_double, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_text x4_text_none(void) {
-    x4_text none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_text x4_text_from_raw(uintptr_t raw) {
-    x4_text handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_text x4_text_from_pointer(const void *pointer) {
-    x4_text handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_text_pointer(x4_text text) {
-    return (void *)text.raw;
-}
-static inline int x4_text_is_handle(x4_text handle) {
     return handle.raw != 0;
 }
 

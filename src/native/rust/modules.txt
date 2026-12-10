@@ -8,6 +8,7 @@ determinism/creation/registry c
 determinism/creation/runtime_ids c
 determinism/flight/dock c
 players/factions/ui_faction c
+determinism/physics/shape_order c
 players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
 players/on_foot/foot_predict c
@@ -157,3 +158,12 @@ presentation/ui/replay/conversation_owner c
 session/boot_hold c
 diagnostics/traces/request c
 session/periodic_save c
+determinism/flight/own_solver c
+determinism/physics/shield_state c
+determinism/flight/spline_phase c
+determinism/physics/contact_orient c
+determinism/float/portable_math c
+determinism/float/exact_reciprocal c
+determinism/threads/worker_layout c
+determinism/threads/traffic_signal c
+determinism/scripts/npc/speak_timer c

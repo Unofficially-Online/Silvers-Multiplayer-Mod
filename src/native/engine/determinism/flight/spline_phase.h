@@ -5,6 +5,7 @@
  * Limits: a job held past 10 s runs anyway and is counted. A drain past 5 s stops the gate (199).
  * History: docs/native/history/spline_calc_watch.md (shared with its watches) */
 
+#ifndef X4MP_RUST_SPLINE_PHASE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The entries of X4's route request job and steering path job jump to stubs on our page; trampolines there
  * replay the entries' first instructions. The hooks wait until the main thread opens the phase. The path
@@ -33,24 +34,9 @@
 
 /* ---- X4 facts and the hooks' state ---- */
 
-#define SCW_STOP_REASON 199u
-#define SCW_ENTRY 0xec0cb0u
-#define SCW_RESUME 0xec0cb7u
-#define SCW_SIZE 256u
-#define SCW_SHA "814c2328b986198ce9699f0dba5ad127a2be2813789eb7cd1e0cbcfc86d5f8bc"
-#define SCW_INDEX 0x70u
-#define SCW_RUNTIME 0x28u
-#define SCW_PAGE_ANCHOR 0xec0000u
-#define SCW_STUB 0x00u
-#define SCW_TRAMP 0x20u
-#define SCW_XFORM_STUB 0x40u /* + 0x20 per site */
-#define SCW_STEER_STUB 0x80u /* STEER_PHASE (below): the steering path job's entry */
-#define SCW_STEER_TRAMP 0xa0u
-#define SCW_CODE 0xc0u
+#include "determinism/flight/spline_phase/types.h"
 /* Both entries (the route request's 0xec0cb0 and the steering path job's 0xecc6f0) begin with these seven bytes. */
 static const unsigned char scw_original[7] = {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08};
-typedef uint64_t (*scw_fn)(void *, void *, void *, void *);
-typedef void (*scw_steer_fn)(void *);
 /* The hook: installed at arming on the UI thread, restored by the gate thread; scw_any is read by the gate's
  * copy helpers on any thread. */
 static int scw_installed, scw_restored;
@@ -66,15 +52,6 @@ static LONG64 scw_qpc_hz;
 
 /* The calculator's two queues: each pops a job under its lock, runs it, publishes it, and only then takes it
  * off the count. A held job past SCW_PHASE_WAIT_MS runs anyway; a drain past SCW_DRAIN_MS stops the gate. */
-#define SCW_QUEUE_LOCK 0x3d74910u
-#define SCW_QUEUE_COUNT 0x3d74980u
-#define SCW_STEER_ENTRY 0xecc6f0u
-#define SCW_STEER_RESUME 0xecc6f7u
-#define SCW_STEER_SHA "04b4281ce2924529b63dd2a65012ab45dfcbc4c5a9b843994bcb2eb86484c713"
-#define SCW_STEER_LOCK 0x3d74998u
-#define SCW_STEER_COUNT 0x3d74a08u
-#define SCW_PHASE_WAIT_MS 10000u
-#define SCW_DRAIN_MS 5000u
 /* The phase: on, its event (the main thread sets it while it drains), the bounds, the status's counts. */
 static int scw_phase_on;
 static HANDLE scw_phase_event;
@@ -93,8 +70,6 @@ static const uint64_t *scw_queue_at, *scw_steer_at;
 static uint64_t scw_from, scw_to;
 static volatile LONG64 scw_calls, scw_in_frame_calls, scw_rows, scw_dropped, scw_failures;
 static const char *scw_stage = "idle";
-#define SCW_ROUTE_DEQUE 0x3d74968u
-#define SCW_STEER_DEQUE 0x3d749f0u
 /* The two deques' four words: set at the install (tests: their own). */
 static const uint64_t *scw_route_deque, *scw_steer_deque;
 static uint64_t rqw_from, rqw_to;
@@ -106,34 +81,11 @@ static volatile LONG64 scw_d_route_n, scw_d_steer_n, scw_d_route_us, scw_d_steer
         scw_d_steer_max;
 static uint64_t scw_d_xh;
 static volatile LONG64 scw_route_us_sum, scw_steer_us_sum, scw_route_us_max, scw_steer_us_max;
-#define SCW_LIST_KEYS 24u
-#define SCW_XFORM_FN 0x3dde10u
-#define SCW_BOUNDS_GETTER 0x7eb460u
-#define SCW_XFORM_SITES 2u
 static const unsigned scw_xform_sites[SCW_XFORM_SITES] = {0xec13dbu, 0xec1ebdu};
-typedef uint64_t (*scw_xform_fn)(void *, void *, void *, uint64_t, uint64_t, uint64_t);
 static int scw_xform_on;
 static volatile LONG64 scw_xform_rows;
 static uint64_t scw_cur_key;
 static uint32_t scw_cur_index; /* the request the calculator runs (one worker) */
-/* The passengers' functions, in diagnostics/watches/spline_calc_watch.h. */
-static int scw_deque_snap_list(CRITICAL_SECTION *lock, const uint64_t *deque, int steer, uint64_t *count,
-                               uint64_t *hash, char *list);
-static int scw_deque_snap(CRITICAL_SECTION *lock, const uint64_t *deque, int steer, uint64_t *count,
-                          uint64_t *hash);
-static int rqw_row(char *out, size_t capacity, uint64_t tick, unsigned point, uint64_t routes, uint64_t steer,
-                   long parked, uint64_t rh, uint64_t sh, long long ran_r, long long ran_s, uint64_t xh,
-                   uint64_t left_r, uint64_t left_s, long long us_r, long long us_s, long long max_r,
-                   long long max_s, long long drain_us, const char *rk, const char *sk);
-static void scw_append(const char *row, int n);
-static int rqw_job_row(char *out, size_t capacity, uint64_t tick, long point, int steer, uint64_t key,
-                       long long us, double distance, double radius);
-static long long scw_us_since_frame(void);
-static void scw_flush(void);
-static int scw_row(char *out, size_t capacity, uint64_t tick_in, int open_in, long long us_in,
-                   uint64_t tick_out, int open_out, long long us_out, unsigned long thread, uint32_t index,
-                   uint64_t key);
-static const void *scw_xform_hook(unsigned i);
 
 /* ---- Job timing (the status sums it) ---- */
 
@@ -146,7 +98,6 @@ static uint64_t scw_fnv(uint64_t hash, const void *data, size_t size) {
     }
     return hash;
 }
-#define SCW_FNV_BASIS 0xcbf29ce484222325ULL
 /* A route request's key: its +0x28 runtime ID as a portable key and its +0x70 index. 0 unreadable. */
 static uint64_t scw_route_key(const void *request) {
     uint64_t runtime = 0;
@@ -321,7 +272,6 @@ static void scw_phase_hold(long kind) {
 
 /* native_gate_spline_calc_delay = {slot, ms}, that client alone: the worker sleeps ms at the entry of every
  * job, before the phase's hold, as a worker does that a busy PC keeps from its processor. */
-#define SCW_DELAY_MAX_MS 200u
 static volatile LONG scw_delay_ms;
 static volatile LONG64 scw_delayed;
 static void scw_delay_wait(void) {
@@ -483,7 +433,6 @@ static int scw_page_ok(void) {
     return !memcmp(scw_page, want, SCW_CODE);
 }
 /* An entry's seven bytes while installed: jmp rel32 to its stub, two int3. */
-#define SCW_ENTRIES 2u
 static const unsigned scw_entries[SCW_ENTRIES] = {SCW_ENTRY, SCW_STEER_ENTRY},
                       scw_stubs[SCW_ENTRIES] = {SCW_STUB, SCW_STEER_STUB};
 static void scw_patch_bytes_at(unsigned i, unsigned char out[7]) {
@@ -672,23 +621,7 @@ static int scw_xform_switch(int install) {
     }
     return 0;
 }
-static int scw_window_clear(void) {
-    for (unsigned i = 0; i < pmath_frozen_count; i++) {
-        CONTEXT c;
-        memset(&c, 0, sizeof(c));
-        c.ContextFlags = CONTEXT_CONTROL;
-        if (!GetThreadContext(pmath_frozen[i], &c)) {
-            return 0;
-        }
-        for (unsigned k = 0; k < SCW_ENTRIES; k++) {
-            const uintptr_t entry = (uintptr_t)(X4P(scw_entries[k]));
-            if (c.Rip > entry && c.Rip < entry + 7) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
+#include "determinism/flight/spline_phase/c_kept.h"
 /* Both entries to ours (install) or back, every other thread suspended; all or none. */
 static int scw_switch(int install) {
     if (install) {
@@ -932,3 +865,9 @@ static int scw_status(char *out, size_t capacity) {
     status_append_i64(&row, rqw_rows);
     return status_end(&row);
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/spline_phase/rust_check.h"
+#endif
+#else
+#include "determinism/flight/spline_phase/rust.h"
+#endif

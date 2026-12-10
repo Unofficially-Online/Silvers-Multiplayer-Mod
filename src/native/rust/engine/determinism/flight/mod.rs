@@ -3,3 +3,5 @@
 
 // Modules (one line each, sorted).
 pub mod dock;
+pub mod own_solver;
+pub mod spline_phase;

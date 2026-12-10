@@ -2,6 +2,7 @@
  * Module: determinism/float/exact_reciprocal.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/exact_reciprocal.md */
 
+#ifndef X4MP_RUST_EXACT_RECIPROCAL /* the C Lua methods; Rust: rust_lua.h */
 /* From the probe, before the first frame: RCPSS and RSQRTSS become exact division and square root. */
 static int lua_exact_reciprocal(lua_State *L) {
     p_lua_pushnumber(L, xrcp_arm());
@@ -17,3 +18,9 @@ static int lua_exact_reciprocal_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/float/exact_reciprocal/rust_check.h"
+#endif
+#else
+#include "determinism/float/exact_reciprocal/rust_lua.h"
+#endif

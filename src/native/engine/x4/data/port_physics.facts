@@ -1,0 +1,87 @@
+# Facts of the physics lane (determinism/physics, flight, float, threads), entered by the lane's owner
+# (RESHAPE\FACTS-SELF-SERVICE.md). Proposed until a blind reading finds them right at a use.
+
+class weapon
+pin move_head  0x8132d0  len=0x20  in=move  status=proposed  -- the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674
+
+class destructible
+pin get_shield_percent_head  0x51f5b0  len=0xd2  in=get_shield_percent  status=proposed  -- the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it
+
+class shield_recharge_source
+pin max_whole  0x790950  len=0x34  status=proposed  -- ShieldRechargeSource vtable slot 1 (the maximum), whole, as the canonical shield form reproduces it
+pin delay_whole  0x790990  len=0x11  status=proposed  -- ShieldRechargeSource vtable slot 2 (the recharge delay), whole, as the canonical shield form reproduces it
+pin rate_whole  0x7909b0  len=0x11  status=proposed  -- ShieldRechargeSource vtable slot 3 (the recharge rate), whole, as the canonical shield form reproduces it
+slot maximum  1  status=proposed  -- ShieldRechargeSource vtable slot 1: the maximum shield value (0x790950 in the 9.00 vtable)
+slot recharge_delay  2  status=proposed  -- ShieldRechargeSource vtable slot 2: the recharge delay (0x790990 in the 9.00 vtable)
+slot recharge_rate  3  status=proposed  -- ShieldRechargeSource vtable slot 3: the recharge rate (0x7909b0 in the 9.00 vtable)
+
+class motion_solver
+field substep_length  0x0  status=proposed  -- the solver's fixed substep (s): the block's clock 0xd94700 divides the step's time plus the remainder (+0x8) by it into whole substeps (+0x18)
+field step_dt  0x10  status=proposed  -- this step's time (s): the block's clock 0xd94700 adds it to the remainder (+0x8) before it counts the substeps, and to the clock (+0x40)
+pin solve_whole  0x1197fe0  len=0xe0  in=solve  status=proposed  -- the motion solver's solve, whole: the gate calls it on its own copy of the block, checked first
+
+class player_controller
+pin integrate_whole  0xd93440  len=0x1231  in=integrate  status=proposed  -- PlayerController's integration, whole: it fills the block and calls the solver at the call site the gate takes, checked first
+
+class jolt_mutable_compound_shape
+pin add_shape_whole  0x140cb10  len=0x34e  in=add_shape  status=proposed  -- AddShape, whole: the apply's append of a real child, which the gate's call site leads through its hook
+pin remove_shape_whole  0x140ce60  len=0xb3  in=remove_shape  status=proposed  -- RemoveShape, whole: the apply's removal of a stand-in child, led through the gate's hook
+pin calculate_sub_shape_bounds_whole  0x140c5c0  len=0x4a  in=calculate_sub_shape_bounds  status=proposed  -- CalculateSubShapeBounds, whole: the gate calls it after it moves a child back to its index
+
+class jolt_body_interface
+pin notify_shape_changed_whole  0x14061e0  len=0x274  in=notify_shape_changed  status=proposed  -- NotifyShapeChanged, whole: the apply calls it with the update flags the gate's hook may raise
+
+class physics_scene
+pin step_prepass_whole  0xbdc80  len=0x8ce  in=step_prepass  status=proposed  -- Scene::Step's pre-pass, whole: it applies the ready file requests; the gate repeats it while requests wait
+
+class collision_file_cache
+pin request_shape_file_whole  0xb1d40  len=0x311  in=request_shape_file  status=proposed  -- the shape file lookup, whole: it finds the file in the cache map +0x30 or asks the asset manager
+pin request_mesh_file_whole  0xb2060  len=0x319  in=request_mesh_file  status=proposed  -- the mesh file lookup, whole: it finds the file in the cache map +0x70 or asks the asset manager
+pin collect_reference_test  0xb2bd0  len=0xe  status=proposed  -- the cache collector's test of a file's reference count (it drops a file whose count is 1)
+pin lookup_hit_file  0xb1e22  len=0x4  status=proposed  -- the shape lookup's hit: it loads the node's file from +0x28
+pin builder_file_reference  0xc0e17  len=0xa  status=proposed  -- the shape builder's interlocked increment of the reference count (+8) of the file it got
+field lock  0x0  status=proposed  -- the cache's CRITICAL_SECTION: the lookups and the collector enter it around the maps
+field shape_files  0x30  status=proposed  -- the map of cached shape files by asset key (the shape lookup searches it)
+field mesh_files  0x70  status=proposed  -- the map of cached mesh files by asset key (the mesh lookup searches it)
+
+class collision_description
+field mesh_key  0x20  status=proposed  -- the asset key the mesh file lookup loads
+field shape_key  0x28  status=proposed  -- the asset key the shape file lookup loads
+
+class asset_manager
+pin get_asset_whole  0x14bab90  len=0x246  in=get_asset  status=proposed  -- GetAssetIntern, whole: its synchronous branch locks the queue, queues the key with 0x20 and waits on the semaphore
+pin queue_load_whole  0x14bb1d0  len=0x158  in=queue_load  status=proposed  -- the load queue, whole: the synchronous load calls it under the queue lock
+const last_type  0xf  status=proposed  -- the highest asset type byte GetAssetIntern accepts (it rejects a type outside 1..15)
+const queue_record_size  0x28  status=proposed  -- bytes of one queue record: queue i is at (i * queue_stride + queues) records
+
+class asset_key
+global null_index  0x2f529d8  status=proposed  -- the index word of the null asset key (its type byte is null_type)
+field index  0x0  status=proposed  -- the key's 24-bit index (the low three bytes of its first word)
+field type_id  0x4  status=proposed  -- the key's type byte: the cache maps sort by it before the index
+
+class asset_handle
+global invalid_index  0x31beb00  status=proposed  -- the index word of X4's invalid asset handle (its type byte is invalid_type)
+
+class spline_calculator
+pin run_head  0xec0cb0  len=0x100  in=run  status=proposed  -- the first 256 bytes of the route request job, checked before the spline phase jumps its entry to our stub
+
+class steering_flight_control_model
+pin dock_path_job_head  0xecc6f0  len=0x100  in=dock_path_job  status=proposed  -- the first 256 bytes of the steering path job, checked before the spline phase jumps its entry to our stub
+
+class steering_path_job
+field to  0x20  status=proposed  -- the job's second point (x, y, z; w a copy), after the first at +0x10
+
+class jolt_physics_system
+pin process_body_pair_order_block  0x13d5fdf  len=0x24  status=proposed  -- ProcessBodyPair's block around the BodyID compare contact orient replaces (X4's bytes put back where the jump stands)
+
+class jolt_contact_constraint_manager
+pin get_contacts_from_cache_order_block  0x13e10e6  len=0x22  status=proposed  -- GetContactsFromCache's block around the BodyID compare and the cmovae swap contact orient replaces
+pin add_body_pair_order_block  0x13e1b0d  len=0x24  status=proposed  -- AddBodyPair's block around the BodyID compare and the cmovae swap contact orient replaces
+pin add_contact_constraint_order_block  0x13e1e2d  len=0x53  status=proposed  -- AddContactConstraint's block around the BodyID compare and its jae contact orient replaces
+pin on_ccd_contact_added_order_block  0x13e2068  len=0x63  status=proposed  -- OnCCDContactAdded's block around the BodyID compare and its jae contact orient replaces
+
+class x_job_system
+global max_concurrency_entry  0x2a2aba8  status=proposed  -- XPhys::XJobSystem's vtable 0x2a2aba0, slot 1: holds GetMaxConcurrency 0xc5940; Jolt asks the job system for its concurrency through it (the worker layout swaps it while armed)
+
+class pathing_manager
+field batches_capacity  0x190  status=proposed  -- capacity end of the first batch vector {begin +0x180, end +0x188, capacity +0x190}: the batch vector's _Reallocate_exactly 0xf1fad0 stores the new capacity end at vector+0x10

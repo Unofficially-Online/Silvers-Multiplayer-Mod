@@ -2,6 +2,8 @@
 
 /* ---- Rows and status ---- */
 
+#include "determinism/flight/own_solver/c_kept.h"
+
 static void osolv_score(unsigned kind, double p, double a, int exact) {
     osolv_stat *s = &osolv_stats[kind];
     if (!isfinite(p) || !isfinite(a)) {
@@ -82,28 +84,8 @@ static int osolv_frame(uint64_t tick, char *out, size_t capacity) {
     if (have[OSOLV_REAL] && base->tick == from && base->u_valid && h <= OPRED_HORIZON_MAX) {
         double u[2][OPRED_HORIZON_MAX][OPRED_CHANNELS];
         predict_pose path[OSOLV_RING];
-        int ready[2] = {1, osolv_held[from % OSOLV_RING].tick == from};
-        unsigned differ = p->sums_differ;
-        const int sums = opred_sums(&osolv_held[from % OSOLV_RING].held, base->u, &differ);
-        opred_held held = osolv_held[from % OSOLV_RING].held;
-        double prev[OPRED_CHANNELS], phi[OPRED_FEATURES];
-        memcpy(prev, base->u, sizeof(prev));
-        for (unsigned k = 0; k < h; k++) {
-            const opred_entry *e = &p->ring[(from + 1u + k) % OPRED_RING];
-            pstk_record r;
-            if (e->tick == from + 1u + k && e->u_valid) {
-                memcpy(u[0][k], e->u, sizeof(u[0][k]));
-            } else {
-                ready[0] = 0;
-            }
-            if (opred_record_applied(stats.slot, from + 1u + k, &r)) {
-                opred_fold(&held, &r, NULL, NULL);
-            }
-            opred_features(&held, phi);
-            opred_command_step(&p->cmd, prev, phi, u[1][k]);
-            memcpy(prev, u[1][k], sizeof(prev));
-            opred_mouse(&osolv_held[from % OSOLV_RING].held, base->u, &held, sums, u[1][k]);
-        }
+        int ready[2];
+        osolv_commands(p, base, from, h, u, ready);
         for (unsigned i = 0; i < 2; i++) {
             if (ready[i] && osolv_predict(from, h, base->u, (const double (*)[OPRED_CHANNELS])u[i], path)) {
                 const unsigned kind = i ? OSOLV_PEND : OSOLV_CHAN;
@@ -225,7 +207,6 @@ static int osolv_delta_text(uint64_t tick, char *out, size_t capacity) {
     return status_end(&row);
 }
 /* Part 0..49 (2048 bytes each) of the state after X4's call of this step. */
-#define OSOLV_PART 2048u /* X4's log cuts a line at 8 KB */
 static int osolv_dump_text(unsigned part, char *out, size_t capacity) {
     const uint64_t tick = stats.issued;
     const osolv_state *s = osolv_armed && part < sizeof(osolv_state) / OSOLV_PART ? osolv_post(tick) : NULL;

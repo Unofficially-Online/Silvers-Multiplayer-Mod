@@ -5,6 +5,7 @@
  * On in every session: native_gate_world_hash_shields = 'canonical', native_gate_shield_refresh = true.
  * History: docs/native/history/shield_state.md */
 
+#ifndef X4MP_RUST_SHIELD_STATE /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   shield_state(object, out)            session/world_hash.h census, the gate's actor reads
  *   shield_state_at(object, out, &now)   the census in canonical form: the state a read at now leaves
@@ -175,4 +176,7 @@ static int shield_state(unsigned char *object, char out[192]) {
              factor, (unsigned long long)((end - begin) / 8), modifiers != NULL, mods[0], mods[1], mods[2]);
     return 1;
 }
+#endif
+#else
+#include "determinism/physics/shield_state/rust.h"
 #endif

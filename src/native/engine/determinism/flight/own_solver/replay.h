@@ -57,7 +57,6 @@ static double osolv_scheme(const osolv_state *s, unsigned axis, const double u[O
 /* X4's autoroll (0xd94700 and 0xd9bdd0): 0 off in the options; else 2, rolling upright, while nobody rolls,
  * the ship is banked and its nose is less than 67.5 degrees up or down; else 1. Decided before every call,
  * from the pose the last one left. */
-#define OSOLV_AUTOROLL 0x58u
 static void osolv_autoroll(osolv_state *s, double roll) {
     int32_t mode;
     memcpy(&mode, (unsigned char *)s->words + OSOLV_AUTOROLL, 4);
@@ -120,11 +119,6 @@ static int osolv_predict(uint64_t tick, unsigned steps, const double u_now[OPRED
  * drawn pose by its body rates, with what the drawn ship moved otherwise in its last step added to each. Not
  * answered: the ship was placed elsewhere, or something else pushes it for the third step running (then the
  * solver does not know where it goes). */
-#define OSOLV_SAME_P 0.02
-#define OSOLV_SAME_A 2e-4
-#define OSOLV_MOVED 5.0
-#define OSOLV_DRIFT 500.0 /* m/s */
-#define OSOLV_DRIFT_TURN 0.2 /* rad/s */
 static int osolv_pushed(uint64_t tick) {
     for (uint64_t t = tick - 2u; t <= tick; t++) {
         const osolv_delta *d = osolv_between(t);
@@ -143,8 +137,6 @@ static int osolv_unassisted(const unsigned char *c) {
     }
     return !(k == 1 ? pnat_assist_of((void *)c) : pslots[k].assist[0]);
 }
-#define OSOLV_THRUST_MIN 0.3 /* m/s in a step: less is the rounding of the poses */
-#define OSOLV_THRUST_MAX 20.0 /* more is a contact */
 static int osolv_free_path(const unsigned char *c, uint64_t tick, unsigned steps,
                            const double u_now[OPRED_CHANNELS], const double (*u)[OPRED_CHANNELS],
                            const predict_pose *at, const double rates[OPRED_AXES], int again,

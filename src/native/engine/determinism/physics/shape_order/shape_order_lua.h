@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/shape_order.md */
 
+#ifndef X4MP_RUST_SHAPE_ORDER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* mode: 'place' (the switch's true), 'wait' or 'sync'. */
@@ -51,3 +52,9 @@ static int lua_shape_order_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/shape_order/rust_check.h"
+#endif
+#else
+#include "determinism/physics/shape_order/rust_lua.h"
+#endif

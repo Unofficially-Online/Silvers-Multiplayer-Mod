@@ -5,6 +5,7 @@
  * Limits: arms only before the first admitted frame, with no thread inside a site; a changed site stops it.
  * History: docs/native/history/exact_reciprocal.md */
 
+#ifndef X4MP_RUST_EXACT_RECIPROCAL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  *   rcpss d, s                    d[0] = 1.0f / s[0]          (DIVSS)
  *   rsqrtss d, s                  d[0] = 1.0f / sqrt(s[0])    (SQRTSS, then DIVSS)
@@ -25,14 +26,7 @@
  *   native_gate_exact_reciprocal  true: on in every session
  * Stop reason XRCP_STOP_REASON: a window or the region changed. */
 
-#include "../portable_math/exact_reciprocal_emit.h"
-#include "determinism/float/exact_reciprocal_sites.h"
-
-/* ---- Stop reason and layout ---- */
-
-#define XRCP_STOP_REASON 157u
-#define XRCP_DROP 16u              /* no red zone on Windows */
-#define XRCP_PAGE_ANCHOR 0xd00000u /* the region is allocated near the middle of X4's code */
+#include "determinism/float/exact_reciprocal/types.h"
 
 /* ---- State ---- */
 
@@ -379,3 +373,6 @@ static int xrcp_status(char *out, size_t capacity) {
     status_i64(&row, "failures", xrcp_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/float/exact_reciprocal/rust.h"
+#endif

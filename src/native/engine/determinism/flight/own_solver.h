@@ -7,6 +7,7 @@
  * Limits: no highways, no autopilot (the predictor's models draw then).
  * History: docs/native/history/own_solver.md */
 
+#ifndef X4MP_RUST_OWN_SOLVER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The solver call goes through a stub that runs X4's call once with its own arguments. For this client's
  * own ship it keeps, per step, the words X4 put into the block since the last call and the block after the
@@ -33,16 +34,21 @@
  * Status: own_solver_status; rows OWN_SOLVER (per step), OWN_SOLVER_PUT and OWN_SOLVER_STATE (replays). */
 
 /* Parts, in include order (each needs only the ones above it):
- *   determinism/flight/own_solver/state.h     X4 facts, the solver block's layout, records and state
+ *   determinism/flight/own_solver/types.h     X4 facts, the solver block's layout, the records' types
+ *   determinism/flight/own_solver/state.h     records and state
  *   determinism/flight/own_solver/block.h     block words, X4's clock and one private step
  *   determinism/flight/own_solver/capture.h   the wrapped call (MoveWorker, slot 3)
  *   determinism/flight/own_solver/replay.h    slot 6: replays and the drawn path
  *   determinism/flight/own_solver/rows.h      rows and status
  *   determinism/flight/own_solver/site.h      the call site and arming */
 
+#include "determinism/flight/own_solver/types.h"
 #include "determinism/flight/own_solver/state.h"
 #include "determinism/flight/own_solver/block.h"
 #include "determinism/flight/own_solver/capture.h"
 #include "determinism/flight/own_solver/replay.h"
 #include "determinism/flight/own_solver/rows.h"
 #include "determinism/flight/own_solver/site.h"
+#else
+#include "determinism/flight/own_solver/rust.h"
+#endif

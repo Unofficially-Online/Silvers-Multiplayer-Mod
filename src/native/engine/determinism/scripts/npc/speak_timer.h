@@ -6,6 +6,7 @@
  * Limits: every client needs the same language, as the duration uses its factor.
  * History: docs/native/history/speak_timer.md */
 
+#ifndef X4MP_RUST_SPEAK_TIMER /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/speak_timer_lua.h.
  *   speak_timer_arm()       the probe, before the first step (a loading-UI reload arms again)
@@ -17,27 +18,7 @@
 
 /* ---- Sites ---- */
 
-/* The timer site in SpeakNextLine: the jne that sends a line with a sound handle to the audio's path. */
-#define SPEAK_TIMER_SITE 0x5617cdu
-#define SPEAK_TIMER_ORIGINAL 0x7275u /* jne rel8 +0x72 (little endian 75 72) */
-#define SPEAK_TIMER_PATCHED 0x9090u
-#define SPEAK_TIMER_STOP 139u /* docs/LOCKSTEP-REGISTRY.txt */
-#define SPEAK_TIMER_BLOCK 0x561340u
-#define SPEAK_TIMER_BLOCK_SIZE 0x6c6u
-#define SPEAK_TIMER_BLOCK_SHA "8c135b9a88e8627b0735963bead8048abf0b530deff6c98621d04367a2a9d478"
-/* The mute site in the same pinned block, presentation/ui/speech_local.h's (native_gate_speech_local):
- * whether a line's voice sound starts at all. Either value passes the block pin. */
-#define SPEAK_MUTE_SITE 0x56163bu
-#define SPEAK_MUTE_ORIGINAL 0x0774u /* je rel8 +7 (little endian 74 07) */
-#define SPEAK_MUTE_PATCHED 0x9090u
-/* The lipsync site: a body's lipsync length replaced the line's duration where each client presented the
- * body. The jnc becomes a jmp over that store; the animation still plays. */
-#define SPEAK_LIPSYNC_SITE 0x37cb02u
-#define SPEAK_LIPSYNC_ORIGINAL 0x0573u /* jnc rel8 +5 (little endian 73 05) */
-#define SPEAK_LIPSYNC_PATCHED 0x05ebu  /* jmp rel8 +5 */
-#define SPEAK_LIPSYNC_BLOCK X4_RVA_BODY_CLASS_START_LIPSYNC_ANIM_DURATION_BLOCK
-#define SPEAK_LIPSYNC_BLOCK_SIZE 0x60u
-#define SPEAK_LIPSYNC_BLOCK_SHA "210ae677d7628c25d8ad91011a638e0d3b5b7417c4c1363bee530d9a9acae520"
+#include "determinism/scripts/npc/speak_timer/types.h"
 static int speak_timer_installed, speak_timer_restored, speak_timer_patched, speak_lipsync_patched;
 static volatile LONG64 speak_timer_failures;
 static const char *speak_timer_stage = "idle";
@@ -65,14 +46,7 @@ static int speak_timer_block_ok(void) {
     memcpy(copy + (SPEAK_MUTE_SITE - SPEAK_TIMER_BLOCK), &site, 2);
     return hash_ok(copy, sizeof(copy), SPEAK_TIMER_BLOCK_SHA);
 }
-/* Calls of SpeakNextLine inside the pinned ranges that presentation/ui/speech_local.h re-points. While one
- * holds exactly its patched bytes, its range is hashed with the original call there. */
-#define SPEAK_TIMER_SITES 4u
-static struct {
-    unsigned rva;
-    unsigned char original[5], patched[5];
-    int on;
-} speak_timer_sites[SPEAK_TIMER_SITES];
+static speak_timer_site_t speak_timer_sites[SPEAK_TIMER_SITES];
 static int speak_timer_range_ok(unsigned rva, unsigned size, const char *sha) {
     unsigned char copy[0x600];
     if (size > sizeof(copy) || !read_local(X4P(rva), copy, size)) {
@@ -239,3 +213,6 @@ static int speak_timer_status(char *out, size_t capacity) {
     status_hex_digits(&row, "lipsync", speak_lipsync_site(), 4);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/npc/speak_timer/rust.h"
+#endif

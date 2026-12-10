@@ -5,6 +5,7 @@
  * Turn on: native_gate_own_solver (diagnostic, off by default). Included late: it needs the Lua API.
  * History: docs/native/history/own_solver.md */
 
+#ifndef X4MP_RUST_OWN_SOLVER /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (Lua, UI thread; tools/dev/native_gate_probe.lua calls them).
  *   gate.own_solver(mode)          at setup, after gate.own_predict: 1, or 0 and the stage that refused
  *                                  (an identical rerun after a loading-screen UI reload succeeds)
@@ -133,3 +134,9 @@ static int lua_own_solver_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/own_solver/rust_check.h"
+#endif
+#else
+#include "determinism/flight/own_solver/rust_lua.h"
+#endif

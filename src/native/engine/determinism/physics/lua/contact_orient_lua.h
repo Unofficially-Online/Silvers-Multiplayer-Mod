@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/contact_orient.md */
 
+#ifndef X4MP_RUST_CONTACT_ORIENT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* mode: 'on', 'observe' or 'reverse'; 1 armed, 0 refused. */
@@ -28,3 +29,9 @@ static int lua_contact_orient_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/contact_orient/rust_check.h"
+#endif
+#else
+#include "determinism/physics/contact_orient/rust_lua.h"
+#endif

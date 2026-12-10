@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/shield_state.md */
 
+#ifndef X4MP_RUST_SHIELD_STATE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- The world hash's shields ---- */
 
 /* mode: 'canonical' (native_gate_world_hash_shields), before the world hash's first capture. */
@@ -22,3 +23,9 @@ static int lua_world_hash_shields_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/shield_state/rust_check.h"
+#endif
+#else
+#include "determinism/physics/shield_state/rust_lua.h"
+#endif
