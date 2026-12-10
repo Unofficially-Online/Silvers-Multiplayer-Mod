@@ -6,6 +6,7 @@
  * Limits: the capturing player sees its own action after the input delay; uncaptured actions: ui_guard.
  * History: docs/native/history/ui_replay.md */
 
+#ifndef X4MP_RUST_UI_REPLAY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A hook on each captured X4 function asks this module: in a client-local phase (the UI's move, a render or
  * presentation scope) the call becomes an event of this client's slot and does not run; other calls run.
@@ -14,7 +15,7 @@
  * travels as its runtime ID and a check of its portable ID; a check that differs stops the session.
  * The receipt (PUIREP_1) joins the pilot receipt, so an event that took on one client only shows at once. */
 
-/* Entry points (the Lua surface: presentation/ui/replay/ui_replay/ui_replay_lua.h, ui_replay_scan_lua.h).
+/* Entry points (the Lua surface: ui_replay/ui_replay_kept_lua.h and ui_replay/ui_replay_scan_lua.h).
  *   uirep_pins(), uirep_arm(f)       gate.ui_replay_pins, gate.ui_replay: before tick 1
  *   uirep_pass(tick)                 players/input/pilot_native.h pnat_ui_hold, every tick before the stock
  *                                    records: install, check, uninstall past the window. Else stop 164.
@@ -48,21 +49,10 @@
  *   presentation/ui/replay/ui_replay/frame.h    the tick's frame, Lua-run events, results; the receipt
  *   presentation/ui/replay/ui_replay/install.h  install, check, uninstall; pass, restore, arming
  *   presentation/ui/replay/ui_replay/status.h   the refusal rows and the status row */
-
-#include "presentation/ui/replay/ui_replay/types.h"
-#include "presentation/ui/replay/ui_replay/state.h"
-#include "presentation/ui/replay/ui_replay/hooks.h"
-#include "presentation/ui/replay/ui_replay/sites.h"
-#include "presentation/ui/replay/ui_replay/capture.h"
-#include "presentation/ui/replay/ui_replay/travel.h"
-#include "presentation/ui/replay/ui_replay/target.h"
-#include "presentation/ui/replay/ui_replay/calls.h"
-#include "presentation/ui/replay/ui_replay/section.h"
-#include "presentation/ui/replay/ui_replay/apply.h"
-#include "presentation/ui/replay/ui_replay/queue.h"
-#include "presentation/ui/replay/ui_replay/frame.h"
-#include "presentation/ui/replay/ui_replay/install.h"
-#include "presentation/ui/replay/ui_replay/status.h"
+#else
+#include "presentation/ui/replay/ui_replay/rust.h"
+#endif
+#include "presentation/ui/replay/ui_replay_parts.h" /* the parts, in the order above */
 
 /* ---- The families that ride the replay ---- */
 
@@ -84,10 +74,16 @@
 #include "presentation/ui/replay/conversation_owner.h" /* a conversation belongs to its starter's slot */
 /* The trade family of the replay. */
 #include "presentation/ui/menus/ui_trade.h"
-/* The faction family: the player faction's settings for every slot (claims on the guard's hooks; uses the
- * trade scope). */
+/* The faction family: the player faction's settings for every slot. */
+/* It claims on the guard's hooks and uses the trade scope. */
 #include "players/factions/ui_faction.h"
 /* Slot k's own player settings (native_gate_player_settings_per_slot): the faction family's scopes and view. */
 #include "presentation/ui/menus/player_settings.h"
 /* The inventory family's native part: the inventory menu's Drop (a claim on the guard's hook). */
 #include "players/inventory/ui_inventory.h"
+#ifndef X4MP_RUST_UI_REPLAY
+
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/ui_replay/rust_check.h"
+#endif
+#endif

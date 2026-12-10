@@ -58,7 +58,6 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(navs_close), void (void))
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_start), int (LARGE_INTEGER *out, const uint8_t *frame)), "c_api.rs function navs_start: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_step), int (LARGE_INTEGER *out, int64_t start)), "c_api.rs function navs_step: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_row), int (char *out, size_t capacity, uint64_t tick, unsigned caller, char thread, double limit, uint64_t steps, unsigned runs, char stop, uint64_t stop_steps, float result, int64_t us)), "c_api.rs function navs_row: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(navs_watch), float (void *a, void *b, void *c, void *d, float radius, void *f, uint8_t g, double limit, void *back)), "c_api.rs function navs_watch: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_arm), int (const char *mode, double rate)), "c_api.rs function navs_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_watch_arm), int (double from, double to)), "c_api.rs function navs_watch_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(navs_check), int (void)), "c_api.rs function navs_check: not the C prototype");

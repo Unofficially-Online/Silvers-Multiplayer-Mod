@@ -37,10 +37,6 @@ enum {
 };
 #define NAVS_CALLERS 10u
 typedef float (*navs_fn)(void *, void *, void *, void *, float, void *, unsigned char, double);
-/* The watch's body in the Rust build (its kept C entry navs_hook hands it X4's return address, `back`); the C
- * build has it inside navs_hook and defines no such function. */
-float navs_watch(void *a, void *b, void *c, void *d, float radius, void *f, unsigned char g, double limit,
-                 void *back);
 /* One thread's search in progress: steps of the loop's current run, its budget and limit, how it
  * stopped ('b' the budget, 't' X4's clock in 'observe', 0 by itself); the wrapper's sum over the
  * loop runs of one 0x108cc00 call. */

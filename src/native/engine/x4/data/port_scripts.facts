@@ -55,6 +55,10 @@ pin refresh_whole  0xeaf660  len=0xe57  in=refresh  status=proposed  -- the whol
 
 class cue
 rva resume_after_load_evaluate_delay_return  0x1115bb2  status=proposed  -- the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller
+pin enter_waiting_whole  0x111d090  len=0x2c6  in=enter_waiting  status=proposed  -- the whole of Cue_EnterWaiting (710 bytes) holding its direct call of CheckConditions at 0x111d296, hashed before that call is moved to the thunk
+pin raise_cue_event_whole  0x111e370  len=0x208  in=raise_cue_event  status=proposed  -- the whole of Cue_RaiseCueEvent (520 bytes) holding its per-listener call of CheckConditions at 0x111e505, hashed before that call is moved to the thunk
+pin create_instance_whole  0x1111a40  len=0x389  in=create_instance  status=proposed  -- the whole of Cue_CreateInstance (905 bytes: the new instance's vtable and its +0x160 parent), hashed before the cue's script event entry is swapped
+pin handle_script_event_whole  0x111f990  len=0x5  status=proposed  -- MD::Cue::HandleScriptEvent's five bytes: its tail jump into Cue_CheckConditions, hashed before the vtable entry naming it is swapped
 
 class entity_speak_data
 pin speak_next_line_whole  0x561330  len=0x6db  in=speak_next_line  status=proposed  -- the whole of SpeakNextLine (1755 bytes: the sound start, the text duration and the mute / sound path jumps), hashed before its entry is sent to the speech observer's thunk
@@ -67,3 +71,6 @@ pin execute_whole  0xbf1e80  len=0x2ae  in=execute  status=proposed  -- the whol
 
 class text
 pin duration_whole  0x1263650  len=0xc3  status=proposed  -- the whole of the text duration function (195 bytes: a line's length from its text and the language factor), which every client must compute alike for the speak timer
+
+class ai_call_stack_context
+pin handle_script_event_whole  0x1062f70  len=0x236  in=handle_script_event  status=proposed  -- the whole of AICallStackContext::HandleScriptEvent (566 bytes: the call stack's interrupt handler conditions), hashed before the vtable entry naming it is swapped

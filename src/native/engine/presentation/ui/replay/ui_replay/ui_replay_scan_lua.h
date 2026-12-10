@@ -1,5 +1,5 @@
 /* UI replay's scan trace, Lua surface: gate.scan_trace(), slot 1's soft target as the receipts met it.
- * Part of presentation/ui/replay/ui_replay.h's Lua surface; its other calls are in ui_replay_lua.h beside it.
+ * Part of presentation/ui/replay/ui_replay.h's Lua surface; its other calls: ui_replay_kept_lua.h beside it.
  * Turn on: with native_gate_ui_replay (on in every session).
  * History: docs/native/history/ui_replay.md */
 

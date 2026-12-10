@@ -8,11 +8,13 @@ use x4::c::*;
 use x4::crt::CBlock;
 use x4::data::{
     ai_director, ai_script_context, ai_wake_tree, body, cue, event, image, md_scheduler, pathing_manager,
-    script_value_table,
+    return_unit_event, script_value_table, trade_cargo_arrived_event,
 };
 use x4::{Address, CText, Row};
 
 use super::orders_walk::CLASSES;
+use super::portables_digest::PORTABLE_BYTES;
+use super::records::*;
 use super::state::STATE;
 use super::types::{
     CtxRecord, CueiRecord, GoneRecord, IdRecord, KeyCache, MdRecord, ROOTS, VecRecord, WakeRecord,
@@ -20,8 +22,8 @@ use super::types::{
 use super::{
     Classes, contexts_capture, contexts_list, cues_capture, cues_name, cues_ordinal, events_repost,
     files_hash, files_read, files_write, handover_mark, identities_capture, ids_map, imports_observe,
-    keys_cache, modules_audit, packages_refuse, probe_keep, raws_delete, saves_compress, shapes_hold,
-    shapes_reset, walk_orders, write_classes,
+    jobs_write, keys_cache, modules_audit, packages_build, packages_read, packages_refuse, portables_digest,
+    probe_keep, raws_delete, saves_compress, shapes_hold, shapes_reset, walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -72,6 +74,1300 @@ impl Tables {
     /// The session's view of fixture actor `a` at T (t->gate.fixture[a]).
     pub fn fixture_view(self, a: u32) -> u32 {
         fixture_view_c(self.0, a)
+    }
+}
+
+/// A record table the portable digest hashes whole (its count and the SHA-256 of its records' bytes).
+#[derive(Clone, Copy)]
+pub enum Section {
+    /// t->health (the world side table's HEALTH records).
+    Health,
+    /// t->pose (POSE records).
+    Pose,
+    /// t->shield (SHIELD records).
+    Shield,
+    /// t->nav (NAV records).
+    Nav,
+    /// t->attn (ATTN records).
+    Attn,
+    /// t->keys (KEYS records).
+    Keys,
+    /// t->path (PATH records).
+    Path,
+    /// t->region (REGION records).
+    Region,
+    /// t->flight (FLIGHT records).
+    Flight,
+    /// t->spline (SPLINE records).
+    Spline,
+    /// t->agent (AGENT records).
+    Agent,
+    /// t->route (ROUTE records).
+    Route,
+    /// t->param (PARAM records).
+    Param,
+    /// t->dock (DOCK records).
+    Dock,
+    /// t->steer (STEER records).
+    Steer,
+    /// t->steerpt (STEERPT records).
+    Steerpt,
+    /// t->gravn (GRAVN records).
+    Gravn,
+    /// t->jobe (JOBE records).
+    Jobe,
+}
+
+/// A record table as C holds it: its count and its records' bytes (count * sizeof record).
+pub struct Records<'a> {
+    /// The records (t->n<name>).
+    pub count: u32,
+    /// Their bytes (empty while none).
+    pub bytes: &'a [u8],
+}
+
+/// The bytes C hashes of a GRAVQ record's head: portable, index, kind, flags, event (C's 24).
+pub const GRAVQ_HEAD_BYTES: usize = 24;
+
+/// The bytes C hashes of a SPLM record's entries, segments and pairs each (two u32: C's 8).
+pub const SPLM_PAIR_BYTES: usize = 8;
+
+/// The bytes C hashes from a GRAVP record's view (rel and flags: C's &rel, 8).
+pub const GRAVP_VIEW_BYTES: usize = 8;
+
+/// A copy of t's MD records in join_md_order (malloc, memcpy and qsort with state.h's comparator: C's order).
+pub struct MdSorted {
+    /// The copy (NULL when there are no records).
+    records: *mut MdRecord,
+    /// Its records.
+    count: u32,
+}
+
+impl MdSorted {
+    /// The sorted records.
+    pub fn records(&self) -> &[MdRecord] {
+        slice(self.records, self.count as usize)
+    }
+
+    /// The copy freed (C's free(sorted)).
+    pub fn free(self) {
+        md_sorted_free_c(self.records);
+    }
+}
+
+impl Tables {
+    /// t's CTX records.
+    pub fn ctx(self) -> &'static [CtxRecord] {
+        slice(tables_ctx_read_c(self.0), tables_nctx_read_c(self.0) as usize)
+    }
+
+    /// t's WAKE records.
+    pub fn wake(self) -> &'static [WakeRecord] {
+        slice(tables_wake_read_c(self.0), tables_nwake_read_c(self.0) as usize)
+    }
+
+    /// t's VEC records.
+    pub fn vec(self) -> &'static [VecRecord] {
+        slice(tables_vec_read_c(self.0), tables_nvec_read_c(self.0) as usize)
+    }
+
+    /// t's MD records sorted into a copy; None when the heap refuses it (C's `t->nmd && !sorted`).
+    pub fn md_sorted(self) -> Option<MdSorted> {
+        let count = tables_nmd_read_c(self.0);
+        let records = md_sorted_c(self.0);
+        if count != 0 && records.is_null() {
+            return None;
+        }
+        Some(MdSorted { records, count })
+    }
+
+    /// One record table hashed whole.
+    pub fn records(self, section: Section) -> Records<'static> {
+        let mut count = 0u32;
+        let mut bytes = 0usize;
+        let at = match section {
+            Section::Health => tables_health_view_c(self.0, &mut count, &mut bytes),
+            Section::Pose => tables_pose_view_c(self.0, &mut count, &mut bytes),
+            Section::Shield => tables_shield_view_c(self.0, &mut count, &mut bytes),
+            Section::Nav => tables_nav_view_c(self.0, &mut count, &mut bytes),
+            Section::Attn => tables_attn_view_c(self.0, &mut count, &mut bytes),
+            Section::Keys => tables_keys_view_c(self.0, &mut count, &mut bytes),
+            Section::Path => tables_path_view_c(self.0, &mut count, &mut bytes),
+            Section::Region => tables_region_view_c(self.0, &mut count, &mut bytes),
+            Section::Flight => tables_flight_view_c(self.0, &mut count, &mut bytes),
+            Section::Spline => tables_spline_view_c(self.0, &mut count, &mut bytes),
+            Section::Agent => tables_agent_view_c(self.0, &mut count, &mut bytes),
+            Section::Route => tables_route_view_c(self.0, &mut count, &mut bytes),
+            Section::Param => tables_param_view_c(self.0, &mut count, &mut bytes),
+            Section::Dock => tables_dock_view_c(self.0, &mut count, &mut bytes),
+            Section::Steer => tables_steer_view_c(self.0, &mut count, &mut bytes),
+            Section::Steerpt => tables_steerpt_view_c(self.0, &mut count, &mut bytes),
+            Section::Gravn => tables_gravn_view_c(self.0, &mut count, &mut bytes),
+            Section::Jobe => tables_jobe_view_c(self.0, &mut count, &mut bytes),
+        };
+        Records { count, bytes: slice(at, bytes) }
+    }
+
+    /// t->nsolver.
+    pub fn solver_count(self) -> u32 {
+        tables_nsolver_c(self.0)
+    }
+
+    /// SOLVER record `i`'s Agent (t->solver[i].portable).
+    pub fn solver_portable(self, i: u32) -> u64 {
+        tables_solver_portable_c(self.0, i)
+    }
+
+    /// SOLVER record `i`'s model (t->solver[i].kind).
+    pub fn solver_kind(self, i: u32) -> u32 {
+        tables_solver_kind_c(self.0, i)
+    }
+
+    /// t->ngrav.
+    pub fn grav_count(self) -> u32 {
+        tables_ngrav_c(self.0)
+    }
+
+    /// t->ngravc.
+    pub fn gravc_count(self) -> u32 {
+        tables_ngravc_c(self.0)
+    }
+
+    /// t->ngravs.
+    pub fn gravs_count(self) -> u32 {
+        tables_ngravs_c(self.0)
+    }
+
+    /// GRAV record `i`'s unit (t->grav[i].portable).
+    pub fn grav_portable(self, i: u32) -> u64 {
+        tables_grav_portable_c(self.0, i)
+    }
+
+    /// GRAV record `i`'s kind (t->grav[i].kind).
+    pub fn grav_kind(self, i: u32) -> u32 {
+        tables_grav_kind_c(self.0, i)
+    }
+
+    /// GRAV record `i`'s contacts per list as bytes (t->grav[i].count, sizeof of it).
+    pub fn grav_contacts(self, i: u32) -> &'static [u8] {
+        let mut bytes = 0usize;
+        let at = tables_grav_contacts_c(self.0, i, &mut bytes);
+        slice(at, bytes)
+    }
+
+    /// t->nsplm.
+    pub fn splm_count(self) -> u32 {
+        tables_nsplm_c(self.0)
+    }
+
+    /// t->nsplme.
+    pub fn splme_count(self) -> u32 {
+        tables_nsplme_c(self.0)
+    }
+
+    /// t->nsplmseg.
+    pub fn splmseg_count(self) -> u32 {
+        tables_nsplmseg_c(self.0)
+    }
+
+    /// SPLM record `i`'s model owner (t->splm[i].portable).
+    pub fn splm_portable(self, i: u32) -> u64 {
+        tables_splm_portable_c(self.0, i)
+    }
+
+    /// SPLM record `i`'s two entry counts as bytes (t->splm[i].entries).
+    pub fn splm_entries(self, i: u32) -> &'static [u8] {
+        slice(tables_splm_entries_c(self.0, i), SPLM_PAIR_BYTES)
+    }
+
+    /// SPLM record `i`'s requests (t->splm[i].requests).
+    pub fn splm_requests(self, i: u32) -> u32 {
+        tables_splm_requests_c(self.0, i)
+    }
+
+    /// SPLM record `i`'s two segment counts as bytes (t->splm[i].segments).
+    pub fn splm_segments(self, i: u32) -> &'static [u8] {
+        slice(tables_splm_segments_c(self.0, i), SPLM_PAIR_BYTES)
+    }
+
+    /// SPLM record `i`'s two pair counts as bytes (t->splm[i].pairs).
+    pub fn splm_pairs(self, i: u32) -> &'static [u8] {
+        slice(tables_splm_pairs_c(self.0, i), SPLM_PAIR_BYTES)
+    }
+
+    /// t->ngravp.
+    pub fn gravp_count(self) -> u32 {
+        tables_ngravp_c(self.0)
+    }
+
+    /// GRAVP record `i`'s object (t->gravp[i].portable).
+    pub fn gravp_portable(self, i: u32) -> u64 {
+        tables_gravp_portable_c(self.0, i)
+    }
+
+    /// GRAVP record `i`'s view and flags as bytes (C's &t->gravp[i].rel, 8).
+    pub fn gravp_view(self, i: u32) -> &'static [u8] {
+        slice(tables_gravp_view_c(self.0, i), GRAVP_VIEW_BYTES)
+    }
+
+    /// t->ngravq.
+    pub fn gravq_count(self) -> u32 {
+        tables_ngravq_c(self.0)
+    }
+
+    /// GRAVQ record `i`'s head as bytes (C's &t->gravq[i], 24).
+    pub fn gravq_head(self, i: u32) -> &'static [u8] {
+        slice(tables_gravq_c(self.0, i), GRAVQ_HEAD_BYTES)
+    }
+}
+
+/// join_portable for C: the digest's 16 bytes into C's `out` (NULL ends the process: C's memcpy faults).
+fn portable_c(t: *const JoinTables, out: *mut u8) -> c_int {
+    let out: &mut [u8; PORTABLE_BYTES] =
+        slice_mut(out, PORTABLE_BYTES).try_into().expect("join_portable: 16 bytes");
+    flag(portables_digest::portable(Tables(t), out))
+}
+
+/// A section of the package, in no particular order (PACKAGE_SECTIONS gives the package's).
+#[derive(Clone, Copy)]
+pub enum Part {
+    /// GATE (JOIN_SEC_GATE).
+    Gate,
+    /// IDS (JOIN_SEC_IDS).
+    Ids,
+    /// WAKE (JOIN_SEC_WAKE).
+    Wake,
+    /// WAKEVEC (JOIN_SEC_WAKEVEC).
+    Wakevec,
+    /// MDHEAP (JOIN_SEC_MDHEAP).
+    Mdheap,
+    /// MODULES (JOIN_SEC_MODULES).
+    Modules,
+    /// CTX (JOIN_SEC_CTX).
+    Ctx,
+    /// LUA (JOIN_SEC_LUA).
+    Lua,
+    /// HEALTH (JOIN_SEC_HEALTH).
+    Health,
+    /// POSE (JOIN_SEC_POSE).
+    Pose,
+    /// SHIELD (JOIN_SEC_SHIELD).
+    Shield,
+    /// NAV (JOIN_SEC_NAV).
+    Nav,
+    /// ATTN (JOIN_SEC_ATTN).
+    Attn,
+    /// KEYS (JOIN_SEC_KEYS).
+    Keys,
+    /// PATH (JOIN_SEC_PATH).
+    Path,
+    /// REGION (JOIN_SEC_REGION).
+    Region,
+    /// FLIGHT (JOIN_SEC_FLIGHT).
+    Flight,
+    /// SPLINE (JOIN_SEC_SPLINE).
+    Spline,
+    /// AGENT (JOIN_SEC_AGENT).
+    Agent,
+    /// ROUTE (JOIN_SEC_ROUTE).
+    Route,
+    /// PARAM (JOIN_SEC_PARAM).
+    Param,
+    /// DOCK (JOIN_SEC_DOCK).
+    Dock,
+    /// STEER (JOIN_SEC_STEER).
+    Steer,
+    /// STEERPT (JOIN_SEC_STEERPT).
+    Steerpt,
+    /// SOLVER (JOIN_SEC_SOLVER).
+    Solver,
+    /// BULLET (JOIN_SEC_BULLET).
+    Bullet,
+    /// GRAV (JOIN_SEC_GRAV).
+    Grav,
+    /// GRAVC (JOIN_SEC_GRAVC).
+    Gravc,
+    /// GRAVS (JOIN_SEC_GRAVS).
+    Gravs,
+    /// SPLM (JOIN_SEC_SPLM).
+    Splm,
+    /// SPLME (JOIN_SEC_SPLME).
+    Splme,
+    /// SPLMSEG (JOIN_SEC_SPLMSEG).
+    Splmseg,
+    /// GRAVN (JOIN_SEC_GRAVN).
+    Gravn,
+    /// GRAVP (JOIN_SEC_GRAVP).
+    Gravp,
+    /// GRAVQ (JOIN_SEC_GRAVQ).
+    Gravq,
+    /// JOBE (JOIN_SEC_JOBE).
+    Jobe,
+    /// EVQT (JOIN_SEC_EVQT).
+    Evqt,
+    /// GRAVD (JOIN_SEC_GRAVD).
+    Gravd,
+    /// VIEWK (JOIN_SEC_VIEWK).
+    Viewk,
+    /// VIEWKC (JOIN_SEC_VIEWKC).
+    Viewkc,
+    /// VIEWF (JOIN_SEC_VIEWF).
+    Viewf,
+    /// VIEWP (JOIN_SEC_VIEWP).
+    Viewp,
+    /// SHOOT (JOIN_SEC_SHOOT).
+    Shoot,
+    /// ATTK (JOIN_SEC_ATTK).
+    Attk,
+    /// LIVEF (JOIN_SEC_LIVEF).
+    Livef,
+    /// SPEC (JOIN_SEC_SPEC).
+    Spec,
+    /// NAVC (JOIN_SEC_NAVC).
+    Navc,
+    /// JOBS (JOIN_SEC_JOBS).
+    Jobs,
+    /// GONE (JOIN_SEC_GONE).
+    Gone,
+    /// BODY (JOIN_SEC_BODY).
+    Body,
+    /// BUPD (JOIN_SEC_BUPD).
+    Bupd,
+    /// LDC (JOIN_SEC_LDC).
+    Ldc,
+    /// NAVT (JOIN_SEC_NAVT).
+    Navt,
+    /// NMESH (JOIN_SEC_NMESH).
+    Nmesh,
+    /// NOCT (JOIN_SEC_NOCT).
+    Noct,
+    /// AGTT (JOIN_SEC_AGTT).
+    Agtt,
+    /// AGCB (JOIN_SEC_AGCB).
+    Agcb,
+    /// PBNK (JOIN_SEC_PBNK).
+    Pbnk,
+    /// PEND (JOIN_SEC_PEND).
+    Pend,
+    /// GRAVB (JOIN_SEC_GRAVB).
+    Gravb,
+    /// VIEWL (JOIN_SEC_VIEWL).
+    Viewl,
+    /// IKV (JOIN_SEC_IKV).
+    Ikv,
+    /// RCNT (JOIN_SEC_RCNT).
+    Rcnt,
+    /// ECOS (JOIN_SEC_ECOS).
+    Ecos,
+    /// SHPW (JOIN_SEC_SHPW).
+    Shpw,
+    /// TRDN (JOIN_SEC_TRDN).
+    Trdn,
+    /// NPCA (JOIN_SEC_NPCA).
+    Npca,
+    /// JOBG (JOIN_SEC_JOBG).
+    Jobg,
+    /// CODE (JOIN_SEC_CODE).
+    Code,
+    /// ENGR (JOIN_SEC_ENGR).
+    Engr,
+    /// SHGR (JOIN_SEC_SHGR).
+    Shgr,
+    /// BNDS (JOIN_SEC_BNDS).
+    Bnds,
+    /// OMGS (JOIN_SEC_OMGS).
+    Omgs,
+    /// RESV (JOIN_SEC_RESV).
+    Resv,
+    /// PCSV (JOIN_SEC_PCSV).
+    Pcsv,
+    /// CONN (JOIN_SEC_CONN).
+    Conn,
+    /// WARP (JOIN_SEC_WARP).
+    Warp,
+    /// ARES (JOIN_SEC_ARES).
+    Ares,
+    /// LSTN (JOIN_SEC_LSTN).
+    Lstn,
+    /// UNDK (JOIN_SEC_UNDK).
+    Undk,
+    /// SRCS (JOIN_SEC_SRCS).
+    Srcs,
+    /// FOBJ (JOIN_SEC_FOBJ).
+    Fobj,
+    /// CUEI (JOIN_SEC_CUEI).
+    Cuei,
+    /// ANIS (JOIN_SEC_ANIS).
+    Anis,
+    /// ANIL (JOIN_SEC_ANIL).
+    Anil,
+    /// ZREF (JOIN_SEC_ZREF).
+    Zref,
+    /// SREF (JOIN_SEC_SREF).
+    Sref,
+    /// PMOD (JOIN_SEC_PMOD).
+    Pmod,
+    /// NEED (JOIN_SEC_NEED).
+    Need,
+    /// ACCT (JOIN_SEC_ACCT).
+    Acct,
+    /// KIDS (JOIN_SEC_KIDS).
+    Kids,
+    /// DOOR (JOIN_SEC_DOOR).
+    Door,
+    /// DRON (JOIN_SEC_DRON).
+    Dron,
+    /// REFP (JOIN_SEC_REFP).
+    Refp,
+    /// SPWN (JOIN_SEC_SPWN).
+    Spwn,
+    /// DKEY (JOIN_SEC_DKEY).
+    Dkey,
+    /// DEFR (JOIN_SEC_DEFR).
+    Defr,
+    /// BCLK (JOIN_SEC_BCLK).
+    Bclk,
+    /// HWCF (JOIN_SEC_HWCF).
+    Hwcf,
+    /// TURT (JOIN_SEC_TURT).
+    Turt,
+    /// SMOV (JOIN_SEC_SMOV).
+    Smov,
+    /// BAYF (JOIN_SEC_BAYF).
+    Bayf,
+}
+
+/// One section as the package writes it: C's kind, its count, its bytes and the payload (C's join_section
+/// arguments).
+pub struct SectionView<'a> {
+    /// C's JOIN_SEC_* kind.
+    pub kind: u32,
+    /// Its records (1 for GATE).
+    pub count: u32,
+    /// Its payload's bytes as the head says.
+    pub bytes: u64,
+    /// The payload (empty while none).
+    pub payload: &'a [u8],
+}
+
+impl Part {
+    /// The section's kind number in a head (C's JOIN_SEC_*).
+    pub fn kind(self) -> u32 {
+        match self {
+            Part::Gate => part_gate_kind_c(),
+            Part::Ids => part_ids_kind_c(),
+            Part::Wake => part_wake_kind_c(),
+            Part::Wakevec => part_wakevec_kind_c(),
+            Part::Mdheap => part_mdheap_kind_c(),
+            Part::Modules => part_modules_kind_c(),
+            Part::Ctx => part_ctx_kind_c(),
+            Part::Lua => part_lua_kind_c(),
+            Part::Health => part_health_kind_c(),
+            Part::Pose => part_pose_kind_c(),
+            Part::Shield => part_shield_kind_c(),
+            Part::Nav => part_nav_kind_c(),
+            Part::Attn => part_attn_kind_c(),
+            Part::Keys => part_keys_kind_c(),
+            Part::Path => part_path_kind_c(),
+            Part::Region => part_region_kind_c(),
+            Part::Flight => part_flight_kind_c(),
+            Part::Spline => part_spline_kind_c(),
+            Part::Agent => part_agent_kind_c(),
+            Part::Route => part_route_kind_c(),
+            Part::Param => part_param_kind_c(),
+            Part::Dock => part_dock_kind_c(),
+            Part::Steer => part_steer_kind_c(),
+            Part::Steerpt => part_steerpt_kind_c(),
+            Part::Solver => part_solver_kind_c(),
+            Part::Bullet => part_bullet_kind_c(),
+            Part::Grav => part_grav_kind_c(),
+            Part::Gravc => part_gravc_kind_c(),
+            Part::Gravs => part_gravs_kind_c(),
+            Part::Splm => part_splm_kind_c(),
+            Part::Splme => part_splme_kind_c(),
+            Part::Splmseg => part_splmseg_kind_c(),
+            Part::Gravn => part_gravn_kind_c(),
+            Part::Gravp => part_gravp_kind_c(),
+            Part::Gravq => part_gravq_kind_c(),
+            Part::Jobe => part_jobe_kind_c(),
+            Part::Evqt => part_evqt_kind_c(),
+            Part::Gravd => part_gravd_kind_c(),
+            Part::Viewk => part_viewk_kind_c(),
+            Part::Viewkc => part_viewkc_kind_c(),
+            Part::Viewf => part_viewf_kind_c(),
+            Part::Viewp => part_viewp_kind_c(),
+            Part::Shoot => part_shoot_kind_c(),
+            Part::Attk => part_attk_kind_c(),
+            Part::Livef => part_livef_kind_c(),
+            Part::Spec => part_spec_kind_c(),
+            Part::Navc => part_navc_kind_c(),
+            Part::Jobs => part_jobs_kind_c(),
+            Part::Gone => part_gone_kind_c(),
+            Part::Body => part_body_kind_c(),
+            Part::Bupd => part_bupd_kind_c(),
+            Part::Ldc => part_ldc_kind_c(),
+            Part::Navt => part_navt_kind_c(),
+            Part::Nmesh => part_nmesh_kind_c(),
+            Part::Noct => part_noct_kind_c(),
+            Part::Agtt => part_agtt_kind_c(),
+            Part::Agcb => part_agcb_kind_c(),
+            Part::Pbnk => part_pbnk_kind_c(),
+            Part::Pend => part_pend_kind_c(),
+            Part::Gravb => part_gravb_kind_c(),
+            Part::Viewl => part_viewl_kind_c(),
+            Part::Ikv => part_ikv_kind_c(),
+            Part::Rcnt => part_rcnt_kind_c(),
+            Part::Ecos => part_ecos_kind_c(),
+            Part::Shpw => part_shpw_kind_c(),
+            Part::Trdn => part_trdn_kind_c(),
+            Part::Npca => part_npca_kind_c(),
+            Part::Jobg => part_jobg_kind_c(),
+            Part::Code => part_code_kind_c(),
+            Part::Engr => part_engr_kind_c(),
+            Part::Shgr => part_shgr_kind_c(),
+            Part::Bnds => part_bnds_kind_c(),
+            Part::Omgs => part_omgs_kind_c(),
+            Part::Resv => part_resv_kind_c(),
+            Part::Pcsv => part_pcsv_kind_c(),
+            Part::Conn => part_conn_kind_c(),
+            Part::Warp => part_warp_kind_c(),
+            Part::Ares => part_ares_kind_c(),
+            Part::Lstn => part_lstn_kind_c(),
+            Part::Undk => part_undk_kind_c(),
+            Part::Srcs => part_srcs_kind_c(),
+            Part::Fobj => part_fobj_kind_c(),
+            Part::Cuei => part_cuei_kind_c(),
+            Part::Anis => part_anis_kind_c(),
+            Part::Anil => part_anil_kind_c(),
+            Part::Zref => part_zref_kind_c(),
+            Part::Sref => part_sref_kind_c(),
+            Part::Pmod => part_pmod_kind_c(),
+            Part::Need => part_need_kind_c(),
+            Part::Acct => part_acct_kind_c(),
+            Part::Kids => part_kids_kind_c(),
+            Part::Door => part_door_kind_c(),
+            Part::Dron => part_dron_kind_c(),
+            Part::Refp => part_refp_kind_c(),
+            Part::Spwn => part_spwn_kind_c(),
+            Part::Dkey => part_dkey_kind_c(),
+            Part::Defr => part_defr_kind_c(),
+            Part::Bclk => part_bclk_kind_c(),
+            Part::Hwcf => part_hwcf_kind_c(),
+            Part::Turt => part_turt_kind_c(),
+            Part::Smov => part_smov_kind_c(),
+            Part::Bayf => part_bayf_kind_c(),
+        }
+    }
+
+    /// One record's bytes in the section (the package read's sizes[kind]; 0 for GATE, MODULES and LUA).
+    pub fn record_bytes(self) -> usize {
+        match self {
+            Part::Gate => 0,
+            Part::Ids => part_ids_record_c(),
+            Part::Wake => part_wake_record_c(),
+            Part::Wakevec => part_wakevec_record_c(),
+            Part::Mdheap => part_mdheap_record_c(),
+            Part::Modules => 0,
+            Part::Ctx => part_ctx_record_c(),
+            Part::Lua => 0,
+            Part::Health => part_health_record_c(),
+            Part::Pose => part_pose_record_c(),
+            Part::Shield => part_shield_record_c(),
+            Part::Nav => part_nav_record_c(),
+            Part::Attn => part_attn_record_c(),
+            Part::Keys => part_keys_record_c(),
+            Part::Path => part_path_record_c(),
+            Part::Region => part_region_record_c(),
+            Part::Flight => part_flight_record_c(),
+            Part::Spline => part_spline_record_c(),
+            Part::Agent => part_agent_record_c(),
+            Part::Route => part_route_record_c(),
+            Part::Param => part_param_record_c(),
+            Part::Dock => part_dock_record_c(),
+            Part::Steer => part_steer_record_c(),
+            Part::Steerpt => part_steerpt_record_c(),
+            Part::Solver => part_solver_record_c(),
+            Part::Bullet => part_bullet_record_c(),
+            Part::Grav => part_grav_record_c(),
+            Part::Gravc => part_gravc_record_c(),
+            Part::Gravs => part_gravs_record_c(),
+            Part::Splm => part_splm_record_c(),
+            Part::Splme => part_splme_record_c(),
+            Part::Splmseg => part_splmseg_record_c(),
+            Part::Gravn => part_gravn_record_c(),
+            Part::Gravp => part_gravp_record_c(),
+            Part::Gravq => part_gravq_record_c(),
+            Part::Jobe => part_jobe_record_c(),
+            Part::Evqt => part_evqt_record_c(),
+            Part::Gravd => part_gravd_record_c(),
+            Part::Viewk => part_viewk_record_c(),
+            Part::Viewkc => part_viewkc_record_c(),
+            Part::Viewf => part_viewf_record_c(),
+            Part::Viewp => part_viewp_record_c(),
+            Part::Shoot => part_shoot_record_c(),
+            Part::Attk => part_attk_record_c(),
+            Part::Livef => part_livef_record_c(),
+            Part::Spec => part_spec_record_c(),
+            Part::Navc => part_navc_record_c(),
+            Part::Jobs => part_jobs_record_c(),
+            Part::Gone => part_gone_record_c(),
+            Part::Body => part_body_record_c(),
+            Part::Bupd => part_bupd_record_c(),
+            Part::Ldc => part_ldc_record_c(),
+            Part::Navt => part_navt_record_c(),
+            Part::Nmesh => part_nmesh_record_c(),
+            Part::Noct => part_noct_record_c(),
+            Part::Agtt => part_agtt_record_c(),
+            Part::Agcb => part_agcb_record_c(),
+            Part::Pbnk => part_pbnk_record_c(),
+            Part::Pend => part_pend_record_c(),
+            Part::Gravb => part_gravb_record_c(),
+            Part::Viewl => part_viewl_record_c(),
+            Part::Ikv => part_ikv_record_c(),
+            Part::Rcnt => part_rcnt_record_c(),
+            Part::Ecos => part_ecos_record_c(),
+            Part::Shpw => part_shpw_record_c(),
+            Part::Trdn => part_trdn_record_c(),
+            Part::Npca => part_npca_record_c(),
+            Part::Jobg => part_jobg_record_c(),
+            Part::Code => part_code_record_c(),
+            Part::Engr => part_engr_record_c(),
+            Part::Shgr => part_shgr_record_c(),
+            Part::Bnds => part_bnds_record_c(),
+            Part::Omgs => part_omgs_record_c(),
+            Part::Resv => part_resv_record_c(),
+            Part::Pcsv => part_pcsv_record_c(),
+            Part::Conn => part_conn_record_c(),
+            Part::Warp => part_warp_record_c(),
+            Part::Ares => part_ares_record_c(),
+            Part::Lstn => part_lstn_record_c(),
+            Part::Undk => part_undk_record_c(),
+            Part::Srcs => part_srcs_record_c(),
+            Part::Fobj => part_fobj_record_c(),
+            Part::Cuei => part_cuei_record_c(),
+            Part::Anis => part_anis_record_c(),
+            Part::Anil => part_anil_record_c(),
+            Part::Zref => part_zref_record_c(),
+            Part::Sref => part_sref_record_c(),
+            Part::Pmod => part_pmod_record_c(),
+            Part::Need => part_need_record_c(),
+            Part::Acct => part_acct_record_c(),
+            Part::Kids => part_kids_record_c(),
+            Part::Door => part_door_record_c(),
+            Part::Dron => part_dron_record_c(),
+            Part::Refp => part_refp_record_c(),
+            Part::Spwn => part_spwn_record_c(),
+            Part::Dkey => part_dkey_record_c(),
+            Part::Defr => part_defr_record_c(),
+            Part::Bclk => part_bclk_record_c(),
+            Part::Hwcf => part_hwcf_record_c(),
+            Part::Turt => part_turt_record_c(),
+            Part::Smov => part_smov_record_c(),
+            Part::Bayf => part_bayf_record_c(),
+        }
+    }
+}
+
+/// The GATE record's bytes (sizeof(join_gate_rec)).
+pub fn gate_record_bytes() -> usize {
+    gate_record_bytes_c()
+}
+
+impl TablesOut {
+    /// The header's join save SHA-256 and size, flags and version into the tables.
+    pub fn header_set(self, save_sha: &[u8], save_bytes: u64, flags: u32, version: u32) {
+        assert_eq!(save_sha.len(), 32, "the save's SHA-256");
+        tables_header_set_c(self.0, save_sha.as_ptr(), save_bytes, flags, version);
+    }
+
+    /// The GATE record copied from a payload of sizeof(join_gate_rec) bytes (memcpy(&t->gate, payload, ..)).
+    pub fn gate_set(self, payload: &[u8]) {
+        assert_eq!(payload.len(), gate_record_bytes(), "the GATE record's bytes");
+        tables_gate_set_c(self.0, payload.as_ptr());
+    }
+
+    /// MODULES or LUA: the text block (the tables own it), its bytes and its lines.
+    pub fn text_hold(self, part: Part, block: CBlock<u8>, length: usize, lines: u32) {
+        match part {
+            Part::Modules => hold_modules_text_c(self.0, block.as_ptr(), length, lines),
+            Part::Lua => hold_lua_text_c(self.0, block.as_ptr(), length, lines),
+            _ => panic!("text_hold: MODULES or LUA only"),
+        }
+    }
+
+    /// A record section's block (the tables own it) and its count (t-><section> and t->n<section>; the package
+    /// read's own branches, CTX for every kind they do not name).
+    pub fn hold(self, part: Part, block: CBlock<u8>, count: u32) {
+        let block = block.as_ptr();
+        match part {
+            Part::Gate => {}
+            Part::Ids => hold_ids_c(self.0, block, count),
+            Part::Wake => hold_wake_c(self.0, block, count),
+            Part::Wakevec => hold_wakevec_c(self.0, block, count),
+            Part::Mdheap => hold_mdheap_c(self.0, block, count),
+            Part::Modules => {}
+            Part::Ctx => hold_ctx_c(self.0, block, count),
+            Part::Lua => {}
+            Part::Health => hold_health_c(self.0, block, count),
+            Part::Pose => hold_pose_c(self.0, block, count),
+            Part::Shield => hold_shield_c(self.0, block, count),
+            Part::Nav => hold_nav_c(self.0, block, count),
+            Part::Attn => hold_attn_c(self.0, block, count),
+            Part::Keys => hold_keys_c(self.0, block, count),
+            Part::Path => hold_path_c(self.0, block, count),
+            Part::Region => hold_region_c(self.0, block, count),
+            Part::Flight => hold_flight_c(self.0, block, count),
+            Part::Spline => hold_spline_c(self.0, block, count),
+            Part::Agent => hold_agent_c(self.0, block, count),
+            Part::Route => hold_route_c(self.0, block, count),
+            Part::Param => hold_param_c(self.0, block, count),
+            Part::Dock => hold_dock_c(self.0, block, count),
+            Part::Steer => hold_steer_c(self.0, block, count),
+            Part::Steerpt => hold_steerpt_c(self.0, block, count),
+            Part::Solver => hold_solver_c(self.0, block, count),
+            Part::Bullet => hold_bullet_c(self.0, block, count),
+            Part::Grav => hold_grav_c(self.0, block, count),
+            Part::Gravc => hold_gravc_c(self.0, block, count),
+            Part::Gravs => hold_gravs_c(self.0, block, count),
+            Part::Splm => hold_splm_c(self.0, block, count),
+            Part::Splme => hold_splme_c(self.0, block, count),
+            Part::Splmseg => hold_splmseg_c(self.0, block, count),
+            Part::Gravn => hold_gravn_c(self.0, block, count),
+            Part::Gravp => hold_gravp_c(self.0, block, count),
+            Part::Gravq => hold_gravq_c(self.0, block, count),
+            Part::Jobe => hold_jobe_c(self.0, block, count),
+            Part::Evqt => hold_evqt_c(self.0, block, count),
+            Part::Gravd => hold_gravd_c(self.0, block, count),
+            Part::Viewk => hold_viewk_c(self.0, block, count),
+            Part::Viewkc => hold_viewkc_c(self.0, block, count),
+            Part::Viewf => hold_viewf_c(self.0, block, count),
+            Part::Viewp => hold_viewp_c(self.0, block, count),
+            Part::Shoot => hold_shoot_c(self.0, block, count),
+            Part::Attk => hold_attk_c(self.0, block, count),
+            Part::Livef => hold_livef_c(self.0, block, count),
+            Part::Spec => hold_spec_c(self.0, block, count),
+            Part::Navc => hold_navc_c(self.0, block, count),
+            Part::Jobs => hold_jobs_c(self.0, block, count),
+            Part::Gone => hold_gone_c(self.0, block, count),
+            Part::Body => hold_body_c(self.0, block, count),
+            Part::Bupd => hold_bupd_c(self.0, block, count),
+            Part::Ldc => hold_ldc_c(self.0, block, count),
+            Part::Navt => hold_navt_c(self.0, block, count),
+            Part::Nmesh => hold_nmesh_c(self.0, block, count),
+            Part::Noct => hold_noct_c(self.0, block, count),
+            Part::Agtt => hold_agtt_c(self.0, block, count),
+            Part::Agcb => hold_agcb_c(self.0, block, count),
+            Part::Pbnk => hold_pbnk_c(self.0, block, count),
+            Part::Pend => hold_pend_c(self.0, block, count),
+            Part::Gravb => hold_gravb_c(self.0, block, count),
+            Part::Viewl => hold_viewl_c(self.0, block, count),
+            Part::Ikv => hold_ikv_c(self.0, block, count),
+            Part::Rcnt => hold_rcnt_c(self.0, block, count),
+            Part::Ecos => hold_ecos_c(self.0, block, count),
+            Part::Shpw => hold_shpw_c(self.0, block, count),
+            Part::Trdn => hold_trdn_c(self.0, block, count),
+            Part::Npca => hold_npca_c(self.0, block, count),
+            Part::Jobg => hold_jobg_c(self.0, block, count),
+            Part::Code => hold_code_c(self.0, block, count),
+            Part::Engr => hold_engr_c(self.0, block, count),
+            Part::Shgr => hold_shgr_c(self.0, block, count),
+            Part::Bnds => hold_bnds_c(self.0, block, count),
+            Part::Omgs => hold_omgs_c(self.0, block, count),
+            Part::Resv => hold_resv_c(self.0, block, count),
+            Part::Pcsv => hold_pcsv_c(self.0, block, count),
+            Part::Conn => hold_conn_c(self.0, block, count),
+            Part::Warp => hold_warp_c(self.0, block, count),
+            Part::Ares => hold_ares_c(self.0, block, count),
+            Part::Lstn => hold_lstn_c(self.0, block, count),
+            Part::Undk => hold_undk_c(self.0, block, count),
+            Part::Srcs => hold_srcs_c(self.0, block, count),
+            Part::Fobj => hold_fobj_c(self.0, block, count),
+            Part::Cuei => hold_cuei_c(self.0, block, count),
+            Part::Anis => hold_anis_c(self.0, block, count),
+            Part::Anil => hold_anil_c(self.0, block, count),
+            Part::Zref => hold_zref_c(self.0, block, count),
+            Part::Sref => hold_sref_c(self.0, block, count),
+            Part::Pmod => hold_pmod_c(self.0, block, count),
+            Part::Need => hold_need_c(self.0, block, count),
+            Part::Acct => hold_acct_c(self.0, block, count),
+            Part::Kids => hold_kids_c(self.0, block, count),
+            Part::Door => hold_door_c(self.0, block, count),
+            Part::Dron => hold_dron_c(self.0, block, count),
+            Part::Refp => hold_refp_c(self.0, block, count),
+            Part::Spwn => hold_spwn_c(self.0, block, count),
+            Part::Dkey => hold_dkey_c(self.0, block, count),
+            Part::Defr => hold_defr_c(self.0, block, count),
+            Part::Bclk => hold_bclk_c(self.0, block, count),
+            Part::Hwcf => hold_hwcf_c(self.0, block, count),
+            Part::Turt => hold_turt_c(self.0, block, count),
+            Part::Smov => hold_smov_c(self.0, block, count),
+            Part::Bayf => hold_bayf_c(self.0, block, count),
+        }
+    }
+}
+
+/// A record table the shape checks read: `name` the TablesOut method (C's t-><table> and t->n<table> by `import`).
+macro_rules! record_tables {
+    ($($(#[doc = $doc:literal])* $name:ident: $record:ty = $import:ident;)*) => {
+        impl TablesOut {
+            $(
+                $(#[doc = $doc])*
+                pub fn $name(self) -> &'static [$record] {
+                    let mut count = 0;
+                    let records = $import(self.0, &mut count);
+                    slice(records, count as usize)
+                }
+            )*
+        }
+    };
+}
+
+record_tables! {
+    /// The HEALTH records (t->health, t->nhealth).
+    health_records: HealthRecord = records_health_c;
+    /// The POSE records (t->pose, t->npose).
+    pose_records: PoseRecord = records_pose_c;
+    /// The SHIELD records (t->shield, t->nshield).
+    shield_records: ShieldRecord = records_shield_c;
+    /// The NAV records (t->nav, t->nnav).
+    nav_records: NavRecord = records_nav_c;
+    /// The ATTN records (t->attn, t->nattn).
+    attn_records: AttnRecord = records_attn_c;
+    /// The KEYS records (t->keys, t->nkeys).
+    keys_records: KeyRecord = records_keys_c;
+    /// The REGION records (t->region, t->nregion).
+    region_records: RegionRecord = records_region_c;
+    /// The FLIGHT records (t->flight, t->nflight).
+    flight_records: FlightRecord = records_flight_c;
+    /// The DOCK records (t->dock, t->ndock).
+    dock_records: DockRecord = records_dock_c;
+    /// The AGENT records (t->agent, t->nagent).
+    agent_records: AgentRecord = records_agent_c;
+    /// The VIEWF records (t->viewf, t->nviewf).
+    viewf_records: ViewfRecord = records_viewf_c;
+    /// The VIEWP records (t->viewp, t->nviewp).
+    viewp_records: ViewpRecord = records_viewp_c;
+    /// The SHOOT records (t->shoot, t->nshoot).
+    shoot_records: ShootRecord = records_shoot_c;
+    /// The ATTK records (t->attk, t->nattk).
+    attk_records: AttkRecord = records_attk_c;
+    /// The LIVEF records (t->livef, t->nlivef).
+    livef_records: LivefRecord = records_livef_c;
+    /// The SPEC records (t->spec, t->nspec).
+    spec_records: SpecRecord = records_spec_c;
+    /// The NAVC records (t->navc, t->nnavc).
+    navc_records: NavcRecord = records_navc_c;
+    /// The JOBS records (t->jobs, t->njobs).
+    jobs_records: JobsRecord = records_jobs_c;
+    /// The GONE records (t->gone, t->ngone).
+    gone_records: GoneRecord = records_gone_c;
+    /// The BODY records (t->body, t->nbody).
+    body_records: BodyRecord = records_body_c;
+    /// The BUPD records (t->bupd, t->nbupd).
+    bupd_records: BupdRecord = records_bupd_c;
+    /// The LDC records (t->ldc, t->nldc).
+    ldc_records: LdcRecord = records_ldc_c;
+    /// The NAVT records (t->navt, t->nnavt).
+    navt_records: NavtRecord = records_navt_c;
+    /// The NMESH records (t->nmesh, t->nnmesh).
+    nmesh_records: NmeshRecord = records_nmesh_c;
+    /// The AGTT records (t->agtt, t->nagtt).
+    agtt_records: AgttRecord = records_agtt_c;
+    /// The AGCB records (t->agcb, t->nagcb).
+    agcb_records: AgcbRecord = records_agcb_c;
+    /// The PBNK records (t->pbnk, t->npbnk).
+    pbnk_records: PbnkRecord = records_pbnk_c;
+    /// The PEND records (t->pend, t->npend).
+    pend_records: PendRecord = records_pend_c;
+    /// The GRAVB records (t->gravb, t->ngravb).
+    gravb_records: GravbRecord = records_gravb_c;
+    /// The VIEWL records (t->viewl, t->nviewl).
+    viewl_records: ViewlRecord = records_viewl_c;
+    /// The IKV records (t->ikv, t->nikv).
+    ikv_records: IkvRecord = records_ikv_c;
+    /// The RCNT records (t->rcnt, t->nrcnt).
+    rcnt_records: RcntRecord = records_rcnt_c;
+    /// The ECOS records (t->ecos, t->necos).
+    ecos_records: EcosRecord = records_ecos_c;
+    /// The SHPW records (t->shpw, t->nshpw).
+    shpw_records: ShpwRecord = records_shpw_c;
+    /// The TRDN records (t->trdn, t->ntrdn).
+    trdn_records: TrdnRecord = records_trdn_c;
+    /// The NPCA records (t->npca, t->nnpca).
+    npca_records: NpcaRecord = records_npca_c;
+    /// The JOBG records (t->jobg, t->njobg).
+    jobg_records: JobgRecord = records_jobg_c;
+    /// The CODE records (t->code, t->ncode).
+    code_records: CodeRecord = records_code_c;
+    /// The ENGR records (t->engr, t->nengr).
+    engr_records: EngrRecord = records_engr_c;
+    /// The SHGR records (t->shgr, t->nshgr).
+    shgr_records: ShgrRecord = records_shgr_c;
+    /// The BNDS records (t->bnds, t->nbnds).
+    bnds_records: BndsRecord = records_bnds_c;
+    /// The OMGS records (t->omgs, t->nomgs).
+    omgs_records: OmgsRecord = records_omgs_c;
+    /// The RESV records (t->resv, t->nresv).
+    resv_records: ResvRecord = records_resv_c;
+    /// The CONN records (t->conn, t->nconn).
+    conn_records: ConnRecord = records_conn_c;
+    /// The WARP records (t->warp, t->nwarp).
+    warp_records: WarpRecord = records_warp_c;
+    /// The ARES records (t->ares, t->nares).
+    ares_records: AresRecord = records_ares_c;
+    /// The LSTN records (t->lstn, t->nlstn).
+    lstn_records: LstnRecord = records_lstn_c;
+    /// The UNDK records (t->undk, t->nundk).
+    undk_records: UndkRecord = records_undk_c;
+    /// The SRCS records (t->srcs, t->nsrcs).
+    srcs_records: SrcsRecord = records_srcs_c;
+    /// The CUEI records (t->cuei, t->ncuei).
+    cuei_records: CueiRecord = records_cuei_c;
+    /// The ANIL records (t->anil, t->nanil).
+    anil_records: AnilRecord = records_anil_c;
+    /// The BCLK records (t->bclk, t->nbclk).
+    bclk_records: BclkRecord = records_bclk_c;
+    /// The TURT records (t->turt, t->nturt).
+    turt_records: TurtRecord = records_turt_c;
+    /// The SMOV records (t->smov, t->nsmov).
+    smov_records: SmovRecord = records_smov_c;
+    /// The BAYF records (t->bayf, t->nbayf).
+    bayf_records: BayfRecord = records_bayf_c;
+    /// The DEFR records (t->defr, t->ndefr).
+    defr_records: DefrRecord = records_defr_c;
+    /// The DKEY records (t->dkey, t->ndkey).
+    dkey_records: DkeyRecord = records_dkey_c;
+    /// The SPWN records (t->spwn, t->nspwn).
+    spwn_records: SpwnRecord = records_spwn_c;
+    /// The REFP records (t->refp, t->nrefp).
+    refp_records: RefpRecord = records_refp_c;
+    /// The DRON records (t->dron, t->ndron).
+    dron_records: DronRecord = records_dron_c;
+    /// The DOOR records (t->door, t->ndoor).
+    door_records: DoorRecord = records_door_c;
+    /// The KIDS records (t->kids, t->nkids).
+    kids_records: KidsRecord = records_kids_c;
+    /// The ACCT records (t->acct, t->nacct).
+    acct_records: AcctRecord = records_acct_c;
+    /// The NEED records (t->need, t->nneed).
+    need_records: NeedRecord = records_need_c;
+    /// The PMOD records (t->pmod, t->npmod).
+    pmod_records: PmodRecord = records_pmod_c;
+    /// The SREF records (t->sref, t->nsref).
+    sref_records: SrefRecord = records_sref_c;
+    /// The ZREF records (t->zref, t->nzref).
+    zref_records: ZrefRecord = records_zref_c;
+    /// The ANIS records (t->anis, t->nanis).
+    anis_records: AnisRecord = records_anis_c;
+    /// The FOBJ records (t->fobj, t->nfobj).
+    fobj_records: FobjRecord = records_fobj_c;
+}
+
+/// A structure check the joiner's read keeps in C (session/join/join_world, admit): the package's tables whole.
+#[derive(Clone, Copy)]
+pub enum KeptShape {
+    /// PATH (join_path_shape).
+    Path,
+    /// FLIGHT with exactly the SPLINE records each names (join_flight_shape).
+    Flight,
+    /// AGENT one record per FLIGHT record (join_agent_shape).
+    Agent,
+    /// ROUTE one head per AGENT record with its points (join_route_shape).
+    Route,
+    /// PARAM one record per AGENT record (join_param_shape).
+    Param,
+    /// DOCK of a dock or undock controller (join_dock_shape).
+    Dock,
+    /// STEER and STEERPT (join_steer_shape).
+    Steer,
+    /// SOLVER (join_solver_shape).
+    Solver,
+    /// BULLET (join_bullet_shape).
+    Bullet,
+    /// GRAV, GRAVC and GRAVS (join_grav_shape).
+    Grav,
+    /// SPLM, SPLME and SPLMSEG (join_splm_shape).
+    Splm,
+    /// GRAVN (join_gravn_shape).
+    Gravn,
+    /// GRAVP (join_gravp_shape).
+    Gravp,
+    /// GRAVQ (join_gravq_shape).
+    Gravq,
+    /// JOBE (join_jobe_shape).
+    Jobe,
+    /// EVQT (join_evqt_shape).
+    Evqt,
+    /// GRAVD (join_gravd_shape).
+    Gravd,
+    /// VIEWK and VIEWKC (join_viewk_shape).
+    Viewk,
+    /// NOCT (join_noct_shape).
+    Noct,
+    /// PCSV by SOLVER's check (join_solver_shape).
+    Pcsv,
+    /// HWCF (join_hwcf_shape).
+    Hwcf,
+}
+
+impl TablesOut {
+    /// Whether `shape`'s kept check holds over the tables.
+    pub fn kept_shape(self, shape: KeptShape) -> bool {
+        let ok = match shape {
+            KeptShape::Path => shape_path_c(self.0),
+            KeptShape::Flight => shape_flight_c(self.0),
+            KeptShape::Agent => shape_agent_c(self.0),
+            KeptShape::Route => shape_route_c(self.0),
+            KeptShape::Param => shape_param_c(self.0),
+            KeptShape::Dock => shape_dock_c(self.0),
+            KeptShape::Steer => shape_steer_c(self.0),
+            KeptShape::Solver => shape_solver_c(self.0),
+            KeptShape::Bullet => shape_bullet_c(self.0),
+            KeptShape::Grav => shape_grav_c(self.0),
+            KeptShape::Splm => shape_splm_c(self.0),
+            KeptShape::Gravn => shape_gravn_c(self.0),
+            KeptShape::Gravp => shape_gravp_c(self.0),
+            KeptShape::Gravq => shape_gravq_c(self.0),
+            KeptShape::Jobe => shape_jobe_c(self.0),
+            KeptShape::Evqt => shape_evqt_c(self.0),
+            KeptShape::Gravd => shape_gravd_c(self.0),
+            KeptShape::Viewk => shape_viewk_c(self.0),
+            KeptShape::Noct => shape_noct_c(self.0),
+            KeptShape::Pcsv => shape_pcsv_c(self.0),
+            KeptShape::Hwcf => shape_hwcf_c(self.0),
+        };
+        ok != 0
+    }
+
+    /// The NOCT records' count (t->nnoct).
+    pub fn noct_count(self) -> u32 {
+        tables_nnoct_c(self.0)
+    }
+
+    /// LSTN record `i - 1` against record `i` in session/join/join_world's order (join_lstn_cmp: below 0 before).
+    pub fn lstn_order(self, i: usize) -> i32 {
+        lstn_order_c(self.0, i as u32)
+    }
+
+    /// FOBJ record `i - 1` against record `i` in session/join/join_world's order (join_fobj_cmp: below 0 before).
+    pub fn fobj_order(self, i: usize) -> i32 {
+        fobj_order_c(self.0, i as u32)
+    }
+}
+
+/// BCLK_ENTRIES: the slots of the gate's body clock (determinism/random/move_rng).
+pub fn bclk_entries() -> u32 {
+    bclk_entries_c()
+}
+
+/// join_package_parse for C: `size` bytes at `data` read into `t`; `why` the reason (NULL `t` or `why` end the
+/// process: C writes through them).
+fn package_parse_c(data: *const u8, size: usize, t: *mut JoinTables, why: *mut *const c_char) -> c_int {
+    assert!(!t.is_null() && !why.is_null(), "join_package_parse: tables and why");
+    let mut reason = CText::NULL;
+    let ok = packages_read::parse(slice(data, size), TablesOut(t), &mut reason);
+    put(why, reason.as_ptr());
+    flag(ok)
+}
+
+/// The sections a package of this build holds (JOIN_SECTIONS(JOIN_PACKAGE_VERSION)).
+pub fn sections_count() -> u32 {
+    sections_count_c()
+}
+
+impl Tables {
+    /// One section's kind, count, bytes and payload.
+    pub fn section(self, part: Part) -> SectionView<'static> {
+        let (mut kind, mut count, mut bytes) = (0u32, 0u32, 0u64);
+        let at = match part {
+            Part::Gate => section_gate_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ids => section_ids_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Wake => section_wake_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Wakevec => section_wakevec_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Mdheap => section_mdheap_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Modules => section_modules_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ctx => section_ctx_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Lua => section_lua_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Health => section_health_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Pose => section_pose_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Shield => section_shield_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Nav => section_nav_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Attn => section_attn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Keys => section_keys_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Path => section_path_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Region => section_region_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Flight => section_flight_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Spline => section_spline_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Agent => section_agent_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Route => section_route_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Param => section_param_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Dock => section_dock_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Steer => section_steer_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Steerpt => section_steerpt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Solver => section_solver_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Bullet => section_bullet_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Grav => section_grav_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravc => section_gravc_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravs => section_gravs_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Splm => section_splm_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Splme => section_splme_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Splmseg => section_splmseg_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravn => section_gravn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravp => section_gravp_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravq => section_gravq_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Jobe => section_jobe_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Evqt => section_evqt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravd => section_gravd_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewk => section_viewk_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewkc => section_viewkc_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewf => section_viewf_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewp => section_viewp_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Shoot => section_shoot_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Attk => section_attk_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Livef => section_livef_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Spec => section_spec_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Navc => section_navc_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Jobs => section_jobs_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gone => section_gone_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Body => section_body_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Bupd => section_bupd_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ldc => section_ldc_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Navt => section_navt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Nmesh => section_nmesh_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Noct => section_noct_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Agtt => section_agtt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Agcb => section_agcb_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Pbnk => section_pbnk_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Pend => section_pend_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Gravb => section_gravb_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewl => section_viewl_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ikv => section_ikv_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Rcnt => section_rcnt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ecos => section_ecos_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Shpw => section_shpw_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Trdn => section_trdn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Npca => section_npca_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Jobg => section_jobg_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Code => section_code_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Engr => section_engr_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Shgr => section_shgr_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Bnds => section_bnds_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Omgs => section_omgs_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Resv => section_resv_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Pcsv => section_pcsv_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Conn => section_conn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Warp => section_warp_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Ares => section_ares_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Lstn => section_lstn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Undk => section_undk_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Srcs => section_srcs_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Fobj => section_fobj_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Cuei => section_cuei_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Anis => section_anis_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Anil => section_anil_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Zref => section_zref_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Sref => section_sref_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Pmod => section_pmod_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Need => section_need_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Acct => section_acct_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Kids => section_kids_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Door => section_door_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Dron => section_dron_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Refp => section_refp_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Spwn => section_spwn_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Dkey => section_dkey_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Defr => section_defr_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Bclk => section_bclk_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Hwcf => section_hwcf_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Turt => section_turt_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Smov => section_smov_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Bayf => section_bayf_c(self.0, &mut kind, &mut count, &mut bytes),
+        };
+        SectionView { kind, count, bytes, payload: slice(at, bytes as usize) }
+    }
+
+    /// The GATE record's real time at T, as its bits (t->gate.real).
+    pub fn real_bits(self) -> u64 {
+        tables_real_c(self.0)
+    }
+
+    /// The join save's gzip SHA-256 (t->save_sha).
+    pub fn save_sha(self) -> &'static [u8] {
+        slice(tables_save_sha_c(self.0), 32)
+    }
+
+    /// The join save's gzip size (t->save_bytes).
+    pub fn save_bytes(self) -> u64 {
+        tables_save_bytes_c(self.0)
+    }
+
+    /// The saver's slot (t->gate.slot).
+    pub fn slot(self) -> u32 {
+        tables_slot_c(self.0)
+    }
+
+    /// The package's flags (t->flags).
+    pub fn flags(self) -> u32 {
+        tables_flags_c(self.0)
+    }
+}
+
+impl TablesOut {
+    /// The same tables to read.
+    pub fn reader(self) -> Tables {
+        Tables(self.0.cast_const())
+    }
+
+    /// The GATE record's portable digest (t->gate.portable, 16 bytes).
+    pub fn portable_room(self) -> &'static mut [u8; PORTABLE_BYTES] {
+        slice_mut(tables_portable_out_c(self.0), PORTABLE_BYTES)
+            .try_into()
+            .expect("t->gate.portable: 16 bytes")
+    }
+}
+
+/// The package's buffer as C hands it over (C's join_buf: data, size, cap and failed; the caller frees data).
+#[derive(Clone, Copy)]
+pub struct PackageBuf(*mut JoinBuf);
+
+impl PackageBuf {
+    /// Whether the heap refused it once (b->failed).
+    pub fn failed(self) -> bool {
+        is(buf_failed_c(self.0))
+    }
+
+    /// The bytes written (b->size).
+    pub fn size(self) -> usize {
+        buf_size_c(self.0)
+    }
+
+    /// The room (b->cap).
+    pub fn room(self) -> usize {
+        buf_room_c(self.0)
+    }
+
+    /// The room grown to `next` bytes (C's realloc of b->data; b->cap); false when the heap refused (nothing changed).
+    pub fn grow(self, next: usize) -> bool {
+        is(buf_grow_c(self.0, next))
+    }
+
+    /// Failed for good (b->failed = 1).
+    pub fn fail(self) {
+        buf_fail_c(self.0);
+    }
+
+    /// `bytes` copied after the bytes written (the room holds them: C's memcpy; b->size += n).
+    pub fn append(self, bytes: &[u8]) {
+        let size = self.size();
+        if !bytes.is_empty() {
+            slice_mut(buf_data_c(self.0), self.room())[size..size + bytes.len()].copy_from_slice(bytes);
+        }
+        buf_size_set_c(self.0, size + bytes.len());
+    }
+
+    /// The bytes written.
+    pub fn data(self) -> &'static [u8] {
+        slice(buf_data_c(self.0), self.size())
     }
 }
 
@@ -638,6 +1934,8 @@ pub const VIEW_NAV: u32 = 1;
 pub const VIEW_DRIFT: u32 = 2;
 /// SNAPSHOT_VIEW_BARE.
 pub const VIEW_BARE: u32 = 3;
+/// SNAPSHOT_VIEWS: the views a fixture actor can have (a GATE record names one of them).
+pub const VIEWS: u32 = 6;
 
 /// Whether the join's loaded flag is set (join_rx.loaded).
 pub fn rx_loaded() -> c_int {
@@ -954,6 +2252,192 @@ fn save_gzip_c(raw: *const u16, gz: *const u16, sha: *mut u8, bytes: &mut u64) -
     flag(saves_compress::save_gzip(wide_path(raw), wide_path(gz), sha, bytes))
 }
 
+/// Windows' MAX_PATH: the units of each path the writer's job holds (C's WCHAR path[MAX_PATH]).
+pub const PATH_UNITS: usize = 260;
+
+/// The package writer's one job (C's join_writer, a join_write_job: kept C, it holds the captured tables by value):
+/// the frame thread fills it and starts the worker; the worker fills the results; the step boundary takes them.
+pub struct WriteJob;
+
+impl WriteJob {
+    /// The job emptied (C's memset of join_writer).
+    pub fn clear(&self) {
+        writer_clear_c();
+    }
+
+    /// The job's package path (C's join_writer.path, MAX_PATH units).
+    pub fn path_room(&self) -> &mut [u16] {
+        slice_mut(writer_path_c(), PATH_UNITS)
+    }
+
+    /// The job's raw save path (C's join_writer.raw, MAX_PATH units).
+    pub fn raw_room(&self) -> &mut [u16] {
+        slice_mut(writer_raw_c(), PATH_UNITS)
+    }
+
+    /// The job's gzip path (C's join_writer.gz, MAX_PATH units).
+    pub fn gz_room(&self) -> &mut [u16] {
+        slice_mut(writer_gz_c(), PATH_UNITS)
+    }
+
+    /// The package path up to its 0 (with it).
+    pub fn path(&self) -> &[u16] {
+        wide_path(writer_path_c())
+    }
+
+    /// The raw save path up to its 0 (with it).
+    pub fn raw(&self) -> &[u16] {
+        wide_path(writer_raw_c())
+    }
+
+    /// The gzip path up to its 0 (with it).
+    pub fn gz(&self) -> &[u16] {
+        wide_path(writer_gz_c())
+    }
+
+    /// The captured tables moved into the job (C's join_writer.t = *t; has_tables = 1).
+    pub fn tables_take(&self, tables: &TablesOut) {
+        writer_tables_take_c(tables.0);
+    }
+
+    /// The raw save is the job's too (C's has_raw = 1).
+    pub fn raw_mark(&self) {
+        writer_raw_mark_c();
+    }
+
+    /// Whether the job holds tables to build the package from.
+    pub fn has_tables(&self) -> bool {
+        is(writer_has_tables_c())
+    }
+
+    /// Whether the job gzips a raw save first.
+    pub fn has_raw(&self) -> bool {
+        is(writer_has_raw_c())
+    }
+
+    /// The gzip's SHA-256 (C's join_writer.save_sha).
+    pub fn save_sha(&self) -> &mut [u8; 32] {
+        slice_mut(writer_save_sha_c(), 32).try_into().expect("join_writer.save_sha: 32 bytes")
+    }
+
+    /// The gzip's size (C's join_writer.save_bytes).
+    pub fn save_bytes(&self) -> &mut u64 {
+        &mut slice_mut(writer_save_bytes_c(), 1)[0]
+    }
+
+    /// The gzip's SHA-256 and size copied into the tables' header (C's t.save_sha, t.save_bytes).
+    pub fn tables_save_set(&self) {
+        writer_tables_save_set_c();
+    }
+
+    /// The package built from the job's tables (join_package_build into a join_buf): whether it was built, the
+    /// buffer (C's out.data: the C heap) and its size.
+    pub fn package_build(&self) -> (bool, Option<CBlock<u8>>, usize) {
+        let mut data: *mut u8 = core::ptr::null_mut();
+        let mut size: usize = 0;
+        let built = writer_package_build_c(&mut data, &mut size);
+        (is(built), CBlock::from_c(data), size)
+    }
+
+    /// The portable key the build computed (t.gate.portable) kept in the job (C's join_writer.portable).
+    pub fn portable_take(&self) {
+        writer_portable_take_c();
+    }
+
+    /// The tables freed and no longer the job's (join_tables_free; has_tables = 0).
+    pub fn tables_free(&self) {
+        writer_tables_free_c();
+    }
+
+    /// The built package handed to the job (C's join_writer.data, size).
+    pub fn data_set(&self, data: Option<CBlock<u8>>, size: usize) {
+        writer_data_set_c(data.map_or(core::ptr::null_mut(), CBlock::as_ptr), size);
+    }
+
+    /// The package's bytes (empty while none).
+    pub fn data(&self) -> &[u8] {
+        slice(writer_data_c(), writer_size_c())
+    }
+
+    /// The package's SHA-256 (C's join_writer.sha).
+    pub fn sha(&self) -> &mut [u8; 32] {
+        slice_mut(writer_sha_c(), 32).try_into().expect("join_writer.sha: 32 bytes")
+    }
+
+    /// The worker's answer published: 1 written, -1 failed (InterlockedExchange of join_writer.done).
+    pub fn done_set(&self, done: i32) {
+        writer_done_set_c(done);
+    }
+
+    /// The worker's answer read with a full barrier (InterlockedCompareExchange(&done, 0, 0)): 0 while it runs.
+    pub fn done_now(&self) -> i32 {
+        writer_done_now_c()
+    }
+
+    /// The worker's answer read plainly (C's join_writer.done == 1 after the wait).
+    pub fn done(&self) -> i32 {
+        writer_done_c()
+    }
+
+    /// The package buffer freed (C's free(join_writer.data); data = NULL).
+    pub fn data_free(&self) {
+        writer_data_free_c();
+    }
+
+    /// The job's address, the worker's argument (C's &join_writer).
+    pub fn address(&self) -> Address {
+        writer_address_c()
+    }
+}
+
+/// The package writer's job (there is one: C's join_writer).
+pub const WRITE_JOB: WriteJob = WriteJob;
+
+impl TablesOut {
+    /// The caller's tables emptied: the job owns them now (C's memset(t, 0, sizeof(*t))).
+    pub fn clear(&self) {
+        tables_clear_c(self.0);
+    }
+}
+
+/// Whether the saver waits for the writer thread (join_cap.state == JOIN_WRITING).
+pub fn cap_writing() -> bool {
+    is(cap_writing_c())
+}
+
+/// The package's SHA-256, size and portable key into the saver's state (join_cap.package_sha, package_bytes,
+/// portable).
+pub fn cap_package_take() {
+    cap_package_take_c();
+}
+
+/// The save's gzip SHA-256 and size into the saver's state (join_cap.save_sha, save_bytes).
+pub fn cap_save_take() {
+    cap_save_take_c();
+}
+
+/// The saver done (join_cap.state = JOIN_DONE).
+pub fn cap_done() {
+    cap_done_c();
+}
+
+/// The saver failed at the package's write (join_fail_cap(JOIN_WHY_PACKAGE_WRITE, "write")).
+pub fn cap_fail_write() {
+    cap_fail_write_c();
+}
+
+/// join_write_main's entry: the job's address its starter handed over (the one job; read through WRITE_JOB).
+pub extern "system" fn write_entry(_job: Address) -> u32 {
+    jobs_write::write_run();
+    0
+}
+
+/// join_writer_start for C: the paths as slices up to their 0 (None for NULL: C's wcslen faults where it reads one).
+fn writer_start_c(path: *const u16, t: *mut JoinTables, raw: *const u16, gz: *const u16) -> c_int {
+    let present = |p: *const u16| (!p.is_null()).then(|| wide_path(p));
+    flag(jobs_write::write_start(present(path), TablesOut(t), present(raw), present(gz)))
+}
+
 /// One kept boot event (C's join_bootev_item): its source, the event and its time.
 pub struct KeptItem {
     /// The object the event was posted to.
@@ -1218,6 +2702,8 @@ x4::c_api! {
         join_hold_fire_on: c_int = STATE.hold_fire_on;
         join_hold_bullets_on: c_int = STATE.hold_bullets_on;
         join_bootev_released: u32 = STATE.bootev_released;
+        join_write_us: u64 = STATE.write_us;
+        join_gzip_us: u64 = STATE.gzip_us;
     }
     functions {
         fn join_pord_walk(drop: c_int, v: *mut u32, n: *mut u32) -> i64 = walk_c(drop, v, n);
@@ -1292,6 +2778,14 @@ x4::c_api! {
             events_repost::first_reference(address_of(event)).map_or(core::ptr::null_mut(), |h| h.value() as *mut u8);
         fn join_rcnt_kept_refs(object: *mut u8, now: f64) -> u32 = events_repost::kept_references(address_of(object), now);
         fn join_bootev_repost() = events_repost::repost();
+        fn join_writer_start(path: *const u16, t: *mut JoinTables, raw: *const u16, gz: *const u16) -> c_int =
+            writer_start_c(path, t, raw, gz);
+        fn join_writer_poll() = jobs_write::write_poll();
+        fn join_portable(t: *mut JoinTables, out: *mut u8) -> c_int = portable_c(t, out);
+        fn join_package_build(t: *mut JoinTables, b: *mut JoinBuf) -> c_int =
+            flag(packages_build::build(TablesOut(t), PackageBuf(b)));
+        fn join_package_parse(data: *const u8, size: usize, t: *mut JoinTables, why: *mut *const c_char) -> c_int =
+            package_parse_c(data, size, t, why);
     }
     imports {
         fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "join_read";
@@ -1556,6 +3050,829 @@ x4::c_api! {
         fn npc_event_session_c(event: Address, now: f64) -> c_int = "join_npc_event_session(event, now)";
         fn event_destroy_c(event: Address) = "join_event_destroy(event)";
         fn event_post_c(source: Address, event: Address, time: f64) = "join_evqt_post(source, event, time, 0)";
+        fn writer_clear_c() = "(void)memset(&join_writer, 0, sizeof(join_writer))";
+        fn writer_path_c() -> *mut u16 = "join_writer.path";
+        fn writer_raw_c() -> *mut u16 = "join_writer.raw";
+        fn writer_gz_c() -> *mut u16 = "join_writer.gz";
+        fn writer_tables_take_c(t: *mut JoinTables) = "(void)(join_writer.t = *t, join_writer.has_tables = 1)";
+        fn writer_raw_mark_c() = "(void)(join_writer.has_raw = 1)";
+        fn writer_has_tables_c() -> c_int = "join_writer.has_tables";
+        fn writer_has_raw_c() -> c_int = "join_writer.has_raw";
+        fn writer_save_sha_c() -> *mut u8 = "join_writer.save_sha";
+        fn writer_save_bytes_c() -> *mut u64 = "&join_writer.save_bytes";
+        fn writer_tables_save_set_c() =
+            "(void)(memcpy(join_writer.t.save_sha, join_writer.save_sha, 32), join_writer.t.save_bytes = join_writer.save_bytes)";
+        fn writer_package_build_c(data: *mut *mut u8, size: *mut usize) -> c_int =
+            "({ join_buf out = {0}; const int built = join_package_build(&join_writer.t, &out); *data = out.data; *size = out.size; built; })";
+        fn writer_portable_take_c() = "(void)memcpy(join_writer.portable, join_writer.t.gate.portable, 16)";
+        fn writer_tables_free_c() = "(void)(join_tables_free(&join_writer.t), join_writer.has_tables = 0)";
+        fn writer_data_set_c(data: *mut u8, size: usize) = "(void)(join_writer.data = data, join_writer.size = size)";
+        fn writer_data_c() -> *mut u8 = "join_writer.data";
+        fn writer_size_c() -> usize = "join_writer.size";
+        fn writer_sha_c() -> *mut u8 = "join_writer.sha";
+        fn writer_done_set_c(done: i32) = "(void)InterlockedExchange(&join_writer.done, (LONG)done)";
+        fn writer_done_now_c() -> i32 = "(int32_t)InterlockedCompareExchange(&join_writer.done, 0, 0)";
+        fn writer_done_c() -> i32 = "(int32_t)join_writer.done";
+        fn writer_data_free_c() = "(void)(free(join_writer.data), join_writer.data = NULL)";
+        fn writer_address_c() -> Address = "(unsigned char *)&join_writer";
+        fn cap_writing_c() -> c_int = "join_cap.state == JOIN_WRITING";
+        fn cap_package_take_c() =
+            "(void)(memcpy(join_cap.package_sha, join_writer.sha, 32), join_cap.package_bytes = join_writer.size, memcpy(join_cap.portable, join_writer.portable, 16))";
+        fn cap_save_take_c() =
+            "(void)(memcpy(join_cap.save_sha, join_writer.save_sha, 32), join_cap.save_bytes = join_writer.save_bytes)";
+        fn cap_done_c() = "(void)(join_cap.state = JOIN_DONE)";
+        fn tables_ctx_read_c(t: *const JoinTables) -> *const CtxRecord = "t->ctx";
+        fn tables_nctx_read_c(t: *const JoinTables) -> u32 = "t->nctx";
+        fn tables_wake_read_c(t: *const JoinTables) -> *const WakeRecord = "t->wake";
+        fn tables_nwake_read_c(t: *const JoinTables) -> u32 = "t->nwake";
+        fn tables_vec_read_c(t: *const JoinTables) -> *const VecRecord = "t->vec";
+        fn tables_nvec_read_c(t: *const JoinTables) -> u32 = "t->nvec";
+        fn tables_nmd_read_c(t: *const JoinTables) -> u32 = "t->nmd";
+        fn md_sorted_c(t: *const JoinTables) -> *mut MdRecord =
+            "({ join_md_rec *s = t->nmd ? malloc(t->nmd * sizeof(*s)) : NULL; if (s) { memcpy(s, t->md, t->nmd * sizeof(*s)); qsort(s, t->nmd, sizeof(*s), join_md_order); } s; })";
+        fn md_sorted_free_c(records: *mut MdRecord) = "free(records)";
+        fn tables_health_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nhealth, *bytes = (size_t)t->nhealth * sizeof(*t->health), (const unsigned char *)t->health)";
+        fn tables_pose_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->npose, *bytes = (size_t)t->npose * sizeof(*t->pose), (const unsigned char *)t->pose)";
+        fn tables_shield_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nshield, *bytes = (size_t)t->nshield * sizeof(*t->shield), (const unsigned char *)t->shield)";
+        fn tables_nav_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nnav, *bytes = (size_t)t->nnav * sizeof(*t->nav), (const unsigned char *)t->nav)";
+        fn tables_attn_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nattn, *bytes = (size_t)t->nattn * sizeof(*t->attn), (const unsigned char *)t->attn)";
+        fn tables_keys_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nkeys, *bytes = (size_t)t->nkeys * sizeof(*t->keys), (const unsigned char *)t->keys)";
+        fn tables_path_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->npath, *bytes = (size_t)t->npath * sizeof(*t->path), (const unsigned char *)t->path)";
+        fn tables_region_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nregion, *bytes = (size_t)t->nregion * sizeof(*t->region), (const unsigned char *)t->region)";
+        fn tables_flight_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nflight, *bytes = (size_t)t->nflight * sizeof(*t->flight), (const unsigned char *)t->flight)";
+        fn tables_spline_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nspline, *bytes = (size_t)t->nspline * sizeof(*t->spline), (const unsigned char *)t->spline)";
+        fn tables_agent_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nagent, *bytes = (size_t)t->nagent * sizeof(*t->agent), (const unsigned char *)t->agent)";
+        fn tables_route_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nroute, *bytes = (size_t)t->nroute * sizeof(*t->route), (const unsigned char *)t->route)";
+        fn tables_param_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nparam, *bytes = (size_t)t->nparam * sizeof(*t->param), (const unsigned char *)t->param)";
+        fn tables_dock_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->ndock, *bytes = (size_t)t->ndock * sizeof(*t->dock), (const unsigned char *)t->dock)";
+        fn tables_steer_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nsteer, *bytes = (size_t)t->nsteer * sizeof(*t->steer), (const unsigned char *)t->steer)";
+        fn tables_steerpt_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->nsteerpt, *bytes = (size_t)t->nsteerpt * sizeof(*t->steerpt), (const unsigned char *)t->steerpt)";
+        fn tables_gravn_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->ngravn, *bytes = (size_t)t->ngravn * sizeof(*t->gravn), (const unsigned char *)t->gravn)";
+        fn tables_jobe_view_c(t: *const JoinTables, count: &mut u32, bytes: &mut usize) -> *const u8 =
+            "(*count = t->njobe, *bytes = (size_t)t->njobe * sizeof(*t->jobe), (const unsigned char *)t->jobe)";
+        fn tables_nsolver_c(t: *const JoinTables) -> u32 = "t->nsolver";
+        fn tables_solver_portable_c(t: *const JoinTables, i: u32) -> u64 = "t->solver[i].portable";
+        fn tables_solver_kind_c(t: *const JoinTables, i: u32) -> u32 = "t->solver[i].kind";
+        fn tables_ngrav_c(t: *const JoinTables) -> u32 = "t->ngrav";
+        fn tables_ngravc_c(t: *const JoinTables) -> u32 = "t->ngravc";
+        fn tables_ngravs_c(t: *const JoinTables) -> u32 = "t->ngravs";
+        fn tables_grav_portable_c(t: *const JoinTables, i: u32) -> u64 = "t->grav[i].portable";
+        fn tables_grav_kind_c(t: *const JoinTables, i: u32) -> u32 = "t->grav[i].kind";
+        fn tables_grav_contacts_c(t: *const JoinTables, i: u32, bytes: &mut usize) -> *const u8 =
+            "(*bytes = sizeof(t->grav[i].count), (const unsigned char *)t->grav[i].count)";
+        fn tables_nsplm_c(t: *const JoinTables) -> u32 = "t->nsplm";
+        fn tables_nsplme_c(t: *const JoinTables) -> u32 = "t->nsplme";
+        fn tables_nsplmseg_c(t: *const JoinTables) -> u32 = "t->nsplmseg";
+        fn tables_splm_portable_c(t: *const JoinTables, i: u32) -> u64 = "t->splm[i].portable";
+        fn tables_splm_entries_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)t->splm[i].entries";
+        fn tables_splm_requests_c(t: *const JoinTables, i: u32) -> u32 = "t->splm[i].requests";
+        fn tables_splm_segments_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)t->splm[i].segments";
+        fn tables_splm_pairs_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)t->splm[i].pairs";
+        fn tables_ngravp_c(t: *const JoinTables) -> u32 = "t->ngravp";
+        fn tables_gravp_portable_c(t: *const JoinTables, i: u32) -> u64 = "t->gravp[i].portable";
+        fn tables_gravp_view_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)&t->gravp[i].rel";
+        fn tables_ngravq_c(t: *const JoinTables) -> u32 = "t->ngravq";
+        fn sections_count_c() -> u32 = "JOIN_SECTIONS(JOIN_PACKAGE_VERSION)";
+        fn gate_record_bytes_c() -> usize = "sizeof(join_gate_rec)";
+        fn tables_clear_c(t: *mut JoinTables) = "(void)memset(t, 0, sizeof(*t))";
+        fn tables_header_set_c(t: *mut JoinTables, sha: *const u8, save_bytes: u64, flags: u32, version: u32) =
+            "(void)(memcpy(t->save_sha, sha, 32), t->save_bytes = save_bytes, t->flags = flags, t->version = version)";
+        fn tables_gate_set_c(t: *mut JoinTables, payload: *const u8) =
+            "(void)memcpy(&t->gate, payload, sizeof(t->gate))";
+        fn hold_modules_text_c(t: *mut JoinTables, block: *mut u8, length: usize, lines: u32) =
+            "(void)(t->modules = (char *)block, t->modules_len = length, t->nmodules = lines)";
+        fn hold_lua_text_c(t: *mut JoinTables, block: *mut u8, length: usize, lines: u32) =
+            "(void)(t->lua = (char *)block, t->lua_len = length, t->nlua = lines)";
+        fn records_health_c(t: *mut JoinTables, count: &mut u32) -> *const HealthRecord = "(*count = t->nhealth, t->health)";
+        fn records_pose_c(t: *mut JoinTables, count: &mut u32) -> *const PoseRecord = "(*count = t->npose, t->pose)";
+        fn records_shield_c(t: *mut JoinTables, count: &mut u32) -> *const ShieldRecord = "(*count = t->nshield, t->shield)";
+        fn records_nav_c(t: *mut JoinTables, count: &mut u32) -> *const NavRecord = "(*count = t->nnav, t->nav)";
+        fn records_attn_c(t: *mut JoinTables, count: &mut u32) -> *const AttnRecord = "(*count = t->nattn, t->attn)";
+        fn records_keys_c(t: *mut JoinTables, count: &mut u32) -> *const KeyRecord = "(*count = t->nkeys, t->keys)";
+        fn records_region_c(t: *mut JoinTables, count: &mut u32) -> *const RegionRecord = "(*count = t->nregion, t->region)";
+        fn records_flight_c(t: *mut JoinTables, count: &mut u32) -> *const FlightRecord = "(*count = t->nflight, t->flight)";
+        fn records_dock_c(t: *mut JoinTables, count: &mut u32) -> *const DockRecord = "(*count = t->ndock, t->dock)";
+        fn records_agent_c(t: *mut JoinTables, count: &mut u32) -> *const AgentRecord = "(*count = t->nagent, t->agent)";
+        fn records_viewf_c(t: *mut JoinTables, count: &mut u32) -> *const ViewfRecord = "(*count = t->nviewf, t->viewf)";
+        fn records_viewp_c(t: *mut JoinTables, count: &mut u32) -> *const ViewpRecord = "(*count = t->nviewp, t->viewp)";
+        fn records_shoot_c(t: *mut JoinTables, count: &mut u32) -> *const ShootRecord = "(*count = t->nshoot, t->shoot)";
+        fn records_attk_c(t: *mut JoinTables, count: &mut u32) -> *const AttkRecord = "(*count = t->nattk, t->attk)";
+        fn records_livef_c(t: *mut JoinTables, count: &mut u32) -> *const LivefRecord = "(*count = t->nlivef, t->livef)";
+        fn records_spec_c(t: *mut JoinTables, count: &mut u32) -> *const SpecRecord = "(*count = t->nspec, t->spec)";
+        fn records_navc_c(t: *mut JoinTables, count: &mut u32) -> *const NavcRecord = "(*count = t->nnavc, t->navc)";
+        fn records_jobs_c(t: *mut JoinTables, count: &mut u32) -> *const JobsRecord = "(*count = t->njobs, t->jobs)";
+        fn records_gone_c(t: *mut JoinTables, count: &mut u32) -> *const GoneRecord = "(*count = t->ngone, t->gone)";
+        fn records_body_c(t: *mut JoinTables, count: &mut u32) -> *const BodyRecord = "(*count = t->nbody, t->body)";
+        fn records_bupd_c(t: *mut JoinTables, count: &mut u32) -> *const BupdRecord = "(*count = t->nbupd, t->bupd)";
+        fn records_ldc_c(t: *mut JoinTables, count: &mut u32) -> *const LdcRecord = "(*count = t->nldc, t->ldc)";
+        fn records_navt_c(t: *mut JoinTables, count: &mut u32) -> *const NavtRecord = "(*count = t->nnavt, t->navt)";
+        fn records_nmesh_c(t: *mut JoinTables, count: &mut u32) -> *const NmeshRecord = "(*count = t->nnmesh, t->nmesh)";
+        fn records_agtt_c(t: *mut JoinTables, count: &mut u32) -> *const AgttRecord = "(*count = t->nagtt, t->agtt)";
+        fn records_agcb_c(t: *mut JoinTables, count: &mut u32) -> *const AgcbRecord = "(*count = t->nagcb, t->agcb)";
+        fn records_pbnk_c(t: *mut JoinTables, count: &mut u32) -> *const PbnkRecord = "(*count = t->npbnk, t->pbnk)";
+        fn records_pend_c(t: *mut JoinTables, count: &mut u32) -> *const PendRecord = "(*count = t->npend, t->pend)";
+        fn records_gravb_c(t: *mut JoinTables, count: &mut u32) -> *const GravbRecord = "(*count = t->ngravb, t->gravb)";
+        fn records_viewl_c(t: *mut JoinTables, count: &mut u32) -> *const ViewlRecord = "(*count = t->nviewl, t->viewl)";
+        fn records_ikv_c(t: *mut JoinTables, count: &mut u32) -> *const IkvRecord = "(*count = t->nikv, t->ikv)";
+        fn records_rcnt_c(t: *mut JoinTables, count: &mut u32) -> *const RcntRecord = "(*count = t->nrcnt, t->rcnt)";
+        fn records_ecos_c(t: *mut JoinTables, count: &mut u32) -> *const EcosRecord = "(*count = t->necos, t->ecos)";
+        fn records_shpw_c(t: *mut JoinTables, count: &mut u32) -> *const ShpwRecord = "(*count = t->nshpw, t->shpw)";
+        fn records_trdn_c(t: *mut JoinTables, count: &mut u32) -> *const TrdnRecord = "(*count = t->ntrdn, t->trdn)";
+        fn records_npca_c(t: *mut JoinTables, count: &mut u32) -> *const NpcaRecord = "(*count = t->nnpca, t->npca)";
+        fn records_jobg_c(t: *mut JoinTables, count: &mut u32) -> *const JobgRecord = "(*count = t->njobg, t->jobg)";
+        fn records_code_c(t: *mut JoinTables, count: &mut u32) -> *const CodeRecord = "(*count = t->ncode, t->code)";
+        fn records_engr_c(t: *mut JoinTables, count: &mut u32) -> *const EngrRecord = "(*count = t->nengr, t->engr)";
+        fn records_shgr_c(t: *mut JoinTables, count: &mut u32) -> *const ShgrRecord = "(*count = t->nshgr, t->shgr)";
+        fn records_bnds_c(t: *mut JoinTables, count: &mut u32) -> *const BndsRecord = "(*count = t->nbnds, t->bnds)";
+        fn records_omgs_c(t: *mut JoinTables, count: &mut u32) -> *const OmgsRecord = "(*count = t->nomgs, t->omgs)";
+        fn records_resv_c(t: *mut JoinTables, count: &mut u32) -> *const ResvRecord = "(*count = t->nresv, t->resv)";
+        fn records_conn_c(t: *mut JoinTables, count: &mut u32) -> *const ConnRecord = "(*count = t->nconn, t->conn)";
+        fn records_warp_c(t: *mut JoinTables, count: &mut u32) -> *const WarpRecord = "(*count = t->nwarp, t->warp)";
+        fn records_ares_c(t: *mut JoinTables, count: &mut u32) -> *const AresRecord = "(*count = t->nares, t->ares)";
+        fn records_lstn_c(t: *mut JoinTables, count: &mut u32) -> *const LstnRecord = "(*count = t->nlstn, t->lstn)";
+        fn records_undk_c(t: *mut JoinTables, count: &mut u32) -> *const UndkRecord = "(*count = t->nundk, t->undk)";
+        fn records_srcs_c(t: *mut JoinTables, count: &mut u32) -> *const SrcsRecord = "(*count = t->nsrcs, t->srcs)";
+        fn records_cuei_c(t: *mut JoinTables, count: &mut u32) -> *const CueiRecord = "(*count = t->ncuei, t->cuei)";
+        fn records_anil_c(t: *mut JoinTables, count: &mut u32) -> *const AnilRecord = "(*count = t->nanil, t->anil)";
+        fn records_bclk_c(t: *mut JoinTables, count: &mut u32) -> *const BclkRecord = "(*count = t->nbclk, t->bclk)";
+        fn records_turt_c(t: *mut JoinTables, count: &mut u32) -> *const TurtRecord = "(*count = t->nturt, t->turt)";
+        fn records_smov_c(t: *mut JoinTables, count: &mut u32) -> *const SmovRecord = "(*count = t->nsmov, t->smov)";
+        fn records_bayf_c(t: *mut JoinTables, count: &mut u32) -> *const BayfRecord = "(*count = t->nbayf, t->bayf)";
+        fn records_defr_c(t: *mut JoinTables, count: &mut u32) -> *const DefrRecord = "(*count = t->ndefr, t->defr)";
+        fn records_dkey_c(t: *mut JoinTables, count: &mut u32) -> *const DkeyRecord = "(*count = t->ndkey, t->dkey)";
+        fn records_spwn_c(t: *mut JoinTables, count: &mut u32) -> *const SpwnRecord = "(*count = t->nspwn, t->spwn)";
+        fn records_refp_c(t: *mut JoinTables, count: &mut u32) -> *const RefpRecord = "(*count = t->nrefp, t->refp)";
+        fn records_dron_c(t: *mut JoinTables, count: &mut u32) -> *const DronRecord = "(*count = t->ndron, t->dron)";
+        fn records_door_c(t: *mut JoinTables, count: &mut u32) -> *const DoorRecord = "(*count = t->ndoor, t->door)";
+        fn records_kids_c(t: *mut JoinTables, count: &mut u32) -> *const KidsRecord = "(*count = t->nkids, t->kids)";
+        fn records_acct_c(t: *mut JoinTables, count: &mut u32) -> *const AcctRecord = "(*count = t->nacct, t->acct)";
+        fn records_need_c(t: *mut JoinTables, count: &mut u32) -> *const NeedRecord = "(*count = t->nneed, t->need)";
+        fn records_pmod_c(t: *mut JoinTables, count: &mut u32) -> *const PmodRecord = "(*count = t->npmod, t->pmod)";
+        fn records_sref_c(t: *mut JoinTables, count: &mut u32) -> *const SrefRecord = "(*count = t->nsref, t->sref)";
+        fn records_zref_c(t: *mut JoinTables, count: &mut u32) -> *const ZrefRecord = "(*count = t->nzref, t->zref)";
+        fn records_anis_c(t: *mut JoinTables, count: &mut u32) -> *const AnisRecord = "(*count = t->nanis, t->anis)";
+        fn records_fobj_c(t: *mut JoinTables, count: &mut u32) -> *const FobjRecord = "(*count = t->nfobj, t->fobj)";
+        fn shape_path_c(t: *mut JoinTables) -> c_int = "join_path_shape(t->path, t->npath)";
+        fn shape_flight_c(t: *mut JoinTables) -> c_int = "join_flight_shape(t->flight, t->nflight, t->spline, t->nspline)";
+        fn shape_agent_c(t: *mut JoinTables) -> c_int = "join_agent_shape(t->flight, t->nflight, t->agent, t->nagent)";
+        fn shape_route_c(t: *mut JoinTables) -> c_int = "join_route_shape(t->agent, t->nagent, t->route, t->nroute)";
+        fn shape_param_c(t: *mut JoinTables) -> c_int = "join_param_shape(t->agent, t->nagent, t->param, t->nparam)";
+        fn shape_dock_c(t: *mut JoinTables) -> c_int = "join_dock_shape(t->dock, t->ndock)";
+        fn shape_steer_c(t: *mut JoinTables) -> c_int = "join_steer_shape(t->flight, t->nflight, t->steer, t->nsteer, t->steerpt, t->nsteerpt)";
+        fn shape_solver_c(t: *mut JoinTables) -> c_int = "join_solver_shape(t->solver, t->nsolver)";
+        fn shape_bullet_c(t: *mut JoinTables) -> c_int = "join_bullet_shape(t->bullet, t->nbullet)";
+        fn shape_grav_c(t: *mut JoinTables) -> c_int = "join_grav_shape(t->grav, t->ngrav, t->gravc, t->ngravc, t->gravs, t->ngravs)";
+        fn shape_splm_c(t: *mut JoinTables) -> c_int = "join_splm_shape(t->splm, t->nsplm, t->splme, t->nsplme, t->splmseg, t->nsplmseg)";
+        fn shape_gravn_c(t: *mut JoinTables) -> c_int = "join_gravn_shape(t->gravn, t->ngravn)";
+        fn shape_gravp_c(t: *mut JoinTables) -> c_int = "join_gravp_shape(t->gravp, t->ngravp)";
+        fn shape_gravq_c(t: *mut JoinTables) -> c_int = "join_gravq_shape(t->gravq, t->ngravq)";
+        fn shape_jobe_c(t: *mut JoinTables) -> c_int = "join_jobe_shape(t->jobe, t->njobe)";
+        fn shape_evqt_c(t: *mut JoinTables) -> c_int = "join_evqt_shape(t->evqt, t->nevqt)";
+        fn shape_gravd_c(t: *mut JoinTables) -> c_int = "join_gravd_shape(t->gravd, t->ngravd)";
+        fn shape_viewk_c(t: *mut JoinTables) -> c_int = "join_viewk_shape(t->viewk, t->nviewk, t->viewkc, t->nviewkc)";
+        fn shape_noct_c(t: *mut JoinTables) -> c_int = "join_noct_shape(t->noct, t->nnoct)";
+        fn shape_pcsv_c(t: *mut JoinTables) -> c_int = "join_solver_shape(t->pcsv, t->npcsv)";
+        fn shape_hwcf_c(t: *mut JoinTables) -> c_int = "join_hwcf_shape(t->hwcf, t->nhwcf)";
+        fn tables_nnoct_c(t: *mut JoinTables) -> u32 = "t->nnoct";
+        fn lstn_order_c(t: *mut JoinTables, i: u32) -> c_int = "join_lstn_cmp(&t->lstn[i - 1], &t->lstn[i])";
+        fn fobj_order_c(t: *mut JoinTables, i: u32) -> c_int = "join_fobj_cmp(&t->fobj[i - 1], &t->fobj[i])";
+        fn bclk_entries_c() -> u32 = "BCLK_ENTRIES";
+        fn part_gate_kind_c() -> u32 = "JOIN_SEC_GATE";
+        fn part_ids_kind_c() -> u32 = "JOIN_SEC_IDS";
+        fn part_ids_record_c() -> usize = "sizeof(join_id_rec)";
+        fn hold_ids_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ids = (void *)block, t->nids = count)";
+        fn part_wake_kind_c() -> u32 = "JOIN_SEC_WAKE";
+        fn part_wake_record_c() -> usize = "sizeof(join_wake_rec)";
+        fn hold_wake_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->wake = (void *)block, t->nwake = count)";
+        fn part_wakevec_kind_c() -> u32 = "JOIN_SEC_WAKEVEC";
+        fn part_wakevec_record_c() -> usize = "sizeof(join_vec_rec)";
+        fn hold_wakevec_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->vec = (void *)block, t->nvec = count)";
+        fn part_mdheap_kind_c() -> u32 = "JOIN_SEC_MDHEAP";
+        fn part_mdheap_record_c() -> usize = "sizeof(join_md_rec)";
+        fn hold_mdheap_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->md = (void *)block, t->nmd = count)";
+        fn part_modules_kind_c() -> u32 = "JOIN_SEC_MODULES";
+        fn part_ctx_kind_c() -> u32 = "JOIN_SEC_CTX";
+        fn part_ctx_record_c() -> usize = "sizeof(join_ctx_rec)";
+        fn hold_ctx_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ctx = (void *)block, t->nctx = count)";
+        fn part_lua_kind_c() -> u32 = "JOIN_SEC_LUA";
+        fn part_health_kind_c() -> u32 = "JOIN_SEC_HEALTH";
+        fn part_health_record_c() -> usize = "sizeof(join_health_rec)";
+        fn hold_health_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->health = (void *)block, t->nhealth = count)";
+        fn part_pose_kind_c() -> u32 = "JOIN_SEC_POSE";
+        fn part_pose_record_c() -> usize = "sizeof(join_pose_rec)";
+        fn hold_pose_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->pose = (void *)block, t->npose = count)";
+        fn part_shield_kind_c() -> u32 = "JOIN_SEC_SHIELD";
+        fn part_shield_record_c() -> usize = "sizeof(join_shield_rec)";
+        fn hold_shield_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->shield = (void *)block, t->nshield = count)";
+        fn part_nav_kind_c() -> u32 = "JOIN_SEC_NAV";
+        fn part_nav_record_c() -> usize = "sizeof(join_nav_rec)";
+        fn hold_nav_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->nav = (void *)block, t->nnav = count)";
+        fn part_attn_kind_c() -> u32 = "JOIN_SEC_ATTN";
+        fn part_attn_record_c() -> usize = "sizeof(join_attn_rec)";
+        fn hold_attn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->attn = (void *)block, t->nattn = count)";
+        fn part_keys_kind_c() -> u32 = "JOIN_SEC_KEYS";
+        fn part_keys_record_c() -> usize = "sizeof(join_key_rec)";
+        fn hold_keys_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->keys = (void *)block, t->nkeys = count)";
+        fn part_path_kind_c() -> u32 = "JOIN_SEC_PATH";
+        fn part_path_record_c() -> usize = "sizeof(join_path_rec)";
+        fn hold_path_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->path = (void *)block, t->npath = count)";
+        fn part_region_kind_c() -> u32 = "JOIN_SEC_REGION";
+        fn part_region_record_c() -> usize = "sizeof(join_region_rec)";
+        fn hold_region_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->region = (void *)block, t->nregion = count)";
+        fn part_flight_kind_c() -> u32 = "JOIN_SEC_FLIGHT";
+        fn part_flight_record_c() -> usize = "sizeof(join_flight_rec)";
+        fn hold_flight_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->flight = (void *)block, t->nflight = count)";
+        fn part_spline_kind_c() -> u32 = "JOIN_SEC_SPLINE";
+        fn part_spline_record_c() -> usize = "sizeof(join_spline_rec)";
+        fn hold_spline_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->spline = (void *)block, t->nspline = count)";
+        fn part_agent_kind_c() -> u32 = "JOIN_SEC_AGENT";
+        fn part_agent_record_c() -> usize = "sizeof(join_agent_rec)";
+        fn hold_agent_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->agent = (void *)block, t->nagent = count)";
+        fn part_route_kind_c() -> u32 = "JOIN_SEC_ROUTE";
+        fn part_route_record_c() -> usize = "sizeof(join_route_rec)";
+        fn hold_route_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->route = (void *)block, t->nroute = count)";
+        fn part_param_kind_c() -> u32 = "JOIN_SEC_PARAM";
+        fn part_param_record_c() -> usize = "sizeof(join_param_rec)";
+        fn hold_param_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->param = (void *)block, t->nparam = count)";
+        fn part_dock_kind_c() -> u32 = "JOIN_SEC_DOCK";
+        fn part_dock_record_c() -> usize = "sizeof(join_dock_rec)";
+        fn hold_dock_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->dock = (void *)block, t->ndock = count)";
+        fn part_steer_kind_c() -> u32 = "JOIN_SEC_STEER";
+        fn part_steer_record_c() -> usize = "sizeof(join_steer_rec)";
+        fn hold_steer_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->steer = (void *)block, t->nsteer = count)";
+        fn part_steerpt_kind_c() -> u32 = "JOIN_SEC_STEERPT";
+        fn part_steerpt_record_c() -> usize = "sizeof(join_route_rec)";
+        fn hold_steerpt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->steerpt = (void *)block, t->nsteerpt = count)";
+        fn part_solver_kind_c() -> u32 = "JOIN_SEC_SOLVER";
+        fn part_solver_record_c() -> usize = "sizeof(join_solver_rec)";
+        fn hold_solver_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->solver = (void *)block, t->nsolver = count)";
+        fn part_bullet_kind_c() -> u32 = "JOIN_SEC_BULLET";
+        fn part_bullet_record_c() -> usize = "sizeof(join_bullet_rec)";
+        fn hold_bullet_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->bullet = (void *)block, t->nbullet = count)";
+        fn part_grav_kind_c() -> u32 = "JOIN_SEC_GRAV";
+        fn part_grav_record_c() -> usize = "sizeof(join_grav_rec)";
+        fn hold_grav_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->grav = (void *)block, t->ngrav = count)";
+        fn part_gravc_kind_c() -> u32 = "JOIN_SEC_GRAVC";
+        fn part_gravc_record_c() -> usize = "sizeof(join_gravc_rec)";
+        fn hold_gravc_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravc = (void *)block, t->ngravc = count)";
+        fn part_gravs_kind_c() -> u32 = "JOIN_SEC_GRAVS";
+        fn part_gravs_record_c() -> usize = "sizeof(join_gravs_rec)";
+        fn hold_gravs_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravs = (void *)block, t->ngravs = count)";
+        fn part_splm_kind_c() -> u32 = "JOIN_SEC_SPLM";
+        fn part_splm_record_c() -> usize = "sizeof(join_splm_rec)";
+        fn hold_splm_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->splm = (void *)block, t->nsplm = count)";
+        fn part_splme_kind_c() -> u32 = "JOIN_SEC_SPLME";
+        fn part_splme_record_c() -> usize = "sizeof(join_splme_rec)";
+        fn hold_splme_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->splme = (void *)block, t->nsplme = count)";
+        fn part_splmseg_kind_c() -> u32 = "JOIN_SEC_SPLMSEG";
+        fn part_splmseg_record_c() -> usize = "sizeof(join_spline_rec)";
+        fn hold_splmseg_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->splmseg = (void *)block, t->nsplmseg = count)";
+        fn part_gravn_kind_c() -> u32 = "JOIN_SEC_GRAVN";
+        fn part_gravn_record_c() -> usize = "sizeof(join_gravn_rec)";
+        fn hold_gravn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravn = (void *)block, t->ngravn = count)";
+        fn part_gravp_kind_c() -> u32 = "JOIN_SEC_GRAVP";
+        fn part_gravp_record_c() -> usize = "sizeof(join_gravp_rec)";
+        fn hold_gravp_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravp = (void *)block, t->ngravp = count)";
+        fn part_gravq_kind_c() -> u32 = "JOIN_SEC_GRAVQ";
+        fn part_gravq_record_c() -> usize = "sizeof(join_gravq_rec)";
+        fn hold_gravq_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravq = (void *)block, t->ngravq = count)";
+        fn part_jobe_kind_c() -> u32 = "JOIN_SEC_JOBE";
+        fn part_jobe_record_c() -> usize = "sizeof(join_jobe_rec)";
+        fn hold_jobe_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->jobe = (void *)block, t->njobe = count)";
+        fn part_evqt_kind_c() -> u32 = "JOIN_SEC_EVQT";
+        fn part_evqt_record_c() -> usize = "sizeof(join_evqt_rec)";
+        fn hold_evqt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->evqt = (void *)block, t->nevqt = count)";
+        fn part_gravd_kind_c() -> u32 = "JOIN_SEC_GRAVD";
+        fn part_gravd_record_c() -> usize = "sizeof(join_gravd_rec)";
+        fn hold_gravd_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravd = (void *)block, t->ngravd = count)";
+        fn part_viewk_kind_c() -> u32 = "JOIN_SEC_VIEWK";
+        fn part_viewk_record_c() -> usize = "sizeof(join_viewk_rec)";
+        fn hold_viewk_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewk = (void *)block, t->nviewk = count)";
+        fn part_viewkc_kind_c() -> u32 = "JOIN_SEC_VIEWKC";
+        fn part_viewkc_record_c() -> usize = "sizeof(join_viewkc_rec)";
+        fn hold_viewkc_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewkc = (void *)block, t->nviewkc = count)";
+        fn part_viewf_kind_c() -> u32 = "JOIN_SEC_VIEWF";
+        fn part_viewf_record_c() -> usize = "sizeof(join_viewf_rec)";
+        fn hold_viewf_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewf = (void *)block, t->nviewf = count)";
+        fn part_viewp_kind_c() -> u32 = "JOIN_SEC_VIEWP";
+        fn part_viewp_record_c() -> usize = "sizeof(join_viewp_rec)";
+        fn hold_viewp_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewp = (void *)block, t->nviewp = count)";
+        fn part_shoot_kind_c() -> u32 = "JOIN_SEC_SHOOT";
+        fn part_shoot_record_c() -> usize = "sizeof(join_shoot_rec)";
+        fn hold_shoot_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->shoot = (void *)block, t->nshoot = count)";
+        fn part_attk_kind_c() -> u32 = "JOIN_SEC_ATTK";
+        fn part_attk_record_c() -> usize = "sizeof(join_attk_rec)";
+        fn hold_attk_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->attk = (void *)block, t->nattk = count)";
+        fn part_livef_kind_c() -> u32 = "JOIN_SEC_LIVEF";
+        fn part_livef_record_c() -> usize = "sizeof(join_livef_rec)";
+        fn hold_livef_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->livef = (void *)block, t->nlivef = count)";
+        fn part_spec_kind_c() -> u32 = "JOIN_SEC_SPEC";
+        fn part_spec_record_c() -> usize = "sizeof(join_spec_rec)";
+        fn hold_spec_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->spec = (void *)block, t->nspec = count)";
+        fn part_navc_kind_c() -> u32 = "JOIN_SEC_NAVC";
+        fn part_navc_record_c() -> usize = "sizeof(join_navc_rec)";
+        fn hold_navc_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->navc = (void *)block, t->nnavc = count)";
+        fn part_jobs_kind_c() -> u32 = "JOIN_SEC_JOBS";
+        fn part_jobs_record_c() -> usize = "sizeof(join_jobs_rec)";
+        fn hold_jobs_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->jobs = (void *)block, t->njobs = count)";
+        fn part_gone_kind_c() -> u32 = "JOIN_SEC_GONE";
+        fn part_gone_record_c() -> usize = "sizeof(join_gone_rec)";
+        fn hold_gone_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gone = (void *)block, t->ngone = count)";
+        fn part_body_kind_c() -> u32 = "JOIN_SEC_BODY";
+        fn part_body_record_c() -> usize = "sizeof(join_body_rec)";
+        fn hold_body_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->body = (void *)block, t->nbody = count)";
+        fn part_bupd_kind_c() -> u32 = "JOIN_SEC_BUPD";
+        fn part_bupd_record_c() -> usize = "sizeof(join_bupd_rec)";
+        fn hold_bupd_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->bupd = (void *)block, t->nbupd = count)";
+        fn part_ldc_kind_c() -> u32 = "JOIN_SEC_LDC";
+        fn part_ldc_record_c() -> usize = "sizeof(join_ldc_rec)";
+        fn hold_ldc_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ldc = (void *)block, t->nldc = count)";
+        fn part_navt_kind_c() -> u32 = "JOIN_SEC_NAVT";
+        fn part_navt_record_c() -> usize = "sizeof(join_navt_rec)";
+        fn hold_navt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->navt = (void *)block, t->nnavt = count)";
+        fn part_nmesh_kind_c() -> u32 = "JOIN_SEC_NMESH";
+        fn part_nmesh_record_c() -> usize = "sizeof(join_nmesh_rec)";
+        fn hold_nmesh_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->nmesh = (void *)block, t->nnmesh = count)";
+        fn part_noct_kind_c() -> u32 = "JOIN_SEC_NOCT";
+        fn part_noct_record_c() -> usize = "sizeof(join_noct_rec)";
+        fn hold_noct_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->noct = (void *)block, t->nnoct = count)";
+        fn part_agtt_kind_c() -> u32 = "JOIN_SEC_AGTT";
+        fn part_agtt_record_c() -> usize = "sizeof(join_agtt_rec)";
+        fn hold_agtt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->agtt = (void *)block, t->nagtt = count)";
+        fn part_agcb_kind_c() -> u32 = "JOIN_SEC_AGCB";
+        fn part_agcb_record_c() -> usize = "sizeof(join_agcb_rec)";
+        fn hold_agcb_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->agcb = (void *)block, t->nagcb = count)";
+        fn part_pbnk_kind_c() -> u32 = "JOIN_SEC_PBNK";
+        fn part_pbnk_record_c() -> usize = "sizeof(join_pbnk_rec)";
+        fn hold_pbnk_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->pbnk = (void *)block, t->npbnk = count)";
+        fn part_pend_kind_c() -> u32 = "JOIN_SEC_PEND";
+        fn part_pend_record_c() -> usize = "sizeof(join_pend_rec)";
+        fn hold_pend_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->pend = (void *)block, t->npend = count)";
+        fn part_gravb_kind_c() -> u32 = "JOIN_SEC_GRAVB";
+        fn part_gravb_record_c() -> usize = "sizeof(join_gravb_rec)";
+        fn hold_gravb_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->gravb = (void *)block, t->ngravb = count)";
+        fn part_viewl_kind_c() -> u32 = "JOIN_SEC_VIEWL";
+        fn part_viewl_record_c() -> usize = "sizeof(join_viewl_rec)";
+        fn hold_viewl_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewl = (void *)block, t->nviewl = count)";
+        fn part_ikv_kind_c() -> u32 = "JOIN_SEC_IKV";
+        fn part_ikv_record_c() -> usize = "sizeof(join_ikv_rec)";
+        fn hold_ikv_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ikv = (void *)block, t->nikv = count)";
+        fn part_rcnt_kind_c() -> u32 = "JOIN_SEC_RCNT";
+        fn part_rcnt_record_c() -> usize = "sizeof(join_rcnt_rec)";
+        fn hold_rcnt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->rcnt = (void *)block, t->nrcnt = count)";
+        fn part_ecos_kind_c() -> u32 = "JOIN_SEC_ECOS";
+        fn part_ecos_record_c() -> usize = "sizeof(join_ecos_rec)";
+        fn hold_ecos_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ecos = (void *)block, t->necos = count)";
+        fn part_shpw_kind_c() -> u32 = "JOIN_SEC_SHPW";
+        fn part_shpw_record_c() -> usize = "sizeof(join_shpw_rec)";
+        fn hold_shpw_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->shpw = (void *)block, t->nshpw = count)";
+        fn part_trdn_kind_c() -> u32 = "JOIN_SEC_TRDN";
+        fn part_trdn_record_c() -> usize = "sizeof(join_trdn_rec)";
+        fn hold_trdn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->trdn = (void *)block, t->ntrdn = count)";
+        fn part_npca_kind_c() -> u32 = "JOIN_SEC_NPCA";
+        fn part_npca_record_c() -> usize = "sizeof(join_npca_rec)";
+        fn hold_npca_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->npca = (void *)block, t->nnpca = count)";
+        fn part_jobg_kind_c() -> u32 = "JOIN_SEC_JOBG";
+        fn part_jobg_record_c() -> usize = "sizeof(join_jobg_rec)";
+        fn hold_jobg_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->jobg = (void *)block, t->njobg = count)";
+        fn part_code_kind_c() -> u32 = "JOIN_SEC_CODE";
+        fn part_code_record_c() -> usize = "sizeof(join_code_rec)";
+        fn hold_code_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->code = (void *)block, t->ncode = count)";
+        fn part_engr_kind_c() -> u32 = "JOIN_SEC_ENGR";
+        fn part_engr_record_c() -> usize = "sizeof(join_engr_rec)";
+        fn hold_engr_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->engr = (void *)block, t->nengr = count)";
+        fn part_shgr_kind_c() -> u32 = "JOIN_SEC_SHGR";
+        fn part_shgr_record_c() -> usize = "sizeof(join_shgr_rec)";
+        fn hold_shgr_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->shgr = (void *)block, t->nshgr = count)";
+        fn part_bnds_kind_c() -> u32 = "JOIN_SEC_BNDS";
+        fn part_bnds_record_c() -> usize = "sizeof(join_bnds_rec)";
+        fn hold_bnds_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->bnds = (void *)block, t->nbnds = count)";
+        fn part_omgs_kind_c() -> u32 = "JOIN_SEC_OMGS";
+        fn part_omgs_record_c() -> usize = "sizeof(join_omgs_rec)";
+        fn hold_omgs_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->omgs = (void *)block, t->nomgs = count)";
+        fn part_resv_kind_c() -> u32 = "JOIN_SEC_RESV";
+        fn part_resv_record_c() -> usize = "sizeof(join_resv_rec)";
+        fn hold_resv_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->resv = (void *)block, t->nresv = count)";
+        fn part_pcsv_kind_c() -> u32 = "JOIN_SEC_PCSV";
+        fn part_pcsv_record_c() -> usize = "sizeof(join_solver_rec)";
+        fn hold_pcsv_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->pcsv = (void *)block, t->npcsv = count)";
+        fn part_conn_kind_c() -> u32 = "JOIN_SEC_CONN";
+        fn part_conn_record_c() -> usize = "sizeof(join_conn_rec)";
+        fn hold_conn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->conn = (void *)block, t->nconn = count)";
+        fn part_warp_kind_c() -> u32 = "JOIN_SEC_WARP";
+        fn part_warp_record_c() -> usize = "sizeof(join_warp_rec)";
+        fn hold_warp_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->warp = (void *)block, t->nwarp = count)";
+        fn part_ares_kind_c() -> u32 = "JOIN_SEC_ARES";
+        fn part_ares_record_c() -> usize = "sizeof(join_ares_rec)";
+        fn hold_ares_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->ares = (void *)block, t->nares = count)";
+        fn part_lstn_kind_c() -> u32 = "JOIN_SEC_LSTN";
+        fn part_lstn_record_c() -> usize = "sizeof(join_lstn_rec)";
+        fn hold_lstn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->lstn = (void *)block, t->nlstn = count)";
+        fn part_undk_kind_c() -> u32 = "JOIN_SEC_UNDK";
+        fn part_undk_record_c() -> usize = "sizeof(join_undk_rec)";
+        fn hold_undk_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->undk = (void *)block, t->nundk = count)";
+        fn part_srcs_kind_c() -> u32 = "JOIN_SEC_SRCS";
+        fn part_srcs_record_c() -> usize = "sizeof(join_srcs_rec)";
+        fn hold_srcs_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->srcs = (void *)block, t->nsrcs = count)";
+        fn part_fobj_kind_c() -> u32 = "JOIN_SEC_FOBJ";
+        fn part_fobj_record_c() -> usize = "sizeof(join_fobj_rec)";
+        fn hold_fobj_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->fobj = (void *)block, t->nfobj = count)";
+        fn part_cuei_kind_c() -> u32 = "JOIN_SEC_CUEI";
+        fn part_cuei_record_c() -> usize = "sizeof(join_cuei_rec)";
+        fn hold_cuei_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->cuei = (void *)block, t->ncuei = count)";
+        fn part_anis_kind_c() -> u32 = "JOIN_SEC_ANIS";
+        fn part_anis_record_c() -> usize = "sizeof(join_anis_rec)";
+        fn hold_anis_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->anis = (void *)block, t->nanis = count)";
+        fn part_anil_kind_c() -> u32 = "JOIN_SEC_ANIL";
+        fn part_anil_record_c() -> usize = "sizeof(join_anil_rec)";
+        fn hold_anil_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->anil = (void *)block, t->nanil = count)";
+        fn part_zref_kind_c() -> u32 = "JOIN_SEC_ZREF";
+        fn part_zref_record_c() -> usize = "sizeof(join_zref_rec)";
+        fn hold_zref_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->zref = (void *)block, t->nzref = count)";
+        fn part_sref_kind_c() -> u32 = "JOIN_SEC_SREF";
+        fn part_sref_record_c() -> usize = "sizeof(join_sref_rec)";
+        fn hold_sref_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->sref = (void *)block, t->nsref = count)";
+        fn part_pmod_kind_c() -> u32 = "JOIN_SEC_PMOD";
+        fn part_pmod_record_c() -> usize = "sizeof(join_pmod_rec)";
+        fn hold_pmod_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->pmod = (void *)block, t->npmod = count)";
+        fn part_need_kind_c() -> u32 = "JOIN_SEC_NEED";
+        fn part_need_record_c() -> usize = "sizeof(join_need_rec)";
+        fn hold_need_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->need = (void *)block, t->nneed = count)";
+        fn part_acct_kind_c() -> u32 = "JOIN_SEC_ACCT";
+        fn part_acct_record_c() -> usize = "sizeof(join_acct_rec)";
+        fn hold_acct_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->acct = (void *)block, t->nacct = count)";
+        fn part_kids_kind_c() -> u32 = "JOIN_SEC_KIDS";
+        fn part_kids_record_c() -> usize = "sizeof(join_kids_rec)";
+        fn hold_kids_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->kids = (void *)block, t->nkids = count)";
+        fn part_door_kind_c() -> u32 = "JOIN_SEC_DOOR";
+        fn part_door_record_c() -> usize = "sizeof(join_door_rec)";
+        fn hold_door_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->door = (void *)block, t->ndoor = count)";
+        fn part_dron_kind_c() -> u32 = "JOIN_SEC_DRON";
+        fn part_dron_record_c() -> usize = "sizeof(join_dron_rec)";
+        fn hold_dron_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->dron = (void *)block, t->ndron = count)";
+        fn part_refp_kind_c() -> u32 = "JOIN_SEC_REFP";
+        fn part_refp_record_c() -> usize = "sizeof(join_refp_rec)";
+        fn hold_refp_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->refp = (void *)block, t->nrefp = count)";
+        fn part_spwn_kind_c() -> u32 = "JOIN_SEC_SPWN";
+        fn part_spwn_record_c() -> usize = "sizeof(join_spwn_rec)";
+        fn hold_spwn_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->spwn = (void *)block, t->nspwn = count)";
+        fn part_dkey_kind_c() -> u32 = "JOIN_SEC_DKEY";
+        fn part_dkey_record_c() -> usize = "sizeof(join_dkey_rec)";
+        fn hold_dkey_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->dkey = (void *)block, t->ndkey = count)";
+        fn part_defr_kind_c() -> u32 = "JOIN_SEC_DEFR";
+        fn part_defr_record_c() -> usize = "sizeof(join_defr_rec)";
+        fn hold_defr_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->defr = (void *)block, t->ndefr = count)";
+        fn part_bclk_kind_c() -> u32 = "JOIN_SEC_BCLK";
+        fn part_bclk_record_c() -> usize = "sizeof(join_bclk_rec)";
+        fn hold_bclk_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->bclk = (void *)block, t->nbclk = count)";
+        fn part_hwcf_kind_c() -> u32 = "JOIN_SEC_HWCF";
+        fn part_hwcf_record_c() -> usize = "sizeof(join_hwcf_rec)";
+        fn hold_hwcf_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->hwcf = (void *)block, t->nhwcf = count)";
+        fn part_turt_kind_c() -> u32 = "JOIN_SEC_TURT";
+        fn part_turt_record_c() -> usize = "sizeof(join_turt_rec)";
+        fn hold_turt_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->turt = (void *)block, t->nturt = count)";
+        fn part_smov_kind_c() -> u32 = "JOIN_SEC_SMOV";
+        fn part_smov_record_c() -> usize = "sizeof(join_smov_rec)";
+        fn hold_smov_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->smov = (void *)block, t->nsmov = count)";
+        fn part_bayf_kind_c() -> u32 = "JOIN_SEC_BAYF";
+        fn part_bayf_record_c() -> usize = "sizeof(join_bayf_rec)";
+        fn hold_bayf_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->bayf = (void *)block, t->nbayf = count)";
+        fn tables_real_c(t: *const JoinTables) -> u64 = "t->gate.real";
+        fn tables_save_sha_c(t: *const JoinTables) -> *const u8 = "t->save_sha";
+        fn tables_save_bytes_c(t: *const JoinTables) -> u64 = "t->save_bytes";
+        fn tables_slot_c(t: *const JoinTables) -> u32 = "t->gate.slot";
+        fn tables_flags_c(t: *const JoinTables) -> u32 = "t->flags";
+        fn tables_portable_out_c(t: *mut JoinTables) -> *mut u8 = "t->gate.portable";
+        fn buf_failed_c(b: *mut JoinBuf) -> c_int = "b->failed";
+        fn buf_size_c(b: *mut JoinBuf) -> usize = "b->size";
+        fn buf_room_c(b: *mut JoinBuf) -> usize = "b->cap";
+        fn buf_grow_c(b: *mut JoinBuf, next: usize) -> c_int =
+            "({ unsigned char *q = realloc(b->data, next); if (q) { b->data = q; b->cap = next; } q != NULL; })";
+        fn buf_fail_c(b: *mut JoinBuf) = "(void)(b->failed = 1)";
+        fn buf_data_c(b: *mut JoinBuf) -> *mut u8 = "b->data";
+        fn buf_size_set_c(b: *mut JoinBuf, size: usize) = "(void)(b->size = size)";
+        fn section_gate_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GATE, *count = 1, *bytes = (uint64_t)(sizeof(t->gate)), (const unsigned char *)(&t->gate))";
+        fn section_ids_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_IDS, *count = t->nids, *bytes = (uint64_t)((uint64_t)t->nids * sizeof(*t->ids)), (const unsigned char *)(t->ids))";
+        fn section_wake_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_WAKE, *count = t->nwake, *bytes = (uint64_t)((uint64_t)t->nwake * sizeof(*t->wake)), (const unsigned char *)(t->wake))";
+        fn section_wakevec_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_WAKEVEC, *count = t->nvec, *bytes = (uint64_t)((uint64_t)t->nvec * sizeof(*t->vec)), (const unsigned char *)(t->vec))";
+        fn section_mdheap_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_MDHEAP, *count = t->nmd, *bytes = (uint64_t)((uint64_t)t->nmd * sizeof(*t->md)), (const unsigned char *)(t->md))";
+        fn section_modules_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_MODULES, *count = t->nmodules, *bytes = (uint64_t)(t->modules_len), (const unsigned char *)(t->modules))";
+        fn section_ctx_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_CTX, *count = t->nctx, *bytes = (uint64_t)((uint64_t)t->nctx * sizeof(*t->ctx)), (const unsigned char *)(t->ctx))";
+        fn section_lua_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_LUA, *count = t->nlua, *bytes = (uint64_t)(t->lua_len), (const unsigned char *)(t->lua))";
+        fn section_health_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_HEALTH, *count = t->nhealth, *bytes = (uint64_t)((uint64_t)t->nhealth * sizeof(*t->health)), (const unsigned char *)(t->health))";
+        fn section_pose_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_POSE, *count = t->npose, *bytes = (uint64_t)((uint64_t)t->npose * sizeof(*t->pose)), (const unsigned char *)(t->pose))";
+        fn section_shield_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SHIELD, *count = t->nshield, *bytes = (uint64_t)((uint64_t)t->nshield * sizeof(*t->shield)), (const unsigned char *)(t->shield))";
+        fn section_nav_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NAV, *count = t->nnav, *bytes = (uint64_t)((uint64_t)t->nnav * sizeof(*t->nav)), (const unsigned char *)(t->nav))";
+        fn section_attn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ATTN, *count = t->nattn, *bytes = (uint64_t)((uint64_t)t->nattn * sizeof(*t->attn)), (const unsigned char *)(t->attn))";
+        fn section_keys_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_KEYS, *count = t->nkeys, *bytes = (uint64_t)((uint64_t)t->nkeys * sizeof(*t->keys)), (const unsigned char *)(t->keys))";
+        fn section_path_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PATH, *count = t->npath, *bytes = (uint64_t)((uint64_t)t->npath * sizeof(*t->path)), (const unsigned char *)(t->path))";
+        fn section_region_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_REGION, *count = t->nregion, *bytes = (uint64_t)((uint64_t)t->nregion * sizeof(*t->region)), (const unsigned char *)(t->region))";
+        fn section_flight_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_FLIGHT, *count = t->nflight, *bytes = (uint64_t)((uint64_t)t->nflight * sizeof(*t->flight)), (const unsigned char *)(t->flight))";
+        fn section_spline_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPLINE, *count = t->nspline, *bytes = (uint64_t)((uint64_t)t->nspline * sizeof(*t->spline)), (const unsigned char *)(t->spline))";
+        fn section_agent_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_AGENT, *count = t->nagent, *bytes = (uint64_t)((uint64_t)t->nagent * sizeof(*t->agent)), (const unsigned char *)(t->agent))";
+        fn section_route_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ROUTE, *count = t->nroute, *bytes = (uint64_t)((uint64_t)t->nroute * sizeof(*t->route)), (const unsigned char *)(t->route))";
+        fn section_param_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PARAM, *count = t->nparam, *bytes = (uint64_t)((uint64_t)t->nparam * sizeof(*t->param)), (const unsigned char *)(t->param))";
+        fn section_dock_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_DOCK, *count = t->ndock, *bytes = (uint64_t)((uint64_t)t->ndock * sizeof(*t->dock)), (const unsigned char *)(t->dock))";
+        fn section_steer_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_STEER, *count = t->nsteer, *bytes = (uint64_t)((uint64_t)t->nsteer * sizeof(*t->steer)), (const unsigned char *)(t->steer))";
+        fn section_steerpt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_STEERPT, *count = t->nsteerpt, *bytes = (uint64_t)((uint64_t)t->nsteerpt * sizeof(*t->steerpt)), (const unsigned char *)(t->steerpt))";
+        fn section_solver_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SOLVER, *count = t->nsolver, *bytes = (uint64_t)((uint64_t)t->nsolver * sizeof(*t->solver)), (const unsigned char *)(t->solver))";
+        fn section_bullet_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BULLET, *count = t->nbullet, *bytes = (uint64_t)((uint64_t)t->nbullet * sizeof(*t->bullet)), (const unsigned char *)(t->bullet))";
+        fn section_grav_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAV, *count = t->ngrav, *bytes = (uint64_t)((uint64_t)t->ngrav * sizeof(*t->grav)), (const unsigned char *)(t->grav))";
+        fn section_gravc_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVC, *count = t->ngravc, *bytes = (uint64_t)((uint64_t)t->ngravc * sizeof(*t->gravc)), (const unsigned char *)(t->gravc))";
+        fn section_gravs_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVS, *count = t->ngravs, *bytes = (uint64_t)((uint64_t)t->ngravs * sizeof(*t->gravs)), (const unsigned char *)(t->gravs))";
+        fn section_splm_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPLM, *count = t->nsplm, *bytes = (uint64_t)((uint64_t)t->nsplm * sizeof(*t->splm)), (const unsigned char *)(t->splm))";
+        fn section_splme_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPLME, *count = t->nsplme, *bytes = (uint64_t)((uint64_t)t->nsplme * sizeof(*t->splme)), (const unsigned char *)(t->splme))";
+        fn section_splmseg_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPLMSEG, *count = t->nsplmseg, *bytes = (uint64_t)((uint64_t)t->nsplmseg * sizeof(*t->splmseg)), (const unsigned char *)(t->splmseg))";
+        fn section_gravn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVN, *count = t->ngravn, *bytes = (uint64_t)((uint64_t)t->ngravn * sizeof(*t->gravn)), (const unsigned char *)(t->gravn))";
+        fn section_gravp_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVP, *count = t->ngravp, *bytes = (uint64_t)((uint64_t)t->ngravp * sizeof(*t->gravp)), (const unsigned char *)(t->gravp))";
+        fn section_gravq_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVQ, *count = t->ngravq, *bytes = (uint64_t)((uint64_t)t->ngravq * sizeof(*t->gravq)), (const unsigned char *)(t->gravq))";
+        fn section_jobe_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_JOBE, *count = t->njobe, *bytes = (uint64_t)((uint64_t)t->njobe * sizeof(*t->jobe)), (const unsigned char *)(t->jobe))";
+        fn section_evqt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_EVQT, *count = t->nevqt, *bytes = (uint64_t)((uint64_t)t->nevqt * sizeof(*t->evqt)), (const unsigned char *)(t->evqt))";
+        fn section_gravd_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVD, *count = t->ngravd, *bytes = (uint64_t)((uint64_t)t->ngravd * sizeof(*t->gravd)), (const unsigned char *)(t->gravd))";
+        fn section_viewk_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWK, *count = t->nviewk, *bytes = (uint64_t)((uint64_t)t->nviewk * sizeof(*t->viewk)), (const unsigned char *)(t->viewk))";
+        fn section_viewkc_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWKC, *count = t->nviewkc, *bytes = (uint64_t)((uint64_t)t->nviewkc * sizeof(*t->viewkc)), (const unsigned char *)(t->viewkc))";
+        fn section_viewf_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWF, *count = t->nviewf, *bytes = (uint64_t)((uint64_t)t->nviewf * sizeof(*t->viewf)), (const unsigned char *)(t->viewf))";
+        fn section_viewp_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWP, *count = t->nviewp, *bytes = (uint64_t)((uint64_t)t->nviewp * sizeof(*t->viewp)), (const unsigned char *)(t->viewp))";
+        fn section_shoot_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SHOOT, *count = t->nshoot, *bytes = (uint64_t)((uint64_t)t->nshoot * sizeof(*t->shoot)), (const unsigned char *)(t->shoot))";
+        fn section_attk_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ATTK, *count = t->nattk, *bytes = (uint64_t)((uint64_t)t->nattk * sizeof(*t->attk)), (const unsigned char *)(t->attk))";
+        fn section_livef_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_LIVEF, *count = t->nlivef, *bytes = (uint64_t)((uint64_t)t->nlivef * sizeof(*t->livef)), (const unsigned char *)(t->livef))";
+        fn section_spec_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPEC, *count = t->nspec, *bytes = (uint64_t)((uint64_t)t->nspec * sizeof(*t->spec)), (const unsigned char *)(t->spec))";
+        fn section_navc_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NAVC, *count = t->nnavc, *bytes = (uint64_t)((uint64_t)t->nnavc * sizeof(*t->navc)), (const unsigned char *)(t->navc))";
+        fn section_jobs_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_JOBS, *count = t->njobs, *bytes = (uint64_t)((uint64_t)t->njobs * sizeof(*t->jobs)), (const unsigned char *)(t->jobs))";
+        fn section_gone_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GONE, *count = t->ngone, *bytes = (uint64_t)((uint64_t)t->ngone * sizeof(*t->gone)), (const unsigned char *)(t->gone))";
+        fn section_body_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BODY, *count = t->nbody, *bytes = (uint64_t)((uint64_t)t->nbody * sizeof(*t->body)), (const unsigned char *)(t->body))";
+        fn section_bupd_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BUPD, *count = t->nbupd, *bytes = (uint64_t)((uint64_t)t->nbupd * sizeof(*t->bupd)), (const unsigned char *)(t->bupd))";
+        fn section_ldc_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_LDC, *count = t->nldc, *bytes = (uint64_t)((uint64_t)t->nldc * sizeof(*t->ldc)), (const unsigned char *)(t->ldc))";
+        fn section_navt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NAVT, *count = t->nnavt, *bytes = (uint64_t)((uint64_t)t->nnavt * sizeof(*t->navt)), (const unsigned char *)(t->navt))";
+        fn section_nmesh_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NMESH, *count = t->nnmesh, *bytes = (uint64_t)((uint64_t)t->nnmesh * sizeof(*t->nmesh)), (const unsigned char *)(t->nmesh))";
+        fn section_noct_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NOCT, *count = t->nnoct, *bytes = (uint64_t)((uint64_t)t->nnoct * sizeof(*t->noct)), (const unsigned char *)(t->noct))";
+        fn section_agtt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_AGTT, *count = t->nagtt, *bytes = (uint64_t)((uint64_t)t->nagtt * sizeof(*t->agtt)), (const unsigned char *)(t->agtt))";
+        fn section_agcb_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_AGCB, *count = t->nagcb, *bytes = (uint64_t)((uint64_t)t->nagcb * sizeof(*t->agcb)), (const unsigned char *)(t->agcb))";
+        fn section_pbnk_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PBNK, *count = t->npbnk, *bytes = (uint64_t)((uint64_t)t->npbnk * sizeof(*t->pbnk)), (const unsigned char *)(t->pbnk))";
+        fn section_pend_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PEND, *count = t->npend, *bytes = (uint64_t)((uint64_t)t->npend * sizeof(*t->pend)), (const unsigned char *)(t->pend))";
+        fn section_gravb_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_GRAVB, *count = t->ngravb, *bytes = (uint64_t)((uint64_t)t->ngravb * sizeof(*t->gravb)), (const unsigned char *)(t->gravb))";
+        fn section_viewl_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWL, *count = t->nviewl, *bytes = (uint64_t)((uint64_t)t->nviewl * sizeof(*t->viewl)), (const unsigned char *)(t->viewl))";
+        fn section_ikv_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_IKV, *count = t->nikv, *bytes = (uint64_t)((uint64_t)t->nikv * sizeof(*t->ikv)), (const unsigned char *)(t->ikv))";
+        fn section_rcnt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_RCNT, *count = t->nrcnt, *bytes = (uint64_t)((uint64_t)t->nrcnt * sizeof(*t->rcnt)), (const unsigned char *)(t->rcnt))";
+        fn section_ecos_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ECOS, *count = t->necos, *bytes = (uint64_t)((uint64_t)t->necos * sizeof(*t->ecos)), (const unsigned char *)(t->ecos))";
+        fn section_shpw_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SHPW, *count = t->nshpw, *bytes = (uint64_t)((uint64_t)t->nshpw * sizeof(*t->shpw)), (const unsigned char *)(t->shpw))";
+        fn section_trdn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_TRDN, *count = t->ntrdn, *bytes = (uint64_t)((uint64_t)t->ntrdn * sizeof(*t->trdn)), (const unsigned char *)(t->trdn))";
+        fn section_npca_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NPCA, *count = t->nnpca, *bytes = (uint64_t)((uint64_t)t->nnpca * sizeof(*t->npca)), (const unsigned char *)(t->npca))";
+        fn section_jobg_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_JOBG, *count = t->njobg, *bytes = (uint64_t)((uint64_t)t->njobg * sizeof(*t->jobg)), (const unsigned char *)(t->jobg))";
+        fn section_code_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_CODE, *count = t->ncode, *bytes = (uint64_t)((uint64_t)t->ncode * sizeof(*t->code)), (const unsigned char *)(t->code))";
+        fn section_engr_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ENGR, *count = t->nengr, *bytes = (uint64_t)((uint64_t)t->nengr * sizeof(*t->engr)), (const unsigned char *)(t->engr))";
+        fn section_shgr_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SHGR, *count = t->nshgr, *bytes = (uint64_t)((uint64_t)t->nshgr * sizeof(*t->shgr)), (const unsigned char *)(t->shgr))";
+        fn section_bnds_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BNDS, *count = t->nbnds, *bytes = (uint64_t)((uint64_t)t->nbnds * sizeof(*t->bnds)), (const unsigned char *)(t->bnds))";
+        fn section_omgs_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_OMGS, *count = t->nomgs, *bytes = (uint64_t)((uint64_t)t->nomgs * sizeof(*t->omgs)), (const unsigned char *)(t->omgs))";
+        fn section_resv_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_RESV, *count = t->nresv, *bytes = (uint64_t)((uint64_t)t->nresv * sizeof(*t->resv)), (const unsigned char *)(t->resv))";
+        fn section_pcsv_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PCSV, *count = t->npcsv, *bytes = (uint64_t)((uint64_t)t->npcsv * sizeof(*t->pcsv)), (const unsigned char *)(t->pcsv))";
+        fn section_conn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_CONN, *count = t->nconn, *bytes = (uint64_t)((uint64_t)t->nconn * sizeof(*t->conn)), (const unsigned char *)(t->conn))";
+        fn section_warp_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_WARP, *count = t->nwarp, *bytes = (uint64_t)((uint64_t)t->nwarp * sizeof(*t->warp)), (const unsigned char *)(t->warp))";
+        fn section_ares_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ARES, *count = t->nares, *bytes = (uint64_t)((uint64_t)t->nares * sizeof(*t->ares)), (const unsigned char *)(t->ares))";
+        fn section_lstn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_LSTN, *count = t->nlstn, *bytes = (uint64_t)((uint64_t)t->nlstn * sizeof(*t->lstn)), (const unsigned char *)(t->lstn))";
+        fn section_undk_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_UNDK, *count = t->nundk, *bytes = (uint64_t)((uint64_t)t->nundk * sizeof(*t->undk)), (const unsigned char *)(t->undk))";
+        fn section_srcs_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SRCS, *count = t->nsrcs, *bytes = (uint64_t)((uint64_t)t->nsrcs * sizeof(*t->srcs)), (const unsigned char *)(t->srcs))";
+        fn section_fobj_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_FOBJ, *count = t->nfobj, *bytes = (uint64_t)((uint64_t)t->nfobj * sizeof(*t->fobj)), (const unsigned char *)(t->fobj))";
+        fn section_cuei_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_CUEI, *count = t->ncuei, *bytes = (uint64_t)((uint64_t)t->ncuei * sizeof(*t->cuei)), (const unsigned char *)(t->cuei))";
+        fn section_anis_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ANIS, *count = t->nanis, *bytes = (uint64_t)((uint64_t)t->nanis * sizeof(*t->anis)), (const unsigned char *)(t->anis))";
+        fn section_anil_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ANIL, *count = t->nanil, *bytes = (uint64_t)((uint64_t)t->nanil * sizeof(*t->anil)), (const unsigned char *)(t->anil))";
+        fn section_zref_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ZREF, *count = t->nzref, *bytes = (uint64_t)((uint64_t)t->nzref * sizeof(*t->zref)), (const unsigned char *)(t->zref))";
+        fn section_sref_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SREF, *count = t->nsref, *bytes = (uint64_t)((uint64_t)t->nsref * sizeof(*t->sref)), (const unsigned char *)(t->sref))";
+        fn section_pmod_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_PMOD, *count = t->npmod, *bytes = (uint64_t)((uint64_t)t->npmod * sizeof(*t->pmod)), (const unsigned char *)(t->pmod))";
+        fn section_need_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_NEED, *count = t->nneed, *bytes = (uint64_t)((uint64_t)t->nneed * sizeof(*t->need)), (const unsigned char *)(t->need))";
+        fn section_acct_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_ACCT, *count = t->nacct, *bytes = (uint64_t)((uint64_t)t->nacct * sizeof(*t->acct)), (const unsigned char *)(t->acct))";
+        fn section_kids_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_KIDS, *count = t->nkids, *bytes = (uint64_t)((uint64_t)t->nkids * sizeof(*t->kids)), (const unsigned char *)(t->kids))";
+        fn section_door_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_DOOR, *count = t->ndoor, *bytes = (uint64_t)((uint64_t)t->ndoor * sizeof(*t->door)), (const unsigned char *)(t->door))";
+        fn section_dron_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_DRON, *count = t->ndron, *bytes = (uint64_t)((uint64_t)t->ndron * sizeof(*t->dron)), (const unsigned char *)(t->dron))";
+        fn section_refp_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_REFP, *count = t->nrefp, *bytes = (uint64_t)((uint64_t)t->nrefp * sizeof(*t->refp)), (const unsigned char *)(t->refp))";
+        fn section_spwn_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SPWN, *count = t->nspwn, *bytes = (uint64_t)((uint64_t)t->nspwn * sizeof(*t->spwn)), (const unsigned char *)(t->spwn))";
+        fn section_dkey_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_DKEY, *count = t->ndkey, *bytes = (uint64_t)((uint64_t)t->ndkey * sizeof(*t->dkey)), (const unsigned char *)(t->dkey))";
+        fn section_defr_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_DEFR, *count = t->ndefr, *bytes = (uint64_t)((uint64_t)t->ndefr * sizeof(*t->defr)), (const unsigned char *)(t->defr))";
+        fn section_bclk_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BCLK, *count = t->nbclk, *bytes = (uint64_t)((uint64_t)t->nbclk * sizeof(*t->bclk)), (const unsigned char *)(t->bclk))";
+        fn section_hwcf_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_HWCF, *count = t->nhwcf, *bytes = (uint64_t)((uint64_t)t->nhwcf * sizeof(*t->hwcf)), (const unsigned char *)(t->hwcf))";
+        fn section_turt_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_TURT, *count = t->nturt, *bytes = (uint64_t)((uint64_t)t->nturt * sizeof(*t->turt)), (const unsigned char *)(t->turt))";
+        fn section_smov_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_SMOV, *count = t->nsmov, *bytes = (uint64_t)((uint64_t)t->nsmov * sizeof(*t->smov)), (const unsigned char *)(t->smov))";
+        fn section_bayf_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_BAYF, *count = t->nbayf, *bytes = (uint64_t)((uint64_t)t->nbayf * sizeof(*t->bayf)), (const unsigned char *)(t->bayf))";
+        fn tables_gravq_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)&t->gravq[i]";
+        fn cap_fail_write_c() = "(void)join_fail_cap(JOIN_WHY_PACKAGE_WRITE, \"write\")";
     }
     constants {
         JOIN_PORD_MANAGER = pathing_manager::global::INSTANCE.rva;
@@ -1572,6 +3889,7 @@ x4::c_api! {
         SNAPSHOT_VIEW_NAV = VIEW_NAV;
         SNAPSHOT_VIEW_DRIFT = VIEW_DRIFT;
         SNAPSHOT_VIEW_BARE = VIEW_BARE;
+        SNAPSHOT_VIEWS = VIEWS;
         WORLD_KEY_NONE = KEY_NONE;
         JOIN_MAX_RECORDS = MAX_RECORDS;
         JOIN_ROOTS = ROOTS;
@@ -1610,6 +3928,33 @@ x4::c_api! {
         JOIN_MD_RELEASE = md_scheduler::RELEASE_LIST;
         JOIN_MD_QUEUED = md_scheduler::proposed::QUEUED_LIST;
         JOIN_EVENT_CONTEXT = event::CONTEXT;
+        MAX_PATH = PATH_UNITS;
+        JOIN_KEYS_TABLES = KEYS_TABLES;
+        JOIN_KEYS_ATTENTION_ACTOR = KEYS_ATTENTION_ACTOR;
+        JOIN_FLIGHT_STATE = FLIGHT_STATE;
+        JOIN_AGENT_VALUES = AGENT_VALUES;
+        JOIN_AGENT_FLAGS = AGENT_FLAGS;
+        JOIN_DOCK_VECTORS = DOCK_VECTORS;
+        JOIN_LIVEF_BITS = LIVEF_BITS;
+        JOIN_LDC_STATE = LDC_STATE;
+        JOIN_NAVT_VECTORS = NAVT_VECTORS;
+        JOIN_AGTT_FIELDS = AGTT_FIELDS;
+        JOIN_AGCB_BYTES = AGCB_BYTES;
+        JOIN_GRAVB_ROLES = GRAVB_ROLES;
+        JOIN_IKV_STATE = IKV_STATE;
+        JOIN_IKV_GROUPS = IKV_GROUPS;
+        JOIN_IKV_JOINTS = IKV_JOINTS;
+        JOIN_SHPW_WORDS = SHPW_WORDS;
+        JOIN_NPCA_BYTES = NPCA_BYTES;
+        JOIN_BNDS_WORDS = BNDS_WORDS;
+        JOIN_OMGS_BYTES = OMGS_BYTES;
+        JOIN_RESV_BOX_BYTES = RESV_BOX_BYTES;
+        JOIN_UNDK_BYTES = UNDK_BYTES;
+        JOIN_ANIS_KEYS = ANIS_KEYS;
+        JOIN_DEFR_TRADE = DEFR_TRADE;
+        JOIN_DEFR_UNIT = DEFR_UNIT;
+        JOIN_DEFR_ARRIVED = trade_cargo_arrived_event::global::VTABLE.rva;
+        JOIN_DEFR_RETURN = return_unit_event::global::VTABLE.rva;
     }
     layouts {
         type join_ctx_rec = CtxRecord { owner: owner, script: script, klass: klass, version: version };
@@ -1623,9 +3968,107 @@ x4::c_api! {
                                         position: position, mask: mask, pad: pad };
         type join_id_rec = IdRecord { runtime: runtime, portable: portable, klass: klass, pad: pad };
         type join_gone_rec = GoneRecord { portable: portable };
+        type join_health_rec = HealthRecord { portable: portable, hull: hull, value: value, changed: changed,
+                                              maximum: maximum, flags: flags, count: count };
+        type join_pose_rec = PoseRecord { portable: portable, kind: kind, form: form, xyz: xyz };
+        type join_shield_rec = ShieldRecord { portable: portable, delay: delay, rate: rate, factor: factor, mods: mods,
+                                              flags: flags };
+        type join_nav_bank = NavBank { xyz: xyz, ref: refs, eta: eta, pending_ref: pending_ref,
+                                       pending_count: pending_count, mode: mode, arrived: arrived, notified: notified,
+                                       layer: layer, pending_state: pending_state };
+        type join_nav_rec = NavRecord { portable: portable, refresh: refresh, params_due: params_due,
+                                        probe_due: probe_due, relation: relation, params_on: params_on,
+                                        probe_on: probe_on, flags: flags, pad: pad, bank: bank };
+        type join_attn_rec = AttnRecord { portable: portable, due: due, level: level, flags: flags };
+        type join_key_rec = KeyRecord { key: key, table: table, actor: actor };
+        type join_region_rec = RegionRecord { region: region, last: last, due: due, field: field, flags: flags };
+        type join_flight_rec = FlightRecord { portable: portable, kind: kind, flags: flags, segments: segments,
+                                              pairs: pairs, state: state, reserved: reserved };
+        type join_dock_rec = DockRecord { portable: portable, kind: kind, flags: flags, time: time,
+                                          animation: animation, option: option, reserved: reserved, xyz: xyz };
+        type join_agent_rec = AgentRecord { portable: portable, value: value, flag: flag, waypoints: waypoints,
+                                            pending: pending, members: members, formation: formation,
+                                            reserved: reserved };
+        type join_viewf_rec = ViewfRecord { portable: portable, flags: flags, attention: attention };
+        type join_viewp_rec = ViewpRecord { portable: portable, pose: pose };
+        type join_shoot_rec = ShootRecord { portable: portable, lastshot: lastshot, ctl: ctl, aim: aim, ctl_vt: ctl_vt,
+                                            wflags: wflags, cflags: cflags, has_ctl: has_ctl, pad: pad, tol: tol };
+        type join_attk_rec = AttkRecord { portable: portable, attacker: attacker, times: times, method: method,
+                                          pad: pad };
+        type join_livef_rec = LivefRecord { portable: portable, set: set, clear: clear };
+        type join_spec_rec = SpecRecord { portable: portable, kind: kind, flags: flags, klass: klass, trunc: trunc,
+                                          interval: interval, last: last };
+        type join_navc_rec = NavcRecord { portable: portable, cache: cache };
+        type join_jobs_rec = JobsRecord { hash: hash, value: value, index: index, active: active, waiting: waiting };
+        type join_body_rec = BodyRecord { portable: portable, which: which, flags: flags, pose: pose, motion: motion,
+                                          pad: pad, pre: pre, delta: delta };
+        type join_bupd_rec = BupdRecord { portable: portable, last: last };
+        type join_ldc_rec = LdcRecord { portable: portable, state: state, pad: pad };
+        type join_navt_rec = NavtRecord { portable: portable, xyz: xyz };
+        type join_nmesh_rec = NmeshRecord { v: v };
+        type join_agtt_rec = AgttRecord { portable: portable, v: v };
+        type join_agcb_rec = AgcbRecord { portable: portable, block: block };
+        type join_pbnk_rec = PbnkRecord { portable: portable, flags: flags, pad: pad, bank: bank, tail: tail };
+        type join_pend_rec = PendRecord { portable: portable, word: word, pad: pad };
+        type join_gravb_rec = GravbRecord { portable: portable, role: role, v: v };
+        type join_viewl_rec = ViewlRecord { portable: portable, live: live, player: player, pad: pad };
+        type join_ikv_rec = IkvRecord { portable: portable, group: group, joint: joint, pad: pad, state: state };
+        type join_rcnt_rec = RcntRecord { portable: portable, count: count, pad: pad };
+        type join_ecos_rec = EcosRecord { portable: portable, next: next, last: last };
+        type join_shpw_rec = ShpwRecord { portable: portable, word: word };
+        type join_trdn_rec = TrdnRecord { portable: portable, next: next };
+        type join_npca_rec = NpcaRecord { portable: portable, flags: flags, index: index, stamps: stamps };
+        type join_jobg_rec = JobgRecord { hash: hash, word: word };
+        type join_code_rec = CodeRecord { counter: counter, seed: seed };
+        type join_engr_rec = EngrRecord { portable: portable, ramp_time: ramp_time, ramp_word: ramp_word,
+                                          travel_time: travel_time, travel_factor: travel_factor, pad: pad };
+        type join_shgr_rec = ShgrRecord { container: container, ship: ship, key: key, pad: pad, value: value,
+                                          changed: changed };
+        type join_bnds_rec = BndsRecord { portable: portable, word: word, pad: pad };
+        type join_omgs_rec = OmgsRecord { portable: portable, which: which, pad: pad, data: data };
+        type join_resv_rec = ResvRecord { zone: zone, owner: owner, index: index, box: space, expiry: expiry };
+        type join_conn_rec = ConnRecord { owner: owner, id: id, peer_owner: peer_owner, peer_id: peer_id };
+        type join_warp_rec = WarpRecord { portable: portable, time: time, index: index, flags: flags, xform: xform };
+        type join_ares_rec = AresRecord { portable: portable, ref: refs, flags: flags, reserved: reserved, bank: bank };
+        type join_lstn_rec = LstnRecord { source: source, owner: owner, script: script, type: event_type, index: index,
+                                          kind: kind, flags: flags };
+        type join_undk_rec = UndkRecord { portable: portable, ref: refs, flags: flags, reserved: reserved,
+                                          state: state };
+        type join_srcs_rec = SrcsRecord { owner: owner, script: script, source: source, kind: kind, index: index,
+                                          flags: flags, reserved: reserved };
+        type join_fobj_rec = FobjRecord { region: region, object: object, field: field, index: index, flags: flags,
+                                          reserved: reserved };
+        type join_anis_rec = AnisRecord { portable: portable, part: part, stages: stages, flags: flags,
+                                          pending: pending, first: first, sig: sig, start: start, w70: w70, w78: w78,
+                                          w80: w80, keys: keys, state: state, next: next };
+        type join_anil_rec = AnilRecord { portable: portable, part: part, place: place, flag: flag, reserved: reserved,
+                                          cls: cls, pad: pad, target: target };
+        type join_zref_rec = ZrefRecord { zone: zone, count: count, pad: pad, time: time };
+        type join_sref_rec = SrefRecord { kind: kind, pad: pad, value: value };
+        type join_pmod_rec = PmodRecord { portable: portable, next: next, since: since };
+        type join_need_rec = NeedRecord { portable: portable, ware: ware, amount: amount, which: which, flags: flags,
+                                          pad: pad };
+        type join_acct_rec = AcctRecord { portable: portable, account: account };
+        type join_kids_rec = KidsRecord { parent: parent, child: child, bucket: bucket, index: index };
+        type join_door_rec = DoorRecord { portable: portable, flags: flags };
+        type join_dron_rec = DronRecord { portable: portable, pending: pending, user: user };
+        type join_refp_rec = RefpRecord { portable: portable, ware: ware, buy: buy, sell: sell, which: which,
+                                          pad: pad };
+        type join_spwn_rec = SpwnRecord { portable: portable, region: region, sector: sector, field: field, area: area,
+                                          flags: flags, pad: pad };
+        type join_dkey_rec = DkeyRecord { portable: portable, key: key };
+        type join_defr_rec = DefrRecord { portable: portable, cls: cls, index: index, time: time, stamp: stamp,
+                                          word: word, seller: seller, buyer: buyer, partner: partner, amount: amount,
+                                          flags: flags };
+        type join_bclk_rec = BclkRecord { id: id, over_tick: over_tick, motion: motion, slot: slot, start: start,
+                                          whole: whole };
+        type join_turt_rec = TurtRecord { portable: portable, next: next };
+        type join_smov_rec = SmovRecord { portable: portable, xf: xf };
+        type join_bayf_rec = BayfRecord { portable: portable, flag: flag, pad: pad };
     }
     opaque {
         type join_tables = JoinTables;
+        type join_buf = JoinBuf;
         type join_engine = JoinEngine;
         type join_gate_rec = JoinGate;
     }

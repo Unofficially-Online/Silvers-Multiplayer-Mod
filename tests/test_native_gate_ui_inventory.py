@@ -244,7 +244,7 @@ class MirrorTests(unittest.TestCase):
         rule = rule[:rule.index('return 1;')]
         for part in ('UIREP_FAMILY_INVENTORY', '(slot!=1 && !mpp_armed)', 'data[0]>UIINV_KINDS', '"ui_inventory"'):
             self.assertIn(code(part), rule)
-        push = (ENGINE/'presentation/ui/replay/ui_replay/ui_replay_lua.h').read_text(encoding='utf-8')
+        push = (ENGINE/'presentation/ui/replay/ui_replay/ui_replay_kept_lua.h').read_text(encoding='utf-8')
         self.assertIn(code('op==UIINV_OP_CLICK && (uirep_families&UIREP_FAMILY_INVENTORY) && (pstk_capture_slot==1 || mpp_armed)'), code(push))
 
 

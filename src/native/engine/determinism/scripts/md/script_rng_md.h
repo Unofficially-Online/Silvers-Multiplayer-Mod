@@ -6,6 +6,7 @@
  * Limits: a call from any other return address runs unscoped and counts as a failure (stop 86).
  * History: docs/native/history/script_rng_md.md */
 
+#ifndef X4MP_RUST_SCRIPT_RNG_MD /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each call's rel32 is pointed at thunk MD_TIMED_THUNK by one 16-byte compare-and-swap over its aligned block.
  * The thunk jumps to script_rng_md_check, whose return address is the call's: it names the source.
@@ -25,20 +26,9 @@
 
 /* ---- Call sites ---- */
 
-/* The Linux gate (linux/gate_script_rng.h) defines its own check, thunk and sites. */
-#ifndef SCRIPT_RNG_OWN_PLATFORM
-#define MD_TIMED_CHECK X4_RVA_CUE_CHECK_CONDITIONS /* MD::Cue_CheckConditions(cue), no result */
-#define MD_TIMED_THUNK 2016u      /* our thunk slot */
-#endif
-#define MD_TIMED_SITES 3u
-#ifndef SCRIPT_RNG_OWN_PLATFORM
-/* The calls in MDScheduler_Update (timed), Cue_EnterWaiting and Cue_RaiseCueEvent (listeners). */
-static const uint32_t md_timed_site[MD_TIMED_SITES] = {X4_RVA_MD_SCHEDULER_UPDATE_CHECK_CONDITIONS_CALL,
-                                                       0x111d296u, 0x111e505u};
-#endif
-static const unsigned md_timed_source[MD_TIMED_SITES] = {SR_TIMED, SR_WAIT, SR_RAISE};
+#include "determinism/scripts/md/script_rng_md/types.h"
 static int md_timed_armed, md_timed_restored, md_timed_installed[MD_TIMED_SITES];
-static unsigned __int128 md_timed_original[MD_TIMED_SITES], md_timed_patched[MD_TIMED_SITES];
+#include "determinism/scripts/md/script_rng_md/c_kept_blocks.h"
 static volatile LONG64 md_timed_calls[MD_TIMED_SITES], md_timed_foreign, md_timed_failures;
 
 /* ---- The scoped check ---- */
@@ -88,39 +78,7 @@ static int md_timed_pinned(void) {
            hash_ok(X4P(MD_TIMED_CHECK), 712,
                    "5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1");
 }
-static int md_timed_swap(unsigned i, unsigned __int128 expected, unsigned __int128 value) {
-    unsigned char *block = X4P((md_timed_site[i] & ~15u));
-    DWORD old, ignored;
-    if (!VirtualProtect(block, 16, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    unsigned __int128 actual = __sync_val_compare_and_swap((unsigned __int128 *)block, expected, value);
-    VirtualProtect(block, 16, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), block, 16);
-    return actual == expected;
-}
-/* Original and patched block of site i: E8 to 0x111c290 becomes E8 to the thunk. */
-static int md_timed_prepare(unsigned i) {
-    uint32_t site = md_timed_site[i], at = site & 15u;
-    unsigned char bytes[16];
-    int32_t rel;
-    if (at > 11 || !read_local(X4P((site & ~15u)), bytes, 16) || bytes[at] != 0xe8) {
-        return 0;
-    }
-    memcpy(&rel, bytes + at + 1, 4);
-    if ((uintptr_t)(X4P(site) + 5) + (intptr_t)rel != (uintptr_t)(X4P(MD_TIMED_CHECK))) {
-        return 0;
-    }
-    intptr_t distance = (intptr_t)(thunk + MD_TIMED_THUNK) - (intptr_t)(X4P(site) + 5);
-    if (distance < INT32_MIN || distance > INT32_MAX) {
-        return 0;
-    }
-    memcpy(&md_timed_original[i], bytes, 16);
-    rel = (int32_t)distance;
-    memcpy(bytes + at + 1, &rel, 4);
-    memcpy(&md_timed_patched[i], bytes, 16);
-    return 1;
-}
+#include "determinism/scripts/md/script_rng_md/c_kept.h"
 #endif
 static int md_timed_unswap(void) {
     int ok = 1;
@@ -202,3 +160,6 @@ static int md_timed_status(char *out, size_t cap) {
     status_i64(&row, "failures", md_timed_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/md/script_rng_md/rust.h"
+#endif

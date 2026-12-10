@@ -2,6 +2,7 @@
 
 /* ---- The portable digest ---- */
 
+#ifndef X4MP_RUST_JOIN /* the portable digest; Rust: src/native/rust/engine */
 /* The client-independent text (native_gate_join.py portable_text) and its digest: every saver must announce
  * the same one. */
 static int join_portable(join_tables *t, unsigned char out[16]) {
@@ -260,17 +261,14 @@ static int join_portable(join_tables *t, unsigned char out[16]) {
     memcpy(out, full, 16);
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */
 /* MODULES: one line per armed module, name=status (serialized, superseded, unsupported, unaudited); in
  * modules_cues.h. */
 static unsigned join_audit(join_tables *t);
 
 /* ---- The package bytes ---- */
 
-typedef struct {
-    unsigned char *data;
-    size_t size, cap;
-    int failed;
-} join_buf;
+#ifndef X4MP_RUST_JOIN /* the package's bytes; Rust: src/native/rust/engine */
 static void join_put(join_buf *b, const void *p, size_t n) {
     if (b->failed) {
         return;
@@ -435,3 +433,4 @@ static int join_package_build(join_tables *t, join_buf *b) {
     }
     return !b->failed;
 }
+#endif /* X4MP_RUST_JOIN */

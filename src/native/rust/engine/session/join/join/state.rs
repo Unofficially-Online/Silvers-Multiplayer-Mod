@@ -5,6 +5,7 @@
 use core::sync::atomic::AtomicI32;
 
 use x4::c::c_int;
+use x4::thread::Handle;
 use x4::{Address, Cell};
 
 use super::c_api::{ThreadBlockFn, UpdateFn, update_native};
@@ -98,6 +99,12 @@ pub struct State {
     pub hold_bullets_on: Cell<c_int>,
     /// First references the last repost gave back.
     pub bootev_released: Cell<u32>,
+    /// The package's writer thread while it runs (C's join_writer_thread; the step boundary closes it).
+    pub writer_thread: Cell<Option<Handle>>,
+    /// The writer thread's whole job in microseconds: gzip, build, write and hash (status write_ms=).
+    pub write_us: Cell<u64>,
+    /// Of it, the raw save's gzip in microseconds (status gzip_ms=).
+    pub gzip_us: Cell<u64>,
 }
 
 /// The one state.
@@ -141,4 +148,7 @@ pub static STATE: State = State {
     hold_fire_on: Cell::new(0),
     hold_bullets_on: Cell::new(0),
     bootev_released: Cell::new(0),
+    writer_thread: Cell::new(None),
+    write_us: Cell::new(0),
+    gzip_us: Cell::new(0),
 };

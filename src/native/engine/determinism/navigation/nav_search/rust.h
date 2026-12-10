@@ -87,8 +87,6 @@ int x4navs_navs_row(char *out, size_t capacity, uint64_t tick, unsigned caller, 
 static inline int navs_row(char *out, size_t capacity, uint64_t tick, unsigned caller, char thread, double limit, uint64_t steps, unsigned runs, char stop, uint64_t stop_steps, float result, int64_t us) {
     return x4navs_navs_row(out, capacity, tick, caller, thread, limit, steps, runs, stop, stop_steps, result, us);
 }
-float x4navs_navs_watch(void *a, void *b, void *c, void *d, float radius, void *f, uint8_t g, double limit, void *back);
-#define navs_watch x4navs_navs_watch
 int x4navs_navs_arm(const char *mode, double rate);
 static inline int navs_arm(const char *mode, double rate) {
     return x4navs_navs_arm(mode, rate);

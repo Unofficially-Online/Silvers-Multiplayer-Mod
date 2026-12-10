@@ -2,6 +2,7 @@
 
 /* ---- Reading the package: hashes, sections, shapes, order ---- */
 
+#ifndef X4MP_RUST_JOIN /* the package's read; Rust: src/native/rust/engine/session/join/join */
 static void *join_copy(const unsigned char *p, uint64_t bytes) {
     void *q = malloc(bytes ? (size_t)bytes : 1);
     if (q && bytes) {
@@ -1356,3 +1357,4 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
     *why = "ok";
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */

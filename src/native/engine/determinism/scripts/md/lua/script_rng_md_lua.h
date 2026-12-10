@@ -2,6 +2,7 @@
  * md_timed_rng_status() reads them.
  * Module: determinism/scripts/md/script_rng_md.h. */
 
+#ifndef X4MP_RUST_SCRIPT_RNG_MD /* the C Lua methods; Rust: rust_lua.h */
 static int lua_md_timed_rng(lua_State *L) {
     p_lua_pushnumber(L, md_timed_arm());
     return 1;
@@ -18,3 +19,9 @@ static int lua_md_timed_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/md/script_rng_md/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/md/script_rng_md/rust_lua.h"
+#endif

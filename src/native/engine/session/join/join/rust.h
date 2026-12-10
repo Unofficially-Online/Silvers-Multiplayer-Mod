@@ -74,6 +74,10 @@ int *x4join_state_join_hold_bullets_on(void);
 #define join_hold_bullets_on (*x4join_state_join_hold_bullets_on())
 uint32_t *x4join_state_join_bootev_released(void);
 #define join_bootev_released (*x4join_state_join_bootev_released())
+uint64_t *x4join_state_join_write_us(void);
+#define join_write_us (*x4join_state_join_write_us())
+uint64_t *x4join_state_join_gzip_us(void);
+#define join_gzip_us (*x4join_state_join_gzip_us())
 
 /* ---- Functions ---- */
 
@@ -280,4 +284,24 @@ static inline uint32_t join_rcnt_kept_refs(uint8_t *object, double now) {
 void x4join_join_bootev_repost(void);
 static inline void join_bootev_repost(void) {
     x4join_join_bootev_repost();
+}
+int x4join_join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz);
+static inline int join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz) {
+    return x4join_join_writer_start(path, t, raw, gz);
+}
+void x4join_join_writer_poll(void);
+static inline void join_writer_poll(void) {
+    x4join_join_writer_poll();
+}
+int x4join_join_portable(join_tables *t, uint8_t *out);
+static inline int join_portable(join_tables *t, uint8_t *out) {
+    return x4join_join_portable(t, out);
+}
+int x4join_join_package_build(join_tables *t, join_buf *b);
+static inline int join_package_build(join_tables *t, join_buf *b) {
+    return x4join_join_package_build(t, b);
+}
+int x4join_join_package_parse(const uint8_t *data, size_t size, join_tables *t, const char **why);
+static inline int join_package_parse(const uint8_t *data, size_t size, join_tables *t, const char **why) {
+    return x4join_join_package_parse(data, size, t, why);
 }

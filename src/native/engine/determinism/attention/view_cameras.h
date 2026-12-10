@@ -5,6 +5,7 @@
  * Limits: a player who joins during a call has none of its cameras until the call ends.
  * History: docs/native/history/view_cameras.md */
 
+#ifndef X4MP_RUST_VIEW_CAMERAS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A cutscene shot's update and end call SetAttention on its target. The view triggers refuse those calls,
  * and vcam_note records the shot, read from the frame register of the call site by unwinding. At the next
@@ -29,34 +30,10 @@
 
 /* ---- X4's code and data (9.00 addresses; the build table maps later builds) ---- */
 
-#define VCAM_MAX 8u
-#define VCAM_PAGE 0x2000u /* the stand-ins on the view page, 0x1000 apart */
-#define VCAM_SIZE 0x940u /* a camera object (the shot allocates 0x940) */
-#define VCAM_VTABLE 0x2bae0b8u /* the cutscene camera's vtable; the implementations call slot 1 only */
-#define VCAM_SLOT1 X4_RVA_STUB_RETURN_TRUE /* mov al,1; ret */
-/* the cutscene manager; +0x30 the list of the simulation's cutscenes */
-#define VCAM_MANAGER X4_RVA_CUTSCENE_MANAGER_INSTANCE
-#define VCAM_MAP X4_RVA_UNIVERSE_ID_MAP
-#define VCAM_FIND X4_RVA_UNIVERSE_ID_MAP_FIND
-#define VCAM_SITE_END 0x10d5f5bu /* the shot's end: SetAttention(target, 1), the shot in rbx */
-#define VCAM_SITE_SHOT 0x10d831au /* a camera shot's update after it made its camera, the shot in r14 */
-/* CameraAnimated::vfunc2 0x10e22f0's SetAttention after it made its camera, the shot in r14 */
-#define VCAM_SITE_ANIMATED 0x10e2b00u
-#define VCAM_ANIMATED_FN 0x10e22f0u
-#define VCAM_ANIMATED_SIZE 0x810u /* the update up to the site */
-#define VCAM_ANIMATED_SHA "62907da00550d0986a38f9b9e6413dc90483641dfa1727ad349b219f42aa9702"
-#define VCAM_LIST_MAX 256u
+#include "determinism/attention/view_cameras/types.h"
 
 /* ---- State (under view_lock) ---- */
 
-typedef void *(*vcam_find_fn)(void *, uint64_t, int);
-/* A noted shot: written by vcam_note on X4's shot thread, read by the latch. */
-typedef struct {
-    unsigned char *shot, *cutscene;
-    uint64_t id, target;
-    int cutscene_id;
-    unsigned char used, ended, shown;
-} vcam_t;
 static vcam_t vcams[VCAM_MAX];
 /* Arm and stop: the UI thread. */
 static int vcam_armed, vcam_pins_checked, vcam_animated;
@@ -123,35 +100,7 @@ static int vcam_listed(const unsigned char *cutscene) {
     }
     return 0;
 }
-/* A non-volatile register of the image frame that returns to `site`: the shot of the function that asked. */
-static void *vcam_frame_register(uint32_t site, int r14) {
-    if (vcam_frame_override) {
-        return vcam_frame_override(site, r14);
-    }
-    CONTEXT c;
-    RtlCaptureContext(&c);
-    for (unsigned i = 0; i < 48 && c.Rip; i++) {
-        if (c.Rip == (DWORD64)(uintptr_t)(X4P(site))) {
-            return (void *)(uintptr_t)(r14 ? c.R14 : c.Rbx);
-        }
-        DWORD64 base = 0;
-        PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(c.Rip, &base, NULL);
-        /* A leaf: its return address is on top. */
-        if (!entry) {
-            DWORD64 back = 0;
-            if (!read_local((void *)(uintptr_t)c.Rsp, &back, 8)) {
-                return NULL;
-            }
-            c.Rip = back;
-            c.Rsp += 8;
-            continue;
-        }
-        void *handler = NULL;
-        DWORD64 establisher = 0;
-        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, entry, &c, &handler, &establisher, NULL);
-    }
-    return NULL;
-}
+#include "determinism/attention/view_cameras/c_kept.h"
 /* The component with this ID, through X4's registry; NULL when it is gone. */
 static void *vcam_resolve(uint64_t id) {
     void *map = NULL;
@@ -430,3 +379,6 @@ static int vcam_status(char *out, size_t capacity) {
     status_append_u64(&row, vcam_at_target);
     return status_end(&row);
 }
+#else
+#include "determinism/attention/view_cameras/rust.h"
+#endif

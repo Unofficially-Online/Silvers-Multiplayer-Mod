@@ -154,6 +154,7 @@ typedef struct { uintptr_t raw; } x4_cue; /*  */
 typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_speak_action; /*  */
 typedef struct { uintptr_t raw; } x4_text; /*  */
+typedef struct { uintptr_t raw; } x4_ai_call_stack_context; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 typedef struct { uintptr_t raw; } x4_teleport_event; /*  */
@@ -867,7 +868,6 @@ typedef struct { uintptr_t raw; } x4_sound_manager; /*  */
 typedef struct { uintptr_t raw; } x4_video_base; /*  */
 typedef struct { uintptr_t raw; } x4_action; /*  */
 typedef struct { uintptr_t raw; } x4_action_container; /*  */
-typedef struct { uintptr_t raw; } x4_ai_call_stack_context; /*  */
 typedef struct { uintptr_t raw; } x4_ai_order; /*  */
 typedef struct { uintptr_t raw; } x4_ai_order_ready_event; /*  */
 typedef struct { uintptr_t raw; } x4_ai_script; /*  */
@@ -1914,8 +1914,8 @@ static const x4_function x4_fn_ui_controller_show_hud_after_cutscene = {0xb3fd90
 /* unverified: HUDEV_RAISE: UI::CUIController slot 64 (+0x200): raise(this, &name {text, length}, named); pinned, 0x1f bytes */
 #define X4_RVA_UI_CONTROLLER_RAISE_LUA_EVENT 0xb41af0u
 static const x4_function x4_fn_ui_controller_raise_lua_event = {0xb41af0u, 0x0u, "", "ui_controller.raise_lua_event"};
-/* unverified: XVbiHandler vtable + 8: slot 6's move (own_predict_hud names the entry 0x2bc07d8 x4_ui_controller_vbi_slot_move) */
-#define X4_SLOT_UI_CONTROLLER_VBI_HANDLER_SLOT_MOVE 8u
+/* unverified: XVbiHandler vtable slot 1 (byte +8 at 0x2bc07d8): slot 6's move (own_predict_hud names the entry x4_ui_controller_vbi_slot_move; was the byte offset 8) */
+#define X4_SLOT_UI_CONTROLLER_VBI_HANDLER_SLOT_MOVE 1u
 /* unverified: slot 6's object +0x10: the Anark controller */
 #define X4_OFF_UI_CONTROLLER_VBI_HANDLER_ANARK_CONTROLLER 0x10u
 #define X4_OFF_UI_CONTROLLER_MESSAGE_MANAGER 0x20u /* unverified: the UI's message manager */
@@ -7531,6 +7531,18 @@ static const x4_function x4_fn_avoidance_cache_refresh = {0xeaf660u, 0x0u, "", "
 
 /* unverified: the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller */
 #define X4_RVA_CUE_RESUME_AFTER_LOAD_EVALUATE_DELAY_RETURN 0x1115bb2u
+/* unverified: the whole of Cue_EnterWaiting (710 bytes) holding its direct call of CheckConditions at 0x111d296, hashed before that call is moved to the thunk */
+#define X4_RVA_CUE_ENTER_WAITING_WHOLE 0x111d090u
+static const x4_function x4_pin_cue_enter_waiting_whole = {0x111d090u, 0x2c6u, "99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7", "cue.enter_waiting_whole"};
+/* unverified: the whole of Cue_RaiseCueEvent (520 bytes) holding its per-listener call of CheckConditions at 0x111e505, hashed before that call is moved to the thunk */
+#define X4_RVA_CUE_RAISE_CUE_EVENT_WHOLE 0x111e370u
+static const x4_function x4_pin_cue_raise_cue_event_whole = {0x111e370u, 0x208u, "d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b", "cue.raise_cue_event_whole"};
+/* unverified: the whole of Cue_CreateInstance (905 bytes: the new instance's vtable and its +0x160 parent), hashed before the cue's script event entry is swapped */
+#define X4_RVA_CUE_CREATE_INSTANCE_WHOLE 0x1111a40u
+static const x4_function x4_pin_cue_create_instance_whole = {0x1111a40u, 0x389u, "bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4", "cue.create_instance_whole"};
+/* unverified: MD::Cue::HandleScriptEvent's five bytes: its tail jump into Cue_CheckConditions, hashed before the vtable entry naming it is swapped */
+#define X4_RVA_CUE_HANDLE_SCRIPT_EVENT_WHOLE 0x111f990u
+static const x4_function x4_pin_cue_handle_script_event_whole = {0x111f990u, 0x5u, "997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8", "cue.handle_script_event_whole"};
 /* unverified: cue state active: MD::Cue_Activate (0x111d360) calls Cue_SetState (0x111cfe0) with 2 */
 #define X4_CUE_STATE_ACTIVE 0x2u
 /* unverified: cue state complete: MD::Cue_Complete (0x111d7a0) calls Cue_SetState (0x111cfe0) with 3 */
@@ -7745,6 +7757,20 @@ static const x4_function x4_fn_text_parse_float = {0x14c2bd0u, 0x4b8u, "dad25ab6
 static const x4_function x4_fn_text_parse_double = {0x14c3090u, 0x4b4u, "2cdc7e8eb8fe0a5de5594a3ef478e1cf3381777a7d3ac0adf7beba54e12ec944", "text.parse_double"};
 /* unverified: a text's spoken duration: UTF-8 characters x 0.08 x the language factor */
 #define X4_RVA_TEXT_DURATION 0x1263650u
+
+/* ---- ai_call_stack_context ---- */
+
+/* unverified: the whole of AICallStackContext::HandleScriptEvent (566 bytes: the call stack's interrupt handler conditions), hashed before the vtable entry naming it is swapped */
+#define X4_RVA_AI_CALL_STACK_CONTEXT_HANDLE_SCRIPT_EVENT_WHOLE 0x1062f70u
+static const x4_function x4_pin_ai_call_stack_context_handle_script_event_whole = {0x1062f70u, 0x236u, "964abbd0a451bd506703052d97535b5b097a959c6fae5fbb2559e1430862cbac", "ai_call_stack_context.handle_script_event_whole"};
+/* audited: AICallStackContext::HandleScriptEvent */
+#define X4_RVA_AI_CALL_STACK_CONTEXT_HANDLE_SCRIPT_EVENT 0x1062f70u
+static const x4_function x4_fn_ai_call_stack_context_handle_script_event = {0x1062f70u, 0x0u, "", "ai_call_stack_context.handle_script_event"};
+/* checked: the call-stack context's owning AIScriptContext */
+#define X4_OFF_AI_CALL_STACK_CONTEXT_OWNER 0xc8u
+/* unverified: AI::AICallStackContext::vfunc242 (comment only) */
+#define X4_SLOT_AI_CALL_STACK_CONTEXT_ON_ATTENTION_CHANGE 2147782u
+#define X4_RVA_AI_CALL_STACK_CONTEXT_VTABLE 0x2c690b8u /* checked: AI::AICallStackContext vftable */
 
 /* ---- notification_manager ---- */
 
@@ -15072,17 +15098,6 @@ static const x4_function x4_fn_video_base_set_view_shader_constants = {0x1216770
 #define X4_OFF_ACTION_CONTAINER_ACTIONS 0x10u
 /* unverified: a container's perform(index), vtable +0x90 (UICS_CONTAINER_PERFORM) */
 #define X4_SLOT_ACTION_CONTAINER_PERFORM 18u
-
-/* ---- ai_call_stack_context ---- */
-
-/* audited: AICallStackContext::HandleScriptEvent */
-#define X4_RVA_AI_CALL_STACK_CONTEXT_HANDLE_SCRIPT_EVENT 0x1062f70u
-static const x4_function x4_fn_ai_call_stack_context_handle_script_event = {0x1062f70u, 0x0u, "", "ai_call_stack_context.handle_script_event"};
-/* checked: the call-stack context's owning AIScriptContext */
-#define X4_OFF_AI_CALL_STACK_CONTEXT_OWNER 0xc8u
-/* unverified: AI::AICallStackContext::vfunc242 (comment only) */
-#define X4_SLOT_AI_CALL_STACK_CONTEXT_ON_ATTENTION_CHANGE 2147782u
-#define X4_RVA_AI_CALL_STACK_CONTEXT_VTABLE 0x2c690b8u /* checked: AI::AICallStackContext vftable */
 
 /* ---- ai_order ---- */
 
@@ -23837,6 +23852,34 @@ static inline void *x4_text_pointer(x4_text text) {
 static inline int x4_text_is_handle(x4_text handle) {
     return handle.raw != 0;
 }
+
+/* ---- ai_call_stack_context: sites, tables and accessors ---- */
+
+/* unverified: AICallStackContext vtable 0x2c690b8 slot 565 entry, swapped */
+#define X4_RVA_AI_CALL_STACK_CONTEXT_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY 0x2c6a260u
+static const x4_site x4_site_ai_call_stack_context_vtable_handle_script_event_entry = {0x2c6a260u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_ai_call_stack_context x4_ai_call_stack_context_none(void) {
+    x4_ai_call_stack_context none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ai_call_stack_context x4_ai_call_stack_context_from_raw(uintptr_t raw) {
+    x4_ai_call_stack_context handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ai_call_stack_context x4_ai_call_stack_context_from_pointer(const void *pointer) {
+    x4_ai_call_stack_context handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ai_call_stack_context_pointer(x4_ai_call_stack_context ai_call_stack_context) {
+    return (void *)ai_call_stack_context.raw;
+}
+static inline int x4_ai_call_stack_context_is_handle(x4_ai_call_stack_context handle) {
+    return handle.raw != 0;
+}
+#define x4_ai_call_stack_context_read_owner(handle, out, size) ((void)sizeof(x4_ai_call_stack_context_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_CALL_STACK_CONTEXT_OWNER), (out), (size)))
+#define x4_ai_call_stack_context_read_owner_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_CALL_STACK_CONTEXT_OWNER, (out), (size))
 
 /* ---- notification_manager: sites, tables and accessors ---- */
 
@@ -45924,34 +45967,6 @@ static inline int x4_action_container_is_handle(x4_action_container handle) {
 }
 #define x4_action_container_read_actions(handle, out, size) ((void)sizeof(x4_action_container_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ACTION_CONTAINER_ACTIONS), (out), (size)))
 #define x4_action_container_read_actions_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ACTION_CONTAINER_ACTIONS, (out), (size))
-
-/* ---- ai_call_stack_context: sites, tables and accessors ---- */
-
-/* unverified: AICallStackContext vtable 0x2c690b8 slot 565 entry, swapped */
-#define X4_RVA_AI_CALL_STACK_CONTEXT_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY 0x2c6a260u
-static const x4_site x4_site_ai_call_stack_context_vtable_handle_script_event_entry = {0x2c6a260u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_ai_call_stack_context x4_ai_call_stack_context_none(void) {
-    x4_ai_call_stack_context none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ai_call_stack_context x4_ai_call_stack_context_from_raw(uintptr_t raw) {
-    x4_ai_call_stack_context handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ai_call_stack_context x4_ai_call_stack_context_from_pointer(const void *pointer) {
-    x4_ai_call_stack_context handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ai_call_stack_context_pointer(x4_ai_call_stack_context ai_call_stack_context) {
-    return (void *)ai_call_stack_context.raw;
-}
-static inline int x4_ai_call_stack_context_is_handle(x4_ai_call_stack_context handle) {
-    return handle.raw != 0;
-}
-#define x4_ai_call_stack_context_read_owner(handle, out, size) ((void)sizeof(x4_ai_call_stack_context_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_CALL_STACK_CONTEXT_OWNER), (out), (size)))
-#define x4_ai_call_stack_context_read_owner_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_CALL_STACK_CONTEXT_OWNER, (out), (size))
 
 /* ---- ai_order: sites, tables and accessors ---- */
 

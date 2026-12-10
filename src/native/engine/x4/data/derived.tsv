@@ -1853,6 +1853,10 @@ avoidance_cache.refresh_whole	0xeaf660	0xe57	36298ef739653940d9d234e26cd1250fac0
 avoidance_cache.refresh	0xeaf660	0x0	-	0xeaf780	-
 avoidance_cache.refresh_unit_lookup_site	0xeaf85b	0x0	-	0xeaf97b	-
 cue.resume_after_load_evaluate_delay_return	0x1115bb2	0x0	-	0x1115cd2	-
+cue.enter_waiting_whole	0x111d090	0x2c6	99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7	0x111d1b0	dfdb7d4d8e589fab3c1ab8c96841b1078db25f1d7aea36fe6fbb847ab762f937
+cue.raise_cue_event_whole	0x111e370	0x208	d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b	0x111e490	fd21716559b908d27d22f0c70fbf6113795744ac43679eb99ab0312f0951fad3
+cue.create_instance_whole	0x1111a40	0x389	bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4	0x1111b60	584e7ccc26178e2720e38fdef8f1cb7d2cbb4fe78767dc06626cc72b5e7e6714
+cue.handle_script_event_whole	0x111f990	0x5	997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8	0x111fab0	997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8
 cue.create_instance	0x1111a40	0x65	e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d	0x1111b60	6593fac54dd87be02cee6b2836eb79554ece8d21d750fbbbd52e07276b5a1d9f
 cue.import	0x11121d0	0x83	84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0	0x11122f0	7f8292251b156729df9fa7298ee2de2eb63fa807ea160d32f279994b0868428d
 cue.destroy	0x1113900	0x64f	2df542fc69291a980fcab15044f09a3458ce5bf9f1efed7ec79d5f34d4a63914	0x1113a20	b83064f3cc2145517d370c7e8ecebda50e9b0868e38d16fb25ed5c6c5d7d7775
@@ -1918,6 +1922,10 @@ text.parse_double	0x14c3090	0x4b4	2cdc7e8eb8fe0a5de5594a3ef478e1cf3381777a7d3ac0
 text.duration	0x1263650	0x0	-	0x12637c0	-
 text.parse_float_entry_site	0x14c2bd0	0x0	-	0x14c2d40	-
 text.parse_double_entry_site	0x14c3090	0x0	-	0x14c3200	-
+ai_call_stack_context.handle_script_event_whole	0x1062f70	0x236	964abbd0a451bd506703052d97535b5b097a959c6fae5fbb2559e1430862cbac	0x1063090	4fe6712d67fbef7aec31104dc9f8e9609fc6d4c72eff4919101d06ef81942c51
+ai_call_stack_context.handle_script_event	0x1062f70	0x0	-	0x1063090	-
+ai_call_stack_context.vtable	0x2c690b8	0x0	-	0x2c6a2e0	-
+ai_call_stack_context.vtable_handle_script_event_entry	0x2c6a260	0x0	-	0x2c6b488	-
 notification_manager.interaction_find	0x151d10	0x0	-	0x151d10	-
 notification_manager.find	0x151dc0	0x0	-	0x151dc0	-
 notification_manager.add	0x156f30	0x0	-	0x156f30	-
@@ -4446,9 +4454,6 @@ video_base.process_destroy_queue	0x104cef0	0x0	-	0x104d010	-
 video_base.resource_streaming_tick	0x104d460	0x0	-	0x104d580	-
 video_base.set_view_shader_constants	0x1216770	0x0	-	0x1216890	-
 video_base.instance	0x6cf2a80	0x0	-	0x6cf2a70	-
-ai_call_stack_context.handle_script_event	0x1062f70	0x0	-	0x1063090	-
-ai_call_stack_context.vtable	0x2c690b8	0x0	-	0x2c6a2e0	-
-ai_call_stack_context.vtable_handle_script_event_entry	0x2c6a260	0x0	-	0x2c6b488	-
 ai_order.assign_id	0x1075c30	0x7d	8004aaee403942341ed60325f04ebe0ef984254cb20d6bf439b896ba93dbe2be	0x1075d50	8004aaee403942341ed60325f04ebe0ef984254cb20d6bf439b896ba93dbe2be
 ai_order.destructor	0x1075cb0	0x0	-	0x1075dd0	-
 ai_order.vtable	0x2c69060	0x0	-	0x2c690c8	-

@@ -61,8 +61,10 @@ UIREP_CALL(cine_livestream, UIREP_H_CINE_LIVESTREAM)
 UIREP_CALL(cine_target, UIREP_H_CINE_TARGET)
 UIREP_CALL(cine_location, UIREP_H_CINE_LOCATION)
 UIREP_CALL(cine_deactivate, UIREP_H_CINE_DEACTIVATE)
+#ifndef X4MP_RUST_UI_REPLAY /* in Rust: rust.h declares them */
 static int uirep_local_phase(void);
 static void uirep_guard_refuse(unsigned slot);
+#endif
 static uint64_t uirep_queue_call(unsigned hook, uint64_t a[UIREP_ARGS]);
 /* The build and assets families (presentation/ui/menus/ui_build.h, included at the end): their parts (op
  * 0x50) on the wire, and their open batch, which an event of another family closes first. */

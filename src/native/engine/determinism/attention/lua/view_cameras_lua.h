@@ -2,6 +2,7 @@
  * Module: determinism/attention/view_cameras.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/view_cameras.md */
 
+#ifndef X4MP_RUST_VIEW_CAMERAS /* the C Lua methods; Rust: rust_lua.h */
 /* view_cameras(1): native_gate_view_cameras, after view points and view triggers, before the first tick. */
 static int lua_view_cameras(lua_State *L) {
     int ok = 0;
@@ -44,3 +45,9 @@ static int lua_view_cameras_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/view_cameras/rust_check.h"
+#endif
+#else
+#include "determinism/attention/view_cameras/rust_lua.h"
+#endif

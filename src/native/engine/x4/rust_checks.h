@@ -2731,6 +2731,7 @@ int64_t x4join_const_WORLD_KEY_SAVED(void);
 int64_t x4join_const_SNAPSHOT_VIEW_NAV(void);
 int64_t x4join_const_SNAPSHOT_VIEW_DRIFT(void);
 int64_t x4join_const_SNAPSHOT_VIEW_BARE(void);
+int64_t x4join_const_SNAPSHOT_VIEWS(void);
 int64_t x4join_const_WORLD_KEY_NONE(void);
 int64_t x4join_const_JOIN_MAX_RECORDS(void);
 int64_t x4join_const_JOIN_ROOTS(void);
@@ -2769,6 +2770,33 @@ int64_t x4join_const_JOIN_MD_HEAP(void);
 int64_t x4join_const_JOIN_MD_RELEASE(void);
 int64_t x4join_const_JOIN_MD_QUEUED(void);
 int64_t x4join_const_JOIN_EVENT_CONTEXT(void);
+int64_t x4join_const_MAX_PATH(void);
+int64_t x4join_const_JOIN_KEYS_TABLES(void);
+int64_t x4join_const_JOIN_KEYS_ATTENTION_ACTOR(void);
+int64_t x4join_const_JOIN_FLIGHT_STATE(void);
+int64_t x4join_const_JOIN_AGENT_VALUES(void);
+int64_t x4join_const_JOIN_AGENT_FLAGS(void);
+int64_t x4join_const_JOIN_DOCK_VECTORS(void);
+int64_t x4join_const_JOIN_LIVEF_BITS(void);
+int64_t x4join_const_JOIN_LDC_STATE(void);
+int64_t x4join_const_JOIN_NAVT_VECTORS(void);
+int64_t x4join_const_JOIN_AGTT_FIELDS(void);
+int64_t x4join_const_JOIN_AGCB_BYTES(void);
+int64_t x4join_const_JOIN_GRAVB_ROLES(void);
+int64_t x4join_const_JOIN_IKV_STATE(void);
+int64_t x4join_const_JOIN_IKV_GROUPS(void);
+int64_t x4join_const_JOIN_IKV_JOINTS(void);
+int64_t x4join_const_JOIN_SHPW_WORDS(void);
+int64_t x4join_const_JOIN_NPCA_BYTES(void);
+int64_t x4join_const_JOIN_BNDS_WORDS(void);
+int64_t x4join_const_JOIN_OMGS_BYTES(void);
+int64_t x4join_const_JOIN_RESV_BOX_BYTES(void);
+int64_t x4join_const_JOIN_UNDK_BYTES(void);
+int64_t x4join_const_JOIN_ANIS_KEYS(void);
+int64_t x4join_const_JOIN_DEFR_TRADE(void);
+int64_t x4join_const_JOIN_DEFR_UNIT(void);
+int64_t x4join_const_JOIN_DEFR_ARRIVED(void);
+int64_t x4join_const_JOIN_DEFR_RETURN(void);
 uint64_t x4join_layout_join_ctx_rec(uint32_t index);
 uint64_t x4join_layout_join_md_rec(uint32_t index);
 uint64_t x4join_layout_join_key_cache(uint32_t index);
@@ -2777,6 +2805,74 @@ uint64_t x4join_layout_join_wake_rec(uint32_t index);
 uint64_t x4join_layout_join_vec_rec(uint32_t index);
 uint64_t x4join_layout_join_id_rec(uint32_t index);
 uint64_t x4join_layout_join_gone_rec(uint32_t index);
+uint64_t x4join_layout_join_health_rec(uint32_t index);
+uint64_t x4join_layout_join_pose_rec(uint32_t index);
+uint64_t x4join_layout_join_shield_rec(uint32_t index);
+uint64_t x4join_layout_join_nav_bank(uint32_t index);
+uint64_t x4join_layout_join_nav_rec(uint32_t index);
+uint64_t x4join_layout_join_attn_rec(uint32_t index);
+uint64_t x4join_layout_join_key_rec(uint32_t index);
+uint64_t x4join_layout_join_region_rec(uint32_t index);
+uint64_t x4join_layout_join_flight_rec(uint32_t index);
+uint64_t x4join_layout_join_dock_rec(uint32_t index);
+uint64_t x4join_layout_join_agent_rec(uint32_t index);
+uint64_t x4join_layout_join_viewf_rec(uint32_t index);
+uint64_t x4join_layout_join_viewp_rec(uint32_t index);
+uint64_t x4join_layout_join_shoot_rec(uint32_t index);
+uint64_t x4join_layout_join_attk_rec(uint32_t index);
+uint64_t x4join_layout_join_livef_rec(uint32_t index);
+uint64_t x4join_layout_join_spec_rec(uint32_t index);
+uint64_t x4join_layout_join_navc_rec(uint32_t index);
+uint64_t x4join_layout_join_jobs_rec(uint32_t index);
+uint64_t x4join_layout_join_body_rec(uint32_t index);
+uint64_t x4join_layout_join_bupd_rec(uint32_t index);
+uint64_t x4join_layout_join_ldc_rec(uint32_t index);
+uint64_t x4join_layout_join_navt_rec(uint32_t index);
+uint64_t x4join_layout_join_nmesh_rec(uint32_t index);
+uint64_t x4join_layout_join_agtt_rec(uint32_t index);
+uint64_t x4join_layout_join_agcb_rec(uint32_t index);
+uint64_t x4join_layout_join_pbnk_rec(uint32_t index);
+uint64_t x4join_layout_join_pend_rec(uint32_t index);
+uint64_t x4join_layout_join_gravb_rec(uint32_t index);
+uint64_t x4join_layout_join_viewl_rec(uint32_t index);
+uint64_t x4join_layout_join_ikv_rec(uint32_t index);
+uint64_t x4join_layout_join_rcnt_rec(uint32_t index);
+uint64_t x4join_layout_join_ecos_rec(uint32_t index);
+uint64_t x4join_layout_join_shpw_rec(uint32_t index);
+uint64_t x4join_layout_join_trdn_rec(uint32_t index);
+uint64_t x4join_layout_join_npca_rec(uint32_t index);
+uint64_t x4join_layout_join_jobg_rec(uint32_t index);
+uint64_t x4join_layout_join_code_rec(uint32_t index);
+uint64_t x4join_layout_join_engr_rec(uint32_t index);
+uint64_t x4join_layout_join_shgr_rec(uint32_t index);
+uint64_t x4join_layout_join_bnds_rec(uint32_t index);
+uint64_t x4join_layout_join_omgs_rec(uint32_t index);
+uint64_t x4join_layout_join_resv_rec(uint32_t index);
+uint64_t x4join_layout_join_conn_rec(uint32_t index);
+uint64_t x4join_layout_join_warp_rec(uint32_t index);
+uint64_t x4join_layout_join_ares_rec(uint32_t index);
+uint64_t x4join_layout_join_lstn_rec(uint32_t index);
+uint64_t x4join_layout_join_undk_rec(uint32_t index);
+uint64_t x4join_layout_join_srcs_rec(uint32_t index);
+uint64_t x4join_layout_join_fobj_rec(uint32_t index);
+uint64_t x4join_layout_join_anis_rec(uint32_t index);
+uint64_t x4join_layout_join_anil_rec(uint32_t index);
+uint64_t x4join_layout_join_zref_rec(uint32_t index);
+uint64_t x4join_layout_join_sref_rec(uint32_t index);
+uint64_t x4join_layout_join_pmod_rec(uint32_t index);
+uint64_t x4join_layout_join_need_rec(uint32_t index);
+uint64_t x4join_layout_join_acct_rec(uint32_t index);
+uint64_t x4join_layout_join_kids_rec(uint32_t index);
+uint64_t x4join_layout_join_door_rec(uint32_t index);
+uint64_t x4join_layout_join_dron_rec(uint32_t index);
+uint64_t x4join_layout_join_refp_rec(uint32_t index);
+uint64_t x4join_layout_join_spwn_rec(uint32_t index);
+uint64_t x4join_layout_join_dkey_rec(uint32_t index);
+uint64_t x4join_layout_join_defr_rec(uint32_t index);
+uint64_t x4join_layout_join_bclk_rec(uint32_t index);
+uint64_t x4join_layout_join_turt_rec(uint32_t index);
+uint64_t x4join_layout_join_smov_rec(uint32_t index);
+uint64_t x4join_layout_join_bayf_rec(uint32_t index);
 int64_t x4rwalk_const_RWALK_CHECK_MAX(void);
 int64_t x4rwalk_const_RWALK_OFF(void);
 int64_t x4rwalk_const_RWALK_ON(void);
@@ -3353,6 +3449,105 @@ int64_t x4fsc_const_FSC_B_TUBE(void);
 uint64_t x4fsc_layout_fsc_shape_t(uint32_t index);
 uint64_t x4fsc_layout_fsc_group_t(uint32_t index);
 uint64_t x4fsc_layout_fsc_ctx_t(uint32_t index);
+int64_t x4vcam_const_VCAM_MAX(void);
+int64_t x4vcam_const_VCAM_PAGE(void);
+int64_t x4vcam_const_VCAM_SIZE(void);
+int64_t x4vcam_const_VCAM_LIST_MAX(void);
+int64_t x4vcam_const_VCAM_VTABLE(void);
+int64_t x4vcam_const_VCAM_SLOT1(void);
+int64_t x4vcam_const_VCAM_MANAGER(void);
+int64_t x4vcam_const_VCAM_MAP(void);
+int64_t x4vcam_const_VCAM_FIND(void);
+int64_t x4vcam_const_VCAM_SITE_END(void);
+int64_t x4vcam_const_VCAM_SITE_SHOT(void);
+int64_t x4vcam_const_VCAM_SITE_ANIMATED(void);
+int64_t x4vcam_const_VCAM_ANIMATED_FN(void);
+int64_t x4vcam_const_VCAM_ANIMATED_SIZE(void);
+int64_t x4vcam_const_VIEW_PAGE_SHADOW(void);
+int64_t x4vcam_const_X4_OFF_CAMERA_ACTIVE(void);
+uint64_t x4vcam_layout_vcam_t(uint32_t index);
+int64_t x4uirep_const_UIREP_VERSION(void);
+int64_t x4uirep_const_UIREP_HEAD(void);
+int64_t x4uirep_const_UIREP_SECTION_MAX(void);
+int64_t x4uirep_const_UIREP_EVENT_MAX(void);
+int64_t x4uirep_const_UIREP_EVENT_FIT(void);
+int64_t x4uirep_const_UIREP_EVENTS_MAX(void);
+int64_t x4uirep_const_UIREP_QUEUE(void);
+int64_t x4uirep_const_UIREP_RING(void);
+int64_t x4uirep_const_UIREP_REF(void);
+int64_t x4uirep_const_UIREP_OFFSET(void);
+int64_t x4uirep_const_UIREP_REFUSALS(void);
+int64_t x4uirep_const_UIREP_DETAIL(void);
+int64_t x4uirep_const_UIREP_HOOKS(void);
+int64_t x4uirep_const_UIREP_LUA_GLOBALS(void);
+int64_t x4uirep_const_UIREP_ROUTE_SHOWN(void);
+int64_t x4uirep_const_UIREP_ACT_ROWS(void);
+int64_t x4uirep_const_UIREP_ACT_FRAMES(void);
+int64_t x4uirep_const_PILOT_SLOTS(void);
+int64_t x4uirep_const_UIREP_OP_ACTIVITY_START(void);
+int64_t x4uirep_const_UIREP_OP_ACTIVITY_STOP(void);
+int64_t x4uirep_const_UIREP_OP_TARGET_SET(void);
+int64_t x4uirep_const_UIREP_OP_TARGET_CLEAR(void);
+int64_t x4uirep_const_UIREP_OP_CALL(void);
+int64_t x4uirep_const_UIREP_OP_ORDERS_CLEAR(void);
+int64_t x4uirep_const_UIREP_OP_ORDERS_CLEAR2(void);
+int64_t x4uirep_const_UIREP_OP_LUA_CALL(void);
+int64_t x4uirep_const_UIREP_OP_QUEUE(void);
+int64_t x4uirep_const_UIREP_OP_QUEUE_PARAM(void);
+int64_t x4uirep_const_UIREP_OP_QUEUE_LIST(void);
+int64_t x4uirep_const_UIREP_OP_LUA_GLOBAL(void);
+int64_t x4uirep_const_UIREP_OP_MISSION(void);
+int64_t x4uirep_const_UIREP_OP_CONVERSATION(void);
+int64_t x4uirep_const_UICS_OP(void);
+int64_t x4uirep_const_UITRADE_OP_LUA(void);
+int64_t x4uirep_const_UITRADE_OP_FFI(void);
+int64_t x4uirep_const_UIINV_OP_CLICK(void);
+int64_t x4uirep_const_UIINV_KINDS(void);
+int64_t x4uirep_const_UIBUILD_OP_PART(void);
+int64_t x4uirep_const_UIFAC_OP_PART(void);
+int64_t x4uirep_const_UIREP_FAMILY_TRAVEL(void);
+int64_t x4uirep_const_UIREP_FAMILY_TARGET(void);
+int64_t x4uirep_const_UIREP_FAMILY_ORDERS(void);
+int64_t x4uirep_const_UIREP_FAMILY_QUEUE(void);
+int64_t x4uirep_const_UIREP_FAMILY_EVENTS(void);
+int64_t x4uirep_const_UIREP_FAMILY_INVENTORY(void);
+uint64_t x4uirep_layout_uirep_event(uint32_t index);
+uint64_t x4uirep_layout_uirep_staged(uint32_t index);
+uint64_t x4uirep_layout_uirep_refusal(uint32_t index);
+int64_t x4mdt_const_MD_TIMED_SITES(void);
+int64_t x4mdt_const_MD_TIMED_THUNK(void);
+int64_t x4mdt_const_MD_TIMED_CHECK(void);
+int64_t x4mdt_const_SR_TIMED(void);
+int64_t x4mdt_const_SR_WAIT(void);
+int64_t x4mdt_const_SR_RAISE(void);
+int64_t x4mdt_const_SCRIPT_RNG_MD(void);
+int64_t x4srh_const_SCRIPT_RNG_CUE_SLOT(void);
+int64_t x4srh_const_SCRIPT_RNG_CUE_HANDLER(void);
+int64_t x4srh_const_SCRIPT_RNG_STACK_SLOT(void);
+int64_t x4srh_const_SCRIPT_RNG_STACK_HANDLER(void);
+int64_t x4srh_const_SCRIPT_RNG_FRAME_BYTES(void);
+int64_t x4srh_const_SR_EXEC(void);
+int64_t x4srh_const_SR_RANGE(void);
+int64_t x4srh_const_SR_EVENT(void);
+int64_t x4srh_const_SR_STACK(void);
+int64_t x4srh_const_SR_CUE(void);
+int64_t x4srh_const_SR_TIMED(void);
+int64_t x4srh_const_SR_WAIT(void);
+int64_t x4srh_const_SR_RAISE(void);
+int64_t x4srh_const_SR_UNREADABLE(void);
+int64_t x4srh_const_SR_UNMAPPED(void);
+int64_t x4srh_const_SR_UNNAMED(void);
+int64_t x4srh_const_SR_FOREIGN(void);
+int64_t x4srh_const_SR_MASKED(void);
+int64_t x4srh_const_SCRIPT_RNG_KEY(void);
+int64_t x4srh_const_SCRIPT_RNG_OBSERVE(void);
+int64_t x4srh_const_SCRIPT_RNG_AI(void);
+int64_t x4srh_const_SCRIPT_RNG_MD(void);
+int64_t x4srh_const_SCRIPT_RNG_OPT_NATURAL(void);
+int64_t x4srh_const_SCRIPT_RNG_OPT_UNMAPPED(void);
+int64_t x4srh_const_SCRIPT_RNG_OPT_TRACE(void);
+int64_t x4srh_const_SCRIPT_RNG_OPTIONS(void);
+int64_t x4srh_const_SCRIPT_RNG_RING(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -26005,6 +26200,11 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4join_const_SNAPSHOT_VIEWS() != X4_RUST_CONST_BITS(SNAPSHOT_VIEWS)) {
+        printf("rust shells: session/join/join: SNAPSHOT_VIEWS differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4join_const_WORLD_KEY_NONE() != X4_RUST_CONST_BITS(WORLD_KEY_NONE)) {
         printf("rust shells: session/join/join: WORLD_KEY_NONE differs from C's\n");
         abort();
@@ -26192,6 +26392,141 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4join_const_JOIN_EVENT_CONTEXT() != X4_RUST_CONST_BITS(JOIN_EVENT_CONTEXT)) {
         printf("rust shells: session/join/join: JOIN_EVENT_CONTEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_MAX_PATH() != X4_RUST_CONST_BITS(MAX_PATH)) {
+        printf("rust shells: session/join/join: MAX_PATH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_KEYS_TABLES() != X4_RUST_CONST_BITS(JOIN_KEYS_TABLES)) {
+        printf("rust shells: session/join/join: JOIN_KEYS_TABLES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_KEYS_ATTENTION_ACTOR() != X4_RUST_CONST_BITS(JOIN_KEYS_ATTENTION_ACTOR)) {
+        printf("rust shells: session/join/join: JOIN_KEYS_ATTENTION_ACTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_FLIGHT_STATE() != X4_RUST_CONST_BITS(JOIN_FLIGHT_STATE)) {
+        printf("rust shells: session/join/join: JOIN_FLIGHT_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_AGENT_VALUES() != X4_RUST_CONST_BITS(JOIN_AGENT_VALUES)) {
+        printf("rust shells: session/join/join: JOIN_AGENT_VALUES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_AGENT_FLAGS() != X4_RUST_CONST_BITS(JOIN_AGENT_FLAGS)) {
+        printf("rust shells: session/join/join: JOIN_AGENT_FLAGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_DOCK_VECTORS() != X4_RUST_CONST_BITS(JOIN_DOCK_VECTORS)) {
+        printf("rust shells: session/join/join: JOIN_DOCK_VECTORS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_LIVEF_BITS() != X4_RUST_CONST_BITS(JOIN_LIVEF_BITS)) {
+        printf("rust shells: session/join/join: JOIN_LIVEF_BITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_LDC_STATE() != X4_RUST_CONST_BITS(JOIN_LDC_STATE)) {
+        printf("rust shells: session/join/join: JOIN_LDC_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_NAVT_VECTORS() != X4_RUST_CONST_BITS(JOIN_NAVT_VECTORS)) {
+        printf("rust shells: session/join/join: JOIN_NAVT_VECTORS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_AGTT_FIELDS() != X4_RUST_CONST_BITS(JOIN_AGTT_FIELDS)) {
+        printf("rust shells: session/join/join: JOIN_AGTT_FIELDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_AGCB_BYTES() != X4_RUST_CONST_BITS(JOIN_AGCB_BYTES)) {
+        printf("rust shells: session/join/join: JOIN_AGCB_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_GRAVB_ROLES() != X4_RUST_CONST_BITS(JOIN_GRAVB_ROLES)) {
+        printf("rust shells: session/join/join: JOIN_GRAVB_ROLES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_IKV_STATE() != X4_RUST_CONST_BITS(JOIN_IKV_STATE)) {
+        printf("rust shells: session/join/join: JOIN_IKV_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_IKV_GROUPS() != X4_RUST_CONST_BITS(JOIN_IKV_GROUPS)) {
+        printf("rust shells: session/join/join: JOIN_IKV_GROUPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_IKV_JOINTS() != X4_RUST_CONST_BITS(JOIN_IKV_JOINTS)) {
+        printf("rust shells: session/join/join: JOIN_IKV_JOINTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_SHPW_WORDS() != X4_RUST_CONST_BITS(JOIN_SHPW_WORDS)) {
+        printf("rust shells: session/join/join: JOIN_SHPW_WORDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_NPCA_BYTES() != X4_RUST_CONST_BITS(JOIN_NPCA_BYTES)) {
+        printf("rust shells: session/join/join: JOIN_NPCA_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_BNDS_WORDS() != X4_RUST_CONST_BITS(JOIN_BNDS_WORDS)) {
+        printf("rust shells: session/join/join: JOIN_BNDS_WORDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_OMGS_BYTES() != X4_RUST_CONST_BITS(JOIN_OMGS_BYTES)) {
+        printf("rust shells: session/join/join: JOIN_OMGS_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_RESV_BOX_BYTES() != X4_RUST_CONST_BITS(JOIN_RESV_BOX_BYTES)) {
+        printf("rust shells: session/join/join: JOIN_RESV_BOX_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_UNDK_BYTES() != X4_RUST_CONST_BITS(JOIN_UNDK_BYTES)) {
+        printf("rust shells: session/join/join: JOIN_UNDK_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_ANIS_KEYS() != X4_RUST_CONST_BITS(JOIN_ANIS_KEYS)) {
+        printf("rust shells: session/join/join: JOIN_ANIS_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_DEFR_TRADE() != X4_RUST_CONST_BITS(JOIN_DEFR_TRADE)) {
+        printf("rust shells: session/join/join: JOIN_DEFR_TRADE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_DEFR_UNIT() != X4_RUST_CONST_BITS(JOIN_DEFR_UNIT)) {
+        printf("rust shells: session/join/join: JOIN_DEFR_UNIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_DEFR_ARRIVED() != X4_RUST_CONST_BITS(JOIN_DEFR_ARRIVED)) {
+        printf("rust shells: session/join/join: JOIN_DEFR_ARRIVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_DEFR_RETURN() != X4_RUST_CONST_BITS(JOIN_DEFR_RETURN)) {
+        printf("rust shells: session/join/join: JOIN_DEFR_RETURN differs from C's\n");
         abort();
     }
     ++checked;
@@ -26417,6 +26752,1936 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4join_layout_join_gone_rec(1u) != (uint64_t)(offsetof(join_gone_rec, portable))) {
         printf("rust shells: session/join/join: join_gone_rec: offsetof(join_gone_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(0u) != (uint64_t)(sizeof(join_health_rec))) {
+        printf("rust shells: session/join/join: join_health_rec: sizeof(join_health_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(1u) != (uint64_t)(offsetof(join_health_rec, portable))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(2u) != (uint64_t)(offsetof(join_health_rec, hull))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, hull) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(3u) != (uint64_t)(offsetof(join_health_rec, value))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(4u) != (uint64_t)(offsetof(join_health_rec, changed))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, changed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(5u) != (uint64_t)(offsetof(join_health_rec, maximum))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, maximum) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(6u) != (uint64_t)(offsetof(join_health_rec, flags))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_health_rec(7u) != (uint64_t)(offsetof(join_health_rec, count))) {
+        printf("rust shells: session/join/join: join_health_rec: offsetof(join_health_rec, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pose_rec(0u) != (uint64_t)(sizeof(join_pose_rec))) {
+        printf("rust shells: session/join/join: join_pose_rec: sizeof(join_pose_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pose_rec(1u) != (uint64_t)(offsetof(join_pose_rec, portable))) {
+        printf("rust shells: session/join/join: join_pose_rec: offsetof(join_pose_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pose_rec(2u) != (uint64_t)(offsetof(join_pose_rec, kind))) {
+        printf("rust shells: session/join/join: join_pose_rec: offsetof(join_pose_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pose_rec(3u) != (uint64_t)(offsetof(join_pose_rec, form))) {
+        printf("rust shells: session/join/join: join_pose_rec: offsetof(join_pose_rec, form) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pose_rec(4u) != (uint64_t)(offsetof(join_pose_rec, xyz))) {
+        printf("rust shells: session/join/join: join_pose_rec: offsetof(join_pose_rec, xyz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(0u) != (uint64_t)(sizeof(join_shield_rec))) {
+        printf("rust shells: session/join/join: join_shield_rec: sizeof(join_shield_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(1u) != (uint64_t)(offsetof(join_shield_rec, portable))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(2u) != (uint64_t)(offsetof(join_shield_rec, delay))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, delay) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(3u) != (uint64_t)(offsetof(join_shield_rec, rate))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, rate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(4u) != (uint64_t)(offsetof(join_shield_rec, factor))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, factor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(5u) != (uint64_t)(offsetof(join_shield_rec, mods))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, mods) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shield_rec(6u) != (uint64_t)(offsetof(join_shield_rec, flags))) {
+        printf("rust shells: session/join/join: join_shield_rec: offsetof(join_shield_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(0u) != (uint64_t)(sizeof(join_nav_bank))) {
+        printf("rust shells: session/join/join: join_nav_bank: sizeof(join_nav_bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(1u) != (uint64_t)(offsetof(join_nav_bank, xyz))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, xyz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(2u) != (uint64_t)(offsetof(join_nav_bank, ref))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, ref) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(3u) != (uint64_t)(offsetof(join_nav_bank, eta))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, eta) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(4u) != (uint64_t)(offsetof(join_nav_bank, pending_ref))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, pending_ref) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(5u) != (uint64_t)(offsetof(join_nav_bank, pending_count))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, pending_count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(6u) != (uint64_t)(offsetof(join_nav_bank, mode))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, mode) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(7u) != (uint64_t)(offsetof(join_nav_bank, arrived))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, arrived) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(8u) != (uint64_t)(offsetof(join_nav_bank, notified))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, notified) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(9u) != (uint64_t)(offsetof(join_nav_bank, layer))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, layer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_bank(10u) != (uint64_t)(offsetof(join_nav_bank, pending_state))) {
+        printf("rust shells: session/join/join: join_nav_bank: offsetof(join_nav_bank, pending_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(0u) != (uint64_t)(sizeof(join_nav_rec))) {
+        printf("rust shells: session/join/join: join_nav_rec: sizeof(join_nav_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(1u) != (uint64_t)(offsetof(join_nav_rec, portable))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(2u) != (uint64_t)(offsetof(join_nav_rec, refresh))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, refresh) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(3u) != (uint64_t)(offsetof(join_nav_rec, params_due))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, params_due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(4u) != (uint64_t)(offsetof(join_nav_rec, probe_due))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, probe_due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(5u) != (uint64_t)(offsetof(join_nav_rec, relation))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, relation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(6u) != (uint64_t)(offsetof(join_nav_rec, params_on))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, params_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(7u) != (uint64_t)(offsetof(join_nav_rec, probe_on))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, probe_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(8u) != (uint64_t)(offsetof(join_nav_rec, flags))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(9u) != (uint64_t)(offsetof(join_nav_rec, pad))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nav_rec(10u) != (uint64_t)(offsetof(join_nav_rec, bank))) {
+        printf("rust shells: session/join/join: join_nav_rec: offsetof(join_nav_rec, bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attn_rec(0u) != (uint64_t)(sizeof(join_attn_rec))) {
+        printf("rust shells: session/join/join: join_attn_rec: sizeof(join_attn_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attn_rec(1u) != (uint64_t)(offsetof(join_attn_rec, portable))) {
+        printf("rust shells: session/join/join: join_attn_rec: offsetof(join_attn_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attn_rec(2u) != (uint64_t)(offsetof(join_attn_rec, due))) {
+        printf("rust shells: session/join/join: join_attn_rec: offsetof(join_attn_rec, due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attn_rec(3u) != (uint64_t)(offsetof(join_attn_rec, level))) {
+        printf("rust shells: session/join/join: join_attn_rec: offsetof(join_attn_rec, level) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attn_rec(4u) != (uint64_t)(offsetof(join_attn_rec, flags))) {
+        printf("rust shells: session/join/join: join_attn_rec: offsetof(join_attn_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_key_rec(0u) != (uint64_t)(sizeof(join_key_rec))) {
+        printf("rust shells: session/join/join: join_key_rec: sizeof(join_key_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_key_rec(1u) != (uint64_t)(offsetof(join_key_rec, key))) {
+        printf("rust shells: session/join/join: join_key_rec: offsetof(join_key_rec, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_key_rec(2u) != (uint64_t)(offsetof(join_key_rec, table))) {
+        printf("rust shells: session/join/join: join_key_rec: offsetof(join_key_rec, table) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_key_rec(3u) != (uint64_t)(offsetof(join_key_rec, actor))) {
+        printf("rust shells: session/join/join: join_key_rec: offsetof(join_key_rec, actor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(0u) != (uint64_t)(sizeof(join_region_rec))) {
+        printf("rust shells: session/join/join: join_region_rec: sizeof(join_region_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(1u) != (uint64_t)(offsetof(join_region_rec, region))) {
+        printf("rust shells: session/join/join: join_region_rec: offsetof(join_region_rec, region) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(2u) != (uint64_t)(offsetof(join_region_rec, last))) {
+        printf("rust shells: session/join/join: join_region_rec: offsetof(join_region_rec, last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(3u) != (uint64_t)(offsetof(join_region_rec, due))) {
+        printf("rust shells: session/join/join: join_region_rec: offsetof(join_region_rec, due) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(4u) != (uint64_t)(offsetof(join_region_rec, field))) {
+        printf("rust shells: session/join/join: join_region_rec: offsetof(join_region_rec, field) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_region_rec(5u) != (uint64_t)(offsetof(join_region_rec, flags))) {
+        printf("rust shells: session/join/join: join_region_rec: offsetof(join_region_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(0u) != (uint64_t)(sizeof(join_flight_rec))) {
+        printf("rust shells: session/join/join: join_flight_rec: sizeof(join_flight_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(1u) != (uint64_t)(offsetof(join_flight_rec, portable))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(2u) != (uint64_t)(offsetof(join_flight_rec, kind))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(3u) != (uint64_t)(offsetof(join_flight_rec, flags))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(4u) != (uint64_t)(offsetof(join_flight_rec, segments))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, segments) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(5u) != (uint64_t)(offsetof(join_flight_rec, pairs))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, pairs) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(6u) != (uint64_t)(offsetof(join_flight_rec, state))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_flight_rec(7u) != (uint64_t)(offsetof(join_flight_rec, reserved))) {
+        printf("rust shells: session/join/join: join_flight_rec: offsetof(join_flight_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(0u) != (uint64_t)(sizeof(join_dock_rec))) {
+        printf("rust shells: session/join/join: join_dock_rec: sizeof(join_dock_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(1u) != (uint64_t)(offsetof(join_dock_rec, portable))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(2u) != (uint64_t)(offsetof(join_dock_rec, kind))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(3u) != (uint64_t)(offsetof(join_dock_rec, flags))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(4u) != (uint64_t)(offsetof(join_dock_rec, time))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(5u) != (uint64_t)(offsetof(join_dock_rec, animation))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, animation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(6u) != (uint64_t)(offsetof(join_dock_rec, option))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, option) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(7u) != (uint64_t)(offsetof(join_dock_rec, reserved))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dock_rec(8u) != (uint64_t)(offsetof(join_dock_rec, xyz))) {
+        printf("rust shells: session/join/join: join_dock_rec: offsetof(join_dock_rec, xyz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(0u) != (uint64_t)(sizeof(join_agent_rec))) {
+        printf("rust shells: session/join/join: join_agent_rec: sizeof(join_agent_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(1u) != (uint64_t)(offsetof(join_agent_rec, portable))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(2u) != (uint64_t)(offsetof(join_agent_rec, value))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(3u) != (uint64_t)(offsetof(join_agent_rec, flag))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, flag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(4u) != (uint64_t)(offsetof(join_agent_rec, waypoints))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, waypoints) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(5u) != (uint64_t)(offsetof(join_agent_rec, pending))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, pending) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(6u) != (uint64_t)(offsetof(join_agent_rec, members))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, members) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(7u) != (uint64_t)(offsetof(join_agent_rec, formation))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, formation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agent_rec(8u) != (uint64_t)(offsetof(join_agent_rec, reserved))) {
+        printf("rust shells: session/join/join: join_agent_rec: offsetof(join_agent_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewf_rec(0u) != (uint64_t)(sizeof(join_viewf_rec))) {
+        printf("rust shells: session/join/join: join_viewf_rec: sizeof(join_viewf_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewf_rec(1u) != (uint64_t)(offsetof(join_viewf_rec, portable))) {
+        printf("rust shells: session/join/join: join_viewf_rec: offsetof(join_viewf_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewf_rec(2u) != (uint64_t)(offsetof(join_viewf_rec, flags))) {
+        printf("rust shells: session/join/join: join_viewf_rec: offsetof(join_viewf_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewf_rec(3u) != (uint64_t)(offsetof(join_viewf_rec, attention))) {
+        printf("rust shells: session/join/join: join_viewf_rec: offsetof(join_viewf_rec, attention) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewp_rec(0u) != (uint64_t)(sizeof(join_viewp_rec))) {
+        printf("rust shells: session/join/join: join_viewp_rec: sizeof(join_viewp_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewp_rec(1u) != (uint64_t)(offsetof(join_viewp_rec, portable))) {
+        printf("rust shells: session/join/join: join_viewp_rec: offsetof(join_viewp_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewp_rec(2u) != (uint64_t)(offsetof(join_viewp_rec, pose))) {
+        printf("rust shells: session/join/join: join_viewp_rec: offsetof(join_viewp_rec, pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(0u) != (uint64_t)(sizeof(join_shoot_rec))) {
+        printf("rust shells: session/join/join: join_shoot_rec: sizeof(join_shoot_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(1u) != (uint64_t)(offsetof(join_shoot_rec, portable))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(2u) != (uint64_t)(offsetof(join_shoot_rec, lastshot))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, lastshot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(3u) != (uint64_t)(offsetof(join_shoot_rec, ctl))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, ctl) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(4u) != (uint64_t)(offsetof(join_shoot_rec, aim))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, aim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(5u) != (uint64_t)(offsetof(join_shoot_rec, ctl_vt))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, ctl_vt) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(6u) != (uint64_t)(offsetof(join_shoot_rec, wflags))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, wflags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(7u) != (uint64_t)(offsetof(join_shoot_rec, cflags))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, cflags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(8u) != (uint64_t)(offsetof(join_shoot_rec, has_ctl))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, has_ctl) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(9u) != (uint64_t)(offsetof(join_shoot_rec, pad))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shoot_rec(10u) != (uint64_t)(offsetof(join_shoot_rec, tol))) {
+        printf("rust shells: session/join/join: join_shoot_rec: offsetof(join_shoot_rec, tol) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(0u) != (uint64_t)(sizeof(join_attk_rec))) {
+        printf("rust shells: session/join/join: join_attk_rec: sizeof(join_attk_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(1u) != (uint64_t)(offsetof(join_attk_rec, portable))) {
+        printf("rust shells: session/join/join: join_attk_rec: offsetof(join_attk_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(2u) != (uint64_t)(offsetof(join_attk_rec, attacker))) {
+        printf("rust shells: session/join/join: join_attk_rec: offsetof(join_attk_rec, attacker) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(3u) != (uint64_t)(offsetof(join_attk_rec, times))) {
+        printf("rust shells: session/join/join: join_attk_rec: offsetof(join_attk_rec, times) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(4u) != (uint64_t)(offsetof(join_attk_rec, method))) {
+        printf("rust shells: session/join/join: join_attk_rec: offsetof(join_attk_rec, method) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_attk_rec(5u) != (uint64_t)(offsetof(join_attk_rec, pad))) {
+        printf("rust shells: session/join/join: join_attk_rec: offsetof(join_attk_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_livef_rec(0u) != (uint64_t)(sizeof(join_livef_rec))) {
+        printf("rust shells: session/join/join: join_livef_rec: sizeof(join_livef_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_livef_rec(1u) != (uint64_t)(offsetof(join_livef_rec, portable))) {
+        printf("rust shells: session/join/join: join_livef_rec: offsetof(join_livef_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_livef_rec(2u) != (uint64_t)(offsetof(join_livef_rec, set))) {
+        printf("rust shells: session/join/join: join_livef_rec: offsetof(join_livef_rec, set) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_livef_rec(3u) != (uint64_t)(offsetof(join_livef_rec, clear))) {
+        printf("rust shells: session/join/join: join_livef_rec: offsetof(join_livef_rec, clear) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(0u) != (uint64_t)(sizeof(join_spec_rec))) {
+        printf("rust shells: session/join/join: join_spec_rec: sizeof(join_spec_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(1u) != (uint64_t)(offsetof(join_spec_rec, portable))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(2u) != (uint64_t)(offsetof(join_spec_rec, kind))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(3u) != (uint64_t)(offsetof(join_spec_rec, flags))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(4u) != (uint64_t)(offsetof(join_spec_rec, klass))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, klass) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(5u) != (uint64_t)(offsetof(join_spec_rec, trunc))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, trunc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(6u) != (uint64_t)(offsetof(join_spec_rec, interval))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, interval) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spec_rec(7u) != (uint64_t)(offsetof(join_spec_rec, last))) {
+        printf("rust shells: session/join/join: join_spec_rec: offsetof(join_spec_rec, last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navc_rec(0u) != (uint64_t)(sizeof(join_navc_rec))) {
+        printf("rust shells: session/join/join: join_navc_rec: sizeof(join_navc_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navc_rec(1u) != (uint64_t)(offsetof(join_navc_rec, portable))) {
+        printf("rust shells: session/join/join: join_navc_rec: offsetof(join_navc_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navc_rec(2u) != (uint64_t)(offsetof(join_navc_rec, cache))) {
+        printf("rust shells: session/join/join: join_navc_rec: offsetof(join_navc_rec, cache) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(0u) != (uint64_t)(sizeof(join_jobs_rec))) {
+        printf("rust shells: session/join/join: join_jobs_rec: sizeof(join_jobs_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(1u) != (uint64_t)(offsetof(join_jobs_rec, hash))) {
+        printf("rust shells: session/join/join: join_jobs_rec: offsetof(join_jobs_rec, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(2u) != (uint64_t)(offsetof(join_jobs_rec, value))) {
+        printf("rust shells: session/join/join: join_jobs_rec: offsetof(join_jobs_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(3u) != (uint64_t)(offsetof(join_jobs_rec, index))) {
+        printf("rust shells: session/join/join: join_jobs_rec: offsetof(join_jobs_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(4u) != (uint64_t)(offsetof(join_jobs_rec, active))) {
+        printf("rust shells: session/join/join: join_jobs_rec: offsetof(join_jobs_rec, active) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobs_rec(5u) != (uint64_t)(offsetof(join_jobs_rec, waiting))) {
+        printf("rust shells: session/join/join: join_jobs_rec: offsetof(join_jobs_rec, waiting) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(0u) != (uint64_t)(sizeof(join_body_rec))) {
+        printf("rust shells: session/join/join: join_body_rec: sizeof(join_body_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(1u) != (uint64_t)(offsetof(join_body_rec, portable))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(2u) != (uint64_t)(offsetof(join_body_rec, which))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, which) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(3u) != (uint64_t)(offsetof(join_body_rec, flags))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(4u) != (uint64_t)(offsetof(join_body_rec, pose))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(5u) != (uint64_t)(offsetof(join_body_rec, motion))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, motion) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(6u) != (uint64_t)(offsetof(join_body_rec, pad))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(7u) != (uint64_t)(offsetof(join_body_rec, pre))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, pre) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_body_rec(8u) != (uint64_t)(offsetof(join_body_rec, delta))) {
+        printf("rust shells: session/join/join: join_body_rec: offsetof(join_body_rec, delta) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bupd_rec(0u) != (uint64_t)(sizeof(join_bupd_rec))) {
+        printf("rust shells: session/join/join: join_bupd_rec: sizeof(join_bupd_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bupd_rec(1u) != (uint64_t)(offsetof(join_bupd_rec, portable))) {
+        printf("rust shells: session/join/join: join_bupd_rec: offsetof(join_bupd_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bupd_rec(2u) != (uint64_t)(offsetof(join_bupd_rec, last))) {
+        printf("rust shells: session/join/join: join_bupd_rec: offsetof(join_bupd_rec, last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ldc_rec(0u) != (uint64_t)(sizeof(join_ldc_rec))) {
+        printf("rust shells: session/join/join: join_ldc_rec: sizeof(join_ldc_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ldc_rec(1u) != (uint64_t)(offsetof(join_ldc_rec, portable))) {
+        printf("rust shells: session/join/join: join_ldc_rec: offsetof(join_ldc_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ldc_rec(2u) != (uint64_t)(offsetof(join_ldc_rec, state))) {
+        printf("rust shells: session/join/join: join_ldc_rec: offsetof(join_ldc_rec, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ldc_rec(3u) != (uint64_t)(offsetof(join_ldc_rec, pad))) {
+        printf("rust shells: session/join/join: join_ldc_rec: offsetof(join_ldc_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navt_rec(0u) != (uint64_t)(sizeof(join_navt_rec))) {
+        printf("rust shells: session/join/join: join_navt_rec: sizeof(join_navt_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navt_rec(1u) != (uint64_t)(offsetof(join_navt_rec, portable))) {
+        printf("rust shells: session/join/join: join_navt_rec: offsetof(join_navt_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_navt_rec(2u) != (uint64_t)(offsetof(join_navt_rec, xyz))) {
+        printf("rust shells: session/join/join: join_navt_rec: offsetof(join_navt_rec, xyz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nmesh_rec(0u) != (uint64_t)(sizeof(join_nmesh_rec))) {
+        printf("rust shells: session/join/join: join_nmesh_rec: sizeof(join_nmesh_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_nmesh_rec(1u) != (uint64_t)(offsetof(join_nmesh_rec, v))) {
+        printf("rust shells: session/join/join: join_nmesh_rec: offsetof(join_nmesh_rec, v) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agtt_rec(0u) != (uint64_t)(sizeof(join_agtt_rec))) {
+        printf("rust shells: session/join/join: join_agtt_rec: sizeof(join_agtt_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agtt_rec(1u) != (uint64_t)(offsetof(join_agtt_rec, portable))) {
+        printf("rust shells: session/join/join: join_agtt_rec: offsetof(join_agtt_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agtt_rec(2u) != (uint64_t)(offsetof(join_agtt_rec, v))) {
+        printf("rust shells: session/join/join: join_agtt_rec: offsetof(join_agtt_rec, v) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agcb_rec(0u) != (uint64_t)(sizeof(join_agcb_rec))) {
+        printf("rust shells: session/join/join: join_agcb_rec: sizeof(join_agcb_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agcb_rec(1u) != (uint64_t)(offsetof(join_agcb_rec, portable))) {
+        printf("rust shells: session/join/join: join_agcb_rec: offsetof(join_agcb_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_agcb_rec(2u) != (uint64_t)(offsetof(join_agcb_rec, block))) {
+        printf("rust shells: session/join/join: join_agcb_rec: offsetof(join_agcb_rec, block) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(0u) != (uint64_t)(sizeof(join_pbnk_rec))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: sizeof(join_pbnk_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(1u) != (uint64_t)(offsetof(join_pbnk_rec, portable))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: offsetof(join_pbnk_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(2u) != (uint64_t)(offsetof(join_pbnk_rec, flags))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: offsetof(join_pbnk_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(3u) != (uint64_t)(offsetof(join_pbnk_rec, pad))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: offsetof(join_pbnk_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(4u) != (uint64_t)(offsetof(join_pbnk_rec, bank))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: offsetof(join_pbnk_rec, bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pbnk_rec(5u) != (uint64_t)(offsetof(join_pbnk_rec, tail))) {
+        printf("rust shells: session/join/join: join_pbnk_rec: offsetof(join_pbnk_rec, tail) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pend_rec(0u) != (uint64_t)(sizeof(join_pend_rec))) {
+        printf("rust shells: session/join/join: join_pend_rec: sizeof(join_pend_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pend_rec(1u) != (uint64_t)(offsetof(join_pend_rec, portable))) {
+        printf("rust shells: session/join/join: join_pend_rec: offsetof(join_pend_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pend_rec(2u) != (uint64_t)(offsetof(join_pend_rec, word))) {
+        printf("rust shells: session/join/join: join_pend_rec: offsetof(join_pend_rec, word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pend_rec(3u) != (uint64_t)(offsetof(join_pend_rec, pad))) {
+        printf("rust shells: session/join/join: join_pend_rec: offsetof(join_pend_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_gravb_rec(0u) != (uint64_t)(sizeof(join_gravb_rec))) {
+        printf("rust shells: session/join/join: join_gravb_rec: sizeof(join_gravb_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_gravb_rec(1u) != (uint64_t)(offsetof(join_gravb_rec, portable))) {
+        printf("rust shells: session/join/join: join_gravb_rec: offsetof(join_gravb_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_gravb_rec(2u) != (uint64_t)(offsetof(join_gravb_rec, role))) {
+        printf("rust shells: session/join/join: join_gravb_rec: offsetof(join_gravb_rec, role) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_gravb_rec(3u) != (uint64_t)(offsetof(join_gravb_rec, v))) {
+        printf("rust shells: session/join/join: join_gravb_rec: offsetof(join_gravb_rec, v) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewl_rec(0u) != (uint64_t)(sizeof(join_viewl_rec))) {
+        printf("rust shells: session/join/join: join_viewl_rec: sizeof(join_viewl_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewl_rec(1u) != (uint64_t)(offsetof(join_viewl_rec, portable))) {
+        printf("rust shells: session/join/join: join_viewl_rec: offsetof(join_viewl_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewl_rec(2u) != (uint64_t)(offsetof(join_viewl_rec, live))) {
+        printf("rust shells: session/join/join: join_viewl_rec: offsetof(join_viewl_rec, live) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewl_rec(3u) != (uint64_t)(offsetof(join_viewl_rec, player))) {
+        printf("rust shells: session/join/join: join_viewl_rec: offsetof(join_viewl_rec, player) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_viewl_rec(4u) != (uint64_t)(offsetof(join_viewl_rec, pad))) {
+        printf("rust shells: session/join/join: join_viewl_rec: offsetof(join_viewl_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(0u) != (uint64_t)(sizeof(join_ikv_rec))) {
+        printf("rust shells: session/join/join: join_ikv_rec: sizeof(join_ikv_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(1u) != (uint64_t)(offsetof(join_ikv_rec, portable))) {
+        printf("rust shells: session/join/join: join_ikv_rec: offsetof(join_ikv_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(2u) != (uint64_t)(offsetof(join_ikv_rec, group))) {
+        printf("rust shells: session/join/join: join_ikv_rec: offsetof(join_ikv_rec, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(3u) != (uint64_t)(offsetof(join_ikv_rec, joint))) {
+        printf("rust shells: session/join/join: join_ikv_rec: offsetof(join_ikv_rec, joint) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(4u) != (uint64_t)(offsetof(join_ikv_rec, pad))) {
+        printf("rust shells: session/join/join: join_ikv_rec: offsetof(join_ikv_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ikv_rec(5u) != (uint64_t)(offsetof(join_ikv_rec, state))) {
+        printf("rust shells: session/join/join: join_ikv_rec: offsetof(join_ikv_rec, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_rcnt_rec(0u) != (uint64_t)(sizeof(join_rcnt_rec))) {
+        printf("rust shells: session/join/join: join_rcnt_rec: sizeof(join_rcnt_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_rcnt_rec(1u) != (uint64_t)(offsetof(join_rcnt_rec, portable))) {
+        printf("rust shells: session/join/join: join_rcnt_rec: offsetof(join_rcnt_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_rcnt_rec(2u) != (uint64_t)(offsetof(join_rcnt_rec, count))) {
+        printf("rust shells: session/join/join: join_rcnt_rec: offsetof(join_rcnt_rec, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_rcnt_rec(3u) != (uint64_t)(offsetof(join_rcnt_rec, pad))) {
+        printf("rust shells: session/join/join: join_rcnt_rec: offsetof(join_rcnt_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ecos_rec(0u) != (uint64_t)(sizeof(join_ecos_rec))) {
+        printf("rust shells: session/join/join: join_ecos_rec: sizeof(join_ecos_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ecos_rec(1u) != (uint64_t)(offsetof(join_ecos_rec, portable))) {
+        printf("rust shells: session/join/join: join_ecos_rec: offsetof(join_ecos_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ecos_rec(2u) != (uint64_t)(offsetof(join_ecos_rec, next))) {
+        printf("rust shells: session/join/join: join_ecos_rec: offsetof(join_ecos_rec, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ecos_rec(3u) != (uint64_t)(offsetof(join_ecos_rec, last))) {
+        printf("rust shells: session/join/join: join_ecos_rec: offsetof(join_ecos_rec, last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shpw_rec(0u) != (uint64_t)(sizeof(join_shpw_rec))) {
+        printf("rust shells: session/join/join: join_shpw_rec: sizeof(join_shpw_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shpw_rec(1u) != (uint64_t)(offsetof(join_shpw_rec, portable))) {
+        printf("rust shells: session/join/join: join_shpw_rec: offsetof(join_shpw_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shpw_rec(2u) != (uint64_t)(offsetof(join_shpw_rec, word))) {
+        printf("rust shells: session/join/join: join_shpw_rec: offsetof(join_shpw_rec, word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_trdn_rec(0u) != (uint64_t)(sizeof(join_trdn_rec))) {
+        printf("rust shells: session/join/join: join_trdn_rec: sizeof(join_trdn_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_trdn_rec(1u) != (uint64_t)(offsetof(join_trdn_rec, portable))) {
+        printf("rust shells: session/join/join: join_trdn_rec: offsetof(join_trdn_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_trdn_rec(2u) != (uint64_t)(offsetof(join_trdn_rec, next))) {
+        printf("rust shells: session/join/join: join_trdn_rec: offsetof(join_trdn_rec, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_npca_rec(0u) != (uint64_t)(sizeof(join_npca_rec))) {
+        printf("rust shells: session/join/join: join_npca_rec: sizeof(join_npca_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_npca_rec(1u) != (uint64_t)(offsetof(join_npca_rec, portable))) {
+        printf("rust shells: session/join/join: join_npca_rec: offsetof(join_npca_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_npca_rec(2u) != (uint64_t)(offsetof(join_npca_rec, flags))) {
+        printf("rust shells: session/join/join: join_npca_rec: offsetof(join_npca_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_npca_rec(3u) != (uint64_t)(offsetof(join_npca_rec, index))) {
+        printf("rust shells: session/join/join: join_npca_rec: offsetof(join_npca_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_npca_rec(4u) != (uint64_t)(offsetof(join_npca_rec, stamps))) {
+        printf("rust shells: session/join/join: join_npca_rec: offsetof(join_npca_rec, stamps) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobg_rec(0u) != (uint64_t)(sizeof(join_jobg_rec))) {
+        printf("rust shells: session/join/join: join_jobg_rec: sizeof(join_jobg_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobg_rec(1u) != (uint64_t)(offsetof(join_jobg_rec, hash))) {
+        printf("rust shells: session/join/join: join_jobg_rec: offsetof(join_jobg_rec, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_jobg_rec(2u) != (uint64_t)(offsetof(join_jobg_rec, word))) {
+        printf("rust shells: session/join/join: join_jobg_rec: offsetof(join_jobg_rec, word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_code_rec(0u) != (uint64_t)(sizeof(join_code_rec))) {
+        printf("rust shells: session/join/join: join_code_rec: sizeof(join_code_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_code_rec(1u) != (uint64_t)(offsetof(join_code_rec, counter))) {
+        printf("rust shells: session/join/join: join_code_rec: offsetof(join_code_rec, counter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_code_rec(2u) != (uint64_t)(offsetof(join_code_rec, seed))) {
+        printf("rust shells: session/join/join: join_code_rec: offsetof(join_code_rec, seed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(0u) != (uint64_t)(sizeof(join_engr_rec))) {
+        printf("rust shells: session/join/join: join_engr_rec: sizeof(join_engr_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(1u) != (uint64_t)(offsetof(join_engr_rec, portable))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(2u) != (uint64_t)(offsetof(join_engr_rec, ramp_time))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, ramp_time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(3u) != (uint64_t)(offsetof(join_engr_rec, ramp_word))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, ramp_word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(4u) != (uint64_t)(offsetof(join_engr_rec, travel_time))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, travel_time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(5u) != (uint64_t)(offsetof(join_engr_rec, travel_factor))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, travel_factor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_engr_rec(6u) != (uint64_t)(offsetof(join_engr_rec, pad))) {
+        printf("rust shells: session/join/join: join_engr_rec: offsetof(join_engr_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(0u) != (uint64_t)(sizeof(join_shgr_rec))) {
+        printf("rust shells: session/join/join: join_shgr_rec: sizeof(join_shgr_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(1u) != (uint64_t)(offsetof(join_shgr_rec, container))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, container) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(2u) != (uint64_t)(offsetof(join_shgr_rec, ship))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, ship) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(3u) != (uint64_t)(offsetof(join_shgr_rec, key))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(4u) != (uint64_t)(offsetof(join_shgr_rec, pad))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(5u) != (uint64_t)(offsetof(join_shgr_rec, value))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_shgr_rec(6u) != (uint64_t)(offsetof(join_shgr_rec, changed))) {
+        printf("rust shells: session/join/join: join_shgr_rec: offsetof(join_shgr_rec, changed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bnds_rec(0u) != (uint64_t)(sizeof(join_bnds_rec))) {
+        printf("rust shells: session/join/join: join_bnds_rec: sizeof(join_bnds_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bnds_rec(1u) != (uint64_t)(offsetof(join_bnds_rec, portable))) {
+        printf("rust shells: session/join/join: join_bnds_rec: offsetof(join_bnds_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bnds_rec(2u) != (uint64_t)(offsetof(join_bnds_rec, word))) {
+        printf("rust shells: session/join/join: join_bnds_rec: offsetof(join_bnds_rec, word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bnds_rec(3u) != (uint64_t)(offsetof(join_bnds_rec, pad))) {
+        printf("rust shells: session/join/join: join_bnds_rec: offsetof(join_bnds_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_omgs_rec(0u) != (uint64_t)(sizeof(join_omgs_rec))) {
+        printf("rust shells: session/join/join: join_omgs_rec: sizeof(join_omgs_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_omgs_rec(1u) != (uint64_t)(offsetof(join_omgs_rec, portable))) {
+        printf("rust shells: session/join/join: join_omgs_rec: offsetof(join_omgs_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_omgs_rec(2u) != (uint64_t)(offsetof(join_omgs_rec, which))) {
+        printf("rust shells: session/join/join: join_omgs_rec: offsetof(join_omgs_rec, which) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_omgs_rec(3u) != (uint64_t)(offsetof(join_omgs_rec, pad))) {
+        printf("rust shells: session/join/join: join_omgs_rec: offsetof(join_omgs_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_omgs_rec(4u) != (uint64_t)(offsetof(join_omgs_rec, data))) {
+        printf("rust shells: session/join/join: join_omgs_rec: offsetof(join_omgs_rec, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(0u) != (uint64_t)(sizeof(join_resv_rec))) {
+        printf("rust shells: session/join/join: join_resv_rec: sizeof(join_resv_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(1u) != (uint64_t)(offsetof(join_resv_rec, zone))) {
+        printf("rust shells: session/join/join: join_resv_rec: offsetof(join_resv_rec, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(2u) != (uint64_t)(offsetof(join_resv_rec, owner))) {
+        printf("rust shells: session/join/join: join_resv_rec: offsetof(join_resv_rec, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(3u) != (uint64_t)(offsetof(join_resv_rec, index))) {
+        printf("rust shells: session/join/join: join_resv_rec: offsetof(join_resv_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(4u) != (uint64_t)(offsetof(join_resv_rec, box))) {
+        printf("rust shells: session/join/join: join_resv_rec: offsetof(join_resv_rec, box) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_resv_rec(5u) != (uint64_t)(offsetof(join_resv_rec, expiry))) {
+        printf("rust shells: session/join/join: join_resv_rec: offsetof(join_resv_rec, expiry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_conn_rec(0u) != (uint64_t)(sizeof(join_conn_rec))) {
+        printf("rust shells: session/join/join: join_conn_rec: sizeof(join_conn_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_conn_rec(1u) != (uint64_t)(offsetof(join_conn_rec, owner))) {
+        printf("rust shells: session/join/join: join_conn_rec: offsetof(join_conn_rec, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_conn_rec(2u) != (uint64_t)(offsetof(join_conn_rec, id))) {
+        printf("rust shells: session/join/join: join_conn_rec: offsetof(join_conn_rec, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_conn_rec(3u) != (uint64_t)(offsetof(join_conn_rec, peer_owner))) {
+        printf("rust shells: session/join/join: join_conn_rec: offsetof(join_conn_rec, peer_owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_conn_rec(4u) != (uint64_t)(offsetof(join_conn_rec, peer_id))) {
+        printf("rust shells: session/join/join: join_conn_rec: offsetof(join_conn_rec, peer_id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(0u) != (uint64_t)(sizeof(join_warp_rec))) {
+        printf("rust shells: session/join/join: join_warp_rec: sizeof(join_warp_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(1u) != (uint64_t)(offsetof(join_warp_rec, portable))) {
+        printf("rust shells: session/join/join: join_warp_rec: offsetof(join_warp_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(2u) != (uint64_t)(offsetof(join_warp_rec, time))) {
+        printf("rust shells: session/join/join: join_warp_rec: offsetof(join_warp_rec, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(3u) != (uint64_t)(offsetof(join_warp_rec, index))) {
+        printf("rust shells: session/join/join: join_warp_rec: offsetof(join_warp_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(4u) != (uint64_t)(offsetof(join_warp_rec, flags))) {
+        printf("rust shells: session/join/join: join_warp_rec: offsetof(join_warp_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_warp_rec(5u) != (uint64_t)(offsetof(join_warp_rec, xform))) {
+        printf("rust shells: session/join/join: join_warp_rec: offsetof(join_warp_rec, xform) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(0u) != (uint64_t)(sizeof(join_ares_rec))) {
+        printf("rust shells: session/join/join: join_ares_rec: sizeof(join_ares_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(1u) != (uint64_t)(offsetof(join_ares_rec, portable))) {
+        printf("rust shells: session/join/join: join_ares_rec: offsetof(join_ares_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(2u) != (uint64_t)(offsetof(join_ares_rec, ref))) {
+        printf("rust shells: session/join/join: join_ares_rec: offsetof(join_ares_rec, ref) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(3u) != (uint64_t)(offsetof(join_ares_rec, flags))) {
+        printf("rust shells: session/join/join: join_ares_rec: offsetof(join_ares_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(4u) != (uint64_t)(offsetof(join_ares_rec, reserved))) {
+        printf("rust shells: session/join/join: join_ares_rec: offsetof(join_ares_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_ares_rec(5u) != (uint64_t)(offsetof(join_ares_rec, bank))) {
+        printf("rust shells: session/join/join: join_ares_rec: offsetof(join_ares_rec, bank) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(0u) != (uint64_t)(sizeof(join_lstn_rec))) {
+        printf("rust shells: session/join/join: join_lstn_rec: sizeof(join_lstn_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(1u) != (uint64_t)(offsetof(join_lstn_rec, source))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(2u) != (uint64_t)(offsetof(join_lstn_rec, owner))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(3u) != (uint64_t)(offsetof(join_lstn_rec, script))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(4u) != (uint64_t)(offsetof(join_lstn_rec, type))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(5u) != (uint64_t)(offsetof(join_lstn_rec, index))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(6u) != (uint64_t)(offsetof(join_lstn_rec, kind))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_lstn_rec(7u) != (uint64_t)(offsetof(join_lstn_rec, flags))) {
+        printf("rust shells: session/join/join: join_lstn_rec: offsetof(join_lstn_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(0u) != (uint64_t)(sizeof(join_undk_rec))) {
+        printf("rust shells: session/join/join: join_undk_rec: sizeof(join_undk_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(1u) != (uint64_t)(offsetof(join_undk_rec, portable))) {
+        printf("rust shells: session/join/join: join_undk_rec: offsetof(join_undk_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(2u) != (uint64_t)(offsetof(join_undk_rec, ref))) {
+        printf("rust shells: session/join/join: join_undk_rec: offsetof(join_undk_rec, ref) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(3u) != (uint64_t)(offsetof(join_undk_rec, flags))) {
+        printf("rust shells: session/join/join: join_undk_rec: offsetof(join_undk_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(4u) != (uint64_t)(offsetof(join_undk_rec, reserved))) {
+        printf("rust shells: session/join/join: join_undk_rec: offsetof(join_undk_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_undk_rec(5u) != (uint64_t)(offsetof(join_undk_rec, state))) {
+        printf("rust shells: session/join/join: join_undk_rec: offsetof(join_undk_rec, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(0u) != (uint64_t)(sizeof(join_srcs_rec))) {
+        printf("rust shells: session/join/join: join_srcs_rec: sizeof(join_srcs_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(1u) != (uint64_t)(offsetof(join_srcs_rec, owner))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(2u) != (uint64_t)(offsetof(join_srcs_rec, script))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(3u) != (uint64_t)(offsetof(join_srcs_rec, source))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(4u) != (uint64_t)(offsetof(join_srcs_rec, kind))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(5u) != (uint64_t)(offsetof(join_srcs_rec, index))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(6u) != (uint64_t)(offsetof(join_srcs_rec, flags))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_srcs_rec(7u) != (uint64_t)(offsetof(join_srcs_rec, reserved))) {
+        printf("rust shells: session/join/join: join_srcs_rec: offsetof(join_srcs_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(0u) != (uint64_t)(sizeof(join_fobj_rec))) {
+        printf("rust shells: session/join/join: join_fobj_rec: sizeof(join_fobj_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(1u) != (uint64_t)(offsetof(join_fobj_rec, region))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, region) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(2u) != (uint64_t)(offsetof(join_fobj_rec, object))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(3u) != (uint64_t)(offsetof(join_fobj_rec, field))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, field) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(4u) != (uint64_t)(offsetof(join_fobj_rec, index))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(5u) != (uint64_t)(offsetof(join_fobj_rec, flags))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_fobj_rec(6u) != (uint64_t)(offsetof(join_fobj_rec, reserved))) {
+        printf("rust shells: session/join/join: join_fobj_rec: offsetof(join_fobj_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(0u) != (uint64_t)(sizeof(join_anis_rec))) {
+        printf("rust shells: session/join/join: join_anis_rec: sizeof(join_anis_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(1u) != (uint64_t)(offsetof(join_anis_rec, portable))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(2u) != (uint64_t)(offsetof(join_anis_rec, part))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, part) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(3u) != (uint64_t)(offsetof(join_anis_rec, stages))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, stages) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(4u) != (uint64_t)(offsetof(join_anis_rec, flags))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(5u) != (uint64_t)(offsetof(join_anis_rec, pending))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, pending) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(6u) != (uint64_t)(offsetof(join_anis_rec, first))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, first) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(7u) != (uint64_t)(offsetof(join_anis_rec, sig))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, sig) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(8u) != (uint64_t)(offsetof(join_anis_rec, start))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(9u) != (uint64_t)(offsetof(join_anis_rec, w70))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, w70) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(10u) != (uint64_t)(offsetof(join_anis_rec, w78))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, w78) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(11u) != (uint64_t)(offsetof(join_anis_rec, w80))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, w80) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(12u) != (uint64_t)(offsetof(join_anis_rec, keys))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, keys) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(13u) != (uint64_t)(offsetof(join_anis_rec, state))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anis_rec(14u) != (uint64_t)(offsetof(join_anis_rec, next))) {
+        printf("rust shells: session/join/join: join_anis_rec: offsetof(join_anis_rec, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(0u) != (uint64_t)(sizeof(join_anil_rec))) {
+        printf("rust shells: session/join/join: join_anil_rec: sizeof(join_anil_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(1u) != (uint64_t)(offsetof(join_anil_rec, portable))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(2u) != (uint64_t)(offsetof(join_anil_rec, part))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, part) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(3u) != (uint64_t)(offsetof(join_anil_rec, place))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, place) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(4u) != (uint64_t)(offsetof(join_anil_rec, flag))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, flag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(5u) != (uint64_t)(offsetof(join_anil_rec, reserved))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, reserved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(6u) != (uint64_t)(offsetof(join_anil_rec, cls))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, cls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(7u) != (uint64_t)(offsetof(join_anil_rec, pad))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_anil_rec(8u) != (uint64_t)(offsetof(join_anil_rec, target))) {
+        printf("rust shells: session/join/join: join_anil_rec: offsetof(join_anil_rec, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_zref_rec(0u) != (uint64_t)(sizeof(join_zref_rec))) {
+        printf("rust shells: session/join/join: join_zref_rec: sizeof(join_zref_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_zref_rec(1u) != (uint64_t)(offsetof(join_zref_rec, zone))) {
+        printf("rust shells: session/join/join: join_zref_rec: offsetof(join_zref_rec, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_zref_rec(2u) != (uint64_t)(offsetof(join_zref_rec, count))) {
+        printf("rust shells: session/join/join: join_zref_rec: offsetof(join_zref_rec, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_zref_rec(3u) != (uint64_t)(offsetof(join_zref_rec, pad))) {
+        printf("rust shells: session/join/join: join_zref_rec: offsetof(join_zref_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_zref_rec(4u) != (uint64_t)(offsetof(join_zref_rec, time))) {
+        printf("rust shells: session/join/join: join_zref_rec: offsetof(join_zref_rec, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_sref_rec(0u) != (uint64_t)(sizeof(join_sref_rec))) {
+        printf("rust shells: session/join/join: join_sref_rec: sizeof(join_sref_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_sref_rec(1u) != (uint64_t)(offsetof(join_sref_rec, kind))) {
+        printf("rust shells: session/join/join: join_sref_rec: offsetof(join_sref_rec, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_sref_rec(2u) != (uint64_t)(offsetof(join_sref_rec, pad))) {
+        printf("rust shells: session/join/join: join_sref_rec: offsetof(join_sref_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_sref_rec(3u) != (uint64_t)(offsetof(join_sref_rec, value))) {
+        printf("rust shells: session/join/join: join_sref_rec: offsetof(join_sref_rec, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pmod_rec(0u) != (uint64_t)(sizeof(join_pmod_rec))) {
+        printf("rust shells: session/join/join: join_pmod_rec: sizeof(join_pmod_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pmod_rec(1u) != (uint64_t)(offsetof(join_pmod_rec, portable))) {
+        printf("rust shells: session/join/join: join_pmod_rec: offsetof(join_pmod_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pmod_rec(2u) != (uint64_t)(offsetof(join_pmod_rec, next))) {
+        printf("rust shells: session/join/join: join_pmod_rec: offsetof(join_pmod_rec, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_pmod_rec(3u) != (uint64_t)(offsetof(join_pmod_rec, since))) {
+        printf("rust shells: session/join/join: join_pmod_rec: offsetof(join_pmod_rec, since) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(0u) != (uint64_t)(sizeof(join_need_rec))) {
+        printf("rust shells: session/join/join: join_need_rec: sizeof(join_need_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(1u) != (uint64_t)(offsetof(join_need_rec, portable))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(2u) != (uint64_t)(offsetof(join_need_rec, ware))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, ware) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(3u) != (uint64_t)(offsetof(join_need_rec, amount))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, amount) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(4u) != (uint64_t)(offsetof(join_need_rec, which))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, which) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(5u) != (uint64_t)(offsetof(join_need_rec, flags))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_need_rec(6u) != (uint64_t)(offsetof(join_need_rec, pad))) {
+        printf("rust shells: session/join/join: join_need_rec: offsetof(join_need_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_acct_rec(0u) != (uint64_t)(sizeof(join_acct_rec))) {
+        printf("rust shells: session/join/join: join_acct_rec: sizeof(join_acct_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_acct_rec(1u) != (uint64_t)(offsetof(join_acct_rec, portable))) {
+        printf("rust shells: session/join/join: join_acct_rec: offsetof(join_acct_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_acct_rec(2u) != (uint64_t)(offsetof(join_acct_rec, account))) {
+        printf("rust shells: session/join/join: join_acct_rec: offsetof(join_acct_rec, account) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_kids_rec(0u) != (uint64_t)(sizeof(join_kids_rec))) {
+        printf("rust shells: session/join/join: join_kids_rec: sizeof(join_kids_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_kids_rec(1u) != (uint64_t)(offsetof(join_kids_rec, parent))) {
+        printf("rust shells: session/join/join: join_kids_rec: offsetof(join_kids_rec, parent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_kids_rec(2u) != (uint64_t)(offsetof(join_kids_rec, child))) {
+        printf("rust shells: session/join/join: join_kids_rec: offsetof(join_kids_rec, child) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_kids_rec(3u) != (uint64_t)(offsetof(join_kids_rec, bucket))) {
+        printf("rust shells: session/join/join: join_kids_rec: offsetof(join_kids_rec, bucket) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_kids_rec(4u) != (uint64_t)(offsetof(join_kids_rec, index))) {
+        printf("rust shells: session/join/join: join_kids_rec: offsetof(join_kids_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_door_rec(0u) != (uint64_t)(sizeof(join_door_rec))) {
+        printf("rust shells: session/join/join: join_door_rec: sizeof(join_door_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_door_rec(1u) != (uint64_t)(offsetof(join_door_rec, portable))) {
+        printf("rust shells: session/join/join: join_door_rec: offsetof(join_door_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_door_rec(2u) != (uint64_t)(offsetof(join_door_rec, flags))) {
+        printf("rust shells: session/join/join: join_door_rec: offsetof(join_door_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dron_rec(0u) != (uint64_t)(sizeof(join_dron_rec))) {
+        printf("rust shells: session/join/join: join_dron_rec: sizeof(join_dron_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dron_rec(1u) != (uint64_t)(offsetof(join_dron_rec, portable))) {
+        printf("rust shells: session/join/join: join_dron_rec: offsetof(join_dron_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dron_rec(2u) != (uint64_t)(offsetof(join_dron_rec, pending))) {
+        printf("rust shells: session/join/join: join_dron_rec: offsetof(join_dron_rec, pending) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dron_rec(3u) != (uint64_t)(offsetof(join_dron_rec, user))) {
+        printf("rust shells: session/join/join: join_dron_rec: offsetof(join_dron_rec, user) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(0u) != (uint64_t)(sizeof(join_refp_rec))) {
+        printf("rust shells: session/join/join: join_refp_rec: sizeof(join_refp_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(1u) != (uint64_t)(offsetof(join_refp_rec, portable))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(2u) != (uint64_t)(offsetof(join_refp_rec, ware))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, ware) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(3u) != (uint64_t)(offsetof(join_refp_rec, buy))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, buy) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(4u) != (uint64_t)(offsetof(join_refp_rec, sell))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, sell) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(5u) != (uint64_t)(offsetof(join_refp_rec, which))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, which) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_refp_rec(6u) != (uint64_t)(offsetof(join_refp_rec, pad))) {
+        printf("rust shells: session/join/join: join_refp_rec: offsetof(join_refp_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(0u) != (uint64_t)(sizeof(join_spwn_rec))) {
+        printf("rust shells: session/join/join: join_spwn_rec: sizeof(join_spwn_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(1u) != (uint64_t)(offsetof(join_spwn_rec, portable))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(2u) != (uint64_t)(offsetof(join_spwn_rec, region))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, region) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(3u) != (uint64_t)(offsetof(join_spwn_rec, sector))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, sector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(4u) != (uint64_t)(offsetof(join_spwn_rec, field))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, field) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(5u) != (uint64_t)(offsetof(join_spwn_rec, area))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, area) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(6u) != (uint64_t)(offsetof(join_spwn_rec, flags))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_spwn_rec(7u) != (uint64_t)(offsetof(join_spwn_rec, pad))) {
+        printf("rust shells: session/join/join: join_spwn_rec: offsetof(join_spwn_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dkey_rec(0u) != (uint64_t)(sizeof(join_dkey_rec))) {
+        printf("rust shells: session/join/join: join_dkey_rec: sizeof(join_dkey_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dkey_rec(1u) != (uint64_t)(offsetof(join_dkey_rec, portable))) {
+        printf("rust shells: session/join/join: join_dkey_rec: offsetof(join_dkey_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_dkey_rec(2u) != (uint64_t)(offsetof(join_dkey_rec, key))) {
+        printf("rust shells: session/join/join: join_dkey_rec: offsetof(join_dkey_rec, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(0u) != (uint64_t)(sizeof(join_defr_rec))) {
+        printf("rust shells: session/join/join: join_defr_rec: sizeof(join_defr_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(1u) != (uint64_t)(offsetof(join_defr_rec, portable))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(2u) != (uint64_t)(offsetof(join_defr_rec, cls))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, cls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(3u) != (uint64_t)(offsetof(join_defr_rec, index))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(4u) != (uint64_t)(offsetof(join_defr_rec, time))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(5u) != (uint64_t)(offsetof(join_defr_rec, stamp))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, stamp) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(6u) != (uint64_t)(offsetof(join_defr_rec, word))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, word) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(7u) != (uint64_t)(offsetof(join_defr_rec, seller))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, seller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(8u) != (uint64_t)(offsetof(join_defr_rec, buyer))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, buyer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(9u) != (uint64_t)(offsetof(join_defr_rec, partner))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, partner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(10u) != (uint64_t)(offsetof(join_defr_rec, amount))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, amount) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_defr_rec(11u) != (uint64_t)(offsetof(join_defr_rec, flags))) {
+        printf("rust shells: session/join/join: join_defr_rec: offsetof(join_defr_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(0u) != (uint64_t)(sizeof(join_bclk_rec))) {
+        printf("rust shells: session/join/join: join_bclk_rec: sizeof(join_bclk_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(1u) != (uint64_t)(offsetof(join_bclk_rec, id))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(2u) != (uint64_t)(offsetof(join_bclk_rec, over_tick))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, over_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(3u) != (uint64_t)(offsetof(join_bclk_rec, motion))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, motion) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(4u) != (uint64_t)(offsetof(join_bclk_rec, slot))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(5u) != (uint64_t)(offsetof(join_bclk_rec, start))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bclk_rec(6u) != (uint64_t)(offsetof(join_bclk_rec, whole))) {
+        printf("rust shells: session/join/join: join_bclk_rec: offsetof(join_bclk_rec, whole) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_turt_rec(0u) != (uint64_t)(sizeof(join_turt_rec))) {
+        printf("rust shells: session/join/join: join_turt_rec: sizeof(join_turt_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_turt_rec(1u) != (uint64_t)(offsetof(join_turt_rec, portable))) {
+        printf("rust shells: session/join/join: join_turt_rec: offsetof(join_turt_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_turt_rec(2u) != (uint64_t)(offsetof(join_turt_rec, next))) {
+        printf("rust shells: session/join/join: join_turt_rec: offsetof(join_turt_rec, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_smov_rec(0u) != (uint64_t)(sizeof(join_smov_rec))) {
+        printf("rust shells: session/join/join: join_smov_rec: sizeof(join_smov_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_smov_rec(1u) != (uint64_t)(offsetof(join_smov_rec, portable))) {
+        printf("rust shells: session/join/join: join_smov_rec: offsetof(join_smov_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_smov_rec(2u) != (uint64_t)(offsetof(join_smov_rec, xf))) {
+        printf("rust shells: session/join/join: join_smov_rec: offsetof(join_smov_rec, xf) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bayf_rec(0u) != (uint64_t)(sizeof(join_bayf_rec))) {
+        printf("rust shells: session/join/join: join_bayf_rec: sizeof(join_bayf_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bayf_rec(1u) != (uint64_t)(offsetof(join_bayf_rec, portable))) {
+        printf("rust shells: session/join/join: join_bayf_rec: offsetof(join_bayf_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bayf_rec(2u) != (uint64_t)(offsetof(join_bayf_rec, flag))) {
+        printf("rust shells: session/join/join: join_bayf_rec: offsetof(join_bayf_rec, flag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_bayf_rec(3u) != (uint64_t)(offsetof(join_bayf_rec, pad))) {
+        printf("rust shells: session/join/join: join_bayf_rec: offsetof(join_bayf_rec, pad) differs\n");
         abort();
     }
     ++checked;
@@ -31527,6 +33792,596 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4fsc_layout_fsc_ctx_t(52u) != (uint64_t)(offsetof(fsc_ctx_t, idle_out))) {
         printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, idle_out) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_MAX() != X4_RUST_CONST_BITS(VCAM_MAX)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_PAGE() != X4_RUST_CONST_BITS(VCAM_PAGE)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_SIZE() != X4_RUST_CONST_BITS(VCAM_SIZE)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_LIST_MAX() != X4_RUST_CONST_BITS(VCAM_LIST_MAX)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_LIST_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_VTABLE() != X4_RUST_CONST_BITS(VCAM_VTABLE)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_SLOT1() != X4_RUST_CONST_BITS(VCAM_SLOT1)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_SLOT1 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_MANAGER() != X4_RUST_CONST_BITS(VCAM_MANAGER)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_MAP() != X4_RUST_CONST_BITS(VCAM_MAP)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_MAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_FIND() != X4_RUST_CONST_BITS(VCAM_FIND)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_FIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_SITE_END() != X4_RUST_CONST_BITS(VCAM_SITE_END)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_SITE_END differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_SITE_SHOT() != X4_RUST_CONST_BITS(VCAM_SITE_SHOT)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_SITE_SHOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_SITE_ANIMATED() != X4_RUST_CONST_BITS(VCAM_SITE_ANIMATED)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_SITE_ANIMATED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_ANIMATED_FN() != X4_RUST_CONST_BITS(VCAM_ANIMATED_FN)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_ANIMATED_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VCAM_ANIMATED_SIZE() != X4_RUST_CONST_BITS(VCAM_ANIMATED_SIZE)) {
+        printf("rust shells: determinism/attention/view_cameras: VCAM_ANIMATED_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_VIEW_PAGE_SHADOW() != X4_RUST_CONST_BITS(VIEW_PAGE_SHADOW)) {
+        printf("rust shells: determinism/attention/view_cameras: VIEW_PAGE_SHADOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_const_X4_OFF_CAMERA_ACTIVE() != X4_RUST_CONST_BITS(X4_OFF_CAMERA_ACTIVE)) {
+        printf("rust shells: determinism/attention/view_cameras: X4_OFF_CAMERA_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(0u) != (uint64_t)(sizeof(vcam_t))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: sizeof(vcam_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(1u) != (uint64_t)(offsetof(vcam_t, shot))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, shot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(2u) != (uint64_t)(offsetof(vcam_t, cutscene))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, cutscene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(3u) != (uint64_t)(offsetof(vcam_t, id))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(4u) != (uint64_t)(offsetof(vcam_t, target))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(5u) != (uint64_t)(offsetof(vcam_t, cutscene_id))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, cutscene_id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(6u) != (uint64_t)(offsetof(vcam_t, used))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(7u) != (uint64_t)(offsetof(vcam_t, ended))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, ended) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vcam_layout_vcam_t(8u) != (uint64_t)(offsetof(vcam_t, shown))) {
+        printf("rust shells: determinism/attention/view_cameras: vcam_t: offsetof(vcam_t, shown) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_VERSION() != X4_RUST_CONST_BITS(UIREP_VERSION)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_VERSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_HEAD() != X4_RUST_CONST_BITS(UIREP_HEAD)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_SECTION_MAX() != X4_RUST_CONST_BITS(UIREP_SECTION_MAX)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_SECTION_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_EVENT_MAX() != X4_RUST_CONST_BITS(UIREP_EVENT_MAX)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_EVENT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_EVENT_FIT() != X4_RUST_CONST_BITS(UIREP_EVENT_FIT)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_EVENT_FIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_EVENTS_MAX() != X4_RUST_CONST_BITS(UIREP_EVENTS_MAX)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_EVENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_QUEUE() != X4_RUST_CONST_BITS(UIREP_QUEUE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_RING() != X4_RUST_CONST_BITS(UIREP_RING)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_REF() != X4_RUST_CONST_BITS(UIREP_REF)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_REF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OFFSET() != X4_RUST_CONST_BITS(UIREP_OFFSET)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OFFSET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_REFUSALS() != X4_RUST_CONST_BITS(UIREP_REFUSALS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_REFUSALS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_DETAIL() != X4_RUST_CONST_BITS(UIREP_DETAIL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_DETAIL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_HOOKS() != X4_RUST_CONST_BITS(UIREP_HOOKS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_HOOKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_LUA_GLOBALS() != X4_RUST_CONST_BITS(UIREP_LUA_GLOBALS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_LUA_GLOBALS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ROUTE_SHOWN() != X4_RUST_CONST_BITS(UIREP_ROUTE_SHOWN)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ROUTE_SHOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ACT_ROWS() != X4_RUST_CONST_BITS(UIREP_ACT_ROWS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ACT_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ACT_FRAMES() != X4_RUST_CONST_BITS(UIREP_ACT_FRAMES)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ACT_FRAMES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_ACTIVITY_START() != X4_RUST_CONST_BITS(UIREP_OP_ACTIVITY_START)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_ACTIVITY_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_ACTIVITY_STOP() != X4_RUST_CONST_BITS(UIREP_OP_ACTIVITY_STOP)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_ACTIVITY_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_TARGET_SET() != X4_RUST_CONST_BITS(UIREP_OP_TARGET_SET)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_TARGET_SET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_TARGET_CLEAR() != X4_RUST_CONST_BITS(UIREP_OP_TARGET_CLEAR)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_TARGET_CLEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_CALL() != X4_RUST_CONST_BITS(UIREP_OP_CALL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_CALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_ORDERS_CLEAR() != X4_RUST_CONST_BITS(UIREP_OP_ORDERS_CLEAR)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_ORDERS_CLEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_ORDERS_CLEAR2() != X4_RUST_CONST_BITS(UIREP_OP_ORDERS_CLEAR2)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_ORDERS_CLEAR2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_LUA_CALL() != X4_RUST_CONST_BITS(UIREP_OP_LUA_CALL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_LUA_CALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_QUEUE() != X4_RUST_CONST_BITS(UIREP_OP_QUEUE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_QUEUE_PARAM() != X4_RUST_CONST_BITS(UIREP_OP_QUEUE_PARAM)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_QUEUE_PARAM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_QUEUE_LIST() != X4_RUST_CONST_BITS(UIREP_OP_QUEUE_LIST)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_QUEUE_LIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_LUA_GLOBAL() != X4_RUST_CONST_BITS(UIREP_OP_LUA_GLOBAL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_LUA_GLOBAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_MISSION() != X4_RUST_CONST_BITS(UIREP_OP_MISSION)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_MISSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_CONVERSATION() != X4_RUST_CONST_BITS(UIREP_OP_CONVERSATION)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_CONVERSATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UICS_OP() != X4_RUST_CONST_BITS(UICS_OP)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UICS_OP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UITRADE_OP_LUA() != X4_RUST_CONST_BITS(UITRADE_OP_LUA)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UITRADE_OP_LUA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UITRADE_OP_FFI() != X4_RUST_CONST_BITS(UITRADE_OP_FFI)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UITRADE_OP_FFI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIINV_OP_CLICK() != X4_RUST_CONST_BITS(UIINV_OP_CLICK)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIINV_OP_CLICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIINV_KINDS() != X4_RUST_CONST_BITS(UIINV_KINDS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIINV_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIBUILD_OP_PART() != X4_RUST_CONST_BITS(UIBUILD_OP_PART)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIBUILD_OP_PART differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIFAC_OP_PART() != X4_RUST_CONST_BITS(UIFAC_OP_PART)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIFAC_OP_PART differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_TRAVEL() != X4_RUST_CONST_BITS(UIREP_FAMILY_TRAVEL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_TRAVEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_TARGET() != X4_RUST_CONST_BITS(UIREP_FAMILY_TARGET)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_ORDERS() != X4_RUST_CONST_BITS(UIREP_FAMILY_ORDERS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_ORDERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_QUEUE() != X4_RUST_CONST_BITS(UIREP_FAMILY_QUEUE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_EVENTS() != X4_RUST_CONST_BITS(UIREP_FAMILY_EVENTS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_EVENTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_INVENTORY() != X4_RUST_CONST_BITS(UIREP_FAMILY_INVENTORY)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_INVENTORY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_event(0u) != (uint64_t)(sizeof(uirep_event))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_event: sizeof(uirep_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_event(1u) != (uint64_t)(offsetof(uirep_event, op))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_event: offsetof(uirep_event, op) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_event(2u) != (uint64_t)(offsetof(uirep_event, length))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_event: offsetof(uirep_event, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_event(3u) != (uint64_t)(offsetof(uirep_event, data))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_event: offsetof(uirep_event, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_staged(0u) != (uint64_t)(sizeof(uirep_staged))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_staged: sizeof(uirep_staged) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_staged(1u) != (uint64_t)(offsetof(uirep_staged, tick))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_staged: offsetof(uirep_staged, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_staged(2u) != (uint64_t)(offsetof(uirep_staged, present))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_staged: offsetof(uirep_staged, present) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_staged(3u) != (uint64_t)(offsetof(uirep_staged, length))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_staged: offsetof(uirep_staged, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_staged(4u) != (uint64_t)(offsetof(uirep_staged, bytes))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_staged: offsetof(uirep_staged, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_refusal(0u) != (uint64_t)(sizeof(uirep_refusal))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: sizeof(uirep_refusal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_refusal(1u) != (uint64_t)(offsetof(uirep_refusal, tick))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: offsetof(uirep_refusal, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_refusal(2u) != (uint64_t)(offsetof(uirep_refusal, what))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: offsetof(uirep_refusal, what) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_refusal(3u) != (uint64_t)(offsetof(uirep_refusal, why))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: offsetof(uirep_refusal, why) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_refusal(4u) != (uint64_t)(offsetof(uirep_refusal, detail))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: offsetof(uirep_refusal, detail) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_MD_TIMED_SITES() != X4_RUST_CONST_BITS(MD_TIMED_SITES)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: MD_TIMED_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_MD_TIMED_THUNK() != X4_RUST_CONST_BITS(MD_TIMED_THUNK)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: MD_TIMED_THUNK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_MD_TIMED_CHECK() != X4_RUST_CONST_BITS(MD_TIMED_CHECK)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: MD_TIMED_CHECK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_SR_TIMED() != X4_RUST_CONST_BITS(SR_TIMED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: SR_TIMED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_SR_WAIT() != X4_RUST_CONST_BITS(SR_WAIT)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: SR_WAIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_SR_RAISE() != X4_RUST_CONST_BITS(SR_RAISE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: SR_RAISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdt_const_SCRIPT_RNG_MD() != X4_RUST_CONST_BITS(SCRIPT_RNG_MD)) {
+        printf("rust shells: determinism/scripts/md/script_rng_md: SCRIPT_RNG_MD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_CUE_SLOT() != X4_RUST_CONST_BITS(SCRIPT_RNG_CUE_SLOT)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_CUE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_CUE_HANDLER() != X4_RUST_CONST_BITS(SCRIPT_RNG_CUE_HANDLER)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_CUE_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_STACK_SLOT() != X4_RUST_CONST_BITS(SCRIPT_RNG_STACK_SLOT)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_STACK_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_STACK_HANDLER() != X4_RUST_CONST_BITS(SCRIPT_RNG_STACK_HANDLER)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_STACK_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_FRAME_BYTES() != X4_RUST_CONST_BITS(SCRIPT_RNG_FRAME_BYTES)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_FRAME_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_EXEC() != X4_RUST_CONST_BITS(SR_EXEC)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_EXEC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_RANGE() != X4_RUST_CONST_BITS(SR_RANGE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_RANGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_EVENT() != X4_RUST_CONST_BITS(SR_EVENT)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_EVENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_STACK() != X4_RUST_CONST_BITS(SR_STACK)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_STACK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_CUE() != X4_RUST_CONST_BITS(SR_CUE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_CUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_TIMED() != X4_RUST_CONST_BITS(SR_TIMED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_TIMED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_WAIT() != X4_RUST_CONST_BITS(SR_WAIT)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_WAIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_RAISE() != X4_RUST_CONST_BITS(SR_RAISE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_RAISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_UNREADABLE() != X4_RUST_CONST_BITS(SR_UNREADABLE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_UNREADABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_UNMAPPED() != X4_RUST_CONST_BITS(SR_UNMAPPED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_UNMAPPED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_UNNAMED() != X4_RUST_CONST_BITS(SR_UNNAMED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_UNNAMED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_FOREIGN() != X4_RUST_CONST_BITS(SR_FOREIGN)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_FOREIGN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SR_MASKED() != X4_RUST_CONST_BITS(SR_MASKED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SR_MASKED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_KEY() != X4_RUST_CONST_BITS(SCRIPT_RNG_KEY)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_OBSERVE() != X4_RUST_CONST_BITS(SCRIPT_RNG_OBSERVE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_AI() != X4_RUST_CONST_BITS(SCRIPT_RNG_AI)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_AI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_MD() != X4_RUST_CONST_BITS(SCRIPT_RNG_MD)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_MD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_OPT_NATURAL() != X4_RUST_CONST_BITS(SCRIPT_RNG_OPT_NATURAL)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_OPT_NATURAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_OPT_UNMAPPED() != X4_RUST_CONST_BITS(SCRIPT_RNG_OPT_UNMAPPED)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_OPT_UNMAPPED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_OPT_TRACE() != X4_RUST_CONST_BITS(SCRIPT_RNG_OPT_TRACE)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_OPT_TRACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_OPTIONS() != X4_RUST_CONST_BITS(SCRIPT_RNG_OPTIONS)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_OPTIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4srh_const_SCRIPT_RNG_RING() != X4_RUST_CONST_BITS(SCRIPT_RNG_RING)) {
+        printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_RING differs from C's\n");
         abort();
     }
     ++checked;

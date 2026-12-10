@@ -1,5 +1,6 @@
 /* UI replay, part: the refusal rows and the status row. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay/ui_replay */
 /* ---- Status ---- */
 
 /* The refusals since the last call: "tick:what:why[:detail],..." for the probe's log. */
@@ -118,3 +119,4 @@ static int uirep_status(char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#endif /* X4MP_RUST_UI_REPLAY */

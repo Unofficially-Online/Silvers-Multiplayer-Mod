@@ -7,7 +7,7 @@ use super::c_api;
 use super::guard_compute::wall_clip;
 use super::model_compute::{quiet_ticks, tick_model};
 use super::mouse_read::raw_sign;
-use super::poses_compute::{between, distance, dot};
+use super::poses_compute::{between, distance, dot, flat, minus, scaled};
 use super::records_decode::{fold, input_at};
 use super::state::STATE;
 use super::types::{
@@ -48,17 +48,13 @@ pub fn shown_at(p: &Slot, q: f64) -> Pose {
     out.r = turn.r;
     if p.small != 0 {
         // in a cockpit near the walker, softly
-        let mut d = [0.0; 3];
-        let mut m = 0.0;
-        for k in 0..3 {
-            d[k] = out.t[k] - p.path[0].t[k];
-            m += d[k] * d[k];
-        }
-        m = sqrt(m);
+        let d = minus(&out.t, &p.path[0].t);
+        // C's sum from +0.0 of squares (never -0.0) equals the dot product bit for bit.
+        let m = sqrt(dot(&d, &d));
         if m > 1e-6 {
             let f = SMALL_M * (1.0 - exp(-m / SMALL_M)) / m;
-            for k in 0..3 {
-                out.t[k] = p.path[0].t[k] + d[k] * f;
+            for ((x, from), along) in out.t.iter_mut().zip(p.path[0].t).zip(d) {
+                *x = from + along * f;
             }
         }
     }
@@ -76,8 +72,8 @@ pub fn eval(p: &Slot, s_cam: f64, s_time: f64) -> Pose {
     let dt = c_api::tick_dt();
     let mut out = shown_at(p, q);
     if p.path_model_p != 0 && q > 0.0 && p.path_n != 0 {
-        for i in 0..3 {
-            out.t[i] += p.path_up[i] * p.path_v_un * dt * s_cam; // a lift, a jump: at s
+        for (x, up) in out.t.iter_mut().zip(p.path_up) {
+            *x += up * p.path_v_un * dt * s_cam; // a lift, a jump: at s
         }
     }
     // A part the model does not draw: the place as stage 2's own camera has it, the step's pose on along its last
@@ -107,9 +103,9 @@ pub fn eval(p: &Slot, s_cam: f64, s_time: f64) -> Pose {
         }
     }
     let f = decay(s_time - p.s0_time, dt);
-    let w = [p.cr[0] * f, p.cr[1] * f, p.cr[2] * f];
-    for i in 0..3 {
-        out.t[i] += p.cp[i] * f;
+    let w = scaled(&p.cr, f);
+    for (x, correction) in out.t.iter_mut().zip(p.cp) {
+        *x += correction * f;
     }
     let mut e = [0.0; 9];
     c_api::exp_map(&w, &mut e);
@@ -191,9 +187,7 @@ fn walk_start(p: &Slot, n: u64, lag: u64, start: &Input) -> Walk {
         rel_age: [0; 2],
     };
     if p.have_v != 0 {
-        for i in 0..3 {
-            st.v[i] = if p.have_want != 0 { p.want[i] } else { p.v[i] - dot(&p.v, u) * u[i] };
-        }
+        st.v = if p.have_want != 0 { p.want } else { flat(&p.v, u) };
     }
     if p.have_motion != 0 {
         for axis in 0..2 {
@@ -356,10 +350,9 @@ pub fn predict(p: &mut Slot, slot: u32, n: u64, s_cam: f64, s_time: f64) {
         };
         (corr_m, corr_rad) = correct(p, &was, got, s_cam, s_time);
     } else if had {
-        for i in 0..3 {
-            p.cp[i] = cp_was[i] * f_was;
-            p.cr[i] = cr_was[i] * f_was;
-        } // at lead 0: the rest decays
+        // at lead 0: the rest decays
+        p.cp = scaled(&cp_was, f_was);
+        p.cr = scaled(&cr_was, f_was);
     }
     p.path_valid = 1;
     p.path_tick = n;
@@ -448,31 +441,21 @@ fn correct(p: &mut Slot, was: &Previous, got: u32, s_cam: f64, s_time: f64) -> (
     }
     // A part drawn as stage 2 draws it in both (not modelled): its correction decays, nothing new.
     if overlap && was.p && p.path_model_p != 0 {
-        let mut m = [0.0; 3];
-        for i in 0..3 {
-            m[i] = was.old_end.t[i] - a.t[i];
-            p.cp[i] = was.cp[i] * was.f + m[i] + b.t[i] - c.t[i];
-        }
+        let m = minus(&was.old_end.t, &a.t);
+        p.cp = core::array::from_fn(|i| was.cp[i] * was.f + m[i] + b.t[i] - c.t[i]);
         corr_m = sqrt(dot(&m, &m));
     } else if !was.p && p.path_model_p == 0 {
-        for i in 0..3 {
-            p.cp[i] = was.cp[i] * was.f;
-        }
+        p.cp = scaled(&was.cp, was.f);
     } else {
-        for i in 0..3 {
-            p.cp[i] = was.cont.t[i] - raw.t[i];
-        }
+        p.cp = minus(&was.cont.t, &raw.t);
         corr_m = sqrt(dot(&p.cp, &p.cp));
     }
     let mut e = [0.0; 9];
     if !was.a && p.path_model_a == 0 {
-        for i in 0..3 {
-            p.cr[i] = was.cr[i] * was.f;
-        }
+        p.cr = scaled(&was.cr, was.f);
     } else if overlap && was.a && p.path_model_a != 0 {
         let mut m = [0.0; 3];
         let mut r = [0.0; 3];
-        let mut w = [0.0; 3];
         let mut em = [0.0; 9];
         let mut er = [0.0; 9];
         let mut ew = [0.0; 9];
@@ -481,9 +464,7 @@ fn correct(p: &mut Slot, was: &Previous, got: u32, s_cam: f64, s_time: f64) -> (
         c_api::log_map(&e, &mut m);
         c_api::mul_transposed(&b.r, &c.r, &mut e);
         c_api::log_map(&e, &mut r);
-        for i in 0..3 {
-            w[i] = was.cr[i] * was.f;
-        }
+        let w = scaled(&was.cr, was.f);
         c_api::exp_map(&w, &mut ew);
         c_api::exp_map(&m, &mut em);
         c_api::exp_map(&r, &mut er);

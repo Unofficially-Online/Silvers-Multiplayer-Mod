@@ -4,6 +4,7 @@
 
 static int uimis_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n,
                           const char **why); /* players/missions/ui_missions.h */
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay/ui_replay */
 static int uirep_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n,
                           const char **why) {
     switch (op) {
@@ -235,3 +236,4 @@ static int uirep_stage(unsigned slot, const unsigned char *bytes, unsigned lengt
     InterlockedIncrement64(&uirep_staged_count);
     return 1;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

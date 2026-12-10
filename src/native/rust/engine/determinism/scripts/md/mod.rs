@@ -4,3 +4,5 @@
 // Modules (one line each, sorted).
 pub mod md_resume_rng;
 pub mod script_rng;
+pub mod script_rng_hooks;
+pub mod script_rng_md;

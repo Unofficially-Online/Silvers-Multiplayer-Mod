@@ -1,7 +1,7 @@
 //! What the C unit sees of the nav search while C code still reads it (tools/dev/rust_shell.py): its state for the
-//! kept C part, the gate and the tests; the two counter reads X4's loop calls through our page; the watch's body
-//! behind the kept C entry navs_hook; the rows, arming, check, restore and status. The page, the sites, the
-//! original-byte view, the pins and the switches stay C (c_kept*.h).
+//! kept C part, the gate and the tests; the two counter reads X4's loop calls through our page; the watch's entry
+//! navs_hook (eight arguments and the return address) and its body; the rows, arming, check, restore and status.
+//! The page, the sites, the original-byte view, the pins and the switches stay C (c_kept*.h).
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 use x4::c::{LargeInteger, Opaque, SRWLOCK, Volatile, c_char, c_int, c_long, c_uint, put};
 use x4::crt::CBlock;
@@ -20,6 +20,24 @@ use super::watch_run::{SearchCall, watch_run};
 pub extern "C" fn note_write(text: *const c_char, n: c_int) {
     crash_note(text, n);
 }
+
+/// The watch's body behind the entry navs_hook: X4's eight search arguments and its return address `back`.
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn watch_entry(
+    a: Opaque,
+    b: Opaque,
+    c: Opaque,
+    d: Opaque,
+    radius: f32,
+    f: Opaque,
+    g: u8,
+    limit: f64,
+    back: Address,
+) -> f32 {
+    watch_run(&SearchCall { a, b, c, d, radius, f, g, limit }, back)
+}
+// The watch's entry (C's navs_hook) X4's entry stub jumps to: eight arguments, the return address handed on.
+x4::return_address_hook!(x4navs_navs_hook, watch_entry, 8);
 
 /// The trampoline on our page: X4's seven entry bytes and the jump back (the kept C part's page).
 pub fn trampoline() -> Address {
@@ -92,9 +110,6 @@ x4::c_api! {
             row_c(out, capacity, &RowFields {
                 tick, caller, thread: thread as u8, limit, steps, runs, stop: stop as u8, stop_steps, result, us,
             });
-        #[hook] fn navs_watch(a: Opaque, b: Opaque, c: Opaque, d: Opaque, radius: f32, f: Opaque, g: u8, limit: f64,
-            back: Opaque) -> f32 =
-            watch_run(&SearchCall { a, b, c, d, radius, f, g, limit }, Address::new(back.value()));
         fn navs_arm(mode: CText, rate: f64) -> c_int = c_int::from(arm(name_of(mode), rate));
         fn navs_watch_arm(from: f64, to: f64) -> c_int = c_int::from(watch_arm(from, to));
         fn navs_check() -> c_int = c_int::from(check());

@@ -63,6 +63,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(join_hold_bullets_on), in
 _Static_assert(_Generic(&(join_hold_bullets_on), volatile int *: 1, default: 0) == 0, "c_api.rs state join_hold_bullets_on: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_bootev_released), uint32_t), "c_api.rs state join_bootev_released: not the C type");
 _Static_assert(_Generic(&(join_bootev_released), volatile uint32_t *: 1, default: 0) == 0, "c_api.rs state join_bootev_released: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_write_us), uint64_t), "c_api.rs state join_write_us: not the C type");
+_Static_assert(_Generic(&(join_write_us), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state join_write_us: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_gzip_us), uint64_t), "c_api.rs state join_gzip_us: not the C type");
+_Static_assert(_Generic(&(join_gzip_us), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state join_gzip_us: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_pord_walk), int64_t (int drop, uint32_t *v, uint32_t *n)), "c_api.rs function join_pord_walk: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_pord_text), void (char *out, size_t cap, const uint32_t *v, const uint32_t *n)), "c_api.rs function join_pord_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_shape_forget), unsigned (void)), "c_api.rs function join_shape_forget: not the C prototype");
@@ -114,3 +118,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(join_bootev_session_keep)
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_bootev_first_reference), uint8_t *(uint8_t *event)), "c_api.rs function join_bootev_first_reference: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_rcnt_kept_refs), uint32_t (uint8_t *object, double now)), "c_api.rs function join_rcnt_kept_refs: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_bootev_repost), void (void)), "c_api.rs function join_bootev_repost: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_writer_start), int (const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz)), "c_api.rs function join_writer_start: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_writer_poll), void (void)), "c_api.rs function join_writer_poll: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_portable), int (join_tables *t, uint8_t *out)), "c_api.rs function join_portable: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_package_build), int (join_tables *t, join_buf *b)), "c_api.rs function join_package_build: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_package_parse), int (const uint8_t *data, size_t size, join_tables *t, const char **why)), "c_api.rs function join_package_parse: not the C prototype");

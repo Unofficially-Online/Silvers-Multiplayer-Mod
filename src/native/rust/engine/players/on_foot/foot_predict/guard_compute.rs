@@ -5,12 +5,12 @@ use x4::math::{ceil, fabs, sqrt};
 
 use super::c_api;
 use super::model_compute::{desired, quiet_ticks, respond, same_motion, speed};
-use super::poses_compute::{axes, dot};
+use super::poses_compute::{axes, dot, flat, minus};
 use super::records_decode::input_at;
 use super::state::STATE;
 use super::types::{
     GUARD_TICKS, PUSHED_K, PUSHED_M, SEAT_S, SEEN, STUCK, STUCK_ACC, STUCK_TICKS, Slot, WALL_FRESH_S,
-    WALL_REACH, WALLS,
+    WALL_REACH, WALLS, Wall,
 };
 
 /// The walk keys against what the player did this step: stuck (a wall) or pushed (X4 moving the player) hold the
@@ -22,10 +22,7 @@ pub fn guard_step(p: &mut Slot, n: u64) {
     if p.have_v == 0 {
         return;
     }
-    let mut vh = [0.0; 3];
-    for i in 0..3 {
-        vh[i] = p.v[i] - dot(&p.v, &p.up) * p.up[i];
-    }
+    let vh = flat(&p.v, &p.up);
     let speed_now = sqrt(dot(&vh, &vh));
     let mut seen = 0.0;
     let mut j = 1u32;
@@ -77,12 +74,10 @@ pub fn guard_step(p: &mut Slot, n: u64) {
         let target = desired(p, &input, &h, &rt);
         let want = sqrt(dot(&target, &target));
         if want > 0.5 {
-            let mut along = 0.0;
-            let mut gain = 0.0;
-            for i in 0..3 {
-                along += vh[i] * target[i] / want;
-                gain += (p.v[i] - p.v_prev[i]) * target[i] / want;
-            }
+            // Both sums start at +0.0 and run x, y, z as C's (Iterator::sum would start at -0.0).
+            let gained = minus(&p.v, &p.v_prev);
+            let along = (0..3).fold(0.0, |sum, i| sum + vh[i] * target[i] / want);
+            let gain = (0..3).fold(0.0, |sum, i| sum + gained[i] * target[i] / want);
             stuck = along < STUCK * want && gain < STUCK_ACC * c_api::tick_dt();
         }
     }
@@ -112,18 +107,14 @@ pub fn seat_ticks() -> u32 {
 }
 
 /// The side distance (squared) of a point from a wall's point, and its distance along the wall's normal.
-fn wall_offsets(wall_p: &[f64; 3], wall_n: &[f64; 3], t: &[f64; 3]) -> (f64, f64) {
-    let mut d = [0.0; 3];
-    let mut s = 0.0;
-    let mut side = 0.0;
-    for k in 0..3 {
-        d[k] = t[k] - wall_p[k];
-        s += d[k] * wall_n[k];
-    }
-    for k in 0..3 {
-        let q = d[k] - s * wall_n[k];
-        side += q * q;
-    }
+fn wall_offsets(wall: &Wall, t: &[f64; 3]) -> (f64, f64) {
+    let d = minus(t, &wall.p);
+    // Sums from +0.0 in x, y, z order, as C's loops.
+    let s = (0..3).fold(0.0, |sum, k| sum + d[k] * wall.n[k]);
+    let side = (0..3).fold(0.0, |sum, k| {
+        let q = d[k] - s * wall.n[k];
+        sum + q * q
+    });
     (s, side)
 }
 
@@ -133,16 +124,16 @@ pub fn wall_step(p: &mut Slot, n: u64) {
     let lag = p.lag as u64;
     let input = if n > lag { input_at(p, n - lag).copied() } else { None };
     // walls the walker has passed
-    for i in 0..WALLS {
-        if !p.walls[i].room.is_null() && (n - p.walls[i].at) as f64 * c_api::tick_dt() > 120.0 {
-            p.walls[i].room = Address::NULL; // two minutes: forgotten
+    for wall in p.walls.iter_mut() {
+        if !wall.room.is_null() && (n - wall.at) as f64 * c_api::tick_dt() > 120.0 {
+            wall.room = Address::NULL; // two minutes: forgotten
         }
-        if p.walls[i].room != p.room || p.room.is_null() {
+        if wall.room != p.room || p.room.is_null() {
             continue;
         }
-        let (s, side) = wall_offsets(&p.walls[i].p, &p.walls[i].n, &p.pose.t);
+        let (s, side) = wall_offsets(wall, &p.pose.t);
         if s > 0.2 && side < WALL_REACH * WALL_REACH {
-            p.walls[i].room = Address::NULL;
+            wall.room = Address::NULL;
         }
     }
     let mut h = [0.0; 3];
@@ -158,17 +149,10 @@ pub fn wall_step(p: &mut Slot, n: u64) {
         return;
     };
     let target = desired(p, &input, &h, &rt);
-    let mut vh = [0.0; 3];
-    let mut want = [0.0; 3];
-    for i in 0..3 {
-        vh[i] = p.v[i] - dot(&p.v, &p.up) * p.up[i];
-        want[i] = if p.have_want != 0 { p.want[i] } else { p.v_prev[i] - dot(&p.v_prev, &p.up) * p.up[i] };
-    }
+    let vh = flat(&p.v, &p.up);
+    let mut want = if p.have_want != 0 { p.want } else { flat(&p.v_prev, &p.up) };
     respond(&target, &mut want);
-    let mut e = [0.0; 3];
-    for i in 0..3 {
-        e[i] = want[i] - vh[i];
-    }
+    let mut e = minus(&want, &vh);
     let miss = sqrt(dot(&e, &e));
     let asked = sqrt(dot(&want, &want));
     let speed_now = sqrt(dot(&vh, &vh));
@@ -203,7 +187,7 @@ fn wall_slot(p: &Slot, e: &[f64; 3]) -> usize {
     let mut at = 0usize;
     for i in 0..WALLS {
         if p.walls[i].room == p.room {
-            let (off, side) = wall_offsets(&p.walls[i].p, &p.walls[i].n, &p.pose.t);
+            let (off, side) = wall_offsets(&p.walls[i], &p.pose.t);
             if dot(&p.walls[i].n, e) > 0.9 && fabs(off) < 0.3 && side < WALL_REACH * WALL_REACH {
                 at = i;
                 break; // the same one
@@ -222,45 +206,27 @@ fn wall_slot(p: &Slot, e: &[f64; 3]) -> usize {
 /// A place of the path held at the room's walls.
 pub fn wall_clip(p: &Slot, n: u64, t: &mut [f64; 3]) {
     let mut held = false;
-    for i in 0..WALLS {
-        if p.walls[i].room != p.room || p.room.is_null() {
-            continue;
-        }
-        let mut d = [0.0; 3];
-        let mut s = 0.0;
-        let mut side = 0.0;
-        for k in 0..3 {
-            d[k] = t[k] - p.walls[i].p[k];
-            s += d[k] * p.walls[i].n[k];
-        }
+    for wall in p.walls.iter().filter(|wall| wall.room == p.room && !p.room.is_null()) {
+        // (C reads the side only when the place is past the wall: a pure sum, so reading it first changes nothing.)
+        let (s, side) = wall_offsets(wall, t);
         if s <= 0.0 {
             continue;
         }
-        for k in 0..3 {
-            let q = d[k] - s * p.walls[i].n[k];
-            side += q * q;
-        }
-        if (n - p.walls[i].at) as f64 * c_api::tick_dt() > WALL_FRESH_S && side > WALL_REACH * WALL_REACH {
+        if (n - wall.at) as f64 * c_api::tick_dt() > WALL_FRESH_S && side > WALL_REACH * WALL_REACH {
             continue;
         }
-        for k in 0..3 {
-            t[k] -= s * p.walls[i].n[k];
+        for (x, normal) in t.iter_mut().zip(wall.n) {
+            *x -= s * normal;
         }
         held = true;
     }
     if held && p.slope != 0 {
         // as far up or down the floor as it gets along it
-        let mut d = [0.0; 3];
-        for k in 0..3 {
-            d[k] = t[k] - p.pose.t[k];
-        }
+        let d = minus(t, &p.pose.t);
         let up = dot(&d, &p.up);
-        for k in 0..3 {
-            d[k] -= up * p.up[k];
-        }
-        let rise = dot(&d, &p.grad);
-        for k in 0..3 {
-            t[k] += (rise - up) * p.up[k];
+        let rise = dot(&flat(&d, &p.up), &p.grad);
+        for (x, axis) in t.iter_mut().zip(p.up) {
+            *x += (rise - up) * axis;
         }
     }
 }

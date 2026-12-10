@@ -3,7 +3,7 @@ use x4::float::to_u32_c;
 use x4::math::{ceil, exp, fabs, log, sqrt};
 
 use super::c_api;
-use super::poses_compute::{axes, distance, dot, pitch, pitch_by, turn_rows, yaw};
+use super::poses_compute::{axes, distance, dot, flat, pitch, pitch_by, turn_rows, yaw};
 use super::records_decode::input_at;
 use super::state::STATE;
 use super::types::{
@@ -131,11 +131,7 @@ pub fn desired(p: &Slot, input: &Input, h: &[f64; 3], rt: &[f64; 3]) -> [f64; 3]
     } else {
         0.0
     };
-    let mut out = [0.0; 3];
-    for i in 0..3 {
-        out[i] = f * h[i] + s * rt[i];
-    }
-    out
+    [f * h[0] + s * rt[0], f * h[1] + s * rt[1], f * h[2] + s * rt[2]]
 }
 
 /// The part of the difference the velocity goes per tick (at most all).
@@ -147,8 +143,8 @@ pub fn response() -> f64 {
 /// The velocity one tick towards the target.
 pub fn respond(target: &[f64; 3], v: &mut [f64; 3]) {
     let k = response();
-    for i in 0..3 {
-        v[i] += (target[i] - v[i]) * k;
+    for (x, aim) in v.iter_mut().zip(target) {
+        *x += (aim - *x) * k;
     }
 }
 
@@ -267,8 +263,8 @@ pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) {
         respond(&target, &mut s.v);
     }
     let along = if p.slope != 0 { dot(&s.v, &p.grad) } else { 0.0 };
-    for i in 0..3 {
-        s.pose.t[i] += (s.v[i] + along * u[i]) * dt;
+    for ((x, v), up) in s.pose.t.iter_mut().zip(s.v).zip(u) {
+        *x += (v + along * up) * dt;
     }
 }
 
@@ -466,12 +462,8 @@ fn learn_speeds(p: &mut Slot, now: &Pose, n: u64, u: &[f64; 3], dpsi: f64, input
     if !axes(now, u, &mut h, &mut rt) {
         return;
     }
-    let mut vh = [0.0; 3];
-    let mut vh_prev = [0.0; 3];
-    for i in 0..3 {
-        vh[i] = p.v[i] - dot(&p.v, u) * u[i];
-        vh_prev[i] = p.v_prev[i] - dot(&p.v_prev, u) * u[i];
-    }
+    let vh = flat(&p.v, u);
+    let vh_prev = flat(&p.v_prev, u);
     let mut steady = p.have_v_prev != 0
         && fabs(dpsi) < 0.05
         && p.guard == 0

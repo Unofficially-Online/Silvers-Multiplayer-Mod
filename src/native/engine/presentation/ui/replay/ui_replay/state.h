@@ -33,13 +33,16 @@ const char **x4uitrade_state_uitrade_why_text(void);
 
 /* X4's functions and the arming: the UI thread, before the first tick. */
 static uirep_fns uirep_fn;
+#ifndef X4MP_RUST_UI_REPLAY /* the state below; Rust: src/native/rust/engine (rust.h gives it) */
 static const char *uirep_stage_name = "off", *uirep_why = "-";
 static int uirep_installed, uirep_restored = 1, uirep_pins_checked;
 static volatile LONG uirep_replaying; /* the probe applies replayed calls now: they run as they are */
 static int uirep_stopped; /* past the window: every wrapper is stock again, wherever the patches still are */
-/* The install: the frame thread's pass, and the stop. */
+#endif /* X4MP_RUST_UI_REPLAY */
+/* The install: the frame thread's pass, and the stop (C in both builds: install.h stays C). */
 static unsigned char *uirep_page;
 static unsigned char uirep_patched[UIREP_HOOKS][5], uirep_site_patched[UIREP_SITES][5];
+#ifndef X4MP_RUST_UI_REPLAY /* the state below; Rust: src/native/rust/engine (rust.h gives it) */
 /* This client's captured events, and the refusals for the probe's log: the UI thread. */
 static uirep_event uirep_queue[UIREP_QUEUE];
 static unsigned uirep_queue_head, uirep_queue_count;
@@ -57,3 +60,4 @@ static volatile LONG64 uirep_captured, uirep_refused, uirep_taken, uirep_staged_
 static volatile LONG64 uirep_ap_placed, uirep_ap_rotated,
         uirep_ap_unnamed; /* AutopilotStart's target sent as its sector and place */
 static char uirep_ap_last[UIREP_DETAIL + 48] = "-";
+#endif /* X4MP_RUST_UI_REPLAY */

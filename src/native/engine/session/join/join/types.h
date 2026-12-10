@@ -239,3 +239,12 @@ typedef struct {
     uint64_t key;
 } join_key_cache;
 #define JOIN_ROOTS 4096u
+
+/* ---- The package's buffer ---- */
+
+/* The package's bytes as they are written (package_write.h; the callers free data). */
+typedef struct {
+    unsigned char *data;
+    size_t size, cap;
+    int failed;
+} join_buf;

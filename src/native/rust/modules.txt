@@ -178,3 +178,7 @@ determinism/attention/ship_bodies c
 determinism/attention/view_scenes c
 determinism/attention/cutscene_ready c
 determinism/attention/field_scan c
+determinism/attention/view_cameras c
+presentation/ui/replay/ui_replay c
+determinism/scripts/md/script_rng_md c
+determinism/scripts/md/script_rng_hooks c

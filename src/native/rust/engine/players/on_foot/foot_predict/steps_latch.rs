@@ -8,7 +8,7 @@ use super::guard_compute::{guard_step, seat_ticks, small_place, wall_step};
 use super::model_compute::{check_due, commit, learn, pitch_limit, reset};
 use super::mouse_read::{raw_judge, raw_read, raw_sign};
 use super::path_compute::{eval, idle, predict};
-use super::poses_compute::{distance, dot, pitch, pitch_by, turn_rows, up_of};
+use super::poses_compute::{distance, dot, flat, pitch, pitch_by, turn_rows, up_of};
 use super::records_decode::bank_to;
 use super::state::{ARMED, STATE};
 use super::types::{
@@ -56,10 +56,7 @@ fn latency_step(p: &Slot, slot: u32, n: u64) {
     if p.have_v == 0 || !STATE.last_valid.is_set() {
         return;
     }
-    let mut vh = [0.0; 3];
-    for i in 0..3 {
-        vh[i] = p.v[i] - dot(&p.v, &p.up) * p.up[i];
-    }
+    let vh = flat(&p.v, &p.up);
     if sqrt(dot(&vh, &vh)) > 0.05 {
         return;
     }
@@ -197,31 +194,22 @@ fn walk_step(
     p.have_motion = 1;
     p.v_prev = p.v;
     p.have_v_prev = p.have_v;
-    for i in 0..3 {
-        p.v[i] = dp[i] / dt;
-    }
+    p.v = dp.map(|x| x / dt);
     p.have_v = 1;
     guard_step(p, n); // before the learning: a step the walk keys did not make teaches nothing of the walk
     learn(p, was, m2, n, u);
     // The vertical: along the floor with the walk, or drawn at s (a jump, a fall, a lift).
-    let mut vh = [0.0; 3];
     let vv = dot(&p.v, u);
     let vv_prev = if p.have_v_prev != 0 { dot(&p.v_prev, u) } else { vv };
-    for i in 0..3 {
-        vh[i] = p.v[i] - vv * u[i];
-    }
+    let vh = flat(&p.v, u);
     let nh = sqrt(dot(&vh, &vh));
     let in_air = air == 1 || (air < 0 && fabs(vv - vv_prev) / dt > 3.0);
     if !in_air && nh > 0.3 && fabs(vv) <= 1.2 * nh {
         // walking on the floor: its gradient along this step's walk
-        let mut d = [0.0; 3];
-        for i in 0..3 {
-            d[i] = vh[i] / nh;
-        }
+        let d = vh.map(|x| x / nh);
         let along = dot(&p.grad, &d);
-        for i in 0..3 {
-            p.grad[i] = (p.grad[i] - along * d[i]) * GRAD_FADE + vv / nh * d[i];
-        }
+        let grad = p.grad;
+        p.grad = core::array::from_fn(|i| (grad[i] - along * d[i]) * GRAD_FADE + vv / nh * d[i]);
         p.slope = 1;
         p.v_un = 0.0;
     } else if !in_air && nh <= 0.3 && fabs(vv) <= 0.05 + 1.2 * nh {

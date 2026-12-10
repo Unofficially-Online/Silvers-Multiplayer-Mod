@@ -6,6 +6,7 @@
  * Limits: key mode refuses the older AI, interrupt and NPC RNGs; the boot scope refuses the boot RNG anchor.
  * History: docs/native/history/script_rng_hooks.md */
 
+#ifndef X4MP_RUST_SCRIPT_RNG_HOOKS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  *   script_rng_arm(mode, mask, rows, options)   gate.script_rng: before the load, on the UI thread
  *   script_rng_owned()                          every gate tick (also determinism/creation/guidance_local.h)
@@ -21,19 +22,10 @@
 
 /* ---- Hook places ---- */
 
-/* The Linux gate (linux/gate_script_rng.h) has its own slots, pins and arming, and the entry hooks. */
-#ifndef SCRIPT_RNG_OWN_PLATFORM
-#define SCRIPT_RNG_CUE_SLOT 0x2c76318u      /* MD::Cue vtable entry 565 */
-/* its handler: a tail jump into MD::Cue_CheckConditions */
-#define SCRIPT_RNG_CUE_HANDLER X4_RVA_CUE_HANDLE_SCRIPT_EVENT
-#define SCRIPT_RNG_STACK_SLOT 0x2c6a260u    /* AICallStackContext vtable entry 565 */
-/* its handler: the call stack's interrupt handler conditions */
-#define SCRIPT_RNG_STACK_HANDLER X4_RVA_AI_CALL_STACK_CONTEXT_HANDLE_SCRIPT_EVENT
-#endif
+#include "determinism/scripts/md/script_rng_hooks/types.h"
 
 /* ---- Event handler scopes ---- */
 
-typedef uintptr_t (*script_rng_event_fn)(void *, void *, void *, void *);
 /* The handlers take only the handler object; extra argument registers are
  * passed through untouched and the result is returned unchanged. */
 static uintptr_t script_rng_event_run(unsigned source, script_rng_event_fn original, uint64_t *rng,
@@ -298,3 +290,9 @@ static int script_rng_status(char *out, size_t cap) {
     status_text(&row, "cue_refusal", cue_path_refusal);
     return status_end(&row);
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/md/script_rng_hooks/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/md/script_rng_hooks/rust.h"
+#endif

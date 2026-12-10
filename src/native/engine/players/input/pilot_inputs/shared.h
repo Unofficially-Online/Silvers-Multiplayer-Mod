@@ -160,4 +160,9 @@ static volatile LONG uirep_ui_depth, uirep_dispatch_depth;
 static int uirep_pass(uint64_t tick);
 static int uirep_frame(uint64_t tick, const char **why);
 static void uirep_restore(void);
+#ifndef X4MP_RUST_UI_REPLAY
 static const char *uirep_why;
+#else /* the Rust state as presentation/ui/replay/ui_replay/rust.h declares it, needed before it */
+const char **x4uirep_state_uirep_why(void);
+#define uirep_why (*x4uirep_state_uirep_why())
+#endif

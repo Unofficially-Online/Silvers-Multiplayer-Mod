@@ -9,6 +9,7 @@ pub mod field_scan;
 pub mod mining_near;
 pub mod quiet_cells;
 pub mod ship_bodies;
+pub mod view_cameras;
 pub mod view_events;
 pub mod view_points;
 pub mod view_scenes;

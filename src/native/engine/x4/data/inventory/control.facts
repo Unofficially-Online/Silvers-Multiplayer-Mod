@@ -893,7 +893,7 @@ function set_target  0xb3f7c0  pin=0  status=proposed  -- UI::CUIController vfun
 function hide_hud_for_cutscene  0xb3fc80  pin=0  status=proposed  -- UI controller slot 67: hides three HUD layers for a cutscene ID (comment only)
 function show_hud_after_cutscene  0xb3fd90  pin=0  status=proposed  -- UI controller slot 69: shows the HUD again (comment only)
 function raise_lua_event  0xb41af0  pin=0  status=proposed  -- HUDEV_RAISE: UI::CUIController slot 64 (+0x200): raise(this, &name {text, length}, named); pinned, 0x1f bytes
-slot vbi_handler_slot_move  8  status=proposed  -- XVbiHandler vtable + 8: slot 6's move (own_predict_hud names the entry 0x2bc07d8 x4_ui_controller_vbi_slot_move)
+slot vbi_handler_slot_move  1  status=proposed  -- XVbiHandler vtable slot 1 (byte +8 at 0x2bc07d8): slot 6's move (own_predict_hud names the entry x4_ui_controller_vbi_slot_move; was the byte offset 8)
 field vbi_handler_anark_controller  0x10  status=proposed  -- slot 6's object +0x10: the Anark controller
 field message_manager  0x20  status=proposed  -- the UI's message manager
 slot raise_lua_event  64  status=proposed  -- HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable

@@ -4,9 +4,12 @@
 //! compound from the poses of T through T+1); the joiner's ID map, the import observer and the package refusals; the
 //! saver's Lua state and the joiner's handover; the context and cue keys and their caches; the module audit and the
 //! CUEI capture; the saver's AI, MD, identity and gone-row capture; the file read, write and hash; the raw save's
-//! gzip and delete; the kept boot events' repost and the joiner's holds. Kept C: join_load, the refusal notes, CUEI's
-//! int3 at the table clear and every other part of session/join/join/ (types, state, package, pins, saver, the writer
-//! thread, jobs, boot events and the repost's hooks, admission, status).
+//! gzip and delete; the package's writer thread (its start, its work, the step boundary's take); the portable
+//! digest and the package's bytes; the package's read (hashes, sections, the records' order and shapes); the
+//! kept boot events' repost and the joiner's holds. Kept C: join_load, the refusal notes, CUEI's int3
+//! at the table clear, the writer's job (it holds the tables by value) and every other part of session/join/join/
+//! (types, state, pins, saver, jobs, boot events and the repost's hooks, admission,
+//! status).
 //! History: docs/native/history/join.md
 mod c_api;
 mod contexts_capture;
@@ -22,14 +25,20 @@ mod handover_mark;
 mod identities_capture;
 mod ids_map;
 mod imports_observe;
+mod jobs_write;
 mod keys_cache;
 mod modules_audit;
 mod orders_text;
 mod orders_walk;
+mod packages_build;
+mod packages_read;
 mod packages_refuse;
+mod portables_digest;
 mod probe_keep;
 mod raws_delete;
+mod records;
 mod saves_compress;
+mod shapes_check;
 mod shapes_hold;
 mod shapes_reset;
 mod state;

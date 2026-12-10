@@ -1,5 +1,6 @@
 /* UI replay, part: the capture: the local phase, refusals, this client's event queue, references. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay/ui_replay */
 /* ---- Capture ---- */
 
 static int uirep_local_phase(void) {
@@ -129,3 +130,4 @@ static uint64_t uirep_get_ref(const unsigned char *in, uint32_t *check) {
     *check = c;
     return runtime;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

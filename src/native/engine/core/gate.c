@@ -5118,7 +5118,7 @@ static int lua_observer_status(lua_State *L) {
 #include "diagnostics/lua/crash_note_lua.h"
 #include "players/camera/lua/pilot_hud_zone_lua.h" /* gate.pilot_present_hud_zone */
 #include "players/slots/lua/pilot_transit_lua.h" /* gate.pilot_present_transit (players/slots/pilot_transit.h) */
-#include "presentation/ui/replay/ui_replay/ui_replay_lua.h"
+#include "presentation/ui/replay/ui_replay/ui_replay_kept_lua.h"
 #include "presentation/ui/replay/ui_guard/ui_guard_lua.h"
 #include "presentation/ui/menus/ui_build/ui_build_lua.h"
 #include "players/missions/ui_missions/ui_missions_lua.h"

@@ -437,6 +437,9 @@ crate::handle!(
     Text
 );
 crate::handle!(
+    AiCallStackContext
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -2574,9 +2577,6 @@ crate::handle!(
 );
 crate::handle!(
     ActionContainer
-);
-crate::handle!(
-    AiCallStackContext
 );
 crate::handle!(
     AiOrder
@@ -5043,8 +5043,8 @@ pub mod ui_controller {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: the XVbiHandler vtable 0x2bc07d0 (UI::CUIController+8, VBI table entry 6) slot 1 at 0x2bc07d8: the handler's Move, which X4's MoveWorker runs for VBI slot 6 every step
             pub const VBI_HANDLER_MOVE: Slot = Slot(1);
-            /// unverified: XVbiHandler vtable + 8: slot 6's move (own_predict_hud names the entry 0x2bc07d8 x4_ui_controller_vbi_slot_move)
-            pub const VBI_HANDLER_SLOT_MOVE: Slot = Slot(8);
+            /// unverified: XVbiHandler vtable slot 1 (byte +8 at 0x2bc07d8): slot 6's move (own_predict_hud names the entry x4_ui_controller_vbi_slot_move; was the byte offset 8)
+            pub const VBI_HANDLER_SLOT_MOVE: Slot = Slot(1);
             /// unverified: HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
             pub const RAISE_LUA_EVENT: Slot = Slot(64);
             /// unverified: set soft target: slot 72 of UI::CUIController (value is the slot index, byte offset 0x240); Shows a soft target set. The return rule is result below 6 means success.
@@ -17232,6 +17232,21 @@ pub mod cue {
             pub const IMPORT_SECOND_PASS: Function =
                 Function::new(0x1118d70, 0x0, c"", c"cue.import_second_pass");
         }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of Cue_EnterWaiting (710 bytes) holding its direct call of CheckConditions at 0x111d296, hashed before that call is moved to the thunk
+            pub const ENTER_WAITING_WHOLE: Function =
+                Function::new(0x111d090, 0x2c6, c"99e01e788a0b995d5e99f85a0cbfd835e190fd3199e625636b9445f97a78d3f7", c"cue.enter_waiting_whole");
+            /// unverified: the whole of Cue_RaiseCueEvent (520 bytes) holding its per-listener call of CheckConditions at 0x111e505, hashed before that call is moved to the thunk
+            pub const RAISE_CUE_EVENT_WHOLE: Function =
+                Function::new(0x111e370, 0x208, c"d0662b4ba856fe88f7f78f5a188c19a929606a772b12a940022f841c6f007e5b", c"cue.raise_cue_event_whole");
+            /// unverified: the whole of Cue_CreateInstance (905 bytes: the new instance's vtable and its +0x160 parent), hashed before the cue's script event entry is swapped
+            pub const CREATE_INSTANCE_WHOLE: Function =
+                Function::new(0x1111a40, 0x389, c"bde488a4463be31fa0a9d096c61c1b5922d2b1e3191a939bf11302905e688ee4", c"cue.create_instance_whole");
+            /// unverified: MD::Cue::HandleScriptEvent's five bytes: its tail jump into Cue_CheckConditions, hashed before the vtable entry naming it is swapped
+            pub const HANDLE_SCRIPT_EVENT_WHOLE: Function =
+                Function::new(0x111f990, 0x5, c"997fb200eb855b39f1b0e8c3bbce1ef473dccfddc2972fb1083ac3e37e82a7b8", c"cue.handle_script_event_whole");
+        }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event
@@ -17575,6 +17590,52 @@ pub mod text {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: a text's spoken duration: UTF-8 characters x 0.08 x the language factor
             pub const DURATION: u32 = 0x1263650;
+        }
+    }
+}
+
+pub mod ai_call_stack_context {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the call-stack context's owning AIScriptContext
+    pub const OWNER: usize = 0xc8;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: AICallStackContext::HandleScriptEvent
+        pub const HANDLE_SCRIPT_EVENT: Function =
+            Function::new(0x1062f70, 0x0, c"", c"ai_call_stack_context.handle_script_event");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: AI::AICallStackContext vftable
+        pub const VTABLE: Global = Global { rva: 0x2c690b8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: AI::AICallStackContext::vfunc242 (comment only)
+            pub const ON_ATTENTION_CHANGE: Slot = Slot(2147782);
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of AICallStackContext::HandleScriptEvent (566 bytes: the call stack's interrupt handler conditions), hashed before the vtable entry naming it is swapped
+            pub const HANDLE_SCRIPT_EVENT_WHOLE: Function =
+                Function::new(0x1062f70, 0x236, c"964abbd0a451bd506703052d97535b5b097a959c6fae5fbb2559e1430862cbac", c"ai_call_stack_context.handle_script_event_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: AICallStackContext vtable 0x2c690b8 slot 565 entry, swapped
+            pub const VTABLE_HANDLE_SCRIPT_EVENT_ENTRY: Site = Site::new(
+                0x2c6a260,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
         }
     }
 }
@@ -45140,46 +45201,6 @@ pub mod action_container {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: a container's perform(index), vtable +0x90 (UICS_CONTAINER_PERFORM)
             pub const PERFORM: Slot = Slot(18);
-        }
-    }
-}
-
-pub mod ai_call_stack_context {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the call-stack context's owning AIScriptContext
-    pub const OWNER: usize = 0xc8;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: AICallStackContext::HandleScriptEvent
-        pub const HANDLE_SCRIPT_EVENT: Function =
-            Function::new(0x1062f70, 0x0, c"", c"ai_call_stack_context.handle_script_event");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: AI::AICallStackContext vftable
-        pub const VTABLE: Global = Global { rva: 0x2c690b8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: AI::AICallStackContext::vfunc242 (comment only)
-            pub const ON_ATTENTION_CHANGE: Slot = Slot(2147782);
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: AICallStackContext vtable 0x2c690b8 slot 565 entry, swapped
-            pub const VTABLE_HANDLE_SCRIPT_EVENT_ENTRY: Site = Site::new(
-                0x2c6a260,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
         }
     }
 }

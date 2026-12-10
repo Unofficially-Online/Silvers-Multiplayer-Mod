@@ -14,6 +14,22 @@ pub fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// a - b
+pub fn minus(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// v times k
+pub fn scaled(v: &[f64; 3], k: f64) -> [f64; 3] {
+    [v[0] * k, v[1] * k, v[2] * k]
+}
+
+/// v without its part along the unit axis u (what lies in the floor's plane when u is up).
+pub fn flat(v: &[f64; 3], u: &[f64; 3]) -> [f64; 3] {
+    let along = dot(v, u);
+    [v[0] - along * u[0], v[1] - along * u[1], v[2] - along * u[2]]
+}
+
 /// a x b
 pub fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
