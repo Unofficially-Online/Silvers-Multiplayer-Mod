@@ -53,26 +53,7 @@ static double fsc_abs3(const double *v) {
     } /* a NaN stays */
     return m;
 }
-/* Room for a fill's capsules (kept by the thread's context; what it held is not needed again). */
-static int fsc_room(fsc_ctx_t *c, size_t shapes) {
-    if (shapes <= c->room) {
-        return 1;
-    }
-    size_t room = c->room ? c->room : 256u;
-    while (room < shapes) {
-        room *= 2u;
-    }
-    fsc_shape_t *const fresh = (fsc_shape_t *)HeapAlloc(GetProcessHeap(), 0, room * sizeof(*fresh));
-    if (!fresh) {
-        return 0;
-    }
-    if (c->shape) {
-        HeapFree(GetProcessHeap(), 0, c->shape);
-    }
-    c->shape = fresh;
-    c->room = (unsigned)room;
-    return 1;
-}
+#include "determinism/attention/field_scan/c_kept_room.h"
 /* One capsule into the fill's list. 0: not a shape of ours, or not a number. */
 static int fsc_take(fsc_ctx_t *c, size_t at, const unsigned char *shape, unsigned group) {
     fsc_shape_t *const h = &c->shape[at];

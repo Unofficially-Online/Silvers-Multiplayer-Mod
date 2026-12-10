@@ -1,0 +1,162 @@
+//! Slot 943's answer: which physics scene a zone's sector is in, from the table, pinned A, lazy table scenes, then
+//! X4's own answer (C's view_scenes/answer.h). Called by X4 on any thread.
+use core::sync::atomic::Ordering;
+
+use x4::Address;
+
+use super::anchors_set::{a_home_set, a_pin_from, anchor_set};
+use super::state::STATE;
+use super::table_latch::{entry_assign, entry_free, point_read, points_count};
+use super::types::*;
+use super::{asks_log, c_api};
+
+/// Whose slot-943 answer: Zone's or Highway's.
+#[derive(Clone, Copy)]
+pub enum Asker {
+    /// U::Zone.
+    Zone,
+    /// U::Highway.
+    Highway,
+}
+
+/// A is pinned elsewhere and X4 answers A for this sector: a table scene now, if a latched view point is in it and
+/// a scene is free; never in a client's own presentation scope (C's vsc_lazy_scene).
+fn lazy_scene(sector: Address) -> Address {
+    if c_api::presentation_open() != 0 {
+        return Address::NULL;
+    }
+    for i in 0..points_count() {
+        let Some(point) = point_read(i) else { continue };
+        if c_api::ancestor(point, SECTOR) != sector {
+            continue;
+        }
+        // The first view point there decides: a free entry, or none.
+        let Some(entry) = STATE.entries.iter().find(|entry| entry_free(entry, c_api::issued_tick()) != 0)
+        else {
+            return Address::NULL;
+        };
+        entry_assign(entry, c_api::view_point(i as u32), i as u32, sector);
+        STATE.lazy.bump();
+        STATE.assigns.bump();
+        anchor_set(entry);
+        return entry.scene.get();
+    }
+    Address::NULL
+}
+
+/// 'latch', A not pinned, X4 answers A for view point 1's new sector while A's anchor is still where another view
+/// point stays: A pinned there; nobody stays: A moved to view point 1's zone now (C's vsc_a_pin_ask).
+fn a_pin_ask(sector: Address) -> bool {
+    let a = &STATE.a;
+    if !STATE.anchor_latch.is_set()
+        || !a.sector.get().is_null()
+        || a.scene.get().is_null()
+        || sector.is_null()
+        || c_api::presentation_open() != 0
+        || c_api::view_count() == 0
+    {
+        return false;
+    }
+    let Some(first) = point_read(0) else { return false };
+    if c_api::ancestor(first, SECTOR) != sector {
+        return false;
+    }
+    if a_pin_from(a.scene.get(), sector) {
+        STATE.pins_ask.bump();
+        return true;
+    }
+    // Nobody stays where A is anchored: A goes to view point 1's new zone before the body asked for is made.
+    let now = a.scene.get().offset(x4::data::physics_scene::proposed::ANCHOR).load_plain::<Address>();
+    if !now.is_null() && c_api::ancestor(now, SECTOR) != sector {
+        a_home_set(c_api::view_point(0), &STATE.anchor_ask);
+    }
+    false
+}
+
+/// X4's answer for a zone of `sector` as it would be outside the slot scope it was asked in (C's vsc_unscoped).
+fn unscoped(zone: Address, sector: Address, scene: Address) -> Address {
+    let a = &STATE.a;
+    if c_api::scope_slot() < 2 || sector.is_null() || a.scene.get().is_null() || c_api::view_count() == 0 {
+        return scene;
+    }
+    let Some(first) = point_read(0) else { return scene };
+    if c_api::ancestor(first, SECTOR) == sector {
+        if scene != a.scene.get() {
+            STATE.scoped_home.bump();
+            asks_log::ask_log(zone, sector, scene, true);
+        }
+        return a.scene.get();
+    }
+    if scene == a.scene.get() {
+        STATE.scoped_other.bump();
+        asks_log::ask_log(zone, sector, scene, false);
+        return Address::NULL;
+    }
+    scene
+}
+
+/// X4's own slot-943 answer, or the test's replacement.
+fn native_answer(asker: Asker, zone: Address) -> Address {
+    match asker {
+        Asker::Zone => c_api::zone_scene_native(zone),
+        Asker::Highway => c_api::highway_scene_native(zone),
+    }
+}
+
+/// Slot 943: the table, pinned A, then X4's answer; X4's B the table does not hold is no scene, and X4's A while A
+/// is pinned elsewhere is a table scene made now, or none (C's vsc_answer).
+pub fn scene_resolve(asker: Asker, zone: Address) -> Address {
+    if STATE.active.load(Ordering::SeqCst) == 0 {
+        return native_answer(asker, zone);
+    }
+    let sector = c_api::ancestor(zone, SECTOR);
+    if !sector.is_null()
+        && let Some(entry) = STATE.entries.iter().find(|entry| entry.sector.get() == sector)
+    {
+        return entry.scene.get();
+    }
+    let pinned = STATE.a.sector.get();
+    if !sector.is_null() && pinned == sector {
+        return STATE.a.scene.get();
+    }
+    let scene = unscoped(zone, sector, native_answer(asker, zone));
+    // No scene from X4, or its B, for a sector the table does not hold yet: a table scene now when a view point is
+    // in it, else none.
+    if scene.is_null() || scene == STATE.entries[0].scene.get() {
+        let made = if sector.is_null() { Address::NULL } else { lazy_scene(sector) };
+        if !made.is_null() {
+            if scene.is_null() {
+                STATE.lazy_none.bump();
+            } else {
+                STATE.lazy_b.bump();
+            }
+        }
+        return made;
+    }
+    let a_scene = STATE.a.scene.get();
+    if pinned.is_null() && scene == a_scene && a_pin_ask(sector) {
+        return lazy_scene(sector);
+    }
+    if !pinned.is_null() && scene == a_scene {
+        return if sector.is_null() { Address::NULL } else { lazy_scene(sector) };
+    }
+    scene
+}
+
+/// The scene slot 943 answers for a zone, without changing the table: the table, pinned A, X4's own A or nothing
+/// (C's vsc_scene_of).
+pub fn scene_of(zone: Address) -> Address {
+    let sector = if zone.is_null() { Address::NULL } else { c_api::ancestor(zone, SECTOR) };
+    if sector.is_null() {
+        return Address::NULL;
+    }
+    if let Some(entry) = STATE.entries.iter().find(|entry| entry.sector.get() == sector) {
+        return entry.scene.get();
+    }
+    let a = &STATE.a;
+    if !a.sector.get().is_null() {
+        return if a.sector.get() == sector { a.scene.get() } else { Address::NULL };
+    }
+    let scene = unscoped(zone, sector, c_api::zone_scene_native(zone));
+    if !scene.is_null() && scene == a.scene.get() { scene } else { Address::NULL }
+}

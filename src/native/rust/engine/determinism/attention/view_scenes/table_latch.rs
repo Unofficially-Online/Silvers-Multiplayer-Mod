@@ -1,0 +1,229 @@
+//! The table of scenes, kept at every latch: who holds which scene, in slot order (C's view_scenes/table.h).
+use core::sync::atomic::{Ordering, fence};
+
+use x4::Address;
+use x4::data::{component, physics_scene, physics_system};
+
+use super::c_api::{self, VIEW_POINTS_MAX};
+use super::state::STATE;
+use super::types::*;
+use super::{anchors_set, scenes_arm};
+
+/// Forget which entry served each view point (C's vsc_view_forget).
+pub fn views_forget() {
+    STATE.view_entry.fill(-1);
+    STATE.view_id.fill(0);
+}
+
+/// Whether `object` is still the object of runtime ID `id` (its slot not reused) (C's vsc_read_ok).
+pub fn object_read_ok(object: Address, id: u64) -> bool {
+    !object.is_null() && object.offset(component::RUNTIME_ID.offset).read::<u64>() == Some(id)
+}
+
+/// The latched view points to walk: C's `i < view_count && i < VIEW_MAX`.
+pub fn points_count() -> usize {
+    (c_api::view_count() as usize).min(VIEW_POINTS_MAX)
+}
+
+/// View point `i` and whether it is still the object latched (C's vsc_read_ok(x4_component_pointer(..), id)).
+pub fn point_read(i: usize) -> Option<Address> {
+    let point = c_api::view_point(i as u32);
+    object_read_ok(point, c_api::view_id(i as u32)).then_some(point)
+}
+
+/// No body left in a scene: its PhysicsSystem counts none and has none in its active list; unreadable is not
+/// empty (C's vsc_empty).
+fn scene_empty(scene: Address) -> bool {
+    if scene.is_null() {
+        return false;
+    }
+    let Some(system) = scene.offset(physics_scene::proposed::SYSTEM).read::<Address>() else { return false };
+    if system.is_null() {
+        return false;
+    }
+    let Some(count) = system.offset(physics_system::BODY_COUNT).read::<u32>() else { return false };
+    let Some(active) = system.offset(physics_system::proposed::ACTIVE_BODIES).read::<u64>() else {
+        return false;
+    };
+    count == 0 && active == 0
+}
+
+/// How free an entry is: 0 held, waiting or no scene; 1 free (never used or the grace over); 2 free early
+/// (released and empty) (C's vsc_free).
+pub fn entry_free(entry: &Entry, tick: u64) -> i32 {
+    if !entry.sector.get().is_null() || entry.scene.get().is_null() {
+        return 0;
+    }
+    let released = entry.released.get();
+    if released == 0 || tick >= released.wrapping_add(GRACE_TICKS) {
+        return 1;
+    }
+    if scene_empty(entry.scene.get()) { 2 } else { 0 }
+}
+
+/// Give `entry` to view point `view` (at `point`) for `sector`: the sector is published last (C's assignment with
+/// MemoryBarrier).
+pub fn entry_assign(entry: &Entry, point: Address, view: u32, sector: Address) {
+    entry.point.set(point);
+    entry.view.set(view);
+    entry.released.set(0);
+    fence(Ordering::SeqCst);
+    entry.sector.set(sector);
+}
+
+/// Whether some table entry serves `sector`.
+fn sector_held(sector: Address) -> bool {
+    STATE.entries.iter().any(|entry| entry.sector.get() == sector)
+}
+
+/// The table for this frame, from the latched view points; `home` is view point 1's sector, A's
+/// (C's vsc_latch_home).
+pub fn table_latch(tick: u64, home: Address) {
+    let mut points = [Address::NULL; VIEW_POINTS_MAX];
+    let mut sectors = [Address::NULL; VIEW_POINTS_MAX];
+    let mut own = [Address::NULL; VIEW_POINTS_MAX];
+    for entry in &STATE.entries {
+        entry.point.set(Address::NULL);
+    }
+    STATE.a.point.set(Address::NULL);
+    let a = &STATE.a;
+    // 'latch': view point 1 left A's anchor sector and another view point stays there: A is pinned to it first.
+    if STATE.anchor_latch.is_set()
+        && !a.scene.get().is_null()
+        && a.sector.get().is_null()
+        && !home.is_null()
+        && anchors_set::a_pin_from(a.scene.get(), home)
+    {
+        STATE.pins_latch.bump();
+    }
+    // View point 1's sector is X4's own A's, unless the table holds it or A is pinned to another sector.
+    let mut home_native = !home.is_null();
+    if !home.is_null() && sector_held(home) {
+        home_native = false;
+    }
+    if !a.sector.get().is_null() && a.sector.get() != home {
+        home_native = false;
+    }
+    // Who still holds a scene: the first view point in slot order; the others in a held sector need nothing.
+    let count = points_count();
+    for i in 0..count {
+        points[i] = c_api::view_point(i as u32);
+        sectors[i] = if i == 0 {
+            home
+        } else if object_read_ok(points[i], c_api::view_id(i as u32)) {
+            c_api::ancestor(points[i], SECTOR)
+        } else {
+            Address::NULL
+        };
+        // A's, pinned.
+        if !sectors[i].is_null() && !a.sector.get().is_null() && sectors[i] == a.sector.get() {
+            if a.point.get().is_null() {
+                a.point.set(points[i]);
+                a.view.set(i as u32);
+            }
+            sectors[i] = Address::NULL;
+        }
+        if home_native && sectors[i] == home {
+            sectors[i] = Address::NULL;
+        }
+        own[i] = sectors[i];
+        if sectors[i].is_null() {
+            continue;
+        }
+        if let Some((k, entry)) =
+            STATE.entries.iter().enumerate().find(|(_, entry)| entry.sector.get() == sectors[i])
+        {
+            if entry.point.get().is_null() {
+                entry.point.set(points[i]);
+                entry.view.set(i as u32);
+                if i == 0 && STATE.view_entry.at(0) != k as i32 {
+                    STATE.keeps.bump();
+                }
+            }
+            sectors[i] = Address::NULL;
+        }
+    }
+    // A goes back to X4 when nobody is left in its sector, or when view point 1 is in it again.
+    if !a.sector.get().is_null() && (a.point.get().is_null() || a.sector.get() == home) {
+        a.sector.set(Address::NULL);
+        a.point.set(Address::NULL);
+        STATE.unpins.bump();
+    }
+    // A view point whose old sector's scene nobody holds and whose new sector has none: the scene goes with it.
+    for i in 1..count {
+        let k = STATE.view_entry.at(i);
+        if sectors[i].is_null()
+            || k < 0
+            || k as usize >= ENTRIES
+            || STATE.view_id.at(i) != c_api::view_id(i as u32)
+        {
+            continue;
+        }
+        let entry = &STATE.entries[k as usize];
+        if entry.sector.get().is_null() || !entry.point.get().is_null() {
+            continue;
+        }
+        if sector_held(sectors[i]) {
+            continue;
+        }
+        entry_assign(entry, points[i], i as u32, sectors[i]);
+        STATE.follows.bump();
+    }
+    // Nobody in it any more: back to the pool once empty, after the grace at the latest.
+    for entry in &STATE.entries {
+        if !entry.sector.get().is_null() && entry.point.get().is_null() {
+            entry.sector.set(Address::NULL);
+            entry.released.set(tick);
+            STATE.releases.bump();
+        }
+    }
+    // New sectors, in slot order, to the first free scene (B first).
+    STATE.blocked_now.set(0);
+    for i in 0..count {
+        if sectors[i].is_null() || sector_held(sectors[i]) {
+            continue;
+        }
+        let found =
+            STATE.entries.iter().map(|entry| (entry, entry_free(entry, tick))).find(|&(_, free)| free != 0);
+        let Some((entry, free)) = found else {
+            STATE.blocked_now.bump();
+            continue;
+        };
+        if free == 2 {
+            STATE.early.bump();
+        }
+        entry_assign(entry, points[i], i as u32, sectors[i]);
+        STATE.assigns.bump();
+    }
+    if STATE.blocked_now.get() != 0 {
+        STATE.blocked_ticks.bump();
+    }
+    views_forget();
+    for (i, &sector) in own.iter().enumerate().take(count) {
+        if sector.is_null() {
+            continue;
+        }
+        if let Some(k) = STATE.entries.iter().position(|entry| entry.sector.get() == sector) {
+            STATE.view_entry.set_at(i, k as i32);
+            STATE.view_id.set_at(i, c_api::view_id(i as u32));
+        }
+    }
+}
+
+/// The table at the frame's latch, from region_camera's view point 1 sector (C's vsc_latch).
+pub fn latch(tick: u64) {
+    table_latch(tick, c_api::view_sector());
+}
+
+/// The frame: the scenes made once, then the table and the anchors (C's vsc_frame); false when making failed.
+pub fn frame_latch(tick: u64) -> bool {
+    if !STATE.created.is_set() {
+        if !scenes_arm::scenes_arm() {
+            return false;
+        }
+        STATE.active.swap(1, Ordering::SeqCst);
+    }
+    latch(tick);
+    anchors_set::anchors_set();
+    true
+}

@@ -2,6 +2,7 @@
  * Module: determinism/attention/ship_bodies.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/ship_bodies.md */
 
+#ifndef X4MP_RUST_SHIP_BODIES /* the C Lua methods; Rust: rust_lua.h */
 /* Before the snapshot load; 1 armed. */
 static int lua_ship_bodies(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && sbody_arm());
@@ -17,3 +18,9 @@ static int lua_ship_bodies_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/ship_bodies/rust_check.h"
+#endif
+#else
+#include "determinism/attention/ship_bodies/rust_lua.h"
+#endif

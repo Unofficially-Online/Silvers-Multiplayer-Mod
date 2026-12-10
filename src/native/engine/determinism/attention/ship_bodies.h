@@ -5,6 +5,7 @@
  * Limits: every gate tick checks both patched sites; a lost site stops the gate, stop reason 228.
  * History: docs/native/history/ship_bodies.md */
 
+#ifndef X4MP_RUST_SHIP_BODIES /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Ship slot 876 decides whether a ship wants bodies: near the scene's anchor zone, or near X4's player.
  * Its two "too far" exits jump to stubs on our page, which ask sbody_near: is a latched view point other
@@ -23,35 +24,10 @@
  *                            games (tools/build_play_overlay.py: no Linux twin)
  * Stop reason SBODY_STOP_REASON when a site is lost (check=site_lost). */
 
-/* ---- X4's code and data (9.00 addresses; the build table maps later builds) ---- */
-
-#define SBODY_STOP_REASON 228u
-#define SBODY_FN 0x7d7f60u /* U::Ship::vfunc876: does the ship want its physics bodies at this level */
-#define SBODY_FN_SIZE 0x3a8u
-#define SBODY_FN_SHA "0333dd237e07837ec2ebd16964e19ef92909f28c3928c1479e94670b36052f02"
-/* U::Component::GetTransformRelativeTo(component, inout PosRot, time, space, 0) */
-#define SBODY_GTR 0x3db8a0u
-/* its first 0x40 bytes */
-#define SBODY_GTR_SHA "bb8585368571f53e76ee392e85d1477845539c1e2db1ad1abf3a37c8c4dec521"
-#define SBODY_RANGE X4_RVA_SHIP_PHYSICS_BODY_RANGE_SQUARED /* 6.25e10f: (250 km) squared */
-#define SBODY_RANGE_SHA "a5a31df40962a98e411a9e40c3bd57c5c02621a5e9c54ecfa0ee2c431ef58986"
-/* the three rotation rows slot 876 starts its PosRots from */
-#define SBODY_TEMPLATE X4_RVA_RDATA_FLOAT_IDENTITY_4X4
-#define SBODY_TEMPLATE_SHA "31cfe40cbf2cff090f2776a574a157ff4dc1119954f6be87cf98c285b067ee98"
-/* cmp rbx, rdi; je 0x7d8081: X4's player in the anchor zone, too far: no body */
-#define SBODY_ZONE_SITE 0x7d81c0u
-#define SBODY_FAR_SITE 0x7d82fbu /* ja 0x7d8081: X4's player more than 250 km from the ship: no body */
-#define SBODY_FALSE 0x7d8081u /* xor al, al: the answer no */
-#define SBODY_TRUE 0x7d8301u /* mov al, 1: the answer yes */
-#define SBODY_ZONE_GOON 0x7d81c9u /* X4's player elsewhere: X4's second test */
-#define SBODY_PAGE 0x1000u
-#define SBODY_STUB_FAR 0x80u /* the second stub's offset on the page */
-static const unsigned char sbody_zone_original[9] = {0x48, 0x3b, 0xdf, 0x0f, 0x84, 0xb8, 0xfe, 0xff, 0xff};
-static const unsigned char sbody_far_original[6] = {0x0f, 0x87, 0x80, 0xfd, 0xff, 0xff};
+#include "determinism/attention/ship_bodies/types.h"
 
 /* ---- State ---- */
 
-typedef void (*sbody_gtr_fn)(void *component, float *inout, double time, void *space, unsigned char flag);
 /* Written by the arm, the install and the stop on the UI thread; check_why by the gate tick. */
 static int sbody_armed, sbody_installed;
 static const char *sbody_why = "-", *sbody_check_why = "-";
@@ -60,11 +36,7 @@ static unsigned char sbody_zone_patched[9], sbody_far_patched[6];
 /* Counted by sbody_near on X4's threads. */
 static volatile LONG64 sbody_asks, sbody_near_count, sbody_self, sbody_no_time;
 /* X4's functions and data (sbody_pins), or a test's. */
-static struct {
-    sbody_gtr_fn gtr;
-    const float *range, *rows;
-    double *(*now)(void);
-} sbody_fn;
+static sbody_fns sbody_fn;
 
 /* ---- Pins ---- */
 
@@ -312,3 +284,6 @@ static int sbody_status(char *out, size_t capacity) {
     status_text(&row, "check", sbody_check_why);
     return status_end(&row);
 }
+#else
+#include "determinism/attention/ship_bodies/rust.h"
+#endif

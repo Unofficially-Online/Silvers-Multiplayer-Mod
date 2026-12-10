@@ -2,6 +2,7 @@
  * Module: determinism/attention/attention.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/attention.md */
 
+#ifndef X4MP_RUST_ATTENTION /* the C Lua methods; Rust: rust_lua.h */
 /* Before the first admitted frame: every object with a portable key refreshes on the same ticks. */
 static int lua_attention_all(lua_State *L) {
     p_lua_pushnumber(L, attention_all_arm());
@@ -43,3 +44,9 @@ static int lua_attention(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/attention/rust_check.h"
+#endif
+#else
+#include "determinism/attention/attention/rust_lua.h"
+#endif

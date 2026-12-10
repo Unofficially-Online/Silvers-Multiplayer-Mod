@@ -173,3 +173,8 @@ players/slots/pilot_fire c
 players/input/pilot_predict c
 determinism/physics/island_order c
 players/slots/virtual_players c
+determinism/attention/attention c
+determinism/attention/ship_bodies c
+determinism/attention/view_scenes c
+determinism/attention/cutscene_ready c
+determinism/attention/field_scan c

@@ -2,6 +2,7 @@
  * Module: determinism/attention/view_scenes.h. core/gate.c includes this file where it stood.
  * History: docs/native/history/view_scenes.md */
 
+#ifndef X4MP_RUST_VIEW_SCENES /* the C Lua methods; Rust: rust_lua.h */
 /* view_scenes_anchor(mode), before the scenes are made.
  * 'latch' (the default): scene A on the latch; 'native': X4's camera call. */
 static int lua_view_scenes_anchor(lua_State *L) {
@@ -16,3 +17,9 @@ static int lua_view_scenes_anchor(lua_State *L) {
     p_lua_pushnumber(L, m >= 0 && vsc_anchor_latch == m);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/view_scenes/rust_check.h"
+#endif
+#else
+#include "determinism/attention/view_scenes/rust_lua.h"
+#endif

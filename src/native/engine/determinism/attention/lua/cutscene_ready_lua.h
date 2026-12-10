@@ -3,6 +3,7 @@
  * Turn on: native_gate_cutscene_ready = true, with serial pathing (on in every session).
  * History: docs/native/history/cutscene_ready.md */
 
+#ifndef X4MP_RUST_CUTSCENE_READY /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming, status and rows ---- */
 
 /* gate.cutscene_ready(): a cutscene is ready 2.0 s of game time after the first pass that sees it. Before the
@@ -34,3 +35,9 @@ static int lua_cutscene_ready_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/cutscene_ready/rust_check.h"
+#endif
+#else
+#include "determinism/attention/cutscene_ready/rust_lua.h"
+#endif

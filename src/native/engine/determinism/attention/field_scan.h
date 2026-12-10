@@ -6,6 +6,7 @@
  * Limits: any difference from X4's own answers turns the skip off for the session (FIELD_SCAN failures=).
  * History: docs/native/history/field_scan.md */
 
+#ifndef X4MP_RUST_FIELD_SCAN /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The region camera's stub of the density call in X4's candidate loop calls fsc_density. At a fill's first
  * candidate the gate reads the field's boundaries as capsules and boxes and takes X4's answer as an anchor.
@@ -41,3 +42,6 @@
 #include "determinism/attention/field_scan/grid.h"
 #include "determinism/attention/field_scan/scan.h"
 #include "determinism/attention/field_scan/status.h"
+#else
+#include "determinism/attention/field_scan/rust.h"
+#endif

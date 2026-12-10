@@ -100,6 +100,37 @@ pub fn read_into<T: Plain>(source: *const u8, value: &mut T) -> bool {
     unsafe { bridge::x4c_read(source.cast(), (value as *mut T).cast(), size_of::<T>()) != 0 }
 }
 
+unsafe extern "system" {
+    fn WriteProcessMemory(
+        process: *mut c_void,
+        address: *mut c_void,
+        data: *const c_void,
+        length: usize,
+        written: *mut usize,
+    ) -> i32;
+}
+
+/// `bytes` written at `dest` as the modules' C writes X4's memory (predict_write, hitn_write, pfire_write_byte):
+/// `WriteProcessMemory(GetCurrentProcess(), dest, bytes, n, &done) && done == n`. Windows checks the range: a
+/// write to unmapped, reserved or read-only memory fails (false) instead of faulting, and Windows itself lifts and
+/// restores the protection of code (execute-read) pages and flushes them. NULL is passed on as C passes it (the
+/// call fails); a C caller that tests `destination &&` first keeps that test in the module.
+#[inline]
+pub fn write_bytes(dest: *mut u8, bytes: &[u8]) -> bool {
+    let mut done = 0usize;
+    // SAFETY: Windows checks the destination range and answers failure; `bytes` is a live slice read for its length.
+    let ok = unsafe {
+        WriteProcessMemory(
+            crate::os::GetCurrentProcess(),
+            dest.cast(),
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            &mut done,
+        ) != 0
+    };
+    ok && done == bytes.len()
+}
+
 /// A pin: the SHA-256 of `bytes` (already copied out of X4) against the 64-hex `expected`, mapped to the running
 /// build and cached by the address of `bytes` exactly as the C gate's hash_ok does. `expected` ends with a NUL.
 #[inline]

@@ -54,6 +54,8 @@ size_t x4_test_ptrs_read(uint32_t which);
 uint64_t x4_test_unaligned(uintptr_t at, uint64_t value);
 uint64_t x4_test_rva900_in(uint64_t pointer, uint32_t end900);
 uint64_t x4_test_long(uintptr_t at, int32_t expected, int32_t value);
+uint64_t x4_test_exchange(uintptr_t at, uint64_t value, uintptr_t back);
+uint32_t x4_test_processors(void);
 size_t x4_test_frames_below(size_t window, uint32_t end900, uint32_t *out, size_t capacity);
 uintptr_t x4_test_expect(uint32_t rva900, const unsigned char *bytes, size_t length);
 uint32_t x4_test_catch_copy(uintptr_t source);
@@ -1105,6 +1107,22 @@ static void test_rs_hot_words(void) {
                word == 4); /* stale: unchanged */
         word = -1;
         assert(x4_test_long((uintptr_t)&word, 5, 5) == (((uint64_t)0u << 32) | 0xffffffffu) && word == 0);
+    }
+    /* Batch R11: Address::exchange_u64 / exchange_address
+     * = InterlockedExchange64 / InterlockedExchangePointer. */
+    {
+        __declspec(align(8)) volatile uint64_t word = 7;
+        void *volatile pointer = (void *)&word;
+        assert(x4_test_exchange((uintptr_t)&word, 0x8000000000000001ull, 9u) == 7u && word == 9u);
+        assert(x4_test_exchange((uintptr_t)&pointer, 0, (uintptr_t)&pointer) == (uint64_t)(uintptr_t)&word &&
+               pointer == (void *)&pointer);
+        assert(InterlockedExchangePointer(&pointer, NULL) == (void *)&pointer && pointer == NULL);
+    }
+    /* Batch R12: os::processors() = GetSystemInfo's dwNumberOfProcessors. */
+    {
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        assert(x4_test_processors() == (uint32_t)si.dwNumberOfProcessors && si.dwNumberOfProcessors >= 1);
     }
 }
 static void test_rs_hot_frames(void) {

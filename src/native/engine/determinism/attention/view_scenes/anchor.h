@@ -15,7 +15,7 @@ static void vsc_anchor(vsc_entry_t *e) {
     const unsigned char rebase = now && rc_ancestor(now, 0xf) == rc_ancestor(zone, 0xf);
     /* As 0x97e4xx holds the zone across the call; the scene takes its own reference, so this one is never the
      * last. */
-    volatile LONG *state = (volatile LONG *)(zone + 0x44), *count = (volatile LONG *)(zone + 0x40);
+    volatile LONG *state = VSC_ZONE_STATE_WORD(zone), *count = VSC_ZONE_COUNT_WORD(zone);
     InterlockedCompareExchange(state, 2, 1);
     InterlockedIncrement(count);
     void *held = zone;

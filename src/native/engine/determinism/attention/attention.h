@@ -5,6 +5,7 @@
  * Limits: objects without a portable key keep X4's schedule; a full key table stops the gate, reason 54.
  * History: docs/native/history/attention.md */
 
+#ifndef X4MP_RUST_ATTENTION /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A jump at the entry of X4's object attention timer leads to attention_refresh through thunk slot 576.
  * On the frame thread in admitted frames, a battle fixture actor's call runs with a seeded random word; any
@@ -25,22 +26,11 @@
  *   native_gate_attention_all              true (default; needs the hook): every portable object
  * Stop reasons 53 (the hook cannot be installed) and 54 (a call failed), both literals in core/gate.c. */
 
-/* ---- X4's code and data (9.00 addresses; the build table maps later builds) ---- */
-
-#define ATTENTION_ENTRY 0x6d1ff0u
-typedef void (*attention_fn)(void *);
-/* The next due's offset; the Linux gate defines its own first. */
-#ifndef ATTENTION_DUE
-#define ATTENTION_DUE 0x2e0
-#endif
+#include "determinism/attention/attention/types.h"
 
 /* ---- State (the boot thread installs; the frame thread does the rest) ---- */
 
 #ifndef ATTENTION_OWN_PLATFORM
-typedef struct {
-    uint64_t tick, calls, time, before, after, due_before, due_after;
-    unsigned level_before, level_after, initialized;
-} attention_sample;
 static attention_sample attention_samples[ACTOR_CAPACITY];
 static unsigned attention_initialized[ACTOR_CAPACITY], attention_inits;
 #endif
@@ -88,14 +78,9 @@ static void attention_execute(attention_fn original, attention_sample *s, unsign
 #endif
 /* ---- Every portable object (shared with the Linux gate) ---- */
 
-/* The key table is insert-only; a full table is a failure (stop reason 54). */
-#define ATTENTION_ALL_DOMAIN 0x415454414c4c4b59ULL /* "ATTALLKY" */
-#define ATTENTION_ALL_TABLE 262144u
+/* The key table (insert-only) and the distinct objects without a portable key. */
 static uint64_t attention_all_table[ATTENTION_ALL_TABLE];
 static unsigned attention_all_count;
-/* Distinct objects without a portable key (by runtime ID, this client only; the count compares across
- * clients), capped at the table size. */
-#define ATTENTION_ALL_UNMAPPED 4096u
 static uint64_t attention_all_unmapped_table[ATTENTION_ALL_UNMAPPED];
 static unsigned attention_all_unmapped_ids;
 static void attention_all_note_unmapped(uint64_t runtime) {
@@ -337,4 +322,7 @@ static void attention_restore(void) {
         attention_installed = 0;
     }
 }
+#endif
+#else
+#include "determinism/attention/attention/rust.h"
 #endif

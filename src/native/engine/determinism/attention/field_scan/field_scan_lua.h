@@ -2,6 +2,7 @@
  * Module: determinism/attention/field_scan.h. core/gate.c includes this file where it stood.
  * History: docs/native/history/field_scan.md */
 
+#ifndef X4MP_RUST_FIELD_SCAN /* the C Lua methods; Rust: rust_lua.h */
 static int lua_field_scan_status(lua_State *L) {
     char out[1536];
     out[0] = 0;
@@ -13,3 +14,9 @@ static int lua_field_scan_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/attention/field_scan/rust_check.h"
+#endif
+#else
+#include "determinism/attention/field_scan/rust_lua.h"
+#endif

@@ -1,65 +1,6 @@
 /* Region camera, part: the patch sites: rip-relative loads (rc_sites), e8 calls (rc_calls), 7-byte jumps (rc_jumps),
  * and the call indices the code names. */
 
-/* The object a policy site's thunk reads: none, r12 (component), r12 (mass traffic object: its zone), rdi
- * (component). */
-enum {
-    RC_OBJ_NONE,
-    RC_OBJ_R12,
-    RC_OBJ_R12_TRAFFIC,
-    RC_OBJ_RDI
-};
-enum {
-    RC_SLOT_MANAGER,
-    RC_SLOT_UNIVERSE,
-    RC_SLOT_MANAGER2,
-    RC_SLOT_SETTINGS
-};
-/* The effects' visible distance: X4's detail settings object (+0x24 the player's effect distance, 0.0..1.0)
- * and the session's stand-in for it on the page, which the page's fourth slot points at. */
-#define RC_SETTINGS 0x6cf1910u
-#define RC_SETTINGS_SHADOW 0x40u
-/* X4's own value for a profile without the setting (0x121efb7), every client's */
-#define RC_EFFECT_DISTANCE 0.5f
-#define RC_SITES 26u
-#define RC_CALLS 69u
-#define RC_SCAN_CALL 68u /* 0xee92ff in 0xee7290's candidate loop: 0x768f40(region, &position) (field_scan) */
-#define RC_FILL_AREA_CALL 42u /* 0xee6d32 in the refresh 0xee6a80: 0x78a690, a node's resource area */
-#define RC_FILL_REFRESH_CALL 43u /* 0xeeb98a in the render pass 0xeeb650: the refresh 0xee6a80 */
-#define RC_VIEW_STEP_CALL 41u /* 0x9fe48b in UniverseFrameUpdate: Scene::Step of B */
-#define RC_VIEW_ANCHOR_CALL 54u /* 0x97e4f9 in 0x97dff0: Scene anchor 0xbd410(scene, &zone, rebase) */
-#define RC_SOUND_CALL 39u /* 39 0x14eefdf FloatState, 40 0x14eeee5 the choice 0x14f2550, both in 0x14eed60 */
-/* 36 GetOffset 0x5f4d7a in Highway::vfunc674, 37 its 0x5f7a50 at 0x5f4fee, 38 UniverseFrameUpdate's at
- * 0x9fe3fd */
-#define RC_HWROW_CALL 36u
-#define RC_HWROW_RING 65536u
-/* 0x7e5346 in ShipExtraSmall::vfunc876: the soft target 0x9fcd70 (mov rcx, rsi: the ship) */
-#define RC_XS_TARGET_CALL 35u
-#define RC_XS_EXTERNAL_CALL 20u /* 0x7e5412 in ShipExtraSmall::vfunc876: IsExternalViewActive 0x9fc0e0 */
-#define RC_XS_DISTANCE_CALL 21u /* 0x7e541e: GetCachedDistanceSqToCamera 0x3e40a0(ship) */
-/* 22 the Crystal pass (group mining), 23..31 highway scene anchor walks, 32/33 booster, 34 Zone::vfunc921 */
-#define RC_PROBE_CALL 22u
-#define RC_PROBE_SITES 13u
-#define RC_JUMPS 10u
-#define RC_SHAPE_UPDATE_CALL 18u /* 0xbffb7 in Body_UpdateShape 0xbff80: 0xc2c00(holder, owner, force) */
-/* 0xc2dac in 0xc2c00: 0xc2810(holder, owner), the next refresh's interval */
-#define RC_SHAPE_INTERVAL_CALL 19u
-/* 0x82ee9e, 0x831a54, 0x831ab9: 0x8aacb0 (switch a traffic object on); then 0x8ad25d */
-#define RC_ACTIVATE_CALL 14u
-#define RC_COLLECT_CALL 17u /* 0x8ad25d in 0x8ad220: 0x8afaf0, the zone's objects with cached waypoints */
-#define RC_ZONE_TEST_CALL 12u /* 0x83f26f in 0x83ef20: 0x3e35d0, component vs camera (view caches) */
-/* 0x8ab419 in 0x8ab1e0: 0x979ef0, the camera in the frame zone (view caches) */
-#define RC_LANE_CAMERA_CALL 13u
-#define RC_PINS 161u
-#define RC_THUNK_SITES 10u
-#define RC_CONTEXT_CALL 11u /* index of SetParent's 0x97dff0 call in rc_calls */
-#define RC_EFFECT_ROW_RING 65536u
-#define RC_EFFECT_ATTEMPTS 0x6adfd28u /* EffectObject creations tried (0xd717a0) */
-#define RC_EFFECT_CULLS 0x6adfd2cu /* of which culled by the camera distance */
-typedef struct {
-    unsigned rva;
-    unsigned char prefix[3], slot, group, object;
-} rc_site_t;
 static const rc_site_t rc_sites[RC_SITES] = {
         {0xeea964u, {0x4c, 0x8b, 0x0d}, RC_SLOT_MANAGER, RC_REGION, RC_OBJ_NONE},
         {0xeea9cbu, {0x4c, 0x8b, 0x0d}, RC_SLOT_MANAGER, RC_REGION, RC_OBJ_NONE},
@@ -91,10 +32,6 @@ static const rc_site_t rc_sites[RC_SITES] = {
          RC_SLOT_SETTINGS,
          RC_EFFECTS,
          RC_OBJ_NONE}}; /* the effect's visible distance: the settings (rax, +0x24 at 0xd715fe) */
-typedef struct {
-    unsigned rva, target;
-    unsigned char group, move[6];
-} rc_call_t; /* move: one or two register moves of 3 bytes before the jump */
 /* e8 call sites (rva of the e8) and their original targets; stub i replaces call i.
  * move: three bytes the stub runs before its jump (the policy's object into a
  * free volatile register: mov r8, r12 / mov rcx, r12), none when zero. */
@@ -182,12 +119,6 @@ static const rc_call_t rc_calls[RC_CALLS] = {
          {0x49, 0x89, 0xe0, 0x4d, 0x89,
           0xe9}}}; /* field_scan: mov r8, rsp (the candidate loop's frame); mov r9, r13 (its field) */
 /* Jumps (7-byte instructions replaced by jmp rel32 + 66 90 into a thunk that resumes at a later address). */
-typedef struct {
-    unsigned rva, resume;
-    unsigned char original[7], group;
-} rc_jump_t;
-/* A jump site's original bytes as the running build has them (x4/builds.h X4EXPECT). */
-#define RC_JUMP_ORIGINAL(i) ((const unsigned char *)X4EXPECT(rc_jumps[i].rva, rc_jumps[i].original, 7))
 static const rc_jump_t rc_jumps[RC_JUMPS] = {
         {0x78854au,
          0x788720u,

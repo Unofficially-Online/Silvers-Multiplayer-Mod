@@ -22,6 +22,7 @@ static __attribute__((aligned(16))) unsigned char uicons_source[UICONS_ENTRIES_M
 static void *uicons_source_ptrs[UICONS_ENTRIES_MAX];
 static uint64_t uicons_source_bookmarks[UICONS_ENTRIES_MAX];
 static __attribute__((aligned(16))) unsigned char uicons_sequence[UICONS_SEQUENCE_SIZE];
-/* The construction ID counter's window: the UI thread, at a UI move and the probe's frame. */
-static int uicons_cid_on, uicons_cid_window;
+/* The construction ID counter's window: the UI thread, at a UI move and the probe's frame (its switch,
+ * uicons_cid_on, is ui_build's state: ui_build/state.h or ui_build's Rust). */
+static int uicons_cid_window;
 static uint64_t uicons_cid_canon;

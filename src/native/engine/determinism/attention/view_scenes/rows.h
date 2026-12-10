@@ -2,15 +2,6 @@
 
 /* ---- Rows of X4's answers in a slot's scope (diagnostic) ---- */
 
-#define VSC_ASK_ROWS 24u
-#define VSC_ASK_FRAMES 12u
-typedef struct {
-    uint64_t tick, zone, sector, own;
-    unsigned scope, home, frames;
-    const char *native;
-    char cue[56];
-    uint32_t rva[VSC_ASK_FRAMES];
-} vsc_ask;
 static vsc_ask vsc_asks[VSC_ASK_ROWS];
 static unsigned vsc_ask_count, vsc_ask_read; /* rows noted, rows read (the probe) */
 static uint64_t vsc_id_of(const void *object) {
@@ -43,13 +34,7 @@ static void vsc_ask_note(void *zone, void *sector, void *scene, unsigned home) {
     unsigned char *const player = pstk_scope_slot <= PILOT_SLOTS ? pslots[pstk_scope_slot].player : NULL;
     r->own = player ? vsc_id_of(rc_ancestor(player, 0x58)) : 0;
     snprintf(r->cue, sizeof(r->cue), "%s", cue);
-    void *at[40];
-    const USHORT got = image ? unwind_capture(0, 40, at, NULL) : 0;
-    for (unsigned i = 0; i < got && r->frames < VSC_ASK_FRAMES; i++) {
-        if ((unsigned char *)at[i] >= image && (unsigned char *)at[i] < X4P(0x1bc0000u)) {
-            r->rva[r->frames++] = (uint32_t)(X4R((uintptr_t)at[i]));
-        }
-    }
+    VSC_ASK_CAPTURE(r->rva, r->frames);
     MemoryBarrier();
     ++vsc_ask_count;
 }

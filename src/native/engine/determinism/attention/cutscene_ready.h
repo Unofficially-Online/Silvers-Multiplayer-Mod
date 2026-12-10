@@ -5,6 +5,7 @@
  * Limits: a talking head may show before its body has streamed in; the render catches up.
  * History: docs/native/history/cutscene_ready.md */
 
+#ifndef X4MP_RUST_CUTSCENE_READY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * One jump in X4's post makes it always "already posted". Each admitted step, before the pathing pass, the
  * gate walks the cutscene manager's active list, which is simulation state. A cutscene 2.0 s of game time
@@ -25,43 +26,11 @@
 
 /* ---- X4's code and data (9.00 addresses; the build table maps later builds) ---- */
 
-#define CR_STOP_REASON 178u
-#define CR_SITE 0x10d7a82u                /* jne after cmp byte [rdx+0x4ee],0 in the native post */
-#define CR_ORIGINAL 0x850fu               /* 0f 85 */
-#define CR_PATCHED 0xe990u                /* 90 e9: the same rel32 from the same next address */
-#define CR_MANAGER X4_RVA_CUTSCENE_MANAGER_INSTANCE
-#define CR_ACTIVE 0x30u /* manager: list of active cutscenes (node[0] next, node[2] cutscene) */
-#define CR_FLAG X4_OFF_CUTSCENE_READY_POSTED
-#define CR_KEY X4_OFF_CUTSCENE_KEY /* std::string, copied into the event */
-#define CR_ID X4_OFF_CUTSCENE_ID
-#define CR_EXTRA 0x68u
-#define CR_EVENT_VTABLE X4_RVA_CUTSCENE_READY_EVENT_VTABLE /* U::CutsceneReadyEvent */
-#define CR_ALLOCATE X4_RVA_MEMORY_ALLOCATE /* SMem::Allocate(size, -, -, -, alignment) */
-#define CR_COPY 0xd2310u /* std::string copy construct (dst, src) */
-/* EventSource::PostEventDeferred(source, event, time) */
-#define CR_POST X4_RVA_EVENT_SOURCE_POST_EVENT_DEFERRED
-#define CR_DELAY 2.0 /* X4's own fallback in 0x10d7a40 */
+#include "determinism/attention/cutscene_ready/types.h"
 
 /* ---- State ---- */
 
-#define CR_TABLE 64u
-#define CR_LIST_MAX 256u
-typedef void *(*cr_alloc_fn)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned);
-typedef void (*cr_copy_fn)(void *, const void *);
-typedef void (*cr_post_fn)(void *, void *, double);
-typedef struct {
-    cr_alloc_fn alloc;
-    cr_copy_fn copy;
-    cr_post_fn post;
-    int (*now)(double *);
-} cr_fns;
 static cr_fns cr_fn; /* X4's functions (cr_use_image), or a test's */
-typedef struct {
-    unsigned char *cutscene;
-    int id;
-    double first;
-    unsigned char seen, posted;
-} cr_entry;
 /* The cutscenes seen, written by cr_before_release on the frame thread. */
 static cr_entry cr_table[CR_TABLE];
 static int cr_armed, cr_patched, cr_restored, cr_pins_checked;
@@ -116,17 +85,7 @@ static uint16_t cr_site(void) {
     read_local(X4B(cr_base, CR_SITE), &v, 2);
     return v;
 }
-static int cr_swap(uint16_t expected, uint16_t value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4B(cr_base, CR_SITE), 2, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    uint16_t actual = (uint16_t)InterlockedCompareExchange16((volatile SHORT *)(X4B(cr_base, CR_SITE)),
-                                                             (SHORT)value, (SHORT)expected);
-    VirtualProtect(X4B(cr_base, CR_SITE), 2, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4B(cr_base, CR_SITE), 2);
-    return actual == expected;
-}
+#include "determinism/attention/cutscene_ready/c_kept.h"
 /* 1 while the site holds our jump, or nothing is patched. */
 static int cr_owned(void) {
     return !cr_patched || cr_site() == CR_PATCHED;
@@ -338,3 +297,6 @@ static int cr_status(char *out, size_t capacity) {
     status_i64(&row, "failures", cr_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/attention/cutscene_ready/rust.h"
+#endif

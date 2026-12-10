@@ -22,6 +22,10 @@ int64_t x4_test_file_read(const uint16_t *path, size_t units, unsigned char *out
 int x4_test_file_sha(const uint16_t *path, size_t units, size_t chunk, unsigned char *sha, uint64_t *bytes);
 uint32_t x4_test_files_r9(const uint16_t *dir, size_t dir_units, const uint16_t *path, size_t units);
 int x4_test_memory_ex(uint64_t *out);
+int x4_test_write_bytes(unsigned char *dest, const unsigned char *source, size_t length);
+int x4_test_write_u32(unsigned char *dest, uint32_t value);
+uint32_t x4_test_volume(const uint16_t *path, size_t units, uint16_t *root, size_t capacity,
+                        const uint16_t *device, size_t device_units, uint64_t *free_bytes, int *penalty);
 int x4_test_lua_text(lua_State *L, size_t capacity, const unsigned char *text, size_t length);
 uint64_t *x4_test_run_table(size_t count, size_t *room);
 size_t x4_test_walk_thread(uint32_t id, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity);
@@ -241,6 +245,105 @@ static void test_ro_files_r9(void) {
            "thread::current().set_priority and process_memory_ex (PrivateUsage, cb 80) as C's calls PASS\n");
 }
 
+/* C's own write into memory, as predict_write / hitn_write / pfire_write_byte make it. */
+static int test_ro_c_write(void *destination, const void *source, size_t bytes) {
+    SIZE_T done = 0;
+    return WriteProcessMemory(GetCurrentProcess(), destination, source, bytes, &done) && done == bytes;
+}
+
+/* Batch R10: Address::write_bytes / write against C's WriteProcessMemory on four kinds of page and NULL; the
+ * answers on the four pages (bit k). */
+static int test_ro_r10_writes(void) {
+    static const DWORD protections[4] = {PAGE_READWRITE, PAGE_EXECUTE_READ, PAGE_READONLY, PAGE_NOACCESS};
+    unsigned char bytes[6]; /* 0x11, 0x22 .. 0x66, made here (no byte literal for the build table) */
+    for (unsigned i = 0; i < sizeof(bytes); i++) {
+        bytes[i] = (unsigned char)(0x11u * (i + 1u));
+    }
+    int answers = 0;
+    for (int k = 0; k < 4; k++) {
+        unsigned char *c_page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        unsigned char *r_page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        DWORD old;
+        assert(c_page && r_page);
+        memset(c_page, 0xcc, 4096);
+        memset(r_page, 0xcc, 4096);
+        assert(VirtualProtect(c_page, 4096, protections[k], &old) &&
+               VirtualProtect(r_page, 4096, protections[k], &old));
+        const int c_ok = test_ro_c_write(c_page + 4093, bytes, sizeof(bytes) - 3);
+        const int r_ok = x4_test_write_bytes(r_page + 4093, bytes, sizeof(bytes) - 3);
+        const uint32_t word = 0xa1b2c3d4u;
+        const int c_ok32 = test_ro_c_write(c_page + 7, &word, 4);
+        const int r_ok32 = x4_test_write_u32(r_page + 7, word);
+        assert(c_ok == r_ok && c_ok32 == r_ok32);
+        DWORD now_c, now_r;
+        assert(VirtualProtect(c_page, 4096, PAGE_READWRITE, &now_c) &&
+               VirtualProtect(r_page, 4096, PAGE_READWRITE, &now_r));
+        assert(now_c == now_r); /* the protection Windows left: the same after both writes */
+        assert(!memcmp(c_page, r_page, 4096));
+        if (k < 2) {
+            assert(r_ok && r_ok32 && !memcmp(r_page + 4093, bytes, 3) && !memcmp(r_page + 7, &word, 4));
+        }
+        answers |= r_ok << k;
+        assert(VirtualFree(c_page, 0, MEM_RELEASE) && VirtualFree(r_page, 0, MEM_RELEASE));
+    }
+    /* across a page end into a reserved page: refused by both */
+    unsigned char *reserved = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
+    assert(reserved && VirtualAlloc(reserved, 4096, MEM_COMMIT, PAGE_READWRITE));
+    assert(test_ro_c_write(reserved + 4094, bytes, 4) == x4_test_write_bytes(reserved + 4094, bytes, 4));
+    assert(!x4_test_write_bytes(reserved + 4094, bytes, 4) && !x4_test_write_bytes(NULL, bytes, 1));
+    assert(VirtualFree(reserved, 0, MEM_RELEASE));
+    return answers;
+}
+
+/* Batch R10: periodic_save's volume calls against C's on the temp folder; 1 when the seek query worked. */
+static int test_ro_r10_volume(void) {
+    wchar_t folder[MAX_PATH], c_root[MAX_PATH], r_root[MAX_PATH], device[MAX_PATH];
+    assert(GetTempPathW(MAX_PATH, folder));
+    ULARGE_INTEGER c_free;
+    assert(GetVolumePathNameW(folder, c_root, MAX_PATH));
+    assert(GetDiskFreeSpaceExW(folder, &c_free, NULL, NULL));
+    assert(c_root[1] == L':');
+    _snwprintf(device, MAX_PATH, L"\\\\.\\%c:", c_root[0]);
+    int c_penalty = -1, c_query = 0;
+    HANDLE h = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        STORAGE_PROPERTY_QUERY q;
+        memset(&q, 0, sizeof(q));
+        q.PropertyId = StorageDeviceSeekPenaltyProperty;
+        q.QueryType = PropertyStandardQuery;
+        DEVICE_SEEK_PENALTY_DESCRIPTOR d;
+        memset(&d, 0, sizeof(d));
+        DWORD got = 0;
+        const BOOL ok =
+                DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), &d, sizeof(d), &got, NULL);
+        CloseHandle(h);
+        assert(sizeof(q) == 12 && sizeof(d) == 12);
+        c_query = ok && got >= sizeof(d);
+        c_penalty = d.IncursSeekPenalty ? 1 : 0;
+    }
+    uint64_t r_free = 0;
+    int r_penalty = -1;
+    const uint32_t bits =
+            x4_test_volume((const uint16_t *)folder, wcslen(folder) + 1, (uint16_t *)r_root, MAX_PATH,
+                           (const uint16_t *)device, wcslen(device) + 1, &r_free, &r_penalty);
+    assert((bits & 3) == 3 && !wcscmp(c_root, r_root));
+    const uint64_t slack = 1u << 30; /* other programs write meanwhile */
+    assert(r_free + slack >= c_free.QuadPart && r_free <= c_free.QuadPart + slack);
+    assert(!!(bits & 4) == c_query && (!c_query || r_penalty == c_penalty));
+    assert(x4_test_volume((const uint16_t *)L"Q", 1, (uint16_t *)r_root, MAX_PATH,
+                          (const uint16_t *)L"\\\\.\\", 1, &r_free,
+                          &r_penalty) == 0); /* paths without their 0: refused before any call */
+    return c_query;
+}
+
+static void test_ro_r10(void) {
+    const int answers = test_ro_r10_writes(), c_query = test_ro_r10_volume();
+    printf("rust os: R10 Address::write_bytes / write as C's WriteProcessMemory (read-write, code, "
+           "read-only, no-access pages: answers %x; reserved, NULL), volume_path, disk_free_for_caller, "
+           "drive_seek_penalty (query %d) as C's calls PASS\n",
+           answers, c_query);
+}
+
 /* The C twin of x4_test_lua_text: a status method that always pushes text. */
 static int test_ro_c_lua_text(lua_State *L, size_t capacity, const char *text) {
     char out[256];
@@ -440,6 +543,7 @@ static void test_rs_os(void) {
     test_ro_sha256();
     test_ro_files();
     test_ro_files_r9();
+    test_ro_r10();
     test_ro_lua_text();
     test_ro_walk();
     test_ro_figures();

@@ -531,6 +531,22 @@ mod hot {
         (u64::from(next as u32) << 32) | u64::from(previous as u32)
     }
 
+    /// Batch R11: Address::exchange_u64(value) then exchange_address(back) on the word at `at`: the first
+    /// exchange's previous value (the second's is `value`, checked here: u64::MAX when it is not).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_exchange(at: usize, value: u64, back: usize) -> u64 {
+        let at = crate::Address::new(at);
+        let previous = at.exchange_u64(value);
+        let second = at.exchange_address(crate::Address::new(back));
+        if second.value() as u64 == value { previous } else { u64::MAX }
+    }
+
+    /// Batch R12: os::processors() (GetSystemInfo's dwNumberOfProcessors).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_processors() -> u32 {
+        crate::os::processors()
+    }
+
     /// stack::capture_rvas_below(0, window, end900, out[capacity]): the count.
     #[unsafe(no_mangle)]
     pub extern "C" fn x4_test_frames_below(

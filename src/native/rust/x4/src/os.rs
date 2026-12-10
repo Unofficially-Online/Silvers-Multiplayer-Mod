@@ -218,9 +218,17 @@ const MOVEFILE_REPLACE_EXISTING: u32 = 0x01;
 const MOVEFILE_WRITE_THROUGH: u32 = 0x08;
 const FILE_BEGIN: u32 = 0;
 const ERROR_ALREADY_EXISTS: u32 = 183;
+const FILE_SHARE_WRITE: u32 = 0x02;
+/// CTL_CODE(IOCTL_STORAGE_BASE, 0x500, METHOD_BUFFERED, FILE_ANY_ACCESS).
+const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002d_1400;
+/// STORAGE_PROPERTY_ID's StorageDeviceSeekPenaltyProperty.
+const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
+/// STORAGE_QUERY_TYPE's PropertyStandardQuery.
+const PROPERTY_STANDARD_QUERY: u32 = 0;
 
 unsafe extern "system" {
     fn IsProcessorFeaturePresent(feature: u32) -> i32;
+    fn GetSystemInfo(info: *mut SystemInfo);
     fn GetProcessHeap() -> *mut c_void;
     fn HeapAlloc(heap: *mut c_void, flags: u32, bytes: usize) -> *mut c_void;
     fn HeapFree(heap: *mut c_void, flags: u32, memory: *mut c_void) -> i32;
@@ -264,6 +272,56 @@ unsafe extern "system" {
     fn DeleteFileW(path: *const u16) -> i32;
     fn CreateDirectoryW(path: *const u16, security: *mut c_void) -> i32;
     fn GetFileAttributesW(path: *const u16) -> u32;
+    fn GetVolumePathNameW(path: *const u16, root: *mut u16, capacity: u32) -> i32;
+    fn GetDiskFreeSpaceExW(path: *const u16, caller: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    fn DeviceIoControl(
+        device: *mut c_void,
+        code: u32,
+        input: *const c_void,
+        input_size: u32,
+        output: *mut c_void,
+        output_size: u32,
+        returned: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
+}
+
+/// Windows' SYSTEM_INFO (x64 layout, 48 bytes).
+#[repr(C)]
+struct SystemInfo {
+    /// wProcessorArchitecture, wReserved.
+    architecture: [u16; 2],
+    /// dwPageSize.
+    page_size: u32,
+    /// lpMinimumApplicationAddress, lpMaximumApplicationAddress.
+    application_range: [usize; 2],
+    /// dwActiveProcessorMask.
+    active_mask: usize,
+    /// dwNumberOfProcessors.
+    processors: u32,
+    /// dwProcessorType.
+    processor_type: u32,
+    /// dwAllocationGranularity.
+    allocation_granularity: u32,
+    /// wProcessorLevel, wProcessorRevision.
+    level_revision: [u16; 2],
+}
+
+/// The logical processors of this process's group (C's `GetSystemInfo(&si); si.dwNumberOfProcessors`).
+pub fn processors() -> u32 {
+    let mut info = SystemInfo {
+        architecture: [0; 2],
+        page_size: 0,
+        application_range: [0; 2],
+        active_mask: 0,
+        processors: 0,
+        processor_type: 0,
+        allocation_granularity: 0,
+        level_revision: [0; 2],
+    };
+    // SAFETY: a SYSTEM_INFO-sized buffer of ours; GetSystemInfo cannot fail.
+    unsafe { GetSystemInfo(&mut info) };
+    info.processors
 }
 
 /// The CPU has a 16-byte compare-exchange (C's `IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)`).
@@ -478,6 +536,90 @@ pub fn file_attributes(path: &[u16]) -> Option<u32> {
     // SAFETY: a NUL-terminated wide path that lives for the call.
     let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
     (attributes != u32::MAX).then_some(attributes)
+}
+
+/// C's `GetVolumePathNameW(path, root, capacity)` into `root` (capacity = root.len()): true when Windows wrote the
+/// root of the volume that holds `path` (with its terminating 0, as `C:\`); false when it failed or `path` has no
+/// terminating 0.
+pub fn volume_path(path: &[u16], root: &mut [u16]) -> bool {
+    if !path.contains(&0) {
+        return false;
+    }
+    let capacity = u32::try_from(root.len()).unwrap_or(u32::MAX);
+    // SAFETY: a NUL-terminated wide path that lives for the call; Windows writes at most `capacity` units of root.
+    unsafe { GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), capacity) != 0 }
+}
+
+/// C's `GetDiskFreeSpaceExW(path, &avail, NULL, NULL)`: Some(the bytes free for the calling user on the volume of
+/// `path`), None when it failed or `path` has no terminating 0.
+pub fn disk_free_for_caller(path: &[u16]) -> Option<u64> {
+    if !path.contains(&0) {
+        return None;
+    }
+    let mut avail = 0u64;
+    let null = core::ptr::null_mut();
+    // SAFETY: a NUL-terminated wide path that lives for the call; one out value, the two others NULL as in C.
+    (unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut avail, null, null) } != 0).then_some(avail)
+}
+
+/// STORAGE_PROPERTY_QUERY (12 bytes: PropertyId, QueryType, AdditionalParameters[1], the padding zeroed).
+#[repr(C)]
+struct StoragePropertyQuery {
+    property: u32,
+    query: u32,
+    additional: [u8; 4],
+}
+
+/// DEVICE_SEEK_PENALTY_DESCRIPTOR (12 bytes: Version, Size, IncursSeekPenalty BOOLEAN, padding).
+#[repr(C)]
+struct SeekPenaltyDescriptor {
+    version: u32,
+    size: u32,
+    incurs: [u8; 4],
+}
+
+/// The seek-penalty query periodic_save makes of a drive (`device` as `\\.\C:` with its terminating 0), in C's
+/// order: `CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)` (INVALID: None);
+/// `DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, {StorageDeviceSeekPenaltyProperty, PropertyStandardQuery}, 12,
+/// &descriptor, 12, &got, NULL)` with both zeroed first; `CloseHandle(h)`; Some(IncursSeekPenalty != 0) when the
+/// call worked and `got >= 12`, else None. C's `ok && got >= sizeof(d) && !d.IncursSeekPenalty` is
+/// `drive_seek_penalty(device) == Some(false)`.
+pub fn drive_seek_penalty(device: &[u16]) -> Option<bool> {
+    if !device.contains(&0) {
+        return None;
+    }
+    let null = core::ptr::null_mut();
+    // SAFETY: a NUL-terminated wide path that lives for the call; access 0 (a query handle), no template.
+    let handle = unsafe {
+        CreateFileW(device.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null, OPEN_EXISTING, 0, null)
+    };
+    if handle as isize == -1 {
+        return None;
+    }
+    let query = StoragePropertyQuery {
+        property: STORAGE_DEVICE_SEEK_PENALTY_PROPERTY,
+        query: PROPERTY_STANDARD_QUERY,
+        additional: [0; 4],
+    };
+    let mut descriptor = SeekPenaltyDescriptor { version: 0, size: 0, incurs: [0; 4] };
+    let mut got = 0u32;
+    let size = size_of::<SeekPenaltyDescriptor>() as u32;
+    // SAFETY: an open handle; the query and the descriptor live on this frame for their sizes; no overlapped I/O.
+    let ok = unsafe {
+        DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&raw const query).cast(),
+            size_of::<StoragePropertyQuery>() as u32,
+            (&raw mut descriptor).cast(),
+            size,
+            &mut got,
+            null,
+        ) != 0
+    };
+    // SAFETY: the handle CreateFileW gave; closed once (C ignores the answer).
+    unsafe { CloseHandle(handle) };
+    (ok && got >= size).then_some(descriptor.incurs[0] != 0)
 }
 
 /// C's `MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`: true when `from` replaced
@@ -778,3 +920,6 @@ pub fn unicode_string_in(buffer: &[u8], out: &mut [u16]) -> Option<usize> {
     }
     Some(n)
 }
+
+const _: () =
+    assert!(core::mem::size_of::<SystemInfo>() == 48 && core::mem::offset_of!(SystemInfo, processors) == 32);

@@ -3560,9 +3560,9 @@ static unsigned tw_snapshot_configured;
 static uint64_t tw_snapshot_saved;
 static struct {
     uint64_t *attention_all, *probe, *params;
-    unsigned attention_all_count, probe_count, params_count, attention_init[ACTOR_CAPACITY],
-            nav_init[ACTOR_CAPACITY];
-    int attention_all_armed, probe_armed, params_armed;
+    unsigned all_count, probe_count, params_count;
+    unsigned attention_init[ACTOR_CAPACITY], nav_init[ACTOR_CAPACITY];
+    int all_armed, probe_armed, params_armed;
 } tw_saved;
 static void tw_tables_save(int restore) {
     if (!restore) {
@@ -3573,10 +3573,10 @@ static void tw_tables_save(int restore) {
         memcpy(tw_saved.attention_all, attention_all_table, sizeof(attention_all_table));
         memcpy(tw_saved.probe, nav_probe_table, sizeof(nav_probe_table));
         memcpy(tw_saved.params, nav_params_table, sizeof(nav_params_table));
-        tw_saved.attention_all_count = attention_all_count;
+        tw_saved.all_count = attention_all_count;
         tw_saved.probe_count = nav_probe_count;
         tw_saved.params_count = nav_params_count;
-        tw_saved.attention_all_armed = attention_all_armed;
+        tw_saved.all_armed = attention_all_armed;
         tw_saved.probe_armed = nav_probe_armed;
         tw_saved.params_armed = nav_params_armed;
         memcpy(tw_saved.attention_init, attention_initialized, sizeof(attention_initialized));
@@ -3588,10 +3588,10 @@ static void tw_tables_save(int restore) {
     memcpy(attention_all_table, tw_saved.attention_all, sizeof(attention_all_table));
     memcpy(nav_probe_table, tw_saved.probe, sizeof(nav_probe_table));
     memcpy(nav_params_table, tw_saved.params, sizeof(nav_params_table));
-    attention_all_count = tw_saved.attention_all_count;
+    attention_all_count = tw_saved.all_count;
     nav_probe_count = tw_saved.probe_count;
     nav_params_count = tw_saved.params_count;
-    attention_all_armed = tw_saved.attention_all_armed;
+    attention_all_armed = tw_saved.all_armed;
     nav_probe_armed = tw_saved.probe_armed;
     nav_params_armed = tw_saved.params_armed;
     memcpy(attention_initialized, tw_saved.attention_init, sizeof(attention_initialized));

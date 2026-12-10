@@ -3234,6 +3234,125 @@ uint64_t x4vpl_layout_vpl_neighbour(uint32_t index);
 uint64_t x4vpl_layout_vpl_census_entry(uint32_t index);
 uint64_t x4vpl_layout_vpl_store(uint32_t index);
 uint64_t x4vpl_layout_vpl_env(uint32_t index);
+int64_t x4att_const_ATTENTION_ENTRY(void);
+int64_t x4att_const_ATTENTION_DUE(void);
+int64_t x4att_const_ATTENTION_ALL_DOMAIN(void);
+int64_t x4att_const_ATTENTION_ALL_TABLE(void);
+int64_t x4att_const_ATTENTION_ALL_UNMAPPED(void);
+int64_t x4att_const_ACTOR_CAPACITY(void);
+uint64_t x4att_layout_attention_sample(uint32_t index);
+int64_t x4sbody_const_SBODY_STOP_REASON(void);
+int64_t x4sbody_const_SBODY_FN(void);
+int64_t x4sbody_const_SBODY_FN_SIZE(void);
+int64_t x4sbody_const_SBODY_GTR(void);
+int64_t x4sbody_const_SBODY_RANGE(void);
+int64_t x4sbody_const_SBODY_TEMPLATE(void);
+int64_t x4sbody_const_SBODY_ZONE_SITE(void);
+int64_t x4sbody_const_SBODY_FAR_SITE(void);
+int64_t x4sbody_const_SBODY_FALSE(void);
+int64_t x4sbody_const_SBODY_TRUE(void);
+int64_t x4sbody_const_SBODY_ZONE_GOON(void);
+int64_t x4sbody_const_SBODY_PAGE(void);
+int64_t x4sbody_const_SBODY_STUB_FAR(void);
+int64_t x4sbody_const_VIEW_MAX(void);
+int64_t x4sbody_const_VIEW_PLAYERS(void);
+uint64_t x4sbody_layout_sbody_fns(uint32_t index);
+int64_t x4vsc_const_VIEW_MAX(void);
+int64_t x4vsc_const_VSC_EXTRA(void);
+int64_t x4vsc_const_PILOT_SLOTS(void);
+int64_t x4vsc_const_VSC_ENTRIES(void);
+int64_t x4vsc_const_VSC_GRACE(void);
+int64_t x4vsc_const_VSC_BODIES(void);
+int64_t x4vsc_const_VSC_ASK_ROWS(void);
+int64_t x4vsc_const_VSC_ASK_FRAMES(void);
+int64_t x4vsc_const_VSC_SCENE_A(void);
+int64_t x4vsc_const_VSC_SCENE_B(void);
+int64_t x4vsc_const_VSC_ZONE(void);
+int64_t x4vsc_const_VSC_ZONE_SLOT(void);
+int64_t x4vsc_const_VSC_HIGHWAY(void);
+int64_t x4vsc_const_VSC_HIGHWAY_SLOT(void);
+int64_t x4vsc_const_VSC_CTOR(void);
+int64_t x4vsc_const_VSC_ANCHOR(void);
+int64_t x4vsc_const_VSC_STEP(void);
+int64_t x4vsc_const_VSC_FPC_OWNER(void);
+int64_t x4vsc_const_VSC_FPC_MADE(void);
+int64_t x4vsc_const_VSC_FPC_CHARACTER(void);
+int64_t x4vsc_const_VSC_CV_SYSTEM(void);
+int64_t x4vsc_const_VSC_CV_INNER(void);
+int64_t x4vsc_const_VSC_SCENE_SYSTEM(void);
+uint64_t x4vsc_layout_vsc_entry_t(uint32_t index);
+uint64_t x4vsc_layout_vsc_name_t(uint32_t index);
+uint64_t x4vsc_layout_vsc_ask(uint32_t index);
+int64_t x4cr_const_CR_TABLE(void);
+int64_t x4cr_const_CR_LIST_MAX(void);
+int64_t x4cr_const_CR_ORIGINAL(void);
+int64_t x4cr_const_CR_PATCHED(void);
+int64_t x4cr_const_CR_DELAY(void);
+int64_t x4cr_const_CR_SITE(void);
+int64_t x4cr_const_CR_MANAGER(void);
+int64_t x4cr_const_CR_ACTIVE(void);
+int64_t x4cr_const_CR_FLAG(void);
+int64_t x4cr_const_CR_KEY(void);
+int64_t x4cr_const_CR_ID(void);
+int64_t x4cr_const_CR_EXTRA(void);
+int64_t x4cr_const_CR_EVENT_VTABLE(void);
+int64_t x4cr_const_CR_ALLOCATE(void);
+int64_t x4cr_const_CR_COPY(void);
+int64_t x4cr_const_CR_POST(void);
+uint64_t x4cr_layout_cr_fns(uint32_t index);
+uint64_t x4cr_layout_cr_entry(uint32_t index);
+int64_t x4fsc_const_FSC_A(void);
+int64_t x4fsc_const_FSC_C(void);
+int64_t x4fsc_const_FSC_F_LOCAL(void);
+int64_t x4fsc_const_FSC_F_COUNTER(void);
+int64_t x4fsc_const_FSC_F_COUNT(void);
+int64_t x4fsc_const_FSC_F_ORIGIN(void);
+int64_t x4fsc_const_FSC_F_COPY(void);
+int64_t x4fsc_const_FSC_F_CHAIN(void);
+int64_t x4fsc_const_FSC_F_EXT_Z(void);
+int64_t x4fsc_const_FSC_F_ROWS(void);
+int64_t x4fsc_const_FSC_F_EXT_X(void);
+int64_t x4fsc_const_FSC_F_EXT_Y(void);
+int64_t x4fsc_const_FSC_F_ARRIVAL(void);
+int64_t x4fsc_const_FSC_EXACT(void);
+int64_t x4fsc_const_FSC_SHAPES_MAX(void);
+int64_t x4fsc_const_FSC_INCLUDED(void);
+int64_t x4fsc_const_FSC_GROUPS(void);
+int64_t x4fsc_const_FSC_GRID_BITS(void);
+int64_t x4fsc_const_FSC_GRID(void);
+int64_t x4fsc_const_FSC_MARKS(void);
+int64_t x4fsc_const_FSC_FINE_MIN(void);
+int64_t x4fsc_const_FSC_CTXS(void);
+int64_t x4fsc_const_FSC_AUDIT(void);
+int64_t x4fsc_const_FSC_MIN(void);
+int64_t x4fsc_const_FSC_TUBE_GROUP(void);
+int64_t x4fsc_const_FSC_OFF(void);
+int64_t x4fsc_const_FSC_CHECK(void);
+int64_t x4fsc_const_FSC_SKIP(void);
+int64_t x4fsc_const_FSC_FAULT_FRAME(void);
+int64_t x4fsc_const_FSC_FAULT_CHAIN(void);
+int64_t x4fsc_const_FSC_FAULT_COUNTER(void);
+int64_t x4fsc_const_FSC_FAULT_VERDICT(void);
+int64_t x4fsc_const_FSC_FAULT_POSITION(void);
+int64_t x4fsc_const_FSC_FAULTS(void);
+int64_t x4fsc_const_FSC_WHY_OTHER(void);
+int64_t x4fsc_const_FSC_WHY_FIELD(void);
+int64_t x4fsc_const_FSC_WHY_FULL(void);
+int64_t x4fsc_const_FSC_WHYS(void);
+int64_t x4fsc_const_FSC_ODD_CONTAINS(void);
+int64_t x4fsc_const_FSC_ODD_SHAPE(void);
+int64_t x4fsc_const_FSC_ODD_GROUP(void);
+int64_t x4fsc_const_FSC_ODD_PIECE(void);
+int64_t x4fsc_const_FSC_ODD_OFFSET(void);
+int64_t x4fsc_const_FSC_ODD_NEAR(void);
+int64_t x4fsc_const_FSC_ODDS(void);
+int64_t x4fsc_const_FSC_B_OTHER(void);
+int64_t x4fsc_const_FSC_B_SHAPE(void);
+int64_t x4fsc_const_FSC_B_BOX(void);
+int64_t x4fsc_const_FSC_B_TUBE(void);
+uint64_t x4fsc_layout_fsc_shape_t(uint32_t index);
+uint64_t x4fsc_layout_fsc_group_t(uint32_t index);
+uint64_t x4fsc_layout_fsc_ctx_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -30253,6 +30372,1161 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4vpl_layout_vpl_env(2u) != (uint64_t)(offsetof(vpl_env, controller))) {
         printf("rust shells: players/slots/virtual_players: vpl_env: offsetof(vpl_env, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ATTENTION_ENTRY() != X4_RUST_CONST_BITS(ATTENTION_ENTRY)) {
+        printf("rust shells: determinism/attention/attention: ATTENTION_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ATTENTION_DUE() != X4_RUST_CONST_BITS(ATTENTION_DUE)) {
+        printf("rust shells: determinism/attention/attention: ATTENTION_DUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ATTENTION_ALL_DOMAIN() != X4_RUST_CONST_BITS(ATTENTION_ALL_DOMAIN)) {
+        printf("rust shells: determinism/attention/attention: ATTENTION_ALL_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ATTENTION_ALL_TABLE() != X4_RUST_CONST_BITS(ATTENTION_ALL_TABLE)) {
+        printf("rust shells: determinism/attention/attention: ATTENTION_ALL_TABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ATTENTION_ALL_UNMAPPED() != X4_RUST_CONST_BITS(ATTENTION_ALL_UNMAPPED)) {
+        printf("rust shells: determinism/attention/attention: ATTENTION_ALL_UNMAPPED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_const_ACTOR_CAPACITY() != X4_RUST_CONST_BITS(ACTOR_CAPACITY)) {
+        printf("rust shells: determinism/attention/attention: ACTOR_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(0u) != (uint64_t)(sizeof(attention_sample))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: sizeof(attention_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(1u) != (uint64_t)(offsetof(attention_sample, tick))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(2u) != (uint64_t)(offsetof(attention_sample, calls))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(3u) != (uint64_t)(offsetof(attention_sample, time))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(4u) != (uint64_t)(offsetof(attention_sample, before))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(5u) != (uint64_t)(offsetof(attention_sample, after))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(6u) != (uint64_t)(offsetof(attention_sample, due_before))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, due_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(7u) != (uint64_t)(offsetof(attention_sample, due_after))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, due_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(8u) != (uint64_t)(offsetof(attention_sample, level_before))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, level_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(9u) != (uint64_t)(offsetof(attention_sample, level_after))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, level_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4att_layout_attention_sample(10u) != (uint64_t)(offsetof(attention_sample, initialized))) {
+        printf("rust shells: determinism/attention/attention: attention_sample: offsetof(attention_sample, initialized) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_STOP_REASON() != X4_RUST_CONST_BITS(SBODY_STOP_REASON)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_FN() != X4_RUST_CONST_BITS(SBODY_FN)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_FN_SIZE() != X4_RUST_CONST_BITS(SBODY_FN_SIZE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_FN_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_GTR() != X4_RUST_CONST_BITS(SBODY_GTR)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_GTR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_RANGE() != X4_RUST_CONST_BITS(SBODY_RANGE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_RANGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_TEMPLATE() != X4_RUST_CONST_BITS(SBODY_TEMPLATE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_TEMPLATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_ZONE_SITE() != X4_RUST_CONST_BITS(SBODY_ZONE_SITE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_ZONE_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_FAR_SITE() != X4_RUST_CONST_BITS(SBODY_FAR_SITE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_FAR_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_FALSE() != X4_RUST_CONST_BITS(SBODY_FALSE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_FALSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_TRUE() != X4_RUST_CONST_BITS(SBODY_TRUE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_TRUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_ZONE_GOON() != X4_RUST_CONST_BITS(SBODY_ZONE_GOON)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_ZONE_GOON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_PAGE() != X4_RUST_CONST_BITS(SBODY_PAGE)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_SBODY_STUB_FAR() != X4_RUST_CONST_BITS(SBODY_STUB_FAR)) {
+        printf("rust shells: determinism/attention/ship_bodies: SBODY_STUB_FAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
+        printf("rust shells: determinism/attention/ship_bodies: VIEW_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_const_VIEW_PLAYERS() != X4_RUST_CONST_BITS(VIEW_PLAYERS)) {
+        printf("rust shells: determinism/attention/ship_bodies: VIEW_PLAYERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_layout_sbody_fns(0u) != (uint64_t)(sizeof(sbody_fns))) {
+        printf("rust shells: determinism/attention/ship_bodies: sbody_fns: sizeof(sbody_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_layout_sbody_fns(1u) != (uint64_t)(offsetof(sbody_fns, gtr))) {
+        printf("rust shells: determinism/attention/ship_bodies: sbody_fns: offsetof(sbody_fns, gtr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_layout_sbody_fns(2u) != (uint64_t)(offsetof(sbody_fns, range))) {
+        printf("rust shells: determinism/attention/ship_bodies: sbody_fns: offsetof(sbody_fns, range) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_layout_sbody_fns(3u) != (uint64_t)(offsetof(sbody_fns, rows))) {
+        printf("rust shells: determinism/attention/ship_bodies: sbody_fns: offsetof(sbody_fns, rows) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4sbody_layout_sbody_fns(4u) != (uint64_t)(offsetof(sbody_fns, now))) {
+        printf("rust shells: determinism/attention/ship_bodies: sbody_fns: offsetof(sbody_fns, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
+        printf("rust shells: determinism/attention/view_scenes: VIEW_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_EXTRA() != X4_RUST_CONST_BITS(VSC_EXTRA)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_EXTRA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: determinism/attention/view_scenes: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ENTRIES() != X4_RUST_CONST_BITS(VSC_ENTRIES)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_GRACE() != X4_RUST_CONST_BITS(VSC_GRACE)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_GRACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_BODIES() != X4_RUST_CONST_BITS(VSC_BODIES)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_BODIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ASK_ROWS() != X4_RUST_CONST_BITS(VSC_ASK_ROWS)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ASK_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ASK_FRAMES() != X4_RUST_CONST_BITS(VSC_ASK_FRAMES)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ASK_FRAMES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_SCENE_A() != X4_RUST_CONST_BITS(VSC_SCENE_A)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_SCENE_A differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_SCENE_B() != X4_RUST_CONST_BITS(VSC_SCENE_B)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_SCENE_B differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ZONE() != X4_RUST_CONST_BITS(VSC_ZONE)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ZONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ZONE_SLOT() != X4_RUST_CONST_BITS(VSC_ZONE_SLOT)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ZONE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_HIGHWAY() != X4_RUST_CONST_BITS(VSC_HIGHWAY)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_HIGHWAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_HIGHWAY_SLOT() != X4_RUST_CONST_BITS(VSC_HIGHWAY_SLOT)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_HIGHWAY_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_CTOR() != X4_RUST_CONST_BITS(VSC_CTOR)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_CTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_ANCHOR() != X4_RUST_CONST_BITS(VSC_ANCHOR)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_ANCHOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_STEP() != X4_RUST_CONST_BITS(VSC_STEP)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_STEP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_FPC_OWNER() != X4_RUST_CONST_BITS(VSC_FPC_OWNER)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_FPC_OWNER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_FPC_MADE() != X4_RUST_CONST_BITS(VSC_FPC_MADE)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_FPC_MADE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_FPC_CHARACTER() != X4_RUST_CONST_BITS(VSC_FPC_CHARACTER)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_FPC_CHARACTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_CV_SYSTEM() != X4_RUST_CONST_BITS(VSC_CV_SYSTEM)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_CV_SYSTEM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_CV_INNER() != X4_RUST_CONST_BITS(VSC_CV_INNER)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_CV_INNER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_const_VSC_SCENE_SYSTEM() != X4_RUST_CONST_BITS(VSC_SCENE_SYSTEM)) {
+        printf("rust shells: determinism/attention/view_scenes: VSC_SCENE_SYSTEM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(0u) != (uint64_t)(sizeof(vsc_entry_t))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: sizeof(vsc_entry_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(1u) != (uint64_t)(offsetof(vsc_entry_t, scene))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: offsetof(vsc_entry_t, scene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(2u) != (uint64_t)(offsetof(vsc_entry_t, sector))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: offsetof(vsc_entry_t, sector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(3u) != (uint64_t)(offsetof(vsc_entry_t, point))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: offsetof(vsc_entry_t, point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(4u) != (uint64_t)(offsetof(vsc_entry_t, released))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: offsetof(vsc_entry_t, released) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_entry_t(5u) != (uint64_t)(offsetof(vsc_entry_t, view))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_entry_t: offsetof(vsc_entry_t, view) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_name_t(0u) != (uint64_t)(sizeof(vsc_name_t))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_name_t: sizeof(vsc_name_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_name_t(1u) != (uint64_t)(offsetof(vsc_name_t, text))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_name_t: offsetof(vsc_name_t, text) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_name_t(2u) != (uint64_t)(offsetof(vsc_name_t, size))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_name_t: offsetof(vsc_name_t, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_name_t(3u) != (uint64_t)(offsetof(vsc_name_t, capacity))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_name_t: offsetof(vsc_name_t, capacity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(0u) != (uint64_t)(sizeof(vsc_ask))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: sizeof(vsc_ask) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(1u) != (uint64_t)(offsetof(vsc_ask, tick))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(2u) != (uint64_t)(offsetof(vsc_ask, zone))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(3u) != (uint64_t)(offsetof(vsc_ask, sector))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, sector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(4u) != (uint64_t)(offsetof(vsc_ask, own))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, own) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(5u) != (uint64_t)(offsetof(vsc_ask, scope))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(6u) != (uint64_t)(offsetof(vsc_ask, home))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, home) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(7u) != (uint64_t)(offsetof(vsc_ask, frames))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, frames) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(8u) != (uint64_t)(offsetof(vsc_ask, native))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, native) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(9u) != (uint64_t)(offsetof(vsc_ask, cue))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, cue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vsc_layout_vsc_ask(10u) != (uint64_t)(offsetof(vsc_ask, rva))) {
+        printf("rust shells: determinism/attention/view_scenes: vsc_ask: offsetof(vsc_ask, rva) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_TABLE() != X4_RUST_CONST_BITS(CR_TABLE)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_TABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_LIST_MAX() != X4_RUST_CONST_BITS(CR_LIST_MAX)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_LIST_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_ORIGINAL() != X4_RUST_CONST_BITS(CR_ORIGINAL)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_ORIGINAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_PATCHED() != X4_RUST_CONST_BITS(CR_PATCHED)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_PATCHED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_DELAY() != X4_RUST_CONST_BITS(CR_DELAY)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_DELAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_SITE() != X4_RUST_CONST_BITS(CR_SITE)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_MANAGER() != X4_RUST_CONST_BITS(CR_MANAGER)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_ACTIVE() != X4_RUST_CONST_BITS(CR_ACTIVE)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_FLAG() != X4_RUST_CONST_BITS(CR_FLAG)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_KEY() != X4_RUST_CONST_BITS(CR_KEY)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_ID() != X4_RUST_CONST_BITS(CR_ID)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_EXTRA() != X4_RUST_CONST_BITS(CR_EXTRA)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_EXTRA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_EVENT_VTABLE() != X4_RUST_CONST_BITS(CR_EVENT_VTABLE)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_EVENT_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_ALLOCATE() != X4_RUST_CONST_BITS(CR_ALLOCATE)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_ALLOCATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_COPY() != X4_RUST_CONST_BITS(CR_COPY)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_COPY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_const_CR_POST() != X4_RUST_CONST_BITS(CR_POST)) {
+        printf("rust shells: determinism/attention/cutscene_ready: CR_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_fns(0u) != (uint64_t)(sizeof(cr_fns))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_fns: sizeof(cr_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_fns(1u) != (uint64_t)(offsetof(cr_fns, alloc))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_fns: offsetof(cr_fns, alloc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_fns(2u) != (uint64_t)(offsetof(cr_fns, copy))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_fns: offsetof(cr_fns, copy) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_fns(3u) != (uint64_t)(offsetof(cr_fns, post))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_fns: offsetof(cr_fns, post) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_fns(4u) != (uint64_t)(offsetof(cr_fns, now))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_fns: offsetof(cr_fns, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(0u) != (uint64_t)(sizeof(cr_entry))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: sizeof(cr_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(1u) != (uint64_t)(offsetof(cr_entry, cutscene))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: offsetof(cr_entry, cutscene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(2u) != (uint64_t)(offsetof(cr_entry, id))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: offsetof(cr_entry, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(3u) != (uint64_t)(offsetof(cr_entry, first))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: offsetof(cr_entry, first) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(4u) != (uint64_t)(offsetof(cr_entry, seen))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: offsetof(cr_entry, seen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cr_layout_cr_entry(5u) != (uint64_t)(offsetof(cr_entry, posted))) {
+        printf("rust shells: determinism/attention/cutscene_ready: cr_entry: offsetof(cr_entry, posted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_A() != X4_RUST_CONST_BITS(FSC_A)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_A differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_C() != X4_RUST_CONST_BITS(FSC_C)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_C differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_LOCAL() != X4_RUST_CONST_BITS(FSC_F_LOCAL)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_LOCAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_COUNTER() != X4_RUST_CONST_BITS(FSC_F_COUNTER)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_COUNTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_COUNT() != X4_RUST_CONST_BITS(FSC_F_COUNT)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_ORIGIN() != X4_RUST_CONST_BITS(FSC_F_ORIGIN)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_ORIGIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_COPY() != X4_RUST_CONST_BITS(FSC_F_COPY)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_COPY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_CHAIN() != X4_RUST_CONST_BITS(FSC_F_CHAIN)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_EXT_Z() != X4_RUST_CONST_BITS(FSC_F_EXT_Z)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_EXT_Z differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_ROWS() != X4_RUST_CONST_BITS(FSC_F_ROWS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_EXT_X() != X4_RUST_CONST_BITS(FSC_F_EXT_X)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_EXT_X differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_EXT_Y() != X4_RUST_CONST_BITS(FSC_F_EXT_Y)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_EXT_Y differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_F_ARRIVAL() != X4_RUST_CONST_BITS(FSC_F_ARRIVAL)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_F_ARRIVAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_EXACT() != X4_RUST_CONST_BITS(FSC_EXACT)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_EXACT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_SHAPES_MAX() != X4_RUST_CONST_BITS(FSC_SHAPES_MAX)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_SHAPES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_INCLUDED() != X4_RUST_CONST_BITS(FSC_INCLUDED)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_INCLUDED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_GROUPS() != X4_RUST_CONST_BITS(FSC_GROUPS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_GROUPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_GRID_BITS() != X4_RUST_CONST_BITS(FSC_GRID_BITS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_GRID_BITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_GRID() != X4_RUST_CONST_BITS(FSC_GRID)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_GRID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_MARKS() != X4_RUST_CONST_BITS(FSC_MARKS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_MARKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FINE_MIN() != X4_RUST_CONST_BITS(FSC_FINE_MIN)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FINE_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_CTXS() != X4_RUST_CONST_BITS(FSC_CTXS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_CTXS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_AUDIT() != X4_RUST_CONST_BITS(FSC_AUDIT)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_AUDIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_MIN() != X4_RUST_CONST_BITS(FSC_MIN)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_TUBE_GROUP() != X4_RUST_CONST_BITS(FSC_TUBE_GROUP)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_TUBE_GROUP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_OFF() != X4_RUST_CONST_BITS(FSC_OFF)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_CHECK() != X4_RUST_CONST_BITS(FSC_CHECK)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_CHECK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_SKIP() != X4_RUST_CONST_BITS(FSC_SKIP)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_SKIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULT_FRAME() != X4_RUST_CONST_BITS(FSC_FAULT_FRAME)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULT_FRAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULT_CHAIN() != X4_RUST_CONST_BITS(FSC_FAULT_CHAIN)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULT_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULT_COUNTER() != X4_RUST_CONST_BITS(FSC_FAULT_COUNTER)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULT_COUNTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULT_VERDICT() != X4_RUST_CONST_BITS(FSC_FAULT_VERDICT)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULT_VERDICT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULT_POSITION() != X4_RUST_CONST_BITS(FSC_FAULT_POSITION)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULT_POSITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_FAULTS() != X4_RUST_CONST_BITS(FSC_FAULTS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_FAULTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_WHY_OTHER() != X4_RUST_CONST_BITS(FSC_WHY_OTHER)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_WHY_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_WHY_FIELD() != X4_RUST_CONST_BITS(FSC_WHY_FIELD)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_WHY_FIELD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_WHY_FULL() != X4_RUST_CONST_BITS(FSC_WHY_FULL)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_WHY_FULL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_WHYS() != X4_RUST_CONST_BITS(FSC_WHYS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_WHYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_CONTAINS() != X4_RUST_CONST_BITS(FSC_ODD_CONTAINS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_CONTAINS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_SHAPE() != X4_RUST_CONST_BITS(FSC_ODD_SHAPE)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_SHAPE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_GROUP() != X4_RUST_CONST_BITS(FSC_ODD_GROUP)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_GROUP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_PIECE() != X4_RUST_CONST_BITS(FSC_ODD_PIECE)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_PIECE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_OFFSET() != X4_RUST_CONST_BITS(FSC_ODD_OFFSET)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_OFFSET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODD_NEAR() != X4_RUST_CONST_BITS(FSC_ODD_NEAR)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODD_NEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_ODDS() != X4_RUST_CONST_BITS(FSC_ODDS)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_ODDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_B_OTHER() != X4_RUST_CONST_BITS(FSC_B_OTHER)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_B_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_B_SHAPE() != X4_RUST_CONST_BITS(FSC_B_SHAPE)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_B_SHAPE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_B_BOX() != X4_RUST_CONST_BITS(FSC_B_BOX)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_B_BOX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_const_FSC_B_TUBE() != X4_RUST_CONST_BITS(FSC_B_TUBE)) {
+        printf("rust shells: determinism/attention/field_scan: FSC_B_TUBE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(0u) != (uint64_t)(sizeof(fsc_shape_t))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: sizeof(fsc_shape_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(1u) != (uint64_t)(offsetof(fsc_shape_t, a))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, a) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(2u) != (uint64_t)(offsetof(fsc_shape_t, d))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, d) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(3u) != (uint64_t)(offsetof(fsc_shape_t, dd))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, dd) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(4u) != (uint64_t)(offsetof(fsc_shape_t, r2))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, r2) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(5u) != (uint64_t)(offsetof(fsc_shape_t, reach))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, reach) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(6u) != (uint64_t)(offsetof(fsc_shape_t, lo))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, lo) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(7u) != (uint64_t)(offsetof(fsc_shape_t, hi))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, hi) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_shape_t(8u) != (uint64_t)(offsetof(fsc_shape_t, group))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_shape_t: offsetof(fsc_shape_t, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(0u) != (uint64_t)(sizeof(fsc_group_t))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: sizeof(fsc_group_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(1u) != (uint64_t)(offsetof(fsc_group_t, m))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, m) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(2u) != (uint64_t)(offsetof(fsc_group_t, b))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, b) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(3u) != (uint64_t)(offsetof(fsc_group_t, scale))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, scale) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(4u) != (uint64_t)(offsetof(fsc_group_t, size))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(5u) != (uint64_t)(offsetof(fsc_group_t, extent))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, extent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(6u) != (uint64_t)(offsetof(fsc_group_t, eps))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, eps) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(7u) != (uint64_t)(offsetof(fsc_group_t, col))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, col) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(8u) != (uint64_t)(offsetof(fsc_group_t, base))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, base) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(9u) != (uint64_t)(offsetof(fsc_group_t, w))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, w) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(10u) != (uint64_t)(offsetof(fsc_group_t, wn))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, wn) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_group_t(11u) != (uint64_t)(offsetof(fsc_group_t, boxed))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_group_t: offsetof(fsc_group_t, boxed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(0u) != (uint64_t)(sizeof(fsc_ctx_t))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: sizeof(fsc_ctx_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(1u) != (uint64_t)(offsetof(fsc_ctx_t, owner))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(2u) != (uint64_t)(offsetof(fsc_ctx_t, body))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, body) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(3u) != (uint64_t)(offsetof(fsc_ctx_t, region))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, region) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(4u) != (uint64_t)(offsetof(fsc_ctx_t, field))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, field) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(5u) != (uint64_t)(offsetof(fsc_ctx_t, count))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(6u) != (uint64_t)(offsetof(fsc_ctx_t, frame))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, frame) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(7u) != (uint64_t)(offsetof(fsc_ctx_t, origin))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(8u) != (uint64_t)(offsetof(fsc_ctx_t, ext_z))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, ext_z) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(9u) != (uint64_t)(offsetof(fsc_ctx_t, have))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, have) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(10u) != (uint64_t)(offsetof(fsc_ctx_t, usable))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, usable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(11u) != (uint64_t)(offsetof(fsc_ctx_t, prefilter))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, prefilter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(12u) != (uint64_t)(offsetof(fsc_ctx_t, gridded))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, gridded) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(13u) != (uint64_t)(offsetof(fsc_ctx_t, shapes))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, shapes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(14u) != (uint64_t)(offsetof(fsc_ctx_t, groups))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, groups) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(15u) != (uint64_t)(offsetof(fsc_ctx_t, room))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, room) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(16u) != (uint64_t)(offsetof(fsc_ctx_t, shape))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, shape) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(17u) != (uint64_t)(offsetof(fsc_ctx_t, group))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(18u) != (uint64_t)(offsetof(fsc_ctx_t, lo0))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, lo0) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(19u) != (uint64_t)(offsetof(fsc_ctx_t, hi0))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, hi0) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(20u) != (uint64_t)(offsetof(fsc_ctx_t, step))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, step) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(21u) != (uint64_t)(offsetof(fsc_ctx_t, eps))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, eps) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(22u) != (uint64_t)(offsetof(fsc_ctx_t, slab))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, slab) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(23u) != (uint64_t)(offsetof(fsc_ctx_t, grid))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, grid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(24u) != (uint64_t)(offsetof(fsc_ctx_t, counter))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, counter) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(25u) != (uint64_t)(offsetof(fsc_ctx_t, state))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(26u) != (uint64_t)(offsetof(fsc_ctx_t, anchored))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, anchored) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(27u) != (uint64_t)(offsetof(fsc_ctx_t, audited))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, audited) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(28u) != (uint64_t)(offsetof(fsc_ctx_t, f0))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, f0) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(29u) != (uint64_t)(offsetof(fsc_ctx_t, point0))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, point0) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(30u) != (uint64_t)(offsetof(fsc_ctx_t, worst))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, worst) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(31u) != (uint64_t)(offsetof(fsc_ctx_t, predicted))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, predicted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(32u) != (uint64_t)(offsetof(fsc_ctx_t, stop))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, stop) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(33u) != (uint64_t)(offsetof(fsc_ctx_t, stop_state))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, stop_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(34u) != (uint64_t)(offsetof(fsc_ctx_t, calls))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(35u) != (uint64_t)(offsetof(fsc_ctx_t, small))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, small) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(36u) != (uint64_t)(offsetof(fsc_ctx_t, idle))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, idle) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(37u) != (uint64_t)(offsetof(fsc_ctx_t, rejected))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, rejected) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(38u) != (uint64_t)(offsetof(fsc_ctx_t, scans))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, scans) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(39u) != (uint64_t)(offsetof(fsc_ctx_t, skipped))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, skipped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(40u) != (uint64_t)(offsetof(fsc_ctx_t, handed))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, handed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(41u) != (uint64_t)(offsetof(fsc_ctx_t, longest))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, longest) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(42u) != (uint64_t)(offsetof(fsc_ctx_t, checked))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, checked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(43u) != (uint64_t)(offsetof(fsc_ctx_t, would_skip))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, would_skip) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(44u) != (uint64_t)(offsetof(fsc_ctx_t, position_ppm))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, position_ppm) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(45u) != (uint64_t)(offsetof(fsc_ctx_t, grid_checked))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, grid_checked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(46u) != (uint64_t)(offsetof(fsc_ctx_t, grid_would_skip))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, grid_would_skip) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(47u) != (uint64_t)(offsetof(fsc_ctx_t, fine))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, fine) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(48u) != (uint64_t)(offsetof(fsc_ctx_t, fine_checked))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, fine_checked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(49u) != (uint64_t)(offsetof(fsc_ctx_t, fine_would_skip))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, fine_would_skip) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(50u) != (uint64_t)(offsetof(fsc_ctx_t, why))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, why) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(51u) != (uint64_t)(offsetof(fsc_ctx_t, idle_by))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, idle_by) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fsc_layout_fsc_ctx_t(52u) != (uint64_t)(offsetof(fsc_ctx_t, idle_out))) {
+        printf("rust shells: determinism/attention/field_scan: fsc_ctx_t: offsetof(fsc_ctx_t, idle_out) differs\n");
         abort();
     }
     ++checked;

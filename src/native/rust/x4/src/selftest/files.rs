@@ -1,7 +1,8 @@
 //! Batch R8's file calls, read back by test_x4_rust.c (x4/tests/test_x4_rust_os.h) against C's own calls: the
 //! join's file write (a private temporary file in pieces, flushed, moved over the target), its whole-file read
 //! and its streamed SHA-256 (a one-stream BCrypt hash), each written here with os::File as a module would; batch
-//! R9's folder, delete, seek, current-thread priority and private-bytes calls.
+//! R9's folder, delete, seek, current-thread priority and private-bytes calls; batch R10's write into memory and
+//! periodic_save's volume calls.
 use core::ffi::c_int;
 
 use crate::crypto::Sha256Algorithm;
@@ -154,4 +155,48 @@ pub extern "C" fn x4_test_memory_ex(out: *mut u64) -> c_int {
     };
     out.copy_from_slice(&[m.working_set, m.peak_working_set, m.private_usage]);
     1
+}
+
+/// Batch R10: Address::write_bytes of `length` bytes from `source` at `dest` (the C test compares the answer and the
+/// bytes with its own WriteProcessMemory on a writable, a code, a read-only and a reserved page, and NULL).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_write_bytes(dest: *mut u8, source: *const u8, length: usize) -> c_int {
+    let bytes = ffi::slice(source, length);
+    c_int::from(crate::Address::new(dest as usize).write_bytes(bytes))
+}
+
+/// Batch R10: Address::write of one u32 (the typed form) at `dest`.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_write_u32(dest: *mut u8, value: u32) -> c_int {
+    c_int::from(crate::Address::new(dest as usize).write(value))
+}
+
+/// Batch R10, periodic_save's volume calls on `path`: the volume root into root[0..capacity] (bit 0), the caller's
+/// free bytes into *free (bit 1), the seek penalty of `device` into *penalty (bit 2; 1 = incurs one).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_volume(
+    path: *const u16,
+    units: usize,
+    root: *mut u16,
+    capacity: usize,
+    device: *const u16,
+    device_units: usize,
+    free: *mut u64,
+    penalty: *mut c_int,
+) -> u32 {
+    let path = ffi::slice(path, units);
+    let root = ffi::slice_mut(root, capacity);
+    let device = ffi::slice(device, device_units);
+    let free = ffi::slice_mut(free, 1);
+    let penalty = ffi::slice_mut(penalty, 1);
+    let mut bits = u32::from(os::volume_path(path, root));
+    if let Some(bytes) = os::disk_free_for_caller(path) {
+        free[0] = bytes;
+        bits |= 2;
+    }
+    if let Some(incurs) = os::drive_seek_penalty(device) {
+        penalty[0] = c_int::from(incurs);
+        bits |= 4;
+    }
+    bits
 }

@@ -90,24 +90,7 @@
 
 /* ---- Shared: the page, the stop reasons, the groups ---- */
 
-#define RC_CUTSCENE 0x3d19900u
-#define RC_UNIVERSE 0x3d198f8u
-#define RC_PAGE_SIZE 0x16000u /* 0xa000 for stand-ins 0..3, 0x3000 for each of 4..7 (RC_K_BLOCK) */
-#define RC_STUB_SIZE 0x2000u
-#define RC_STOP_REASON 165u /* every group without its own (docs/LOCKSTEP-REGISTRY.txt) */
-#define RC_MANAGER 0x100u /* stand-in cutscene manager on the page; +0xb0 its camera */
-#define RC_SHADOW 0x400u /* shadow universe; +0x230 the viewpoint, +0x3d0 the stand-in camera */
-#define RC_CAMERAS 0x1000u /* two stand-in cameras, RC_CAMERA_SIZE apart */
-#define RC_MANAGER2 0x200u /* second stand-in manager (scenes); +0xb0 the viewpoint-2 camera */
-#define RC_CAMERAS2 0x3000u /* two stand-in cameras at viewpoint 2 */
-#define RC_CAMERA_SIZE 0x1000u
-#define RC_SHADOW2 0x800u /* second shadow universe; +0x230 viewpoint 2, +0x3d0 its stand-in camera */
-/* Stand-ins by index k: 0 view point 1, 1 view point 2, 2..7 the first view point of a third to an eighth
- * sector (native_gate_viewpoint_standins): their manager (+0xb0 the camera), shadow universe (+0x230, +0x3d0)
- * and camera pair. 0..3 keep their places in the first 0xa000 bytes; 4..7 (more than four players) follow,
- * RC_K_BLOCK(k): the manager at +0, the shadow universe at +0x400 and the two cameras at +0x1000. */
-#define RC_K_BLOCK(k) (0xa000u + ((k) - 4u) * 0x3000u)
-_Static_assert(VIEW_MAX == 8u && RC_K_BLOCK(VIEW_MAX) == RC_PAGE_SIZE, "one stand-in per view point");
+#include "determinism/attention/region_camera/types.h"
 static const unsigned rc_k_manager[VIEW_MAX] = {RC_MANAGER,    RC_MANAGER2,   0x300u,        0x5000u,
                                                 RC_K_BLOCK(4), RC_K_BLOCK(5), RC_K_BLOCK(6), RC_K_BLOCK(7)},
                       rc_k_shadow[VIEW_MAX] = {RC_SHADOW,
@@ -126,49 +109,6 @@ static const unsigned rc_k_manager[VIEW_MAX] = {RC_MANAGER,    RC_MANAGER2,   0x
                                                 RC_K_BLOCK(5) + 0x1000u,
                                                 RC_K_BLOCK(6) + 0x1000u,
                                                 RC_K_BLOCK(7) + 0x1000u};
-/* policy thunks on the stub page, RC_THUNK_SIZE apart, after the calls' 0x20 bytes each */
-#define RC_THUNKS 0x900u
-#define RC_JUMP_STUBS 0x1000u /* jump thunks (rc_jumps) on the stub page, 0x80 apart */
-#define RC_MINING_STOP 166u
-#define RC_XS_STOP 167u
-#define RC_PROBE_STOP 168u
-#define RC_HIGHWAY_ROWS_STOP 169u
-#define RC_THUNK_SIZE 0xa0u
-#define RC_BANK 0x2b0u
-#define RC_INSTALL_WAITS 600u
-enum {
-    RC_OFF,
-    RC_VIEW
-};
-enum {
-    RC_REGION,
-    RC_FIELDS,
-    RC_TRAFFIC,
-    RC_EFFECTS,
-    RC_EFFECT_ROWS,
-    RC_HIGHWAY,
-    RC_SCENES,
-    RC_CONTEXT,
-    RC_POLICY,
-    RC_SHAPE_REFRESH,
-    RC_MINING,
-    RC_XS,
-    RC_PROBE,
-    RC_HIGHWAY_ROWS,
-    RC_HIGHWAY_SPEED,
-    RC_SOUND,
-    RC_VIEW_SCENES,
-    RC_FIELD_FILL,
-    RC_TRAFFIC_VIEWS,
-    RC_TRAFFIC_ROWS,
-    RC_TRAFFIC_PASS,
-    RC_FIELD_STORES,
-    RC_REGION_SIM,
-    RC_EFFECT_VIEWS,
-    RC_FIELD_SCAN,
-    RC_QUIET_CELLS,
-    RC_GROUPS
-};
 #include "determinism/attention/region_camera/addresses.h"
 #include "determinism/attention/field_scan.h"
 #include "determinism/attention/region_camera/sites.h"
@@ -194,13 +134,6 @@ static void *volatile rc_view_sector58,
 static int rc_policy; /* native_gate_viewpoint_policy armed: the traffic/highway sites take the thunk form */
 static volatile LONG64 rc_picks, rc_picks_two, rc_hw_others_set, rc_hw_others_asked;
 static volatile LONG64 rc_site_picks[RC_SITES];
-#define RC_PICK_ROWS 65536u
-typedef struct {
-    uint64_t tick, key, runtime;
-    uint32_t site, a, b, pend;
-    unsigned char two, mover, has_pos, has_ab;
-    float pos[3];
-} rc_pick_row_t;
 static rc_pick_row_t rc_pick_ring[RC_PICK_ROWS];
 static volatile LONG64 rc_pick_rows;
 static unsigned rc_pick_rows_ticks;
@@ -210,11 +143,9 @@ static uint64_t rc_updates, rc_native_frames, rc_viewpoint_id, rc_viewpoint_key,
         rc_tick = UINT64_MAX, rc_install_tick, rc_install_waits;
 static volatile LONG64 rc_stub_calls[RC_CALLS];
 static volatile LONG64 rc_context_skipped; /* SetParent's context call with a stand-in and no live camera */
-typedef void (*rc_context_fn)(void *, void *, void *);
 static rc_context_fn rc_context_native; /* tests only: replaces image+0x97dff0 */
 static volatile LONG64 rc_failures;
 static const char *rc_stage = "idle";
-typedef char (*rc_is_class_fn)(void *, int);
 
 #include "determinism/attention/region_camera/site_states.h"
 #include "determinism/attention/region_camera/world.h"

@@ -149,12 +149,42 @@ impl Address {
         word.fetch_add(1, core::sync::atomic::Ordering::SeqCst).wrapping_add(1)
     }
 
+    /// C's `WriteProcessMemory(GetCurrentProcess(), p, bytes, n, &done) && done == n` (mem::write_bytes): false
+    /// instead of a fault when any byte is not writable; code pages are unprotected, restored and flushed by Windows.
+    #[inline]
+    pub fn write_bytes(self, bytes: &[u8]) -> bool {
+        mem::write_bytes(self.0 as *mut u8, bytes)
+    }
+
+    /// `value`'s bytes written here as `write_bytes` writes them (C's WriteProcessMemory of `sizeof v` bytes).
+    #[inline]
+    pub fn write<T: Plain>(self, value: T) -> bool {
+        // SAFETY: a Plain value is plain bytes, read for its size while it lives on this frame.
+        let bytes = unsafe { core::slice::from_raw_parts((&raw const value).cast::<u8>(), size_of::<T>()) };
+        mem::write_bytes(self.0 as *mut u8, bytes)
+    }
+
     /// C's InterlockedCompareExchange64(p, 0, 0) used as a read: a SeqCst load of the word here.
     #[inline(always)]
     pub fn load_seqcst_u64(self) -> u64 {
         // SAFETY: as compare_exchange_u64.
         let word = unsafe { core::sync::atomic::AtomicU64::from_ptr(self.0 as *mut u64) };
         word.load(core::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// C's InterlockedExchange64 / InterlockedExchangePointer on a word here (lock xchg): the previous value.
+    #[inline(always)]
+    pub fn exchange_u64(self, value: u64) -> u64 {
+        // SAFETY: as compare_exchange_u64.
+        let word = unsafe { core::sync::atomic::AtomicU64::from_ptr(self.0 as *mut u64) };
+        word.swap(value, core::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// C's InterlockedExchangePointer(p, value) of a pointer word here (a stand-in camera's view point published
+    /// to X4's readers): the previous pointer.
+    #[inline(always)]
+    pub fn exchange_address(self, value: Address) -> Address {
+        Address(self.exchange_u64(value.0 as u64) as usize)
     }
 }
 

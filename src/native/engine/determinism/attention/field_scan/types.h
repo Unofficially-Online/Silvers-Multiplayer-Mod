@@ -125,3 +125,9 @@ enum {
     FSC_B_BOX,
     FSC_B_TUBE
 };
+/* The fault names of the status row (fsc_fault). */
+static const char *const fsc_fault_names[FSC_FAULTS] = {"none",    "frame",   "chain",
+                                                        "counter", "verdict", "position"};
+/* A counter over every thread's context. */
+#define FSC_SUM(member) fsc_sum(__builtin_offsetof(fsc_ctx_t, member), 0)
+#define FSC_MAX(member) fsc_sum(__builtin_offsetof(fsc_ctx_t, member), 1)

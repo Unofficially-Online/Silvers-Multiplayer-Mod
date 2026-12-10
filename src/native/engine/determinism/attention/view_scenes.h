@@ -5,6 +5,7 @@
  * Limits: the extra scenes are never freed; a failure stops the gate with the region camera, stop reason 165.
  * History: docs/native/history/view_scenes.md */
 
+#ifndef X4MP_RUST_VIEW_SCENES /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * At the first frame scenes C, D (E.. with more slots) are made like X4's A and B. A table, kept at every
  * latch in slot order, gives each sector a view point is in (other than view point 1's, A's) one of B, C..,
@@ -44,39 +45,10 @@
 
 /* ---- Scenes and X4's code (9.00 addresses; the build table maps later builds) ---- */
 
-#define VSC_ENTRIES (VIEW_MAX - 1u)   /* B and the new scenes: one per sector other than view point 1's */
-_Static_assert(
-        VSC_EXTRA == VSC_ENTRIES - 1u,
-        "VSC_EXTRA (determinism/physics/contact.h): the new scenes C, D (always) and E..H (more than four pilot slots)");
-#define VSC_GRACE 600u
-#define VSC_BODIES 0x10000u
-#define VSC_SCENE_A X4_RVA_PHYSICS_SCENE_MAIN
-#define VSC_SCENE_B X4_RVA_PHYSICS_SCENE_CUTSCENE
-#define VSC_ZONE 0x83fe70u
-#define VSC_ZONE_SLOT 0x2b67df8u
-#define VSC_HIGHWAY 0x5f9680u
-#define VSC_HIGHWAY_SLOT 0x2b0af58u
-#define VSC_CTOR 0xba090u
-#define VSC_ANCHOR 0xbd410u
-#define VSC_STEP X4_RVA_PHYSICS_SCENE_STEP
+#include "determinism/attention/view_scenes/types.h"
 
 /* ---- State (the frame thread at the latch; slot 943's answer reads the table on X4's threads) ---- */
 
-typedef void *(*vsc_ctor_fn)(void *, void *, uint64_t, uint32_t, uint32_t, uint32_t);
-typedef void (*vsc_anchor_fn)(void *, void **, unsigned char);
-typedef void (*vsc_step_fn)(void *, double);
-typedef void *(*vsc_zone_fn)(void *);
-typedef struct {
-    char text[16];
-    uint64_t size, capacity;
-} vsc_name_t; /* std::string, inline */
-typedef struct {
-    void *scene;
-    void *volatile sector;
-    void *point;
-    uint64_t released;
-    uint32_t view;
-} vsc_entry_t;
 static vsc_ctor_fn vsc_ctor_native;     /* tests only: replaces 0xba090 */
 static vsc_anchor_fn vsc_anchor_native; /* tests only: replaces 0xbd410 */
 static vsc_step_fn vsc_step_native;     /* tests only: replaces 0xba600 */
@@ -109,3 +81,6 @@ static uint64_t vsc_view_id[VIEW_MAX];
 #include "determinism/attention/view_scenes/walk.h"
 #include "determinism/attention/view_scenes/install.h"
 #include "determinism/attention/view_scenes/status.h"
+#else
+#include "determinism/attention/view_scenes/rust.h"
+#endif
