@@ -6,4 +6,5 @@ pub mod deflate;
 pub mod join_body;
 pub mod join_passes;
 pub mod join_pctl;
+pub mod join_precise;
 pub mod join_sref;

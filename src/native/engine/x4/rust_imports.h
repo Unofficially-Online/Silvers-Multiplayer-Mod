@@ -11661,4 +11661,23 @@ X4_API unsigned x4pnat_c_stop_in_menu(void);
 X4_API unsigned x4pnat_c_stop_in_menu(void) {
     return pnat_stop_in_menu;
 }
+
+/* ---- session/join/join_precise ---- */
+
+X4_API double x4jpr_c_decade_raw(double a);
+X4_API double x4jpr_c_decade_raw(double a) {
+    (void)a;
+    return floor(log10(a));
+}
+X4_API int x4jpr_c_text_e16_raw(uint8_t *out, double v);
+X4_API int x4jpr_c_text_e16_raw(uint8_t *out, double v) {
+    (void)out;
+    (void)v;
+    return snprintf((char *)out, 64, "%.16e", v);
+}
+X4_API int x4jpr_c_exponent_raw(const uint8_t *text);
+X4_API int x4jpr_c_exponent_raw(const uint8_t *text) {
+    (void)text;
+    return atoi((const char *)text);
+}
 #endif

@@ -2244,6 +2244,18 @@ void x4jpc_c_set_admit_passes(void);
 void x4jpc_c_set_admit_passes(void) {
     __builtin_trap();
 }
+void x4jpr_c_decade_raw(void);
+void x4jpr_c_decade_raw(void) {
+    __builtin_trap();
+}
+void x4jpr_c_exponent_raw(void);
+void x4jpr_c_exponent_raw(void) {
+    __builtin_trap();
+}
+void x4jpr_c_text_e16_raw(void);
+void x4jpr_c_text_e16_raw(void) {
+    __builtin_trap();
+}
 void x4jps_c_accept_ui(void);
 void x4jps_c_accept_ui(void) {
     __builtin_trap();
