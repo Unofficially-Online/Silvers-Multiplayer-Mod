@@ -59,3 +59,6 @@ field platform  0x8  type=address  status=proposed  -- the platform object; the 
 
 class movement_controller
 field transform_copy  0x100  status=proposed  -- a copy of the current transform (four rows of 16 bytes, +0x100..+0x13f), as PlayerController's at the same offset
+
+class input_mapping
+const range_fire_primary_weapon  0x11  status=proposed  -- InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18)

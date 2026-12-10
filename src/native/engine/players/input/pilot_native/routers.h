@@ -29,11 +29,13 @@ static const unsigned char pnat_cursor_prologue[18] = {0x48, 0x8b, 0xc4, 0x48, 0
 
 /* ---- (1), (4), (5): the 16-byte entry patches, with the bytes X4 has there ---- */
 
+#ifndef X4MP_RUST_PILOT_NATIVE /* Rust: the hooks are the Rust exports (rust.h) */
 static unsigned char pnat_authority(void *controller);
 static void pnat_dispatch_action(unsigned char *map, int id);
 static void pnat_dispatch_state(unsigned char *map, int id, unsigned char active);
 static void pnat_dispatch_range(unsigned char *map, int id, float value);
 static void pnat_cursor(void *controller);
+#endif
 static pnat_patch pnat_patches[] = {
         {PNAT_AUTHORITY_RVA,
          (void *)pnat_authority,

@@ -230,3 +230,12 @@ typedef struct {
     join_tree_insert_fn insert;
     join_tree_erase_fn erase;
 } join_engine;
+
+/* ---- The key caches (keys.h) ---- */
+
+/* A root's or a static cue's key, cached by its address (keys.h; admit_ai_md.h reads the static cues'). */
+typedef struct {
+    uintptr_t at;
+    uint64_t key;
+} join_key_cache;
+#define JOIN_ROOTS 4096u

@@ -3,6 +3,7 @@
 
 /* ---- The module audit (the MODULES section) ---- */
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 typedef struct {
     const char *name;
     int armed;
@@ -124,6 +125,7 @@ static unsigned join_audit(join_tables *t) {
     t->gate.unsupported = bad;
     return bad;
 }
+#endif /* X4MP_RUST_JOIN */
 
 /* ---- CUEI: the cue ordinals of the join save ---- */
 
@@ -131,6 +133,7 @@ static unsigned join_audit(join_tables *t) {
 #define JOIN_CUEI_TABLE 0x31be0c0u
 #define JOIN_CUEI_TYPE 0x5cu
 #define JOIN_CUEI_POINTER 0xb0u /* the table's pointer is the cue's */
+#ifndef X4MP_RUST_JOIN /* CUEI's capture; Rust: src/native/rust/engine (the int3 below: both builds) */
 static unsigned char *join_cuei_table_test; /* tests: a synthetic header */
 static uint32_t join_cuei_seen, join_cuei_other, join_cuei_cap;
 static int join_cuei_cmp(const void *a, const void *b) {
@@ -176,6 +179,7 @@ static int join_capture_cuei(join_tables *t) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */
 /* The table is empty after the save: Save builds it, the writers fill it, and this function clears it at the
  * save's end (it has no other callers). So the capture runs at its entry: one int3 there, armed for the join
  * save alone on the saving thread. The handler puts the byte back, reads the table and resumes; the byte is
@@ -254,6 +258,7 @@ static void join_cuei_bp_arm(void) {
 static void join_cuei_bp_disarm(void) {
 }
 #endif
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 /* The joiner: the session's runtime ID of the loaded cue the save numbered ordinal; 0 unknown. */
 static uint64_t join_cuei_runtime(uint32_t ordinal) {
     uint32_t lo = 0, hi = join_rx.t.ncuei;
@@ -267,3 +272,4 @@ static uint64_t join_cuei_runtime(uint32_t ordinal) {
     }
     return lo < join_rx.t.ncuei && join_rx.t.cuei[lo].ordinal == ordinal ? join_rx.t.cuei[lo].runtime : 0;
 }
+#endif /* X4MP_RUST_JOIN */

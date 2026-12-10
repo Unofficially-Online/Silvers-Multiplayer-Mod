@@ -137,3 +137,14 @@ pub fn install_on(controller: Address, post_ship: Address) -> bool {
     set_live(1);
     true
 }
+
+/// pnat_patch_used(i): stock mode leaves X4's authority predicate as it is unless slots 2..N fly (the patch then
+/// answers their controllers from their snapshots); every other patch is used in both modes.
+pub fn uses_patch(i: u32) -> bool {
+    !stock() || !is(patch_is_authority(i)) || stock_slot_mask() & !1 != 0
+}
+
+/// pnat_routers_used: the vtable routers are 'native' mode's only.
+pub fn uses_routers() -> bool {
+    !stock()
+}

@@ -2,12 +2,14 @@
 //! Each is connected to its seat's room by X4's own ConnectTo while everyone sits and parked off the tree while
 //! anyone walks; X4's per-frame Move runs in its slot's scope; X4's kills and room changes are guarded.
 //! Turn on: native_gate_pilot_foot_bodies (on by default; needs native_gate_pilot_foot). Stop reason 185.
-//! Limits: the kill guard's naked entry and stub stay C (c_kept.h) until the core can write a C page's stub.
 //! History: docs/native/history/pilot_foot_body.md
 mod bodies_apply;
 mod bodies_arm;
 mod c_api;
+mod kill_install;
 mod kill_resolve;
+mod kill_restore;
+mod kill_verify;
 mod lua_export;
 mod marks_set;
 mod moves_apply;

@@ -5,6 +5,7 @@ use x4::data::{entity, first_person_controller, player};
 
 use super::bodies_apply::disconnect_slot;
 use super::c_api;
+use super::kill_restore;
 use super::state::STATE;
 use super::types::LAST_SLOT;
 
@@ -70,7 +71,7 @@ pub fn restore() {
             return;
         }
     }
-    if c_api::kill_uninstall() == 0 {
+    if !kill_restore::uninstall() {
         STATE.stage.set(CText::of(c"kill_left")); // the site keeps the stub, which answers as X4 then
     }
 }

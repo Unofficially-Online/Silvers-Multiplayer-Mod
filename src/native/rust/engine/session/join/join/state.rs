@@ -1,11 +1,15 @@
-//! What the join keeps in Rust so far: PORD's switch and counts, the shape refresh and hold, the boot job hold. The
-//! UI thread sets the switches and T (join/c_kept_lua.h); the admission and the step boundary (main thread) walk,
-//! hold, forget and count; the status row reads them.
+//! What the join keeps in Rust so far: PORD's switch and counts, the shape refresh and hold, the boot job hold, the
+//! keys' caches. The UI thread sets the switches and T (join/c_kept_lua.h); the admission and the step boundary
+//! (main thread) walk, hold, forget and count; the status row reads them. The capture (main thread) and the
+//! admission fill and reset the key caches.
 use x4::c::c_int;
 use x4::{Address, Cell};
 
 use super::c_api::{ThreadBlockFn, UpdateFn, update_native};
+use super::contexts_list::CtxCheck;
 use super::orders_walk::CLASSES;
+use super::types::{KeyCache, ROOTS, VECS, VecCache};
+use x4::crt::CBlock;
 
 /// The physics scenes the hold walks (C's 3).
 pub const SCENES: usize = 3;
@@ -46,6 +50,34 @@ pub struct State {
     /// join_boot_job_hold: hold the job engine in the joiner's boot frames (off: holding all of Init made the first
     /// pass spawn objects apart).
     pub boot_job_hold: Cell<c_int>,
+    /// Why join_ctx_key refused the last context it refused.
+    pub ctx_check: Cell<CtxCheck>,
+    /// The cached pointer vectors (C's join_vecs).
+    pub vecs: Cell<[VecCache; VECS]>,
+    /// The next vector slot to replace (C's join_vecs_next; taken modulo VECS).
+    pub vecs_next: Cell<u32>,
+    /// Root instances' keys by address (C's join_roots).
+    pub roots: Cell<[KeyCache; ROOTS]>,
+    /// Static cues' path keys by address (C's join_statics; admit_ai_md.h looks names up in it).
+    pub statics: Cell<[KeyCache; ROOTS]>,
+    /// The script value table's nodes the last CUEI capture walked.
+    pub cuei_seen: Cell<u32>,
+    /// Of them, the ones that were no live cue entry.
+    pub cuei_other: Cell<u32>,
+    /// The CUEI records the last saver's capture carried (saver.h sets it).
+    pub cuei_cap: Cell<u32>,
+    /// A test's table header (NULL: X4's table).
+    pub cuei_table_test: Cell<Address>,
+    /// The capture site that refused, numbered in source order (C's join_cap_site; the saver's failure detail).
+    pub cap_site: Cell<u32>,
+    /// The joiner's created rows the session's census held (join_row_keys; C's malloc block).
+    pub rows: Cell<Option<CBlock<u64>>>,
+    /// How many.
+    pub row_count: Cell<u32>,
+    /// The package's IDS table they were built from.
+    pub row_from: Cell<Address>,
+    /// Its record count then.
+    pub row_from_n: Cell<u32>,
 }
 
 /// The one state.
@@ -66,4 +98,18 @@ pub static STATE: State = State {
     shape_tls: Cell::new(None),
     shape_scene_test: Cell::new([Address::NULL; SCENES]),
     boot_job_hold: Cell::new(0),
+    ctx_check: Cell::new(CtxCheck::None),
+    vecs: Cell::new([VecCache::EMPTY; VECS]),
+    vecs_next: Cell::new(0),
+    roots: Cell::new([KeyCache::EMPTY; ROOTS]),
+    statics: Cell::new([KeyCache::EMPTY; ROOTS]),
+    cuei_seen: Cell::new(0),
+    cuei_other: Cell::new(0),
+    cuei_cap: Cell::new(0),
+    cuei_table_test: Cell::new(Address::NULL),
+    cap_site: Cell::new(0),
+    rows: Cell::new(None),
+    row_count: Cell::new(0),
+    row_from: Cell::new(Address::NULL),
+    row_from_n: Cell::new(0),
 };

@@ -156,6 +156,18 @@ int x4pfbody_pfbody_kill_query(unsigned char *component);
 static inline int pfbody_kill_query(unsigned char *component) {
     return x4pfbody_pfbody_kill_query(component);
 }
+int x4pfbody_pfbody_kill_install(void);
+static inline int pfbody_kill_install(void) {
+    return x4pfbody_pfbody_kill_install();
+}
+int x4pfbody_pfbody_kill_uninstall(void);
+static inline int pfbody_kill_uninstall(void) {
+    return x4pfbody_pfbody_kill_uninstall();
+}
+int x4pfbody_pfbody_kill_intact(void);
+static inline int pfbody_kill_intact(void) {
+    return x4pfbody_pfbody_kill_intact();
+}
 unsigned x4pfbody_pfbody_move_enter(void *object);
 static inline unsigned pfbody_move_enter(void *object) {
     return x4pfbody_pfbody_move_enter(object);
@@ -182,7 +194,3 @@ int x4pfbody_pfbody_status(char *out, size_t capacity);
 static inline int pfbody_status(char *out, size_t capacity) {
     return x4pfbody_pfbody_status(out, capacity);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "players/on_foot/pilot_foot_body/c_kept.h"

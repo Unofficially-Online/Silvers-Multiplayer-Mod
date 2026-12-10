@@ -21,7 +21,6 @@ static int pnat_arm_using(int requests) {
 }
 /* Why gate.pilot_stock or gate.pilot_stock_pins refused, returned to the probe: a stage name, and for a pin
  * table the RVA of its first failing pin. */
-static char pstk_arm_why[48] = "-";
 static int pstk_arm_refuse(const char *why) {
     snprintf(pstk_arm_why, sizeof(pstk_arm_why), "%s", why);
     return 0;

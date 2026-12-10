@@ -58,6 +58,186 @@ int x4pnat_pnat_fail_changed(const uint8_t *controller, int dead, int foot);
 static inline int pnat_fail_changed(const uint8_t *controller, int dead, int foot) {
     return x4pnat_pnat_fail_changed(controller, dead, foot);
 }
+int x4pnat_pnat_blocked(unsigned kind, int id);
+static inline int pnat_blocked(unsigned kind, int id) {
+    return x4pnat_pnat_blocked(kind, id);
+}
+const char *x4pnat_pnat_name(unsigned kind, unsigned id);
+static inline const char *pnat_name(unsigned kind, unsigned id) {
+    return x4pnat_pnat_name(kind, id);
+}
+void x4pnat_pnat_tables(void);
+static inline void pnat_tables(void) {
+    x4pnat_pnat_tables();
+}
+void x4pnat_pnat_refuse(unsigned kind, int id, int value);
+static inline void pnat_refuse(unsigned kind, int id, int value) {
+    x4pnat_pnat_refuse(kind, id, value);
+}
+int x4pnat_pnat_refusals_text(char *out, size_t capacity);
+static inline int pnat_refusals_text(char *out, size_t capacity) {
+    return x4pnat_pnat_refusals_text(out, capacity);
+}
+void x4pnat_pnat_fire_input(unsigned kind, int id, int held);
+static inline void pnat_fire_input(unsigned kind, int id, int held) {
+    x4pnat_pnat_fire_input(kind, id, held);
+}
+uint8_t x4pnat_pnat_fire_buttons(void);
+static inline uint8_t pnat_fire_buttons(void) {
+    return x4pnat_pnat_fire_buttons();
+}
+void x4pnat_pnat_async_fail(const char *why);
+static inline void pnat_async_fail(const char *why) {
+    x4pnat_pnat_async_fail(why);
+}
+int x4pnat_pnat_is_live(void);
+static inline int pnat_is_live(void) {
+    return x4pnat_pnat_is_live();
+}
+uint8_t *x4pnat_pnat_player(void);
+static inline uint8_t *pnat_player(void) {
+    return x4pnat_pnat_player();
+}
+int x4pnat_pnat_player_quiet(void);
+static inline int pnat_player_quiet(void) {
+    return x4pnat_pnat_player_quiet();
+}
+int x4pnat_pnat_window_ok(void);
+static inline int pnat_window_ok(void) {
+    return x4pnat_pnat_window_ok();
+}
+uint8_t x4pnat_pnat_authority_stock(void *controller);
+static inline uint8_t pnat_authority_stock(void *controller) {
+    return x4pnat_pnat_authority_stock(controller);
+}
+uint8_t x4pnat_pnat_authority(void *controller);
+#define pnat_authority x4pnat_pnat_authority
+uint8_t x4pnat_pnat_assist_of(void *controller);
+static inline uint8_t pnat_assist_of(void *controller) {
+    return x4pnat_pnat_assist_of(controller);
+}
+void x4pnat_pnat_cursor(void *controller);
+#define pnat_cursor x4pnat_pnat_cursor
+int x4pnat_pnat_handler_ok(void);
+static inline int pnat_handler_ok(void) {
+    return x4pnat_pnat_handler_ok();
+}
+void x4pnat_pnat_state_window(int id, uint8_t active);
+static inline void pnat_state_window(int id, uint8_t active) {
+    x4pnat_pnat_state_window(id, active);
+}
+void x4pnat_pnat_range_window(int id, float value);
+static inline void pnat_range_window(int id, float value) {
+    x4pnat_pnat_range_window(id, value);
+}
+void x4pnat_pnat_state_accel(int id, uint8_t active);
+static inline void pnat_state_accel(int id, uint8_t active) {
+    x4pnat_pnat_state_accel(id, active);
+}
+void x4pnat_pnat_state_reverse(int id, uint8_t active);
+static inline void pnat_state_reverse(int id, uint8_t active) {
+    x4pnat_pnat_state_reverse(id, active);
+}
+void x4pnat_pnat_range_wheel(int id, float value);
+static inline void pnat_range_wheel(int id, float value) {
+    x4pnat_pnat_range_wheel(id, value);
+}
+void x4pnat_pnat_action_stop(int id);
+static inline void pnat_action_stop(int id) {
+    x4pnat_pnat_action_stop(id);
+}
+pnat_node *x4pnat_pnat_first(pnat_node *header, int key, pnat_node **upper);
+static inline pnat_node *pnat_first(pnat_node *header, int key, pnat_node **upper) {
+    return x4pnat_pnat_first(header, key, upper);
+}
+pnat_node *x4pnat_pnat_next(pnat_node *n);
+static inline pnat_node *pnat_next(pnat_node *n) {
+    return x4pnat_pnat_next(n);
+}
+void x4pnat_pnat_dispatch_action(uint8_t *map, int id);
+#define pnat_dispatch_action x4pnat_pnat_dispatch_action
+void x4pnat_pnat_dispatch_state(uint8_t *map, int id, uint8_t active);
+#define pnat_dispatch_state x4pnat_pnat_dispatch_state
+void x4pnat_pnat_dispatch_range(uint8_t *map, int id, float value);
+#define pnat_dispatch_range x4pnat_pnat_dispatch_range
+void x4pnat_pnat_space(int context, uint8_t active);
+#define pnat_space x4pnat_pnat_space
+int x4pnat_pnat_arm_using(int requests);
+static inline int pnat_arm_using(int requests) {
+    return x4pnat_pnat_arm_using(requests);
+}
+int x4pnat_pstk_arm_refuse(const char *why);
+static inline int pstk_arm_refuse(const char *why) {
+    return x4pnat_pstk_arm_refuse(why);
+}
+int x4pnat_pstk_arm_refuse_pin(const char *table);
+static inline int pstk_arm_refuse_pin(const char *table) {
+    return x4pnat_pstk_arm_refuse_pin(table);
+}
+int x4pnat_pnat_arm_stock_using(int capture, unsigned slots);
+static inline int pnat_arm_stock_using(int capture, unsigned slots) {
+    return x4pnat_pnat_arm_stock_using(capture, slots);
+}
+int x4pnat_pnat_arm(int requests);
+static inline int pnat_arm(int requests) {
+    return x4pnat_pnat_arm(requests);
+}
+int x4pnat_pnat_stock_pins(unsigned slots);
+static inline int pnat_stock_pins(unsigned slots) {
+    return x4pnat_pnat_stock_pins(slots);
+}
+int x4pnat_pnat_arm_stock(int capture, unsigned slots);
+static inline int pnat_arm_stock(int capture, unsigned slots) {
+    return x4pnat_pnat_arm_stock(capture, slots);
+}
+int x4pnat_pnat_patch_used(unsigned i);
+static inline int pnat_patch_used(unsigned i) {
+    return x4pnat_pnat_patch_used(i);
+}
+int x4pnat_pnat_routers_used(void);
+static inline int pnat_routers_used(void) {
+    return x4pnat_pnat_routers_used();
+}
+int x4pnat_pnat_swap8(void *slot, void *expected, void *value, int protect);
+static inline int pnat_swap8(void *slot, void *expected, void *value, int protect) {
+    return x4pnat_pnat_swap8(slot, expected, value, protect);
+}
+void **x4pnat_pstk_aim_slot(void);
+static inline void **pstk_aim_slot(void) {
+    return x4pnat_pstk_aim_slot();
+}
+int x4pnat_pstk_aim_install(void);
+static inline int pstk_aim_install(void) {
+    return x4pnat_pstk_aim_install();
+}
+int x4pnat_pstk_aim_uninstall(void);
+static inline int pstk_aim_uninstall(void) {
+    return x4pnat_pstk_aim_uninstall();
+}
+int x4pnat_pstk_aim_intact(void);
+static inline int pstk_aim_intact(void) {
+    return x4pnat_pstk_aim_intact();
+}
+unsigned x4pnat_pnat_vector_find(uint8_t *input, void *value, void ***found_at);
+static inline unsigned pnat_vector_find(uint8_t *input, void *value, void ***found_at) {
+    return x4pnat_pnat_vector_find(input, value, found_at);
+}
+size_t x4pnat_pnat_request(size_t (*original)(void *, double, int, double), void *object, double value, int axis, double epsilon, uint8_t *controller);
+static inline size_t pnat_request(size_t (*original)(void *, double, int, double), void *object, double value, int axis, double epsilon, uint8_t *controller) {
+    return x4pnat_pnat_request(original, object, value, axis, epsilon, controller);
+}
+uint8_t *x4pnat_pnat_request_owner(void *object);
+static inline uint8_t *pnat_request_owner(void *object) {
+    return x4pnat_pnat_request_owner(object);
+}
+int x4pnat_pnat_request_record(uint64_t tick, const float *limits, pilot_record *r);
+static inline int pnat_request_record(uint64_t tick, const float *limits, pilot_record *r) {
+    return x4pnat_pnat_request_record(tick, limits, r);
+}
+int x4pnat_pnat_time_tls(double *now);
+static inline int pnat_time_tls(double *now) {
+    return x4pnat_pnat_time_tls(now);
+}
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 

@@ -53,10 +53,13 @@
  *   pilot_native/input_map.h        X4's InputMapping multimap: equal range and successor
  *   pilot_stock.h                   stock piloting (own module)
  *   pilot_native/c_kept_forward.h   the modules the pass and the restore call, declared ahead
- *   pilot_native/c_kept_dispatch.h  the dispatchers, the SPACE callback, the PlayerController's requests
+ *   pilot_native/dispatch.h         the dispatchers, the SPACE callback
+ *   pilot_native/requests.h         the PlayerController's requests; this thread's game time
  *   pilot_native/c_kept_pins.h      pinned X4 functions of both modes; X4's functions from the image
- *   pilot_native/c_kept_arm.h       arming in 'native' and in stock mode
- *   pilot_native/c_kept_sites.h     compare-and-swap writes, the stock aim slot, the callback vector
+ *   pilot_native/c_shared_arm.h     why the arming refused (pstk_arm_why)
+ *   pilot_native/arm.h              arming in 'native' and in stock mode
+ *   pilot_native/c_kept_sites.h     the 16-byte compare-and-swap of an entry patch, the patch's bytes
+ *   pilot_native/sites.h            pointer compare-and-swap, the stock aim slot, the callback vector
  *   players/ui_reload_hold.h        UI reloads held while live (own module)
  *   pilot_native/install.h          install, uninstall, intact
  *   pilot_native/pass.h             one pass: the schedule of every slot module; the restore chain
@@ -64,16 +67,29 @@
 
 #include "players/input/pilot_native/types.h"
 #include "players/input/pilot_native/shared.h"
-#include "players/input/pilot_native/c_kept.h" /* routers .. input_map: kept C in both builds */
+#include "players/input/pilot_native/c_kept.h" /* routers, the patches' table: kept C in both builds */
+#include "players/input/pilot_native/refusals.h"
+#include "players/input/pilot_native/predicates.h"
+#include "players/input/pilot_native/native_handlers.h"
+#include "players/input/pilot_native/input_map.h"
 #else
 #include "players/input/pilot_native/rust.h"
 #endif
 #include "players/input/pilot_stock.h"
 #include "players/input/pilot_native/c_kept_forward.h"
-#include "players/input/pilot_native/c_kept_dispatch.h"
+#ifndef X4MP_RUST_PILOT_NATIVE /* an own part between other modules: C only */
+#include "players/input/pilot_native/dispatch.h"
+#include "players/input/pilot_native/requests.h"
+#endif
 #include "players/input/pilot_native/c_kept_pins.h"
-#include "players/input/pilot_native/c_kept_arm.h"
+#include "players/input/pilot_native/c_shared_arm.h"
+#ifndef X4MP_RUST_PILOT_NATIVE /* an own part between other modules: C only */
+#include "players/input/pilot_native/arm.h"
+#endif
 #include "players/input/pilot_native/c_kept_sites.h"
+#ifndef X4MP_RUST_PILOT_NATIVE /* an own part between other modules: C only */
+#include "players/input/pilot_native/sites.h"
+#endif
 #include "players/ui_reload_hold.h"
 #ifndef X4MP_RUST_PILOT_NATIVE
 #include "players/input/pilot_native/install.h"

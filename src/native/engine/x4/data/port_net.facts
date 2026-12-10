@@ -1,0 +1,10 @@
+# Facts the net lane's ports named (session/join, core/net): proposed until a blind reading finds them right at a use.
+
+class script_value_table
+field leftmost  0x20  type=address  status=proposed  -- the save-time table's leftmost node (the walk from it in save order; join's CUEI capture reads it)
+field size  0x28  type=u64  status=proposed  -- the table's node count (join's CUEI capture walks at most this many)
+
+class ai_wake_tree
+field leftmost  0x20  type=address  status=proposed  -- header: the leftmost node (AIDirector::Move walks the timed wakes from it in due order)
+field node_left  0x8  type=address  status=proposed  -- node: left child (the in-order successor's descent)
+field node_context  0x28  type=address  status=proposed  -- node: the AIScriptContext whose timed wake it holds

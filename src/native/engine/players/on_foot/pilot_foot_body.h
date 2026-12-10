@@ -44,7 +44,7 @@
 /* Parts, in include order (each needs only the ones above it):
  *   players/on_foot/pilot_foot_body/types.h       types and constants (no variable, no function)
  *   players/on_foot/pilot_foot_body/connect.h     connect, disconnect, a parked body's attention, seats
- *   players/on_foot/pilot_foot_body/c_kept.h      the kill guard (stays C with the module in Rust)
+ *   players/on_foot/pilot_foot_body/c_kept.h      the kill guard (the C module's only)
  *   players/on_foot/pilot_foot_body/pass.h        the pass and the park
  *   players/on_foot/pilot_foot_body/moves.h       X4's per-frame Move, in the slot's scope
  *   players/on_foot/pilot_foot_body/rooms.h       a walking slot's controller step and its room

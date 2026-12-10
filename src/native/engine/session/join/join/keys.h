@@ -39,6 +39,8 @@ static void join_note_more(const char *format, ...) {
 
 /* ---- Context and cue keys ---- */
 
+#ifndef X4MP_RUST_JOIN /* the keys' C; Rust: src/native/rust/engine (the notes above: both builds) */
+
 /* 1: key read; 0: not a live context (join_ctx_check names why). A context whose script is unreadable keeps
  * script 0 and flags 1. */
 static const char *join_ctx_check = "-";
@@ -134,12 +136,7 @@ typedef struct {
     uintptr_t *items;
     uint32_t n;
 } join_vec_cache;
-typedef struct {
-    uintptr_t at;
-    uint64_t key;
-} join_key_cache;
 #define JOIN_VECS 64u
-#define JOIN_ROOTS 4096u
 static join_vec_cache join_vecs[JOIN_VECS];
 static unsigned join_vecs_next;
 static join_key_cache join_roots[JOIN_ROOTS], join_statics[JOIN_ROOTS];
@@ -355,3 +352,4 @@ static int join_root_key(const join_engine *e, uintptr_t root, uint64_t *key, un
 static int join_cue_key(const join_engine *e, uintptr_t cue, join_md_rec *r) {
     return join_cue_ident(e, cue, r, 0);
 }
+#endif /* X4MP_RUST_JOIN */

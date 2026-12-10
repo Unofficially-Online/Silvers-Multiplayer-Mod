@@ -2,6 +2,7 @@
 
 /* ---- The capture site that refused ---- */
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine (join_capture_sref: both builds) */
 /* The capture site that refused, numbered in source order, for the failure detail. Every site leaves the raw
  * fields of its record in join_fault. */
 static unsigned join_cap_site;
@@ -386,4 +387,5 @@ static int join_fixture_any(const join_gate_rec *g) {
     }
     return 0;
 }
+#endif /* X4MP_RUST_JOIN */
 static void join_capture_sref(join_tables *t); /* session/join/join_sref.h: the capture calls it */

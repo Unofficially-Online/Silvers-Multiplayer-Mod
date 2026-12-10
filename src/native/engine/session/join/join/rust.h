@@ -44,6 +44,18 @@ unsigned char *(*x4join_state_join_shape_scene_test(void))[3];
 #define join_shape_scene_test (*x4join_state_join_shape_scene_test())
 int *x4join_state_join_boot_job_hold(void);
 #define join_boot_job_hold (*x4join_state_join_boot_job_hold())
+join_key_cache (*x4join_state_join_statics(void))[4096];
+#define join_statics (*x4join_state_join_statics())
+uint32_t *x4join_state_join_cuei_seen(void);
+#define join_cuei_seen (*x4join_state_join_cuei_seen())
+uint32_t *x4join_state_join_cuei_other(void);
+#define join_cuei_other (*x4join_state_join_cuei_other())
+uint32_t *x4join_state_join_cuei_cap(void);
+#define join_cuei_cap (*x4join_state_join_cuei_cap())
+unsigned char **x4join_state_join_cuei_table_test(void);
+#define join_cuei_table_test (*x4join_state_join_cuei_table_test())
+unsigned *x4join_state_join_cap_site(void);
+#define join_cap_site (*x4join_state_join_cap_site())
 
 /* ---- Functions ---- */
 
@@ -126,4 +138,92 @@ static inline int join_unsealed_ok(uint64_t source) {
 int x4join_join_handover(uint64_t tick);
 static inline int join_handover(uint64_t tick) {
     return x4join_join_handover(tick);
+}
+int x4join_join_ctx_key(const join_engine *e, size_t ctx, join_ctx_rec *k, unsigned *flags);
+static inline int join_ctx_key(const join_engine *e, size_t ctx, join_ctx_rec *k, unsigned *flags) {
+    return x4join_join_ctx_key(e, ctx, k, flags);
+}
+void x4join_join_note_ctx(const char *place, unsigned index, size_t ctx);
+static inline void join_note_ctx(const char *place, unsigned index, size_t ctx) {
+    x4join_join_note_ctx(place, index, ctx);
+}
+int x4join_join_ctx_list(const join_engine *e, size_t **out, uint32_t *count);
+static inline int join_ctx_list(const join_engine *e, size_t **out, uint32_t *count) {
+    return x4join_join_ctx_list(e, out, count);
+}
+void x4join_join_keys_reset(void);
+static inline void join_keys_reset(void) {
+    x4join_join_keys_reset();
+}
+int64_t x4join_join_vector_index(size_t at, size_t item, int dense, uint32_t *count);
+static inline int64_t join_vector_index(size_t at, size_t item, int dense, uint32_t *count) {
+    return x4join_join_vector_index(at, item, dense, count);
+}
+size_t x4join_join_append(char *out, size_t cap, size_t used, const char *text, size_t n);
+static inline size_t join_append(char *out, size_t cap, size_t used, const char *text, size_t n) {
+    return x4join_join_append(out, cap, used, text, n);
+}
+int x4join_join_static_path(const join_engine *e, size_t s, uint64_t *key, char *out, size_t cap);
+static inline int join_static_path(const join_engine *e, size_t s, uint64_t *key, char *out, size_t cap) {
+    return x4join_join_static_path(e, s, key, out, cap);
+}
+int x4join_join_static_key(const join_engine *e, size_t s, uint64_t *key);
+static inline int join_static_key(const join_engine *e, size_t s, uint64_t *key) {
+    return x4join_join_static_key(e, s, key);
+}
+int x4join_join_cue_key(const join_engine *e, size_t at, join_md_rec *r);
+static inline int join_cue_key(const join_engine *e, size_t at, join_md_rec *r) {
+    return x4join_join_cue_key(e, at, r);
+}
+unsigned x4join_join_audit(join_tables *t);
+static inline unsigned join_audit(join_tables *t) {
+    return x4join_join_audit(t);
+}
+int x4join_join_capture_cuei(join_tables *t);
+static inline int join_capture_cuei(join_tables *t) {
+    return x4join_join_capture_cuei(t);
+}
+uint64_t x4join_join_cuei_runtime(uint32_t ordinal);
+static inline uint64_t join_cuei_runtime(uint32_t ordinal) {
+    return x4join_join_cuei_runtime(ordinal);
+}
+int x4join_join_capture_ctx(const join_engine *e, join_tables *t);
+static inline int join_capture_ctx(const join_engine *e, join_tables *t) {
+    return x4join_join_capture_ctx(e, t);
+}
+size_t x4join_join_tree_next(size_t node, size_t header);
+static inline size_t join_tree_next(size_t node, size_t header) {
+    return x4join_join_tree_next(node, header);
+}
+int x4join_join_capture_wake(const join_engine *e, join_tables *t);
+static inline int join_capture_wake(const join_engine *e, join_tables *t) {
+    return x4join_join_capture_wake(e, t);
+}
+int x4join_join_capture_vec(const join_engine *e, join_tables *t);
+static inline int join_capture_vec(const join_engine *e, join_tables *t) {
+    return x4join_join_capture_vec(e, t);
+}
+int x4join_join_capture_md(const join_engine *e, join_tables *t);
+static inline int join_capture_md(const join_engine *e, join_tables *t) {
+    return x4join_join_capture_md(e, t);
+}
+int x4join_join_capture_ids(join_tables *t);
+static inline int join_capture_ids(join_tables *t) {
+    return x4join_join_capture_ids(t);
+}
+int x4join_join_capture_gone(join_tables *t, void *(*find)(void *, uint64_t, unsigned), void *map);
+static inline int join_capture_gone(join_tables *t, void *(*find)(void *, uint64_t, unsigned), void *map) {
+    return x4join_join_capture_gone(t, find, map);
+}
+uint32_t x4join_join_row_keys(const uint64_t **keys);
+static inline uint32_t join_row_keys(const uint64_t **keys) {
+    return x4join_join_row_keys(keys);
+}
+uint32_t x4join_join_gone_keys(const uint64_t **keys);
+static inline uint32_t join_gone_keys(const uint64_t **keys) {
+    return x4join_join_gone_keys(keys);
+}
+int x4join_join_fixture_any(const join_gate_rec *g);
+static inline int join_fixture_any(const join_gate_rec *g) {
+    return x4join_join_fixture_any(g);
 }

@@ -100,6 +100,9 @@ typedef struct { uintptr_t raw; } x4_input_sensitivity_map;
 typedef struct { uintptr_t raw; } x4_input_sensitivity_node;
 /* Platform::API (Platform::API::Create writes its pointer to input.look_holder 0x6cf1568) */
 typedef struct { uintptr_t raw; } x4_platform_api;
+typedef struct { uintptr_t raw; } x4_input_mapping; /*  */
+typedef struct { uintptr_t raw; } x4_script_value_table; /*  */
+typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
 typedef struct { uintptr_t raw; } x4_destructible; /*  */
 typedef struct { uintptr_t raw; } x4_shield_recharge_source; /*  */
 typedef struct { uintptr_t raw; } x4_motion_solver; /*  */
@@ -208,7 +211,6 @@ typedef struct { uintptr_t raw; } x4_input_context_node; /*  */
 typedef struct { uintptr_t raw; } x4_input_device; /*  */
 typedef struct { uintptr_t raw; } x4_input_feedback_manager; /*  */
 typedef struct { uintptr_t raw; } x4_input_manager; /*  */
-typedef struct { uintptr_t raw; } x4_input_mapping; /*  */
 typedef struct { uintptr_t raw; } x4_input_object; /*  */
 typedef struct { uintptr_t raw; } x4_input_state; /*  */
 typedef struct { uintptr_t raw; } x4_large_target_shoot_controller; /*  */
@@ -867,7 +869,6 @@ typedef struct { uintptr_t raw; } x4_ai_call_stack_context; /*  */
 typedef struct { uintptr_t raw; } x4_ai_order; /*  */
 typedef struct { uintptr_t raw; } x4_ai_order_ready_event; /*  */
 typedef struct { uintptr_t raw; } x4_ai_script; /*  */
-typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
 typedef struct { uintptr_t raw; } x4_cue_definition; /*  */
 typedef struct { uintptr_t raw; } x4_job; /*  */
 typedef struct { uintptr_t raw; } x4_job_db; /*  */
@@ -906,7 +907,6 @@ typedef struct { uintptr_t raw; } x4_script_node; /*  */
 typedef struct { uintptr_t raw; } x4_script_program; /*  */
 typedef struct { uintptr_t raw; } x4_script_property; /*  */
 typedef struct { uintptr_t raw; } x4_script_save; /*  */
-typedef struct { uintptr_t raw; } x4_script_value_table; /*  */
 typedef struct { uintptr_t raw; } x4_scripts; /*  */
 typedef struct { uintptr_t raw; } x4_cockpit; /*  */
 typedef struct { uintptr_t raw; } x4_cockpit_head_camera_movement_controller; /*  */
@@ -6015,6 +6015,239 @@ static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au,
 /* unverified: the platform object; the look step d7f0c0 takes no mouse look while its byte +0x197 is set */
 #define X4_OFF_PLATFORM_API_PLATFORM 0x8u
 
+/* ---- input_mapping ---- */
+
+/* unverified: InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18) */
+#define X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON 0x11u
+/* unverified: InputMapping action dispatcher (equal range, every handler); pinned 0xf9 */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_ACTION 0x1255cd0u
+static const x4_function x4_fn_input_mapping_dispatch_action = {0x1255cd0u, 0x0u, "", "input_mapping.dispatch_action"};
+/* unverified: InputMapping state dispatcher; pinned 0x103 */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_STATE 0x1255dd0u
+static const x4_function x4_fn_input_mapping_dispatch_state = {0x1255dd0u, 0x0u, "", "input_mapping.dispatch_state"};
+/* unverified: InputMapping range dispatcher; pinned 0x101 */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_RANGE 0x1255ee0u
+static const x4_function x4_fn_input_mapping_dispatch_range = {0x1255ee0u, 0x0u, "", "input_mapping.dispatch_range"};
+#define X4_INPUT_MAPPING_RANGE_STEERING_YAW 0x1u /* unverified: InputMapping range id STEERING_YAW */
+#define X4_INPUT_MAPPING_RANGE_STEERING_PITCH 0x2u /* unverified: replayed range 2 (likely STEERING_PITCH) */
+#define X4_INPUT_MAPPING_RANGE_STEERING_ROLL 0x3u /* unverified: InputMapping range id STEERING_ROLL */
+/* unverified: InputMapping range id THROTTLE (run in a flight-control window) */
+#define X4_INPUT_MAPPING_RANGE_THROTTLE 0x4u
+#define X4_INPUT_MAPPING_RANGE_FLIGHT_5 0x5u /* unverified: replayed range 5 (likely a strafe axis) */
+/* unverified: replayed flight state (likely a strafe key; name unsure) */
+#define X4_INPUT_MAPPING_STATE_FLIGHT_6 0x6u
+#define X4_INPUT_MAPPING_STATE_FLIGHT_7 0x7u /* unverified: replayed flight state (name unsure) */
+/* unverified: InputMapping action id CYCLE_NEXT_PRIMARY_WEAPONGROUP (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_CYCLE_NEXT_PRIMARY_WEAPONGROUP 0x8u
+/* unverified: InputMapping action id CYCLE_PREV_PRIMARY_WEAPONGROUP (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_CYCLE_PREV_PRIMARY_WEAPONGROUP 0x9u
+/* unverified: InputMapping range id MOUSEWHEEL (throttle step only) */
+#define X4_INPUT_MAPPING_RANGE_MOUSEWHEEL 0xau
+/* unverified: InputMapping action id CYCLE_PREV_SECONDARY_WEAPONGROUP (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_CYCLE_PREV_SECONDARY_WEAPONGROUP 0xbu
+/* unverified: InputMapping state id ACCELERATE (re-stated input-only in native mode) */
+#define X4_INPUT_MAPPING_STATE_ACCELERATE 0xdu
+#define X4_INPUT_MAPPING_STATE_DECELERATE 0xeu /* unverified: InputMapping state id DECELERATE */
+/* unverified: InputMapping state id FULLFORWARD (run in a flight-control window) */
+#define X4_INPUT_MAPPING_STATE_FULL_FORWARD 0xfu
+/* unverified: InputMapping state id FULLREVERSE (throttle step only) */
+#define X4_INPUT_MAPPING_STATE_FULL_REVERSE 0x10u
+/* unverified: multimap node +0x10: right child (+0 parent, +8 left; map +8 the root) */
+#define X4_OFF_INPUT_MAPPING_NODE_RIGHT 0x10u
+#define X4_INPUT_MAPPING_STATE_BOOST 0x11u /* unverified: InputMapping state id BOOST (refused while live) */
+/* unverified: InputMapping range id FIRE_SECONDARY_WEAPON (refused while live) */
+#define X4_INPUT_MAPPING_RANGE_FIRE_SECONDARY_WEAPON 0x12u
+/* unverified: InputMapping range id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live) */
+#define X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON_AT_CURSOR 0x13u
+/* unverified: InputMapping range id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live) */
+#define X4_INPUT_MAPPING_RANGE_FIRE_SECONDARY_WEAPON_AT_CURSOR 0x14u
+/* unverified: InputMapping range id STEERING_PRIMARY (a pad's sideways steering) */
+#define X4_INPUT_MAPPING_RANGE_STEERING_PRIMARY 0x15u
+/* unverified: InputMapping range id STEERING_SECONDARY */
+#define X4_INPUT_MAPPING_RANGE_STEERING_SECONDARY 0x16u
+/* unverified: InputMapping state id FIRE_PRIMARY_WEAPON (refused while live) */
+#define X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON 0x18u
+/* unverified: InputMapping state id FIRE_SECONDARY_WEAPON (refused while live) */
+#define X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON 0x19u
+#define X4_OFF_INPUT_MAPPING_NODE_KEY 0x20u /* unverified: multimap node +0x20: the action/state/range ID */
+#define X4_OFF_INPUT_MAPPING_NODE_HANDLER 0x28u /* unverified: multimap node +0x28: the handler */
+/* unverified: InputMapping state id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live) */
+#define X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR 0x30u
+/* unverified: InputMapping state id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live) */
+#define X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON_AT_CURSOR 0x31u
+/* unverified: the state handlers' multimap (actions at +0, ranges at +0x80) */
+#define X4_OFF_INPUT_MAPPING_STATES 0x40u
+/* unverified: InputMapping state id LOOTMAGNET (also the feedback's id argument) */
+#define X4_INPUT_MAPPING_STATE_LOOTMAGNET 0x50u
+#define X4_INPUT_MAPPING_STATE_FLIGHT_5A 0x5au /* unverified: replayed flight state (name unsure) */
+/* unverified: InputMapping state id MATCH_SPEED (refused while live) */
+#define X4_INPUT_MAPPING_STATE_MATCH_SPEED 0x5bu
+/* unverified: replayed flight state, first of 0x70..0x77 (names unsure) */
+#define X4_INPUT_MAPPING_STATE_FLIGHT_70 0x70u
+/* unverified: InputMapping action id PAUSE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_PAUSE 0x75u
+/* unverified: InputMapping action id STOP (throttle to zero, full stop, match speed off) */
+#define X4_INPUT_MAPPING_ACTION_STOP 0x7bu
+#define X4_OFF_INPUT_MAPPING_RANGES 0x80u /* unverified: the range handlers' multimap */
+/* unverified: InputMapping action id COMM_ACTION (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_COMM_ACTION 0x81u
+/* unverified: InputMapping action id QUICKSAVE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_QUICKSAVE 0x82u
+/* unverified: InputMapping action id QUICKLOAD (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_QUICKLOAD 0x83u
+/* unverified: InputMapping state id SUSPEND_FLIGHT_ASSIST (refused while live) */
+#define X4_INPUT_MAPPING_STATE_SUSPEND_FLIGHT_ASSIST 0x85u
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_1 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_1 0x8bu
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_2 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_2 0x8cu
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_3 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_3 0x8du
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_4 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_4 0x8eu
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_5 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_5 0x8fu
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_6 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_6 0x90u
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_7 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_7 0x91u
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_8 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_8 0x92u
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_9 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_9 0x93u
+/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_10 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_10 0x94u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_1 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_1 0x95u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_2 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_2 0x96u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_3 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_3 0x97u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_4 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_4 0x98u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_5 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_5 0x99u
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_6 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_6 0x9au
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_7 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_7 0x9bu
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_8 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_8 0x9cu
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_9 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_9 0x9du
+/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_10 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_10 0x9eu
+/* unverified: InputMapping action id SAVEGAMEMENU (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SAVEGAMEMENU 0xa0u
+/* unverified: InputMapping action id LOADGAMEMENU (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_LOADGAMEMENU 0xa1u
+/* unverified: InputMapping action id DOCK_ACTION (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DOCK_ACTION 0xafu
+/* unverified: InputMapping action id TOGGLE_AUTOPILOT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_AUTOPILOT 0xb3u
+/* unverified: InputMapping action id ADDON_DETAILMONITOR_A_SHIFT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_A_SHIFT 0xd0u
+/* unverified: InputMapping action id UNDOCK (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_UNDOCK 0xd3u
+/* unverified: InputMapping action id TOGGLE_FLIGHT_ASSIST (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_FLIGHT_ASSIST 0xddu
+/* unverified: InputMapping action id TOGGLE_SETA_MODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_SETA_MODE 0xe1u
+/* unverified: a replayed flight action (name unsure; X4's input name table 0x2a0eaa8) */
+#define X4_INPUT_MAPPING_ACTION_REPLAYED_105 0x105u
+/* unverified: InputMapping action id ADDON_DETAILMONITOR_REMOVE_ORDER (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_REMOVE_ORDER 0x107u
+/* unverified: InputMapping action id GET_UP (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_GET_UP 0x115u
+/* unverified: InputMapping action id DEBUG_FEATURE_3 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEBUG_FEATURE_3 0x122u
+/* unverified: InputMapping action id DEBUG_FEATURE_4 (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEBUG_FEATURE_4 0x123u
+/* unverified: InputMapping action id TOGGLE_TRAVEL_MODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_TRAVEL_MODE 0x12fu
+/* unverified: InputMapping action id TOGGLE_SCAN_MODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_SCAN_MODE 0x130u
+/* unverified: InputMapping action id TOGGLE_LONGRANGE_SCAN_MODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_LONGRANGE_SCAN_MODE 0x131u
+/* unverified: InputMapping action id DEPLOY_COUNTERMEASURE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_COUNTERMEASURE 0x133u
+/* unverified: InputMapping action id TOGGLE_GUIDANCE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_GUIDANCE 0x13fu
+/* unverified: InputMapping action id CYCLE_NEXT_ACTIVE_WEAPON_AMMO (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_CYCLE_NEXT_ACTIVE_WEAPON_AMMO 0x141u
+/* unverified: InputMapping action id ADDON_DETAILMONITOR_TRAVELMODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_TRAVELMODE 0x142u
+/* unverified: InputMapping action id ADDON_DETAILMONITOR_SETA (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_SETA 0x143u
+/* unverified: InputMapping action id SCAN_ACTION (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SCAN_ACTION 0x147u
+/* unverified: InputMapping action id TOGGLE_TURRET_ACTIVE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_TURRET_ACTIVE 0x148u
+/* unverified: InputMapping action id TOGGLE_DRONE_LAUNCH (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_DRONE_LAUNCH 0x149u
+#define X4_INPUT_MAPPING_ACTION_REFUSED_14A 0x14au /* unverified: refused action (name unsure) */
+#define X4_INPUT_MAPPING_ACTION_REFUSED_14B 0x14bu /* unverified: refused action (name unsure) */
+/* unverified: InputMapping action id SQUAD_ATTACK_TARGET (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SQUAD_ATTACK_TARGET 0x157u
+/* unverified: InputMapping action id SQUAD_RESUME_ASSIGNMENT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_SQUAD_RESUME_ASSIGNMENT 0x158u
+/* unverified: InputMapping action id DEPLOY_SATELLITE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_SATELLITE 0x159u
+/* unverified: InputMapping action id DEPLOY_NAVBEACON (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_NAVBEACON 0x15au
+/* unverified: InputMapping action id DEPLOY_RESOURCEPROBE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_RESOURCEPROBE 0x15bu
+/* unverified: InputMapping action id DEPLOY_MINE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_MINE 0x15cu
+/* unverified: InputMapping action id DEPLOY_LASERTOWER (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_DEPLOY_LASERTOWER 0x15du
+/* unverified: InputMapping action id REPEAT_DEPLOYMENT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_REPEAT_DEPLOYMENT 0x15eu
+/* unverified: InputMapping action id REPEAT_CIVILIAN_DEPLOYMENT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_REPEAT_CIVILIAN_DEPLOYMENT 0x15fu
+/* unverified: InputMapping action id REPEAT_MILITARY_DEPLOYMENT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_REPEAT_MILITARY_DEPLOYMENT 0x160u
+/* unverified: InputMapping action id TELEPORT_ACTION (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TELEPORT_ACTION 0x16cu
+/* unverified: InputMapping action id ADDON_DETAILMONITOR_TELEPORT (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_TELEPORT 0x16du
+/* unverified: InputMapping action id TOGGLE_REDUCED_SPEED_MODE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_REDUCED_SPEED_MODE 0x176u
+/* unverified: InputMapping action id TOGGLE_COVER (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_COVER 0x179u
+/* unverified: InputMapping action id TOGGLE_STANCE (refused while live) */
+#define X4_INPUT_MAPPING_ACTION_TOGGLE_STANCE 0x17du
+
+/* ---- script_value_table ---- */
+
+/* unverified: the save-time table's leftmost node (the walk from it in save order; join's CUEI capture reads it) */
+#define X4_OFF_SCRIPT_VALUE_TABLE_LEFTMOST 0x20u
+/* unverified: the table's node count (join's CUEI capture walks at most this many) */
+#define X4_OFF_SCRIPT_VALUE_TABLE_SIZE 0x28u
+/* unverified: clears the cue table at the end of Save (two callers) */
+#define X4_RVA_SCRIPT_VALUE_TABLE_CLEAR 0xcbdc30u
+static const x4_function x4_fn_script_value_table_clear = {0xcbdc30u, 0x0u, "", "script_value_table.clear"};
+#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE 0x20u /* unverified: node: value type */
+#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER 0x28u /* unverified: node: the value pointer */
+#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL 0x30u /* unverified: node: the save ordinal */
+#define X4_SCRIPT_VALUE_TABLE_TYPE_CUE 0x5cu /* unverified: value type of an MD cue in the table */
+/* checked: the save-time script value table (a tree: root +8, leftmost +0x20, size +0x28) */
+#define X4_RVA_SCRIPT_VALUE_TABLE_INSTANCE 0x31be0c0u
+
+/* ---- ai_wake_tree ---- */
+
+/* unverified: header: the leftmost node (AIDirector::Move walks the timed wakes from it in due order) */
+#define X4_OFF_AI_WAKE_TREE_LEFTMOST 0x20u
+/* unverified: node: left child (the in-order successor's descent) */
+#define X4_OFF_AI_WAKE_TREE_NODE_LEFT 0x8u
+/* unverified: node: the AIScriptContext whose timed wake it holds */
+#define X4_OFF_AI_WAKE_TREE_NODE_CONTEXT 0x28u
+#define X4_OFF_AI_WAKE_TREE_NODE_PARENT 0x0u /* unverified: node: parent */
+#define X4_OFF_AI_WAKE_TREE_ROOT 0x8u /* unverified: header: root */
+#define X4_OFF_AI_WAKE_TREE_NODE_RIGHT 0x10u /* unverified: node: right */
+#define X4_OFF_AI_WAKE_TREE_NODE_KEY 0x20u /* unverified: node: key (double due time) */
+#define X4_OFF_AI_WAKE_TREE_SIZE 0x28u /* unverified: header: node count */
+
 /* ---- destructible ---- */
 
 /* unverified: the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it */
@@ -8139,207 +8372,6 @@ static const x4_function x4_fn_input_feedback_manager_worker = {0x1257ca0u, 0x0u
 #define X4_OFF_INPUT_MANAGER_OBJECT_FLIGHT_CONTROL 0xce0u
 /* unverified: input +0x63e0: three multimaps (action, state, range), 0x40 apart (d898c0) */
 #define X4_OFF_INPUT_MANAGER_MAPPINGS 0x63e0u
-
-/* ---- input_mapping ---- */
-
-/* unverified: InputMapping action dispatcher (equal range, every handler); pinned 0xf9 */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_ACTION 0x1255cd0u
-static const x4_function x4_fn_input_mapping_dispatch_action = {0x1255cd0u, 0x0u, "", "input_mapping.dispatch_action"};
-/* unverified: InputMapping state dispatcher; pinned 0x103 */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_STATE 0x1255dd0u
-static const x4_function x4_fn_input_mapping_dispatch_state = {0x1255dd0u, 0x0u, "", "input_mapping.dispatch_state"};
-/* unverified: InputMapping range dispatcher; pinned 0x101 */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_RANGE 0x1255ee0u
-static const x4_function x4_fn_input_mapping_dispatch_range = {0x1255ee0u, 0x0u, "", "input_mapping.dispatch_range"};
-#define X4_INPUT_MAPPING_RANGE_STEERING_YAW 0x1u /* unverified: InputMapping range id STEERING_YAW */
-#define X4_INPUT_MAPPING_RANGE_STEERING_PITCH 0x2u /* unverified: replayed range 2 (likely STEERING_PITCH) */
-#define X4_INPUT_MAPPING_RANGE_STEERING_ROLL 0x3u /* unverified: InputMapping range id STEERING_ROLL */
-/* unverified: InputMapping range id THROTTLE (run in a flight-control window) */
-#define X4_INPUT_MAPPING_RANGE_THROTTLE 0x4u
-#define X4_INPUT_MAPPING_RANGE_FLIGHT_5 0x5u /* unverified: replayed range 5 (likely a strafe axis) */
-/* unverified: replayed flight state (likely a strafe key; name unsure) */
-#define X4_INPUT_MAPPING_STATE_FLIGHT_6 0x6u
-#define X4_INPUT_MAPPING_STATE_FLIGHT_7 0x7u /* unverified: replayed flight state (name unsure) */
-/* unverified: InputMapping action id CYCLE_NEXT_PRIMARY_WEAPONGROUP (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_CYCLE_NEXT_PRIMARY_WEAPONGROUP 0x8u
-/* unverified: InputMapping action id CYCLE_PREV_PRIMARY_WEAPONGROUP (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_CYCLE_PREV_PRIMARY_WEAPONGROUP 0x9u
-/* unverified: InputMapping range id MOUSEWHEEL (throttle step only) */
-#define X4_INPUT_MAPPING_RANGE_MOUSEWHEEL 0xau
-/* unverified: InputMapping action id CYCLE_PREV_SECONDARY_WEAPONGROUP (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_CYCLE_PREV_SECONDARY_WEAPONGROUP 0xbu
-/* unverified: InputMapping state id ACCELERATE (re-stated input-only in native mode) */
-#define X4_INPUT_MAPPING_STATE_ACCELERATE 0xdu
-#define X4_INPUT_MAPPING_STATE_DECELERATE 0xeu /* unverified: InputMapping state id DECELERATE */
-/* unverified: InputMapping state id FULLFORWARD (run in a flight-control window) */
-#define X4_INPUT_MAPPING_STATE_FULL_FORWARD 0xfu
-/* unverified: InputMapping state id FULLREVERSE (throttle step only) */
-#define X4_INPUT_MAPPING_STATE_FULL_REVERSE 0x10u
-/* unverified: multimap node +0x10: right child (+0 parent, +8 left; map +8 the root) */
-#define X4_OFF_INPUT_MAPPING_NODE_RIGHT 0x10u
-#define X4_INPUT_MAPPING_STATE_BOOST 0x11u /* unverified: InputMapping state id BOOST (refused while live) */
-/* unverified: InputMapping range id FIRE_SECONDARY_WEAPON (refused while live) */
-#define X4_INPUT_MAPPING_RANGE_FIRE_SECONDARY_WEAPON 0x12u
-/* unverified: InputMapping range id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live) */
-#define X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON_AT_CURSOR 0x13u
-/* unverified: InputMapping range id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live) */
-#define X4_INPUT_MAPPING_RANGE_FIRE_SECONDARY_WEAPON_AT_CURSOR 0x14u
-/* unverified: InputMapping range id STEERING_PRIMARY (a pad's sideways steering) */
-#define X4_INPUT_MAPPING_RANGE_STEERING_PRIMARY 0x15u
-/* unverified: InputMapping range id STEERING_SECONDARY */
-#define X4_INPUT_MAPPING_RANGE_STEERING_SECONDARY 0x16u
-/* unverified: InputMapping state id FIRE_PRIMARY_WEAPON (refused while live) */
-#define X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON 0x18u
-/* unverified: InputMapping state id FIRE_SECONDARY_WEAPON (refused while live) */
-#define X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON 0x19u
-#define X4_OFF_INPUT_MAPPING_NODE_KEY 0x20u /* unverified: multimap node +0x20: the action/state/range ID */
-#define X4_OFF_INPUT_MAPPING_NODE_HANDLER 0x28u /* unverified: multimap node +0x28: the handler */
-/* unverified: InputMapping state id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live) */
-#define X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR 0x30u
-/* unverified: InputMapping state id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live) */
-#define X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON_AT_CURSOR 0x31u
-/* unverified: the state handlers' multimap (actions at +0, ranges at +0x80) */
-#define X4_OFF_INPUT_MAPPING_STATES 0x40u
-/* unverified: InputMapping state id LOOTMAGNET (also the feedback's id argument) */
-#define X4_INPUT_MAPPING_STATE_LOOTMAGNET 0x50u
-#define X4_INPUT_MAPPING_STATE_FLIGHT_5A 0x5au /* unverified: replayed flight state (name unsure) */
-/* unverified: InputMapping state id MATCH_SPEED (refused while live) */
-#define X4_INPUT_MAPPING_STATE_MATCH_SPEED 0x5bu
-/* unverified: replayed flight state, first of 0x70..0x77 (names unsure) */
-#define X4_INPUT_MAPPING_STATE_FLIGHT_70 0x70u
-/* unverified: InputMapping action id PAUSE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_PAUSE 0x75u
-/* unverified: InputMapping action id STOP (throttle to zero, full stop, match speed off) */
-#define X4_INPUT_MAPPING_ACTION_STOP 0x7bu
-#define X4_OFF_INPUT_MAPPING_RANGES 0x80u /* unverified: the range handlers' multimap */
-/* unverified: InputMapping action id COMM_ACTION (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_COMM_ACTION 0x81u
-/* unverified: InputMapping action id QUICKSAVE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_QUICKSAVE 0x82u
-/* unverified: InputMapping action id QUICKLOAD (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_QUICKLOAD 0x83u
-/* unverified: InputMapping state id SUSPEND_FLIGHT_ASSIST (refused while live) */
-#define X4_INPUT_MAPPING_STATE_SUSPEND_FLIGHT_ASSIST 0x85u
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_1 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_1 0x8bu
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_2 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_2 0x8cu
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_3 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_3 0x8du
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_4 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_4 0x8eu
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_5 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_5 0x8fu
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_6 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_6 0x90u
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_7 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_7 0x91u
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_8 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_8 0x92u
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_9 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_9 0x93u
-/* unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_10 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_PRIMARY_WEAPONGROUP_10 0x94u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_1 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_1 0x95u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_2 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_2 0x96u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_3 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_3 0x97u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_4 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_4 0x98u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_5 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_5 0x99u
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_6 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_6 0x9au
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_7 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_7 0x9bu
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_8 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_8 0x9cu
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_9 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_9 0x9du
-/* unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_10 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SELECT_SECONDARY_WEAPONGROUP_10 0x9eu
-/* unverified: InputMapping action id SAVEGAMEMENU (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SAVEGAMEMENU 0xa0u
-/* unverified: InputMapping action id LOADGAMEMENU (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_LOADGAMEMENU 0xa1u
-/* unverified: InputMapping action id DOCK_ACTION (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DOCK_ACTION 0xafu
-/* unverified: InputMapping action id TOGGLE_AUTOPILOT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_AUTOPILOT 0xb3u
-/* unverified: InputMapping action id ADDON_DETAILMONITOR_A_SHIFT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_A_SHIFT 0xd0u
-/* unverified: InputMapping action id UNDOCK (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_UNDOCK 0xd3u
-/* unverified: InputMapping action id TOGGLE_FLIGHT_ASSIST (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_FLIGHT_ASSIST 0xddu
-/* unverified: InputMapping action id TOGGLE_SETA_MODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_SETA_MODE 0xe1u
-/* unverified: a replayed flight action (name unsure; X4's input name table 0x2a0eaa8) */
-#define X4_INPUT_MAPPING_ACTION_REPLAYED_105 0x105u
-/* unverified: InputMapping action id ADDON_DETAILMONITOR_REMOVE_ORDER (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_REMOVE_ORDER 0x107u
-/* unverified: InputMapping action id GET_UP (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_GET_UP 0x115u
-/* unverified: InputMapping action id DEBUG_FEATURE_3 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEBUG_FEATURE_3 0x122u
-/* unverified: InputMapping action id DEBUG_FEATURE_4 (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEBUG_FEATURE_4 0x123u
-/* unverified: InputMapping action id TOGGLE_TRAVEL_MODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_TRAVEL_MODE 0x12fu
-/* unverified: InputMapping action id TOGGLE_SCAN_MODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_SCAN_MODE 0x130u
-/* unverified: InputMapping action id TOGGLE_LONGRANGE_SCAN_MODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_LONGRANGE_SCAN_MODE 0x131u
-/* unverified: InputMapping action id DEPLOY_COUNTERMEASURE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_COUNTERMEASURE 0x133u
-/* unverified: InputMapping action id TOGGLE_GUIDANCE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_GUIDANCE 0x13fu
-/* unverified: InputMapping action id CYCLE_NEXT_ACTIVE_WEAPON_AMMO (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_CYCLE_NEXT_ACTIVE_WEAPON_AMMO 0x141u
-/* unverified: InputMapping action id ADDON_DETAILMONITOR_TRAVELMODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_TRAVELMODE 0x142u
-/* unverified: InputMapping action id ADDON_DETAILMONITOR_SETA (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_SETA 0x143u
-/* unverified: InputMapping action id SCAN_ACTION (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SCAN_ACTION 0x147u
-/* unverified: InputMapping action id TOGGLE_TURRET_ACTIVE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_TURRET_ACTIVE 0x148u
-/* unverified: InputMapping action id TOGGLE_DRONE_LAUNCH (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_DRONE_LAUNCH 0x149u
-#define X4_INPUT_MAPPING_ACTION_REFUSED_14A 0x14au /* unverified: refused action (name unsure) */
-#define X4_INPUT_MAPPING_ACTION_REFUSED_14B 0x14bu /* unverified: refused action (name unsure) */
-/* unverified: InputMapping action id SQUAD_ATTACK_TARGET (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SQUAD_ATTACK_TARGET 0x157u
-/* unverified: InputMapping action id SQUAD_RESUME_ASSIGNMENT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_SQUAD_RESUME_ASSIGNMENT 0x158u
-/* unverified: InputMapping action id DEPLOY_SATELLITE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_SATELLITE 0x159u
-/* unverified: InputMapping action id DEPLOY_NAVBEACON (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_NAVBEACON 0x15au
-/* unverified: InputMapping action id DEPLOY_RESOURCEPROBE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_RESOURCEPROBE 0x15bu
-/* unverified: InputMapping action id DEPLOY_MINE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_MINE 0x15cu
-/* unverified: InputMapping action id DEPLOY_LASERTOWER (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_DEPLOY_LASERTOWER 0x15du
-/* unverified: InputMapping action id REPEAT_DEPLOYMENT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_REPEAT_DEPLOYMENT 0x15eu
-/* unverified: InputMapping action id REPEAT_CIVILIAN_DEPLOYMENT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_REPEAT_CIVILIAN_DEPLOYMENT 0x15fu
-/* unverified: InputMapping action id REPEAT_MILITARY_DEPLOYMENT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_REPEAT_MILITARY_DEPLOYMENT 0x160u
-/* unverified: InputMapping action id TELEPORT_ACTION (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TELEPORT_ACTION 0x16cu
-/* unverified: InputMapping action id ADDON_DETAILMONITOR_TELEPORT (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_ADDON_DETAILMONITOR_TELEPORT 0x16du
-/* unverified: InputMapping action id TOGGLE_REDUCED_SPEED_MODE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_REDUCED_SPEED_MODE 0x176u
-/* unverified: InputMapping action id TOGGLE_COVER (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_COVER 0x179u
-/* unverified: InputMapping action id TOGGLE_STANCE (refused while live) */
-#define X4_INPUT_MAPPING_ACTION_TOGGLE_STANCE 0x17du
 
 /* ---- input_object ---- */
 
@@ -14896,14 +14928,6 @@ static const x4_function x4_fn_ai_order_destructor = {0x1075cb0u, 0x0u, "", "ai_
 #define X4_OFF_AI_SCRIPT_SAVED_VERSION 0x58u
 #define X4_RVA_AI_SCRIPT_VTABLE 0x2c69030u /* audited: AI::AIScript vftable */
 
-/* ---- ai_wake_tree ---- */
-
-#define X4_OFF_AI_WAKE_TREE_NODE_PARENT 0x0u /* unverified: node: parent */
-#define X4_OFF_AI_WAKE_TREE_ROOT 0x8u /* unverified: header: root */
-#define X4_OFF_AI_WAKE_TREE_NODE_RIGHT 0x10u /* unverified: node: right */
-#define X4_OFF_AI_WAKE_TREE_NODE_KEY 0x20u /* unverified: node: key (double due time) */
-#define X4_OFF_AI_WAKE_TREE_SIZE 0x28u /* unverified: header: node count */
-
 /* ---- cue_definition ---- */
 
 #define X4_OFF_CUE_DEFINITION_MODULE 0x150u /* unverified: the definition's script module */
@@ -15291,18 +15315,6 @@ static const x4_function x4_fn_script_save_position_write_attributes = {0x1369c0
 /* unverified: writes a rotation as yaw/pitch/roll degrees (only attributes >= 0.0001 from default) */
 #define X4_RVA_SCRIPT_SAVE_ROTATION_WRITE_ATTRIBUTES 0x136bc0u
 static const x4_function x4_fn_script_save_rotation_write_attributes = {0x136bc0u, 0x0u, "", "script_save.rotation_write_attributes"};
-
-/* ---- script_value_table ---- */
-
-/* unverified: clears the cue table at the end of Save (two callers) */
-#define X4_RVA_SCRIPT_VALUE_TABLE_CLEAR 0xcbdc30u
-static const x4_function x4_fn_script_value_table_clear = {0xcbdc30u, 0x0u, "", "script_value_table.clear"};
-#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE 0x20u /* unverified: node: value type */
-#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER 0x28u /* unverified: node: the value pointer */
-#define X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL 0x30u /* unverified: node: the save ordinal */
-#define X4_SCRIPT_VALUE_TABLE_TYPE_CUE 0x5cu /* unverified: value type of an MD cue in the table */
-/* checked: the save-time script value table (a tree: root +8, leftmost +0x20, size +0x28) */
-#define X4_RVA_SCRIPT_VALUE_TABLE_INSTANCE 0x31be0c0u
 
 /* ---- scripts ---- */
 
@@ -21741,6 +21753,127 @@ static inline int x4_platform_api_is_handle(x4_platform_api handle) {
 #define x4_platform_api_read_platform(handle, out, size) ((void)sizeof(x4_platform_api_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PLATFORM_API_PLATFORM), (out), (size)))
 #define x4_platform_api_read_platform_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PLATFORM_API_PLATFORM, (out), (size))
 
+/* ---- input_mapping: sites, tables and accessors ---- */
+
+/* unverified: 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_ACTION_ENTRY 0x1255cd0u
+static const x4_site x4_site_input_mapping_dispatch_action_entry = {0x1255cd0u, 0u, NULL, &x4_fn_input_mapping_dispatch_action, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 16-byte entry patch to pnat_dispatch_state */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_STATE_ENTRY 0x1255dd0u
+static const x4_site x4_site_input_mapping_dispatch_state_entry = {0x1255dd0u, 0u, NULL, &x4_fn_input_mapping_dispatch_state, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 16-byte entry patch to pnat_dispatch_range */
+#define X4_RVA_INPUT_MAPPING_DISPATCH_RANGE_ENTRY 0x1255ee0u
+static const x4_site x4_site_input_mapping_dispatch_range_entry = {0x1255ee0u, 0u, NULL, &x4_fn_input_mapping_dispatch_range, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_input_mapping x4_input_mapping_none(void) {
+    x4_input_mapping none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_input_mapping x4_input_mapping_from_raw(uintptr_t raw) {
+    x4_input_mapping handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_input_mapping x4_input_mapping_from_pointer(const void *pointer) {
+    x4_input_mapping handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_input_mapping_pointer(x4_input_mapping input_mapping) {
+    return (void *)input_mapping.raw;
+}
+static inline int x4_input_mapping_is_handle(x4_input_mapping handle) {
+    return handle.raw != 0;
+}
+#define x4_input_mapping_read_node_right(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_RIGHT), (out), (size)))
+#define x4_input_mapping_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_RIGHT, (out), (size))
+#define x4_input_mapping_read_node_key(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_KEY), (out), (size)))
+#define x4_input_mapping_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_KEY, (out), (size))
+#define x4_input_mapping_read_node_handler(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_HANDLER), (out), (size)))
+#define x4_input_mapping_read_node_handler_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_HANDLER, (out), (size))
+#define x4_input_mapping_read_states(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_STATES), (out), (size)))
+#define x4_input_mapping_read_states_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_STATES, (out), (size))
+#define x4_input_mapping_read_ranges(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_RANGES), (out), (size)))
+#define x4_input_mapping_read_ranges_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_RANGES, (out), (size))
+
+/* ---- script_value_table: sites, tables and accessors ---- */
+
+/* unverified: one-shot int3 at the table clear entry during the join save */
+#define X4_RVA_SCRIPT_VALUE_TABLE_CLEAR_ENTRY_SITE 0xcbdc30u
+static const x4_site x4_site_script_value_table_clear_entry_site = {0xcbdc30u, 0u, NULL, &x4_fn_script_value_table_clear, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_script_value_table x4_script_value_table_none(void) {
+    x4_script_value_table none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_script_value_table x4_script_value_table_from_raw(uintptr_t raw) {
+    x4_script_value_table handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_script_value_table x4_script_value_table_from_pointer(const void *pointer) {
+    x4_script_value_table handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_script_value_table_pointer(x4_script_value_table script_value_table) {
+    return (void *)script_value_table.raw;
+}
+static inline int x4_script_value_table_is_handle(x4_script_value_table handle) {
+    return handle.raw != 0;
+}
+#define x4_script_value_table_read_leftmost(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_LEFTMOST), (out), (size)))
+#define x4_script_value_table_read_leftmost_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_LEFTMOST, (out), (size))
+#define x4_script_value_table_read_size(handle, out) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_SIZE), (out), sizeof *(out)))
+#define x4_script_value_table_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_SIZE, (out), (size))
+#define x4_script_value_table_read_node_type(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE), (out), (size)))
+#define x4_script_value_table_read_node_type_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE, (out), (size))
+#define x4_script_value_table_read_node_pointer(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER), (out), (size)))
+#define x4_script_value_table_read_node_pointer_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER, (out), (size))
+#define x4_script_value_table_read_node_ordinal(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL), (out), (size)))
+#define x4_script_value_table_read_node_ordinal_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL, (out), (size))
+/* unverified: the table's node count (join's CUEI capture walks at most this many) */
+static inline x4_u64 x4_script_value_table_size(x4_script_value_table script_value_table) {
+    return x4_read_u64(script_value_table.raw + X4_OFF_SCRIPT_VALUE_TABLE_SIZE);
+}
+
+/* ---- ai_wake_tree: sites, tables and accessors ---- */
+
+static inline x4_ai_wake_tree x4_ai_wake_tree_none(void) {
+    x4_ai_wake_tree none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ai_wake_tree x4_ai_wake_tree_from_raw(uintptr_t raw) {
+    x4_ai_wake_tree handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ai_wake_tree x4_ai_wake_tree_from_pointer(const void *pointer) {
+    x4_ai_wake_tree handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ai_wake_tree_pointer(x4_ai_wake_tree ai_wake_tree) {
+    return (void *)ai_wake_tree.raw;
+}
+static inline int x4_ai_wake_tree_is_handle(x4_ai_wake_tree handle) {
+    return handle.raw != 0;
+}
+#define x4_ai_wake_tree_read_leftmost(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_LEFTMOST), (out), (size)))
+#define x4_ai_wake_tree_read_leftmost_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_LEFTMOST, (out), (size))
+#define x4_ai_wake_tree_read_node_left(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_LEFT), (out), (size)))
+#define x4_ai_wake_tree_read_node_left_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_LEFT, (out), (size))
+#define x4_ai_wake_tree_read_node_context(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_CONTEXT), (out), (size)))
+#define x4_ai_wake_tree_read_node_context_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_CONTEXT, (out), (size))
+#define x4_ai_wake_tree_read_node_parent(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_PARENT), (out), (size)))
+#define x4_ai_wake_tree_read_node_parent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_PARENT, (out), (size))
+#define x4_ai_wake_tree_read_root(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_ROOT), (out), (size)))
+#define x4_ai_wake_tree_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_ROOT, (out), (size))
+#define x4_ai_wake_tree_read_node_right(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_RIGHT), (out), (size)))
+#define x4_ai_wake_tree_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_RIGHT, (out), (size))
+#define x4_ai_wake_tree_read_node_key(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_KEY), (out), (size)))
+#define x4_ai_wake_tree_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_KEY, (out), (size))
+#define x4_ai_wake_tree_read_size(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_SIZE), (out), (size)))
+#define x4_ai_wake_tree_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_SIZE, (out), (size))
+
 /* ---- destructible: sites, tables and accessors ---- */
 
 /* unverified: U::Destructible::vfunc31: the repaired event's constructor call (its posts cross 16-byte blocks; actor in rbx) */
@@ -25140,48 +25273,6 @@ static inline int x4_input_manager_is_handle(x4_input_manager handle) {
 #define x4_input_manager_read_object_flight_control_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MANAGER_OBJECT_FLIGHT_CONTROL, (out), (size))
 #define x4_input_manager_read_mappings(handle, out, size) ((void)sizeof(x4_input_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MANAGER_MAPPINGS), (out), (size)))
 #define x4_input_manager_read_mappings_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MANAGER_MAPPINGS, (out), (size))
-
-/* ---- input_mapping: sites, tables and accessors ---- */
-
-/* unverified: 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_ACTION_ENTRY 0x1255cd0u
-static const x4_site x4_site_input_mapping_dispatch_action_entry = {0x1255cd0u, 0u, NULL, &x4_fn_input_mapping_dispatch_action, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 16-byte entry patch to pnat_dispatch_state */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_STATE_ENTRY 0x1255dd0u
-static const x4_site x4_site_input_mapping_dispatch_state_entry = {0x1255dd0u, 0u, NULL, &x4_fn_input_mapping_dispatch_state, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: 16-byte entry patch to pnat_dispatch_range */
-#define X4_RVA_INPUT_MAPPING_DISPATCH_RANGE_ENTRY 0x1255ee0u
-static const x4_site x4_site_input_mapping_dispatch_range_entry = {0x1255ee0u, 0u, NULL, &x4_fn_input_mapping_dispatch_range, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_input_mapping x4_input_mapping_none(void) {
-    x4_input_mapping none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_input_mapping x4_input_mapping_from_raw(uintptr_t raw) {
-    x4_input_mapping handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_input_mapping x4_input_mapping_from_pointer(const void *pointer) {
-    x4_input_mapping handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_input_mapping_pointer(x4_input_mapping input_mapping) {
-    return (void *)input_mapping.raw;
-}
-static inline int x4_input_mapping_is_handle(x4_input_mapping handle) {
-    return handle.raw != 0;
-}
-#define x4_input_mapping_read_node_right(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_RIGHT), (out), (size)))
-#define x4_input_mapping_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_RIGHT, (out), (size))
-#define x4_input_mapping_read_node_key(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_KEY), (out), (size)))
-#define x4_input_mapping_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_KEY, (out), (size))
-#define x4_input_mapping_read_node_handler(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_HANDLER), (out), (size)))
-#define x4_input_mapping_read_node_handler_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_HANDLER, (out), (size))
-#define x4_input_mapping_read_states(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_STATES), (out), (size)))
-#define x4_input_mapping_read_states_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_STATES, (out), (size))
-#define x4_input_mapping_read_ranges(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_RANGES), (out), (size)))
-#define x4_input_mapping_read_ranges_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_RANGES, (out), (size))
 
 /* ---- input_object: sites, tables and accessors ---- */
 
@@ -45729,39 +45820,6 @@ static inline int x4_ai_script_is_handle(x4_ai_script handle) {
 #define x4_ai_script_read_saved_version(handle, out, size) ((void)sizeof(x4_ai_script_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_SCRIPT_SAVED_VERSION), (out), (size)))
 #define x4_ai_script_read_saved_version_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_SCRIPT_SAVED_VERSION, (out), (size))
 
-/* ---- ai_wake_tree: sites, tables and accessors ---- */
-
-static inline x4_ai_wake_tree x4_ai_wake_tree_none(void) {
-    x4_ai_wake_tree none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ai_wake_tree x4_ai_wake_tree_from_raw(uintptr_t raw) {
-    x4_ai_wake_tree handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ai_wake_tree x4_ai_wake_tree_from_pointer(const void *pointer) {
-    x4_ai_wake_tree handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ai_wake_tree_pointer(x4_ai_wake_tree ai_wake_tree) {
-    return (void *)ai_wake_tree.raw;
-}
-static inline int x4_ai_wake_tree_is_handle(x4_ai_wake_tree handle) {
-    return handle.raw != 0;
-}
-#define x4_ai_wake_tree_read_node_parent(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_PARENT), (out), (size)))
-#define x4_ai_wake_tree_read_node_parent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_PARENT, (out), (size))
-#define x4_ai_wake_tree_read_root(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_ROOT), (out), (size)))
-#define x4_ai_wake_tree_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_ROOT, (out), (size))
-#define x4_ai_wake_tree_read_node_right(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_RIGHT), (out), (size)))
-#define x4_ai_wake_tree_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_RIGHT, (out), (size))
-#define x4_ai_wake_tree_read_node_key(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_NODE_KEY), (out), (size)))
-#define x4_ai_wake_tree_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_KEY, (out), (size))
-#define x4_ai_wake_tree_read_size(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_SIZE), (out), (size)))
-#define x4_ai_wake_tree_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_SIZE, (out), (size))
-
 /* ---- cue_definition: sites, tables and accessors ---- */
 
 static inline x4_cue_definition x4_cue_definition_none(void) {
@@ -46802,38 +46860,6 @@ static inline void *x4_script_save_pointer(x4_script_save script_save) {
 static inline int x4_script_save_is_handle(x4_script_save handle) {
     return handle.raw != 0;
 }
-
-/* ---- script_value_table: sites, tables and accessors ---- */
-
-/* unverified: one-shot int3 at the table clear entry during the join save */
-#define X4_RVA_SCRIPT_VALUE_TABLE_CLEAR_ENTRY_SITE 0xcbdc30u
-static const x4_site x4_site_script_value_table_clear_entry_site = {0xcbdc30u, 0u, NULL, &x4_fn_script_value_table_clear, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_script_value_table x4_script_value_table_none(void) {
-    x4_script_value_table none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_script_value_table x4_script_value_table_from_raw(uintptr_t raw) {
-    x4_script_value_table handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_script_value_table x4_script_value_table_from_pointer(const void *pointer) {
-    x4_script_value_table handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_script_value_table_pointer(x4_script_value_table script_value_table) {
-    return (void *)script_value_table.raw;
-}
-static inline int x4_script_value_table_is_handle(x4_script_value_table handle) {
-    return handle.raw != 0;
-}
-#define x4_script_value_table_read_node_type(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE), (out), (size)))
-#define x4_script_value_table_read_node_type_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_TYPE, (out), (size))
-#define x4_script_value_table_read_node_pointer(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER), (out), (size)))
-#define x4_script_value_table_read_node_pointer_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_POINTER, (out), (size))
-#define x4_script_value_table_read_node_ordinal(handle, out, size) ((void)sizeof(x4_script_value_table_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL), (out), (size)))
-#define x4_script_value_table_read_node_ordinal_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCRIPT_VALUE_TABLE_NODE_ORDINAL, (out), (size))
 
 /* ---- scripts: sites, tables and accessors ---- */
 

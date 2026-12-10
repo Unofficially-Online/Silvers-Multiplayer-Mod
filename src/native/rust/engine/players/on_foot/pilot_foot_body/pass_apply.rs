@@ -5,7 +5,7 @@ use x4::{CText, Ordering};
 use super::bodies_apply::{connect_slot, disconnect_slot, seat_ok};
 use super::state::STATE;
 use super::types::{LAST_SLOT, slot_bit};
-use super::{c_api, fail, in_room, parent_of};
+use super::{c_api, fail, in_room, kill_install, kill_restore, kill_verify, parent_of};
 
 /// The tick slots 2..N's records start being taken: pilot_start - PILOT_SUPPRESS_LEAD (C's unsigned wrap).
 pub fn take_tick() -> u64 {
@@ -43,7 +43,7 @@ fn release(tick: u64) -> bool {
             return false;
         }
     }
-    if c_api::kill_uninstall() == 0 {
+    if !kill_restore::uninstall() {
         return fail(c"body_kill_restore"); // no body left for it to guard
     }
     STATE.stage.set(CText::of(c"released"));
@@ -52,7 +52,7 @@ fn release(tick: u64) -> bool {
 
 /// Phase 1 at take-1: the kill guard, then every enrolled seat's body into its room.
 fn connect_all(take: u64) -> bool {
-    if c_api::kill_install() == 0 {
+    if !kill_install::install() {
         return fail(c"body_kill_install"); // before the first body is in a room
     }
     // A seat without a cockpit room has no player slot to sit at: no body (counted), not a stop.
@@ -78,7 +78,7 @@ fn connect_all(take: u64) -> bool {
 /// A live pass: the kill guard intact, every body seated and still under its room.
 fn check_live() -> bool {
     STATE.checks.fetch_add(1, Ordering::SeqCst);
-    if c_api::kill_intact() == 0 {
+    if !kill_verify::intact() {
         return fail(c"body_kill_lost");
     }
     for k in 2..=LAST_SLOT {

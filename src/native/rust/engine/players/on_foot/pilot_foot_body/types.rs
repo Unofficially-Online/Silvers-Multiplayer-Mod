@@ -10,6 +10,12 @@ pub const SETTLE_TICKS: u64 = 24;
 /// Our stub's offset on pilot_slots' near page, after the foot update's at 0xa0 (PFBODY_KILL_STUB; ours).
 pub const KILL_STUB_OFFSET: u32 = 0xc0;
 
+/// The size of pilot_slots' near page (pilot_stock_view's PVIEW_PAGE, compared with C at start).
+pub const PAGE_BYTES: usize = 0x1000;
+
+/// X4's call of spare_on_kill at the kill site is 6 bytes, our call of the stub 5 (the rest of the site follows).
+pub const CALL_BYTES: usize = 5;
+
 /// The stand-in camera's size: X4's camera allocation (camera::SIZE).
 pub const CAMERA_BYTES: usize = 0x920;
 

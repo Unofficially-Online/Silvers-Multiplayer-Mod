@@ -1,18 +1,34 @@
-//! Pilot native, part 1: the gate's hooks in X4's input path, installed inert at start-2 and switched on together,
+//! Pilot native: the gate's hooks in X4's input path (the authority predicate, the three InputMapping dispatchers,
+//! the SPACE callback, the cursor), armed on the UI thread, installed inert at start-2 and switched on together,
 //! checked every live pass, removed at stop+1; one pass runs the schedule of every slot module, and the restore
-//! chain puts back the X4 code those modules patched. The routers, the entry patches' table, the dispatchers, the
-//! arming and the module state stay C (kept C parts; part 2 of the port moves them).
+//! chain puts back the X4 code those modules patched. Kept C: the module state, the vtable routers with the entry
+//! patches' table, the 16-byte entry swap, the pins and X4's functions.
 //! SIMULATION-AFFECTING: the pass schedule decides when every slot module runs and when a session stops.
 //! History: docs/native/history/pilot_native.md
+mod authority_resolve;
 mod c_api;
+mod callbacks_find;
 mod changed_write;
+mod entries_write;
+mod fire_latch;
+mod handlers_apply;
+mod ids_filter;
+mod inputs_filter;
 mod lua_export;
+mod modes_arm;
 mod modules_restore;
+mod nodes_find;
 mod pass_apply;
 mod pieces_install;
 mod pieces_verify;
+mod player_read;
+mod refusals_log;
+mod requests_find;
+mod requests_write;
+mod space_apply;
 mod state;
 mod status_write;
+mod time_read;
 mod types;
 
 use x4::c::is;

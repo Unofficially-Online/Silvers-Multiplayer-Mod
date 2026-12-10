@@ -1,13 +1,11 @@
-/* Pilot foot body, part: the kill guard. It stays C while the core has no stub on a C-owned near page nor the
- * naked entry (rustlead4, 8 Dec); with the module in Rust the generated rust.h includes it and the query is
- * Rust's pfbody_kill_query. */
+/* Pilot foot body, part: the kill guard (the C module's; with the module in Rust it is kill_install.rs,
+ * kill_restore.rs and kill_verify.rs, the naked entry by the core's virtual_call_shim). */
 
 /* ---- The kill guard ---- */
 
 /* KillRecursive's question about one component, before anything of the kill (any thread X4 kills on): 1
  * spares it. A slot's seat ship or cockpit room: that slot's body off the room now, where its scope can open;
  * otherwise the body is spared when the walk reaches it, and the death pass takes it off. */
-#ifndef X4MP_RUST_PILOT_FOOT_BODY
 static void pfbody_walk_home(unsigned k, int rebase);
 __attribute__((used, noinline)) static int pfbody_kill_query(unsigned char *component) {
     unsigned mask = pfbody_mask;
@@ -42,7 +40,6 @@ __attribute__((used, noinline)) static int pfbody_kill_query(unsigned char *comp
     }
     return 0;
 }
-#endif
 __attribute__((used)) static int (*pfbody_kill_query_ptr)(unsigned char *) = pfbody_kill_query;
 /* X4's call was 6 bytes, ours 5: the return goes one byte further. Then the query, X4's argument registers
  * kept: 0 continues as X4's own call would, 1 answers it here. Entered as X4 calls (rsp 8 mod 16). */

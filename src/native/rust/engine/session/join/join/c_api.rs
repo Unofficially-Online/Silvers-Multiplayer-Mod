@@ -1,18 +1,26 @@
 //! What the C unit sees of the join while C code still reads it (tools/dev/rust_shell.py), and what the join's Rust
 //! takes from its kept C and its neighbours (the join's reader, the thread block, the fixture holders, the region
-//! camera's keys, the traffic restart, crash notes). Every part but PORD and the shape hold stays C
-//! (session/join/join/*.h, included through session/join/join_parts.h after the switch; join_shape_hold_admit in
-//! shape_hold.h; the Lua methods in session/join/lua/join_kept_lua.h).
+//! camera's keys, the traffic restart, crash notes, the refusal note, the test seams). The parts not in Rust stay C
+//! (session/join/join/*.h, included through session/join/join_parts.h after the switch; the refusal notes of
+//! keys.h, variadic, in both builds; the Lua methods in session/join/lua/join_kept_lua.h).
+use core::ffi::c_void;
 use x4::c::*;
 use x4::crt::CBlock;
-use x4::data::{body, image, pathing_manager};
+use x4::data::{
+    ai_director, ai_script_context, ai_wake_tree, body, cue, image, md_scheduler, pathing_manager,
+    script_value_table,
+};
 use x4::{Address, CText, Row};
 
 use super::orders_walk::CLASSES;
 use super::state::STATE;
+use super::types::{
+    CtxRecord, CueiRecord, GoneRecord, IdRecord, KeyCache, MdRecord, ROOTS, VecRecord, WakeRecord,
+};
 use super::{
-    Classes, handover_mark, ids_map, imports_observe, packages_refuse, probe_keep, shapes_hold, shapes_reset,
-    walk_orders, write_classes,
+    Classes, contexts_capture, contexts_list, cues_capture, cues_name, cues_ordinal, handover_mark,
+    identities_capture, ids_map, imports_observe, keys_cache, modules_audit, packages_refuse, probe_keep,
+    shapes_hold, shapes_reset, walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -63,6 +71,557 @@ impl Tables {
     /// The session's view of fixture actor `a` at T (t->gate.fixture[a]).
     pub fn fixture_view(self, a: u32) -> u32 {
         fixture_view_c(self.0, a)
+    }
+}
+
+/// The engine's pointers as C hands them over (C's const join_engine *; tests build their own).
+#[derive(Clone, Copy)]
+pub struct Engine(*const JoinEngine);
+
+impl Engine {
+    /// AIScriptContext's vtable (e->ctx_vtable).
+    pub fn ctx_vtable(self) -> usize {
+        engine_ctx_vtable_c(self.0)
+    }
+
+    /// MD cue's vtable (e->cue_vtable).
+    pub fn cue_vtable(self) -> usize {
+        engine_cue_vtable_c(self.0)
+    }
+
+    /// The address of the context list's head pointer (e->ctx_head).
+    pub fn ctx_head(self) -> usize {
+        engine_ctx_head_c(self.0)
+    }
+
+    /// The address of the context list's tail pointer (e->ctx_tail).
+    pub fn ctx_tail(self) -> usize {
+        engine_ctx_tail_c(self.0)
+    }
+}
+
+/// WORLD_KEY_NONE (world_identity.h): no key class (a context without an owner).
+pub const KEY_NONE: u32 = 2;
+/// JOIN_MAX_RECORDS: our bound on any table's records.
+pub const MAX_RECORDS: u32 = 4_000_000;
+
+/// The refusal note (C's join_fault) written anew by `body`, as join_note's vsnprintf over the whole buffer; false
+/// (join_note's 0, which C's callers return).
+pub fn note(body: impl FnOnce(&mut Row<'_>)) -> bool {
+    let mut row = Row::begin_c(fault_c(), fault_bytes_c());
+    body(&mut row);
+    false
+}
+
+/// The portable key of a runtime ID and its class (C's join_key: world_identity_key unless a test set another).
+pub fn owner_key(runtime: u64, klass: &mut u32) -> u64 {
+    join_key_c(runtime, klass)
+}
+
+/// The script key of a context (C's join_script: ai_script's unless a test set another; 0 unreadable).
+pub fn script_key(ctx: usize) -> u64 {
+    join_script_c(ctx)
+}
+
+/// A vector's `bytes` of items at `begin` read into `items` by the join's reader.
+pub fn vector_items_read(begin: usize, items: CBlock<usize>, bytes: u32) -> bool {
+    items_read_c(begin, items.as_ptr(), bytes) != 0
+}
+
+/// determinism/scripts/md/cue_name.h's path of the static cue `s` (cue_path_with over the join's reader), with
+/// `text` its path text; its key, or None with the refusal note holding cue_path_text's why.
+pub fn cue_path(vtable: usize, s: usize, text: Option<&mut [u8]>) -> Option<u64> {
+    let mut key: u64 = 0;
+    let found = match text {
+        Some(text) => cue_path_c(vtable, s, text.as_mut_ptr().cast::<c_char>(), text.len(), &mut key),
+        None => cue_path_c(vtable, s, core::ptr::null_mut(), 0, &mut key),
+    };
+    (found != 0).then_some(key)
+}
+
+/// A package's tables C hands over to be written (C's join_tables *).
+#[derive(Clone, Copy)]
+pub struct TablesOut(*mut JoinTables);
+
+impl TablesOut {
+    /// The MODULES section freed and emptied (free(t->modules); modules NULL; modules_len 0; nmodules 0).
+    pub fn modules_clear(self) {
+        tables_modules_clear_c(self.0);
+    }
+
+    /// ++t->nmodules.
+    pub fn modules_count_bump(self) {
+        tables_modules_bump_c(self.0);
+    }
+
+    /// The section's text: t->modules = the block (C frees it; None: NULL), t->modules_len = `length`.
+    pub fn modules_set(self, data: Option<CBlock<u8>>, length: usize) {
+        let data = data.map_or(core::ptr::null_mut(), CBlock::as_ptr);
+        tables_modules_set_c(self.0, data.cast::<c_char>(), length);
+    }
+
+    /// t->gate.unsupported = `bad`.
+    pub fn unsupported_set(self, bad: u32) {
+        tables_unsupported_set_c(self.0, bad);
+    }
+
+    /// The CUEI records (t->ncuei).
+    pub fn cuei_count(self) -> u32 {
+        tables_ncuei_c(self.0)
+    }
+
+    /// t->ncuei = `count`.
+    pub fn cuei_count_set(self, count: u32) {
+        tables_ncuei_set_c(self.0, count);
+    }
+
+    /// Room for one more CUEI record (state.h's join_grow on t->cuei, t->ncuei and the caller's `cap`: doubling
+    /// from 256 by realloc, at most JOIN_MAX_RECORDS): false when it cannot grow (the block unchanged).
+    pub fn cuei_grow(self, cap: &mut u32) -> bool {
+        tables_cuei_grow_c(self.0, cap) != 0
+    }
+
+    /// t->cuei[i] = `record` (inside the block the capture grew).
+    pub fn cuei_put(self, i: u32, record: CueiRecord) {
+        slice_mut(tables_cuei_c(self.0), i as usize + 1)[i as usize] = record;
+    }
+
+    /// `body` over t's t->ncuei CUEI records.
+    pub fn cuei_with<R>(self, body: impl FnOnce(&mut [CueiRecord]) -> R) -> R {
+        body(slice_mut(tables_cuei_c(self.0), tables_ncuei_c(self.0) as usize))
+    }
+}
+
+/// Whether the audited module `name` is armed (C's flag in join_audit's table; an unknown name ends the process).
+pub fn module_armed(name: &str) -> bool {
+    let armed = match name {
+        "world_identities" => armed_world_identities_c(),
+        "created_identities" => armed_created_identities_c(),
+        "portable_created" => armed_portable_created_c(),
+        "runtime_ids" => armed_runtime_ids_c(),
+        "ai_wait_rng" => armed_ai_wait_rng_c(),
+        "md_resume_rng" => armed_md_resume_rng_c(),
+        "ai_schedule" => armed_ai_schedule_c(),
+        "boot_hold" => armed_boot_hold_c(),
+        "md_timed_rng" => armed_md_timed_rng_c(),
+        "script_rng" => armed_script_rng_c(),
+        "find_order" => armed_find_order_c(),
+        "region_rng" => armed_region_rng_c(),
+        "spawn_rng" => armed_spawn_rng_c(),
+        "gravidar_deadlines" => armed_gravidar_deadlines_c(),
+        "speech_time" => armed_speech_time_c(),
+        "event_order" => armed_event_order_c(),
+        "event_rng" => armed_event_rng_c(),
+        "attention" => armed_attention_c(),
+        "nav" => armed_nav_c(),
+        "nav_cadence" => armed_nav_cadence_c(),
+        "nav_player" => armed_nav_player_c(),
+        "nav_octree" => armed_nav_octree_c(),
+        "nav_mesh" => armed_nav_mesh_c(),
+        "mass_traffic" => armed_mass_traffic_c(),
+        "character_play" => armed_character_play_c(),
+        "region_camera" => armed_region_camera_c(),
+        "view_points" => armed_view_points_c(),
+        "hybrid" => armed_hybrid_c(),
+        "travel" => armed_travel_c(),
+        "path_parallel" => armed_path_parallel_c(),
+        "travel_snapshot" => armed_travel_snapshot_c(),
+        "path_determinism" => armed_path_determinism_c(),
+        "pilot" => armed_pilot_c(),
+        "command_order" => armed_command_order_c(),
+        "bullet_cadence" => armed_bullet_cadence_c(),
+        "speak_timer" => armed_speak_timer_c(),
+        "render_rng" => armed_render_rng_c(),
+        "weapon_fire" => armed_weapon_fire_c(),
+        "engine_rng" => armed_engine_rng_c(),
+        "build_rng" => armed_build_rng_c(),
+        "ship_sound" => armed_ship_sound_c(),
+        "player_timer" => armed_player_timer_c(),
+        "hazard_check" => armed_hazard_check_c(),
+        "warp_rng" => armed_warp_rng_c(),
+        "tempzone_order" => armed_tempzone_order_c(),
+        "gravidar_wide" => armed_gravidar_wide_c(),
+        "supply_rows" => armed_supply_rows_c(),
+        "ui_lazy" => armed_ui_lazy_c(),
+        "portable_math" => armed_portable_math_c(),
+        "exact_reciprocal" => armed_exact_reciprocal_c(),
+        "fp_env" => armed_fp_env_c(),
+        "decimal" => armed_decimal_c(),
+        "path_budget" => armed_path_budget_c(),
+        "path_transforms" => armed_path_transforms_c(),
+        "body_pose" => armed_body_pose_c(),
+        "supply_wants" => armed_supply_wants_c(),
+        "loadout_order" => armed_loadout_order_c(),
+        "order_canon" => armed_order_canon_c(),
+        "pick_order" => armed_pick_order_c(),
+        "macro_arena" => armed_macro_arena_c(),
+        "economy_load" => armed_economy_load_c(),
+        "fp_redirect" => armed_fp_redirect_c(),
+        "physics_trace" => armed_physics_trace_c(),
+        "shape_order" => armed_shape_order_c(),
+        "radar" => armed_radar_c(),
+        "gravidar" => armed_gravidar_c(),
+        "interrupt" => armed_interrupt_c(),
+        "damage" => armed_damage_c(),
+        "contact" => armed_contact_c(),
+        "ai" => armed_ai_c(),
+        "agent" => armed_agent_c(),
+        "ship" => armed_ship_c(),
+        "weapon" => armed_weapon_c(),
+        "params" => armed_params_c(),
+        "velocity" => armed_velocity_c(),
+        "shape" => armed_shape_c(),
+        "bullet" => armed_bullet_c(),
+        "death" => armed_death_c(),
+        "mass" => armed_mass_c(),
+        "flight" => armed_flight_c(),
+        "spline" => armed_spline_c(),
+        _ => unreachable!("join_audit: no module {name}"),
+    };
+    armed != 0
+}
+
+/// Whether runtime_ids sets the IDs (rid_mode == RID_SET: its status is serialized then).
+pub fn runtime_ids_set() -> bool {
+    rid_set_c() != 0
+}
+
+/// The next node of an X4 event-queue tree in order (join_world/events.h's join_evq_next; NULL: none).
+pub fn event_next(node: Address) -> Address {
+    evq_next_c(node)
+}
+
+/// The package's CUEI records (join_rx.t.ncuei).
+pub fn rx_cuei_count() -> u32 {
+    rx_ncuei_c()
+}
+
+/// CUEI record `i`'s ordinal (join_rx.t.cuei[i].ordinal).
+pub fn rx_cuei_ordinal(i: u32) -> u32 {
+    rx_cuei_ordinal_c(i)
+}
+
+/// CUEI record `i`'s runtime ID (join_rx.t.cuei[i].runtime).
+pub fn rx_cuei_runtime(i: u32) -> u64 {
+    rx_cuei_runtime_c(i)
+}
+
+impl Engine {
+    /// AIDirector (e->director).
+    pub fn director(self) -> Address {
+        engine_director_c(self.0)
+    }
+
+    /// The MD scheduler (e->scheduler).
+    pub fn scheduler(self) -> Address {
+        engine_scheduler_c(self.0)
+    }
+
+    /// The MD sequence counter's address (e->md_seq).
+    pub fn md_sequence(self) -> Address {
+        engine_md_seq_c(self.0)
+    }
+}
+
+/// The GATE record C hands over (C's const join_gate_rec *).
+#[derive(Clone, Copy)]
+pub struct Gate(*const JoinGate);
+
+impl Gate {
+    /// The fixture actors it has a view for (C's 12).
+    pub fn fixture_actors(self) -> u32 {
+        gate_fixture_count_c(self.0)
+    }
+
+    /// The session's view of fixture actor `a` (g->fixture[a]).
+    pub fn fixture_view(self, a: u32) -> u32 {
+        gate_fixture_c(self.0, a)
+    }
+}
+
+impl TablesOut {
+    /// JOIN_PUSH of `r` on t's CTX records with the caller's `cap` (state.h's join_grow): false when it cannot grow.
+    pub fn ctx_push(self, cap: &mut u32, r: &CtxRecord) -> bool {
+        tables_ctx_push_c(self.0, cap, r) != 0
+    }
+
+    /// t->nctx.
+    pub fn ctx_count(self) -> u32 {
+        tables_nctx_c(self.0)
+    }
+
+    /// `body` over t's CTX records.
+    pub fn ctx_with<R>(self, body: impl FnOnce(&mut [CtxRecord]) -> R) -> R {
+        body(slice_mut(tables_ctx_c(self.0), tables_nctx_c(self.0) as usize))
+    }
+
+    /// t->gate.ctx_count and t->gate.ambiguous.
+    pub fn gate_ctx_set(self, count: u32, ambiguous: u32) {
+        tables_gate_ctx_set_c(self.0, count, ambiguous);
+    }
+
+    /// JOIN_PUSH on t's WAKE records.
+    pub fn wake_push(self, cap: &mut u32, r: &WakeRecord) -> bool {
+        tables_wake_push_c(self.0, cap, r) != 0
+    }
+
+    /// t->nwake.
+    pub fn wake_count(self) -> u32 {
+        tables_nwake_c(self.0)
+    }
+
+    /// t->gate.wake_count.
+    pub fn gate_wake_count_set(self, count: u32) {
+        tables_gate_wake_set_c(self.0, count);
+    }
+
+    /// t->gate.vec_index.
+    pub fn gate_vec_index_set(self, index: u32) {
+        tables_gate_vec_index_set_c(self.0, index);
+    }
+
+    /// JOIN_PUSH on t's VEC records.
+    pub fn vec_push(self, cap: &mut u32, r: &VecRecord) -> bool {
+        tables_vec_push_c(self.0, cap, r) != 0
+    }
+
+    /// t->gate.vec0 (vector 0) or vec1.
+    pub fn gate_vec_set(self, v: u32, count: u32) {
+        tables_gate_vec_set_c(self.0, v, count);
+    }
+
+    /// JOIN_PUSH on t's MD records.
+    pub fn md_push(self, cap: &mut u32, r: &MdRecord) -> bool {
+        tables_md_push_c(self.0, cap, r) != 0
+    }
+
+    /// t->nmd.
+    pub fn md_count(self) -> u32 {
+        tables_nmd_c(self.0)
+    }
+
+    /// t->gate.md_seq.
+    pub fn gate_md_seq_set(self, sequence: u32) {
+        tables_gate_md_seq_set_c(self.0, sequence);
+    }
+
+    /// ++t->gate.md_void.
+    pub fn gate_md_void_bump(self) {
+        tables_gate_md_void_bump_c(self.0);
+    }
+
+    /// t->gate.md_count.
+    pub fn gate_md_count_set(self, count: u32) {
+        tables_gate_md_count_set_c(self.0, count);
+    }
+
+    /// t->gate.md_release and md_queued.
+    pub fn gate_md_lists_set(self, release: u32, queued: u32) {
+        tables_gate_md_lists_set_c(self.0, release, queued);
+    }
+
+    /// JOIN_PUSH on t's IDS records.
+    pub fn ids_push(self, cap: &mut u32, r: &IdRecord) -> bool {
+        tables_ids_push_c(self.0, cap, r) != 0
+    }
+
+    /// t->nids.
+    pub fn ids_count(self) -> u32 {
+        tables_nids_out_c(self.0)
+    }
+
+    /// `body` over t's IDS records.
+    pub fn ids_with<R>(self, body: impl FnOnce(&mut [IdRecord]) -> R) -> R {
+        body(slice_mut(tables_ids_c(self.0), tables_nids_out_c(self.0) as usize))
+    }
+
+    /// t->gate.created_live.
+    pub fn gate_created_live_set(self, count: u32) {
+        tables_gate_created_live_set_c(self.0, count);
+    }
+
+    /// t->gate.identities and created_generation.
+    pub fn gate_identities_set(self, count: u32, generation: u64) {
+        tables_gate_identities_set_c(self.0, count, generation);
+    }
+
+    /// JOIN_PUSH on t's GONE records.
+    pub fn gone_push(self, cap: &mut u32, r: &GoneRecord) -> bool {
+        tables_gone_push_c(self.0, cap, r) != 0
+    }
+
+    /// `body` over t's GONE records.
+    pub fn gone_with<R>(self, body: impl FnOnce(&mut [GoneRecord]) -> R) -> R {
+        body(slice_mut(tables_gone_c(self.0), tables_ngone_c(self.0) as usize))
+    }
+}
+
+/// More fields after the refusal note (C's join_note_more): appended when the note leaves room.
+pub fn note_more(body: impl FnOnce(&mut Row<'_>)) {
+    let used = fault_used_c();
+    let bytes = fault_bytes_c();
+    if used + 1 >= bytes {
+        return;
+    }
+    let mut row = Row::begin_c(fault_c().wrapping_add(used), bytes - used);
+    body(&mut row);
+}
+
+/// The record's own fields in front of the refusal note (C's join_note_record: "<head>,<note>", the head cut at
+/// 127 bytes, the whole at the note's size); false (C's 0).
+pub fn note_record(body: impl FnOnce(&mut Row<'_>)) -> bool {
+    let bytes = fault_bytes_c();
+    let mut inner = [0u8; 256];
+    let inner_length = fault_used_c().min(inner.len() - 1);
+    inner[..inner_length].copy_from_slice(slice(fault_c().cast_const().cast::<u8>(), inner_length));
+    let mut head = [0u8; 128];
+    let mut head_row = Row::begin(&mut head);
+    body(&mut head_row);
+    let head_length = head_row.len().min(head.len() - 1);
+    let mut row = Row::begin_c(fault_c(), bytes);
+    row.append_chars(&head[..head_length]).append_text(",").append_chars(&inner[..inner_length]);
+    false
+}
+
+/// WORLD_KEY_CREATED (world_identity.h): an ID record's class of a created object.
+pub const KEY_CREATED: u32 = 1;
+
+/// Whether the saved identities table exists (world_identities).
+pub fn identities_present() -> bool {
+    identities_present_c() != 0
+}
+
+/// WORLD_IDENTITY_CAPACITY: the identities table's slots.
+pub fn identities_capacity() -> u32 {
+    identities_capacity_c()
+}
+
+/// Slot `i`'s runtime ID (world_identities[i].runtime; 0 free).
+pub fn identity_runtime(i: u32) -> u64 {
+    identity_runtime_c(i)
+}
+
+/// Slot `i`'s saved key (world_identities[i].saved).
+pub fn identity_saved(i: u32) -> u64 {
+    identity_saved_c(i)
+}
+
+/// Whether the live created table is on (created_enabled() && created_live).
+pub fn created_listed() -> bool {
+    created_listed_c() != 0
+}
+
+/// AcquireSRWLockShared(&created_lock).
+pub fn created_lock_shared() {
+    created_lock_shared_c();
+}
+
+/// ReleaseSRWLockShared(&created_lock).
+pub fn created_unlock_shared() {
+    created_unlock_shared_c();
+}
+
+/// The live created objects (created_live_count).
+pub fn created_count() -> u32 {
+    created_count_c()
+}
+
+/// Created object `i`'s runtime ID.
+pub fn created_runtime(i: u32) -> u64 {
+    created_runtime_c(i)
+}
+
+/// Created object `i`'s portable key (created_live[i].created).
+pub fn created_id(i: u32) -> u64 {
+    created_id_c(i)
+}
+
+/// Whether a census capture saw created object `i` (created_live[i].captured).
+pub fn created_captured(i: u32) -> bool {
+    created_captured_c(i) != 0
+}
+
+/// world_created_generation (an interlocked read).
+pub fn created_generation() -> u64 {
+    created_generation_c()
+}
+
+/// Whether this session keeps a census (world_hash_items).
+pub fn census_ready() -> bool {
+    census_ready_c() != 0
+}
+
+/// The census rows (saved and created).
+pub fn census_rows() -> u32 {
+    census_rows_c()
+}
+
+/// Census row `i`'s saved key and runtime ID.
+pub fn census_item(i: u32) -> (u64, u64) {
+    (census_saved_c(i), census_runtime_c(i))
+}
+
+/// The package's IDS table (join_rx.t.ids; NULL none).
+pub fn rx_ids_table() -> Address {
+    rx_ids_table_c()
+}
+
+/// ID record `i`'s class (join_rx.t.ids[i].klass).
+pub fn rx_id_klass(i: u32) -> u32 {
+    rx_id_klass_c(i)
+}
+
+/// ID record `i`'s pad.
+pub fn rx_id_pad(i: u32) -> u32 {
+    rx_id_pad_c(i)
+}
+
+/// ID record `i`'s portable key.
+pub fn rx_id_portable(i: u32) -> u64 {
+    rx_id_portable_c(i)
+}
+
+/// The package's GONE records (join_rx.t.ngone).
+pub fn rx_gone_count() -> u32 {
+    rx_ngone_c()
+}
+
+/// The first GONE record's portable key's address (&join_rx.t.gone[0].portable).
+pub fn rx_gone_first() -> Address {
+    rx_gone_first_c()
+}
+
+/// join_capture_gone for C: the census map's find by runtime ID (kind 4) as a test (C calls `find` unchecked).
+fn capture_gone_c(
+    t: *mut JoinTables,
+    find: Option<extern "C" fn(*mut c_void, u64, c_uint) -> *mut c_void>,
+    map: *mut c_void,
+) -> c_int {
+    let in_map =
+        |runtime: u64| !find.expect("join_capture_gone find")(map, runtime, CENSUS_FIND_RUNTIME).is_null();
+    flag(identities_capture::capture_gone(TablesOut(t), !map.is_null(), in_map))
+}
+
+/// world_hash's kind of a find by runtime ID (C's 4).
+const CENSUS_FIND_RUNTIME: c_uint = 4;
+
+/// join_row_keys for C: *keys set when a package is loaded (C's rows, NULL for none).
+fn row_keys_c(keys: *mut *const u64) -> u32 {
+    let (rows, count, loaded) = identities_capture::row_keys();
+    if loaded {
+        put(keys, rows.map_or(core::ptr::null(), |b| b.as_ptr().cast_const()));
+    }
+    count
+}
+
+/// join_gone_keys for C.
+fn gone_keys_c(keys: *mut *const u64) -> u32 {
+    match identities_capture::gone_keys() {
+        Some((first, count)) => {
+            put(keys, first.as_c().cast_const().cast::<u64>());
+            count
+        }
+        None => 0,
     }
 }
 
@@ -309,6 +868,55 @@ pub type UpdateFn = extern "C" fn(Address, u8);
 /// This thread's X4 block as C's join_shape_tls holds it (a test sets its own).
 pub type ThreadBlockFn = extern "C" fn() -> Address;
 
+/// join_ctx_list for C: *out and *count cleared first, the list's block (C frees it) and count on success.
+fn ctx_list_c(e: *const JoinEngine, out: *mut *mut usize, count: *mut u32) -> c_int {
+    put(out, core::ptr::null_mut());
+    put(count, 0);
+    let Some((items, n)) = contexts_list::ctx_list(Engine(e)) else {
+        return 0;
+    };
+    put(out, items.map_or(core::ptr::null_mut(), CBlock::as_ptr));
+    put(count, n);
+    1
+}
+
+/// join_vector_index for C: the index, the vector's length into *count.
+fn vector_index_c(at: usize, item: usize, dense: c_int, count: &mut u32) -> i64 {
+    let (index, length) = keys_cache::vector_index(at, item, dense != 0);
+    *count = length;
+    index
+}
+
+/// join_append for C: only the text bytes C reads (while room is left) are taken as a slice.
+fn append_c(out: *mut c_char, capacity: usize, used: usize, text: *const c_char, n: usize) -> usize {
+    let room = if used + 1 < capacity { capacity - 1 - used } else { 0 };
+    let text = slice(text.cast::<u8>(), n.min(room));
+    keys_cache::append(slice_mut(out.cast::<u8>(), capacity), used, text)
+}
+
+/// join_static_path for C: `out` NULL (no text: the cache serves) or a buffer of `capacity` bytes.
+fn static_path_c(e: *const JoinEngine, s: usize, key: &mut u64, out: *mut c_char, capacity: usize) -> c_int {
+    let out = if out.is_null() { None } else { Some(slice_mut(out.cast::<u8>(), capacity)) };
+    match cues_name::static_path(Engine(e), s, out) {
+        Some(found) => {
+            *key = found;
+            1
+        }
+        None => 0,
+    }
+}
+
+/// join_static_key for C.
+fn static_key_c(e: *const JoinEngine, s: usize, key: &mut u64) -> c_int {
+    match cues_name::static_key(Engine(e), s) {
+        Some(found) => {
+            *key = found;
+            1
+        }
+        None => 0,
+    }
+}
+
 /// X4's XPhys::Body_UpdateShape (C's join_shape_update_native: join_shape_update's value until a test sets one).
 pub extern "C" fn update_native(record: Address, force: u8) {
     body::function::UPDATE_SHAPE.as_c_fn::<UpdateFn>()(record, force);
@@ -423,6 +1031,12 @@ x4::c_api! {
         join_shape_tls: Option<extern "C" fn() -> Address> = STATE.shape_tls;
         join_shape_scene_test: [Address; 3] = STATE.shape_scene_test;
         join_boot_job_hold: c_int = STATE.boot_job_hold;
+        join_statics: [KeyCache; 4096] = STATE.statics;
+        join_cuei_seen: u32 = STATE.cuei_seen;
+        join_cuei_other: u32 = STATE.cuei_other;
+        join_cuei_cap: u32 = STATE.cuei_cap;
+        join_cuei_table_test: Address = STATE.cuei_table_test;
+        join_cap_site: c_uint = STATE.cap_site;
     }
     functions {
         fn join_pord_walk(drop: c_int, v: *mut u32, n: *mut u32) -> i64 = walk_c(drop, v, n);
@@ -448,6 +1062,42 @@ x4::c_api! {
         fn join_own(source: u64, proposal: CText) -> CText = handover_mark::own(source, proposal);
         fn join_unsealed_ok(source: u64) -> c_int = flag(handover_mark::unsealed_ok(source));
         fn join_handover(tick: u64) -> c_int = flag(handover_mark::handover_mark(tick));
+        fn join_ctx_key(e: *const JoinEngine, ctx: usize, k: &mut CtxRecord, flags: &mut c_uint) -> c_int =
+            flag(contexts_list::ctx_key(Engine(e), ctx, k, flags));
+        fn join_note_ctx(place: CText, index: c_uint, ctx: usize) = contexts_list::note_ctx(place, index, ctx);
+        fn join_ctx_list(e: *const JoinEngine, out: *mut *mut usize, count: *mut u32) -> c_int =
+            ctx_list_c(e, out, count);
+        fn join_keys_reset() = keys_cache::keys_reset();
+        fn join_vector_index(at: usize, item: usize, dense: c_int, count: &mut u32) -> i64 =
+            vector_index_c(at, item, dense, count);
+        fn join_append(out: *mut c_char, cap: usize, used: usize, text: *const c_char, n: usize) -> usize =
+            append_c(out, cap, used, text, n);
+        fn join_static_path(e: *const JoinEngine, s: usize, key: &mut u64, out: *mut c_char, cap: usize) -> c_int =
+            static_path_c(e, s, key, out, cap);
+        fn join_static_key(e: *const JoinEngine, s: usize, key: &mut u64) -> c_int = static_key_c(e, s, key);
+        fn join_cue_key(e: *const JoinEngine, at: usize, r: &mut MdRecord) -> c_int =
+            flag(cues_name::cue_key(Engine(e), at, r));
+        fn join_audit(t: *mut JoinTables) -> c_uint = modules_audit::audit(TablesOut(t));
+        fn join_capture_cuei(t: *mut JoinTables) -> c_int = flag(cues_ordinal::capture(TablesOut(t)));
+        fn join_cuei_runtime(ordinal: u32) -> u64 = cues_ordinal::runtime_of(ordinal);
+        fn join_capture_ctx(e: *const JoinEngine, t: *mut JoinTables) -> c_int =
+            flag(contexts_capture::capture_ctx(Engine(e), TablesOut(t)));
+        fn join_tree_next(node: usize, header: usize) -> usize = contexts_capture::tree_next(node, header);
+        fn join_capture_wake(e: *const JoinEngine, t: *mut JoinTables) -> c_int =
+            flag(contexts_capture::capture_wake(Engine(e), TablesOut(t)));
+        fn join_capture_vec(e: *const JoinEngine, t: *mut JoinTables) -> c_int =
+            flag(contexts_capture::capture_vec(Engine(e), TablesOut(t)));
+        fn join_capture_md(e: *const JoinEngine, t: *mut JoinTables) -> c_int =
+            flag(cues_capture::capture_md(Engine(e), TablesOut(t)));
+        fn join_capture_ids(t: *mut JoinTables) -> c_int = flag(identities_capture::capture_ids(TablesOut(t)));
+        fn join_capture_gone(
+            t: *mut JoinTables,
+            find: Option<extern "C" fn(*mut c_void, u64, c_uint) -> *mut c_void>,
+            map: *mut c_void,
+        ) -> c_int = capture_gone_c(t, find, map);
+        fn join_row_keys(keys: *mut *const u64) -> u32 = row_keys_c(keys);
+        fn join_gone_keys(keys: *mut *const u64) -> u32 = gone_keys_c(keys);
+        fn join_fixture_any(g: *const JoinGate) -> c_int = flag(identities_capture::fixture_any(Gate(g)));
     }
     imports {
         fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "join_read";
@@ -518,6 +1168,177 @@ x4::c_api! {
         fn rx_handover_set_c(tick: u64) = "(void)(join_rx.handover = tick)";
         fn replay_until_set_c(tick: u64) = "(void)(noct_join_replay_until = tick)";
         fn proposal_any_c() -> CText = "(const char *)gate_proposal_any";
+        fn engine_ctx_vtable_c(e: *const JoinEngine) -> usize = "e->ctx_vtable";
+        fn engine_cue_vtable_c(e: *const JoinEngine) -> usize = "e->cue_vtable";
+        fn engine_ctx_head_c(e: *const JoinEngine) -> usize = "e->ctx_head";
+        fn engine_ctx_tail_c(e: *const JoinEngine) -> usize = "e->ctx_tail";
+        fn fault_c() -> *mut c_char = "join_fault";
+        fn fault_bytes_c() -> usize = "sizeof(join_fault)";
+        fn join_key_c(runtime: u64, klass: &mut c_uint) -> u64 = "join_key(runtime, klass)";
+        fn join_script_c(ctx: usize) -> u64 = "join_script(ctx)";
+        fn items_read_c(begin: usize, items: *mut usize, bytes: u32) -> c_int =
+            "join_read((const void *)begin, items, bytes)";
+        fn cue_path_c(vtable: usize, s: usize, text: *mut c_char, capacity: usize, key: &mut u64) -> c_int =
+            "({ cue_path p; const int found = cue_path_with(join_read, vtable, s, text, capacity, &p); if (found) { *key = p.key; } else { char why[sizeof(join_fault)]; cue_path_text(&p, why, sizeof(why)); (void)join_note(\"%s\", why); } found; })";
+        fn tables_modules_clear_c(t: *mut JoinTables) =
+            "(void)(free(t->modules), t->modules = NULL, t->modules_len = 0, t->nmodules = 0)";
+        fn tables_modules_bump_c(t: *mut JoinTables) = "(void)++t->nmodules";
+        fn tables_modules_set_c(t: *mut JoinTables, data: *mut c_char, length: usize) =
+            "(void)(t->modules = data, t->modules_len = length)";
+        fn tables_unsupported_set_c(t: *mut JoinTables, bad: u32) = "(void)(t->gate.unsupported = bad)";
+        fn tables_ncuei_c(t: *mut JoinTables) -> u32 = "t->ncuei";
+        fn tables_ncuei_set_c(t: *mut JoinTables, count: u32) = "(void)(t->ncuei = count)";
+        fn tables_cuei_c(t: *mut JoinTables) -> *mut CueiRecord = "t->cuei";
+        fn tables_cuei_grow_c(t: *mut JoinTables, cap: &mut u32) -> c_int =
+            "join_grow((void **)&t->cuei, &t->ncuei, cap, sizeof(*t->cuei))";
+        fn engine_director_c(e: *const JoinEngine) -> Address = "e->director";
+        fn engine_scheduler_c(e: *const JoinEngine) -> Address = "e->scheduler";
+        fn engine_md_seq_c(e: *const JoinEngine) -> Address = "(unsigned char *)e->md_seq";
+        fn gate_fixture_count_c(g: *const JoinGate) -> u32 = "(uint32_t)(sizeof(g->fixture) / sizeof(g->fixture[0]))";
+        fn gate_fixture_c(g: *const JoinGate, a: u32) -> u32 = "g->fixture[a]";
+        fn fault_used_c() -> usize = "strlen(join_fault)";
+        fn tables_ctx_push_c(t: *mut JoinTables, cap: &mut u32, r: &CtxRecord) -> c_int =
+            "JOIN_PUSH(t->ctx, t->nctx, *cap, *r)";
+        fn tables_nctx_c(t: *mut JoinTables) -> u32 = "t->nctx";
+        fn tables_ctx_c(t: *mut JoinTables) -> *mut CtxRecord = "t->ctx";
+        fn tables_gate_ctx_set_c(t: *mut JoinTables, count: u32, ambiguous: u32) =
+            "(void)(t->gate.ctx_count = count, t->gate.ambiguous = ambiguous)";
+        fn tables_wake_push_c(t: *mut JoinTables, cap: &mut u32, r: &WakeRecord) -> c_int =
+            "JOIN_PUSH(t->wake, t->nwake, *cap, *r)";
+        fn tables_nwake_c(t: *mut JoinTables) -> u32 = "t->nwake";
+        fn tables_gate_wake_set_c(t: *mut JoinTables, count: u32) = "(void)(t->gate.wake_count = count)";
+        fn tables_gate_vec_index_set_c(t: *mut JoinTables, index: u32) = "(void)(t->gate.vec_index = index)";
+        fn tables_vec_push_c(t: *mut JoinTables, cap: &mut u32, r: &VecRecord) -> c_int =
+            "JOIN_PUSH(t->vec, t->nvec, *cap, *r)";
+        fn tables_gate_vec_set_c(t: *mut JoinTables, v: u32, count: u32) =
+            "(void)(v ? (t->gate.vec1 = count) : (t->gate.vec0 = count))";
+        fn tables_md_push_c(t: *mut JoinTables, cap: &mut u32, r: &MdRecord) -> c_int =
+            "JOIN_PUSH(t->md, t->nmd, *cap, *r)";
+        fn tables_nmd_c(t: *mut JoinTables) -> u32 = "t->nmd";
+        fn tables_gate_md_seq_set_c(t: *mut JoinTables, sequence: u32) = "(void)(t->gate.md_seq = sequence)";
+        fn tables_gate_md_void_bump_c(t: *mut JoinTables) = "(void)++t->gate.md_void";
+        fn tables_gate_md_count_set_c(t: *mut JoinTables, count: u32) = "(void)(t->gate.md_count = count)";
+        fn tables_gate_md_lists_set_c(t: *mut JoinTables, release: u32, queued: u32) =
+            "(void)(t->gate.md_release = release, t->gate.md_queued = queued)";
+        fn tables_ids_push_c(t: *mut JoinTables, cap: &mut u32, r: &IdRecord) -> c_int =
+            "JOIN_PUSH(t->ids, t->nids, *cap, *r)";
+        fn tables_nids_out_c(t: *mut JoinTables) -> u32 = "t->nids";
+        fn tables_ids_c(t: *mut JoinTables) -> *mut IdRecord = "t->ids";
+        fn tables_gate_created_live_set_c(t: *mut JoinTables, count: u32) = "(void)(t->gate.created_live = count)";
+        fn tables_gate_identities_set_c(t: *mut JoinTables, count: u32, generation: u64) =
+            "(void)(t->gate.identities = count, t->gate.created_generation = generation)";
+        fn tables_gone_push_c(t: *mut JoinTables, cap: &mut u32, r: &GoneRecord) -> c_int =
+            "JOIN_PUSH(t->gone, t->ngone, *cap, *r)";
+        fn tables_ngone_c(t: *mut JoinTables) -> u32 = "t->ngone";
+        fn tables_gone_c(t: *mut JoinTables) -> *mut GoneRecord = "t->gone";
+        fn identities_present_c() -> c_int = "world_identities != NULL";
+        fn identities_capacity_c() -> u32 = "WORLD_IDENTITY_CAPACITY";
+        fn identity_runtime_c(i: u32) -> u64 = "world_identities[i].runtime";
+        fn identity_saved_c(i: u32) -> u64 = "world_identities[i].saved";
+        fn created_listed_c() -> c_int = "created_enabled() && created_live";
+        fn created_lock_shared_c() = "AcquireSRWLockShared(&created_lock)";
+        fn created_unlock_shared_c() = "ReleaseSRWLockShared(&created_lock)";
+        fn created_count_c() -> u32 = "created_live_count";
+        fn created_runtime_c(i: u32) -> u64 = "created_live[i].runtime";
+        fn created_id_c(i: u32) -> u64 = "created_live[i].created";
+        fn created_captured_c(i: u32) -> c_int = "created_live[i].captured != 0";
+        fn created_generation_c() -> u64 = "(uint64_t)InterlockedCompareExchange64(&world_created_generation, 0, 0)";
+        fn census_ready_c() -> c_int = "world_hash_items != NULL";
+        fn census_rows_c() -> u32 = "world_hash_count + world_hash_created_count";
+        fn census_saved_c(i: u32) -> u64 = "world_hash_item_at(i)->saved";
+        fn census_runtime_c(i: u32) -> u64 = "world_hash_item_at(i)->runtime";
+        fn rx_ids_table_c() -> Address = "(unsigned char *)join_rx.t.ids";
+        fn rx_id_klass_c(i: u32) -> u32 = "join_rx.t.ids[i].klass";
+        fn rx_id_pad_c(i: u32) -> u32 = "join_rx.t.ids[i].pad";
+        fn rx_id_portable_c(i: u32) -> u64 = "join_rx.t.ids[i].portable";
+        fn rx_ngone_c() -> u32 = "join_rx.t.ngone";
+        fn rx_gone_first_c() -> Address = "(unsigned char *)&join_rx.t.gone[0].portable";
+        fn rid_set_c() -> c_int = "rid_mode == RID_SET";
+        fn evq_next_c(node: Address) -> Address = "join_evq_next(node)";
+        fn rx_ncuei_c() -> u32 = "join_rx.t.ncuei";
+        fn rx_cuei_ordinal_c(i: u32) -> u32 = "join_rx.t.cuei[i].ordinal";
+        fn rx_cuei_runtime_c(i: u32) -> u64 = "join_rx.t.cuei[i].runtime";
+        fn armed_world_identities_c() -> c_int = "world_identity_installed != 0";
+        fn armed_created_identities_c() -> c_int = "created_armed != 0";
+        fn armed_portable_created_c() -> c_int = "world_portable_created != 0";
+        fn armed_runtime_ids_c() -> c_int = "rid_mode != 0";
+        fn armed_ai_wait_rng_c() -> c_int = "ai_wait_armed != 0";
+        fn armed_md_resume_rng_c() -> c_int = "md_resume_armed != 0";
+        fn armed_ai_schedule_c() -> c_int = "ai_sched_armed != 0";
+        fn armed_boot_hold_c() -> c_int = "boot_hold_armed != 0";
+        fn armed_md_timed_rng_c() -> c_int = "md_timed_armed != 0";
+        fn armed_script_rng_c() -> c_int = "script_rng_armed != 0";
+        fn armed_find_order_c() -> c_int = "find_order_armed != 0";
+        fn armed_region_rng_c() -> c_int = "region_rng_armed != 0";
+        fn armed_spawn_rng_c() -> c_int = "spawn_rng_armed != 0";
+        fn armed_gravidar_deadlines_c() -> c_int = "gdl_armed != 0";
+        fn armed_speech_time_c() -> c_int = "speech_time_armed != 0";
+        fn armed_event_order_c() -> c_int = "event_order_armed != 0";
+        fn armed_event_rng_c() -> c_int = "event_rng_armed != 0";
+        fn armed_attention_c() -> c_int = "attention_installed != 0";
+        fn armed_nav_c() -> c_int = "nav_installed != 0";
+        fn armed_nav_cadence_c() -> c_int = "nav_cadence_installed != 0";
+        fn armed_nav_player_c() -> c_int = "nav_player_installed != 0";
+        fn armed_nav_octree_c() -> c_int = "noct_installed != 0";
+        fn armed_nav_mesh_c() -> c_int = "nmesh_installed != 0";
+        fn armed_mass_traffic_c() -> c_int = "mt_installed != 0";
+        fn armed_character_play_c() -> c_int = "cplay_installed != 0";
+        fn armed_region_camera_c() -> c_int = "rc_installed != 0";
+        fn armed_view_points_c() -> c_int = "view_installed != 0";
+        fn armed_hybrid_c() -> c_int = "hyb_armed != 0";
+        fn armed_travel_c() -> c_int = "travel_installed != 0";
+        fn armed_path_parallel_c() -> c_int = "ppar_installed != 0";
+        fn armed_travel_snapshot_c() -> c_int = "tsnap_installed != 0";
+        fn armed_path_determinism_c() -> c_int = "path_det_mask != 0";
+        fn armed_pilot_c() -> c_int = "pilot_armed != 0";
+        fn armed_command_order_c() -> c_int = "co_armed != 0";
+        fn armed_bullet_cadence_c() -> c_int = "bullet_cadence_installed != 0";
+        fn armed_speak_timer_c() -> c_int = "speak_timer_installed != 0";
+        fn armed_render_rng_c() -> c_int = "render_rng_installed != 0";
+        fn armed_weapon_fire_c() -> c_int = "wfire_installed != 0";
+        fn armed_engine_rng_c() -> c_int = "erng_installed != 0";
+        fn armed_build_rng_c() -> c_int = "brng_installed != 0";
+        fn armed_ship_sound_c() -> c_int = "ss_installed != 0";
+        fn armed_player_timer_c() -> c_int = "pt_installed != 0";
+        fn armed_hazard_check_c() -> c_int = "hzc_installed != 0";
+        fn armed_warp_rng_c() -> c_int = "wr_installed != 0";
+        fn armed_tempzone_order_c() -> c_int = "tz_installed != 0";
+        fn armed_gravidar_wide_c() -> c_int = "gwide_active != 0";
+        fn armed_supply_rows_c() -> c_int = "spr_installed != 0";
+        fn armed_ui_lazy_c() -> c_int = "ul_installed != 0";
+        fn armed_portable_math_c() -> c_int = "pmath_installed != 0";
+        fn armed_exact_reciprocal_c() -> c_int = "xrcp_installed != 0";
+        fn armed_fp_env_c() -> c_int = "fpenv_installed != 0";
+        fn armed_decimal_c() -> c_int = "pdec_installed != 0";
+        fn armed_path_budget_c() -> c_int = "pbud_installed != 0";
+        fn armed_path_transforms_c() -> c_int = "ptf_installed != 0";
+        fn armed_body_pose_c() -> c_int = "bpose_installed != 0";
+        fn armed_supply_wants_c() -> c_int = "sw_installed != 0";
+        fn armed_loadout_order_c() -> c_int = "ll_installed != 0";
+        fn armed_order_canon_c() -> c_int = "oc_installed != 0";
+        fn armed_pick_order_c() -> c_int = "po_installed != 0";
+        fn armed_macro_arena_c() -> c_int = "ma_installed != 0";
+        fn armed_economy_load_c() -> c_int = "eco_installed != 0";
+        fn armed_fp_redirect_c() -> c_int = "fr_installed != 0";
+        fn armed_physics_trace_c() -> c_int = "ptrace_installed != 0";
+        fn armed_shape_order_c() -> c_int = "sorder_installed != 0";
+        fn armed_radar_c() -> c_int = "radar_installed != 0";
+        fn armed_gravidar_c() -> c_int = "gravidar_installed != 0";
+        fn armed_interrupt_c() -> c_int = "interrupt_installed || interrupt_event_installed";
+        fn armed_damage_c() -> c_int = "damage_installed != 0";
+        fn armed_contact_c() -> c_int = "contact_installed != 0";
+        fn armed_ai_c() -> c_int = "ai_seeded != 0";
+        fn armed_agent_c() -> c_int = "agent_seeded != 0";
+        fn armed_ship_c() -> c_int = "ship_seeded != 0";
+        fn armed_weapon_c() -> c_int = "weapon_seeded != 0";
+        fn armed_params_c() -> c_int = "params_installed != 0";
+        fn armed_velocity_c() -> c_int = "velocity_installed != 0";
+        fn armed_shape_c() -> c_int = "shape_installed != 0";
+        fn armed_bullet_c() -> c_int = "bullet_installed != 0";
+        fn armed_death_c() -> c_int = "death_installed != 0";
+        fn armed_mass_c() -> c_int = "mass_installed != 0";
+        fn armed_flight_c() -> c_int = "flight_installed != 0";
+        fn armed_spline_c() -> c_int = "spline_installed != 0";
     }
     constants {
         JOIN_PORD_MANAGER = pathing_manager::global::INSTANCE.rva;
@@ -534,8 +1355,60 @@ x4::c_api! {
         SNAPSHOT_VIEW_NAV = VIEW_NAV;
         SNAPSHOT_VIEW_DRIFT = VIEW_DRIFT;
         SNAPSHOT_VIEW_BARE = VIEW_BARE;
+        WORLD_KEY_NONE = KEY_NONE;
+        JOIN_MAX_RECORDS = MAX_RECORDS;
+        JOIN_ROOTS = ROOTS;
+        JOIN_CUE_DEPTH = cues_name::CUE_DEPTH;
+        JOIN_CUE_CREATORS = cues_name::CUE_CREATORS;
+        JOIN_CUE_LIST_MAX = keys_cache::LIST_MAX;
+        JOIN_CTX_PREV = ai_script_context::LIST_PREV;
+        JOIN_CTX_NEXT = ai_script_context::LIST_NEXT;
+        JOIN_CTX_SCRIPT = ai_script_context::SCRIPT;
+        JOIN_CTX_ENTITY = ai_script_context::ENTITY;
+        JOIN_CUE_PARENT = cue::PARENT;
+        JOIN_CUE_DEF = cue::DEFINITION;
+        JOIN_CUE_CREATOR = cue::CREATOR;
+        JOIN_CUE_ROOT = cue::ROOT;
+        JOIN_CUE_STATE = cue::STATE;
+        JOIN_CUE_CHILDREN = cue::SUB_CUES;
+        JOIN_CUE_INSTANCES = cue::CREATED_INSTANCES;
+        JOIN_CUE_ACTIVATION = cue::ACTIVATION;
+        JOIN_CUE_VTABLE = cue::global::VTABLE.rva;
+        JOIN_CUEI_TABLE = script_value_table::global::INSTANCE.rva;
+        JOIN_CUEI_TYPE = script_value_table::proposed::TYPE_CUE;
+        JOIN_CUEI_POINTER = cue::SCRIPT_REF_BASE;
+        WORLD_KEY_CREATED = KEY_CREATED;
+        JOIN_DIR_TREE = ai_director::proposed::WAKE_TREE;
+        JOIN_TREE_FIRST = ai_wake_tree::proposed::LEFTMOST.offset;
+        JOIN_TREE_SIZE = ai_wake_tree::proposed::SIZE;
+        JOIN_NODE_KEY = ai_wake_tree::proposed::NODE_KEY;
+        JOIN_NODE_CTX = ai_wake_tree::proposed::NODE_CONTEXT.offset;
+        JOIN_DIR_VEC = ai_director::WAKE_VECTORS;
+        JOIN_DIR_VEC_INDEX = ai_director::WAKE_VECTOR_INDEX;
+        JOIN_CTX_MASK = ai_script_context::WAKE_MASK;
+        JOIN_CTX_REASON = ai_script_context::WAKE_REASON;
+        JOIN_CTX_DUE = ai_script_context::WAKE_TIME;
+        JOIN_CTX_NODE = ai_script_context::WAKE_NODE;
+        JOIN_MD_HEAP = md_scheduler::HEAP;
+        JOIN_MD_RELEASE = md_scheduler::RELEASE_LIST;
+        JOIN_MD_QUEUED = md_scheduler::proposed::QUEUED_LIST;
+    }
+    layouts {
+        type join_ctx_rec = CtxRecord { owner: owner, script: script, klass: klass, version: version };
+        type join_md_rec = MdRecord { name: name, root: root, time: time, activation: activation, seq: seq, kind: kind,
+                                      ordinal: ordinal, state: state };
+        type join_key_cache = KeyCache { at: at, key: key };
+        type join_cuei_rec = CueiRecord { runtime: runtime, ordinal: ordinal, reserved: reserved };
+        type join_wake_rec = WakeRecord { owner: owner, script: script, due: due, klass: klass, version: version,
+                                          reason: reason, flags: flags };
+        type join_vec_rec = VecRecord { owner: owner, script: script, klass: klass, version: version, vector: vector,
+                                        position: position, mask: mask, pad: pad };
+        type join_id_rec = IdRecord { runtime: runtime, portable: portable, klass: klass, pad: pad };
+        type join_gone_rec = GoneRecord { portable: portable };
     }
     opaque {
         type join_tables = JoinTables;
+        type join_engine = JoinEngine;
+        type join_gate_rec = JoinGate;
     }
 }

@@ -3,13 +3,14 @@
 use x4::c::*;
 use x4::data;
 use x4::facts::Function;
+use x4::patch::CodePage;
 use x4::{Address, CText, Row};
 
 use super::state::STATE;
-use super::types::{CAMERA_BYTES, KILL_STUB_OFFSET, LAST_SLOT, SETTLE_TICKS};
+use super::types::{CAMERA_BYTES, KILL_STUB_OFFSET, LAST_SLOT, PAGE_BYTES, SETTLE_TICKS};
 use super::{
-    bodies_apply, bodies_arm, kill_resolve, lua_export, marks_set, moves_apply, parks_resolve, pass_apply,
-    patches_install, pins_verify, rooms_apply, status_write,
+    bodies_apply, bodies_arm, kill_install, kill_resolve, kill_restore, kill_verify, lua_export, marks_set,
+    moves_apply, parks_resolve, pass_apply, patches_install, pins_verify, rooms_apply, status_write,
 };
 
 /// The stand-in camera's size under C's name, for the state entry's array length (compared as CAMERA_BYTES).
@@ -102,6 +103,11 @@ fn call_c(s: *mut SlotRecord, target: *mut void, fault: *mut c_int) -> CText {
     why
 }
 
+/// pilot_slots' near page (pslot_page), None before it is allocated.
+pub fn slot_page() -> Option<CodePage<PAGE_BYTES>> {
+    CodePage::from_c(slot_page_c().as_c())
+}
+
 /// pfbody_status: the row continued in C's buffer, answering C's status_end (0 when it is cut, failed or empty;
 /// the C ends with status_end, not the part length).
 fn status_at(out: *mut c_char, capacity: usize) -> c_int {
@@ -168,6 +174,9 @@ x4::c_api! {
         fn pfbody_disconnect_slot_as(k: c_uint, place: c_int) -> c_int = flag(bodies_apply::disconnect_slot_as(k, place != 0));
         fn pfbody_seat_ok(k: c_uint) -> c_int = flag(bodies_apply::seat_ok(k));
         fn pfbody_kill_query(component: Address) -> c_int = flag(kill_resolve::spare(component));
+        fn pfbody_kill_install() -> c_int = flag(kill_install::install());
+        fn pfbody_kill_uninstall() -> c_int = flag(kill_restore::uninstall());
+        fn pfbody_kill_intact() -> c_int = flag(kill_verify::intact());
         fn pfbody_move_enter(object: *mut void) -> c_uint = moves_apply::enter(Address::new(object as usize));
         fn pfbody_move_leave(k: c_uint) = moves_apply::leave(k);
         fn pfbody_move_parked(object: *mut void, out: *mut *mut void, capacity: c_uint) -> c_uint = moves_apply::parked(Address::new(object as usize), capacity, |i, player| x4::ffi::put(out.wrapping_add(i as usize), player.as_c().cast()));
@@ -241,9 +250,9 @@ x4::c_api! {
         fn people_install(on: c_int) = "pfppl_install(on)";
         fn slot_swap(rva: c_uint, expected: Address, value: Address) -> c_int = "script_rng_slot_swap(rva, expected, value)";
         fn room_hook() -> Address = "(unsigned char *)(void *)pfbody_room";
-        fn kill_install() -> c_int = "pfbody_kill_install()";
-        fn kill_uninstall() -> c_int = "pfbody_kill_uninstall()";
-        fn kill_intact() -> c_int = "pfbody_kill_intact()";
+        fn slot_page_c() -> Address = "pslot_page";
+        fn kill_site_swap_in() -> c_int = "pview_cas(PFBODY_KILL_SITE, pfbody_kill_bytes, pfbody_kill_patched, 5)";
+        fn kill_site_swap_out() -> c_int = "pview_cas(PFBODY_KILL_SITE, pfbody_kill_patched, pfbody_kill_bytes, 5)";
         fn transport_installed() -> c_int = "pftr_installed";
         fn transport_counts(out: &mut [i64; 4]) = "(void)((*out)[0] = pftr_notes, (*out)[1] = pftr_carried, (*out)[2] = pftr_skipped, (*out)[3] = pftr_idle)";
         fn doors_installed() -> c_int = "pfdoor_installed";
@@ -259,6 +268,7 @@ x4::c_api! {
         PFBODY_CAMERA_SIZE = CAMERA_BYTES;
         PFBODY_SETTLE = SETTLE_TICKS;
         PFBODY_KILL_STUB = KILL_STUB_OFFSET;
+        PVIEW_PAGE = PAGE_BYTES;
         PFBODY_HOLD = data::component::HOLD_COUNT;
         PFBODY_LIFECYCLE = data::component::LIFECYCLE;
         PFBODY_CAMERA = data::player::CAMERA;
@@ -283,8 +293,5 @@ x4::c_api! {
     }
     layouts {
         type pslot_slot = SlotRecord {};
-    }
-    c_includes {
-        "players/on_foot/pilot_foot_body/c_kept.h";
     }
 }

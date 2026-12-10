@@ -1,7 +1,8 @@
-//! What the C unit sees of pilot native's part 1 (install, the pass schedule, the restore chain, the status row),
-//! and what it reads of the C: the module state, the entry patches' table and the routers (kept C, c_shared.h and
-//! c_kept.h), the compare-and-swap writers and the callback vector walk (c_kept_sites.h), and the slot modules the
-//! pass schedule and the restore chain call.
+//! What the C unit sees of pilot native (the hooks X4 calls, the refusals, the predicates, the arming, the install,
+//! the pass schedule, the restore chain, the status row), and what it reads of the C: the module state, the
+//! refused ids' table and the entry patches' table with the routers (kept C: c_shared.h, c_kept.h), the 16-byte
+//! entry swap (c_kept_sites.h), the pins and X4's functions (c_kept_pins.h), pilot_stock's state, the slot
+//! modules the pass schedule and the restore chain call, and pilot_inputs' record.
 use x4::c::*;
 use x4::{Address, CText};
 
@@ -9,8 +10,228 @@ use super::state::STATE;
 use super::types::*;
 
 use super::{
-    changed_write, lua_export, modules_restore, pass_apply, pieces_install, pieces_verify, status_write,
+    authority_resolve, callbacks_find, changed_write, entries_write, fire_latch, handlers_apply, ids_filter,
+    inputs_filter, lua_export, modes_arm, modules_restore, nodes_find, pass_apply, pieces_install,
+    pieces_verify, player_read, refusals_log, requests_find, requests_write, space_apply, status_write,
+    time_read,
 };
+
+/// The session's player slots (PILOT_SLOTS, pilot_inputs').
+pub const PILOT_SLOTS: u32 = 8;
+
+/// C's pnat_node: a node of X4's InputMapping multimap (a red-black tree).
+#[repr(C)]
+pub struct Node {
+    /// The parent (the header's: the root).
+    parent: *mut Node,
+    /// The left child (the header's: the root).
+    left: *mut Node,
+    /// The right child.
+    right: *mut Node,
+    /// The tree colour (unused here).
+    _color: c_int,
+    /// Unused here.
+    _spare: c_int,
+    /// The input id.
+    key: c_int,
+    /// Unused here.
+    _spare2: c_int,
+    /// The handler X4 calls for the id.
+    handler: *mut void,
+}
+
+/// pilot_inputs' pilot_record, by size only (its fields are written through imports).
+#[repr(C, align(8))]
+pub struct PilotRecord([u8; 32]);
+
+/// pnat_request for C: X4's `original` called where C calls it (unchecked: NULL panics there).
+fn request_c(
+    original: Option<extern "C" fn(*mut void, f64, c_int, f64) -> usize>,
+    object: *mut void,
+    value: f64,
+    axis: c_int,
+    epsilon: f64,
+    controller: *mut u8,
+) -> usize {
+    requests_write::request(at(object), value, axis, at(controller), |value| {
+        original.expect("request original")(object, value, axis, epsilon)
+    })
+}
+
+/// pnat_request_record for C: the caller's eight limits (`const float limits[8]`).
+fn record_c(tick: u64, limits: *const f32, r: *mut PilotRecord) -> c_int {
+    flag(requests_write::write_record(tick, refer_slice(limits, 8), at(r)))
+}
+
+/// pnat_time_tls for C: `*now` written only when the thread has an initialised block, then its finiteness.
+fn time_c(now: *mut f64) -> c_int {
+    let Some(time) = time_read::game_time() else { return 0 };
+    put(now, time);
+    flag(time.is_finite())
+}
+
+/// The node at `n` (C dereferences it without a check: NULL faults there).
+fn node(n: Address) -> &'static Node {
+    refer(n.as_c().cast::<Node>().cast_const()).expect("pnat_node")
+}
+
+/// n->left.
+pub fn node_left(n: Address) -> Address {
+    at(node(n).left)
+}
+
+/// n->right.
+pub fn node_right(n: Address) -> Address {
+    at(node(n).right)
+}
+
+/// n->parent.
+pub fn node_parent(n: Address) -> Address {
+    at(node(n).parent)
+}
+
+/// n->key.
+pub fn node_key(n: Address) -> i32 {
+    node(n).key
+}
+
+/// n->handler.
+pub fn node_handler(n: Address) -> Address {
+    at(node(n).handler)
+}
+
+/// pnat_first(header, key, &upper) for C: the upper end written only when the key was found.
+fn first_c(header: *mut Node, key: c_int, upper: *mut *mut Node) -> *mut Node {
+    match nodes_find::first(at(header), key) {
+        Some((low, up)) => {
+            put(upper, up.as_c().cast::<Node>());
+            low.as_c().cast()
+        }
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// X4's InputMapping action handler (`void (*)(int)`).
+type ActionFn = extern "C" fn(c_int);
+/// X4's InputMapping state handler (`void (*)(int, unsigned char)`).
+type StateFn = extern "C" fn(c_int, u8);
+/// X4's InputMapping range handler (`void (*)(int, float)`).
+type RangeFn = extern "C" fn(c_int, f32);
+
+/// `((void (*)(int))h)(id)`: a handler of the map called.
+pub fn call_action(h: Address, id: i32) {
+    h.as_c_fn::<ActionFn>().expect("action handler")(id);
+}
+
+/// `((void (*)(int, unsigned char))h)(id, active)`.
+pub fn call_state(h: Address, id: i32, active: u8) {
+    h.as_c_fn::<StateFn>().expect("state handler")(id, active);
+}
+
+/// `((void (*)(int, float))h)(id, value)`.
+pub fn call_range(h: Address, id: i32, value: f32) {
+    h.as_c_fn::<RangeFn>().expect("range handler")(id, value);
+}
+
+/// pslot_authority(controller, &answer): a slot 2..N controller answered from its snapshot.
+pub fn slots_authority(controller: Address, answer: &mut u8) -> bool {
+    is(slots_authority_c(controller, answer))
+}
+
+/// pnat_fn.refresh != NULL.
+pub fn has_refresh() -> bool {
+    is(has_refresh_c())
+}
+
+/// pstk_fn.handoff != NULL.
+pub fn has_handoff() -> bool {
+    is(has_handoff_c())
+}
+
+/// pilot_source == PILOT_SOURCE_WIRE.
+pub fn source_is_wire() -> bool {
+    is(source_is_wire_c())
+}
+
+/// pstk_arm_why written as one snprintf writes it (C's `snprintf(pstk_arm_why, sizeof(pstk_arm_why), ...)`).
+pub fn write_arm_why(write: impl FnOnce(&mut x4::Row<'_>)) {
+    let mut row = x4::Row::begin_c(arm_why_at(), arm_why_bytes());
+    write(&mut row);
+}
+
+/// pnat_patch_used(i) as C's int.
+pub fn patch_used(i: c_uint) -> c_int {
+    flag(pieces_install::uses_patch(i))
+}
+
+/// pnat_routers_used() as C's int.
+pub fn routers_used() -> c_int {
+    flag(pieces_install::uses_routers())
+}
+
+/// pnat_swap8(entry, pnat_vf_orig[i], router i, 1): router i in its vtable slot; C's int.
+pub fn swap_router_in(i: c_uint) -> c_int {
+    flag(entries_write::swap(router_entry(i), vf_orig(i), router_code(i), true))
+}
+
+/// pnat_swap8(entry, router i, pnat_vf_orig[i], 1): X4's function back in the vtable slot; C's int.
+pub fn swap_router_out(i: c_uint) -> c_int {
+    flag(entries_write::swap(router_entry(i), router_code(i), vf_orig(i), true))
+}
+
+/// pnat_is_live() as C's int.
+pub fn is_live() -> c_int {
+    flag(player_read::is_live())
+}
+
+/// pnat_player().
+pub fn player() -> Address {
+    player_read::player()
+}
+
+/// pnat_player_quiet() as C's int.
+pub fn player_quiet() -> c_int {
+    flag(player_read::player_quiet())
+}
+
+/// pnat_authority_stock(controller).
+pub fn authority_stock(controller: Address) -> u8 {
+    authority_resolve::stock(controller)
+}
+
+/// pnat_assist_of(controller).
+pub fn assist_of(controller: Address) -> u8 {
+    authority_resolve::assist_of(controller)
+}
+
+/// pstk_aim_install() as C's int.
+pub fn aim_install() -> c_int {
+    flag(entries_write::aim_install())
+}
+
+/// pstk_aim_uninstall() as C's int.
+pub fn aim_uninstall() -> c_int {
+    flag(entries_write::aim_uninstall())
+}
+
+/// pstk_aim_intact() as C's int.
+pub fn aim_intact() -> c_int {
+    flag(entries_write::aim_intact())
+}
+
+/// pnat_arm(requests) as C's int.
+pub fn arm(requests: c_int) -> c_int {
+    flag(modes_arm::arm(requests))
+}
+
+/// pnat_vector_find(input, value, &where) for C: `*where` written only when value was found.
+fn vector_find_c(input: *mut u8, value: *mut void, found_at: *mut *mut *mut void) -> c_uint {
+    let (count, last) = callbacks_find::find(at(input), at(value));
+    if let Some(last) = last {
+        put(found_at, last.as_c().cast::<*mut void>());
+    }
+    count
+}
 
 /// C's pilot_refresh_fn: X4's input context refresh (flight control on or off).
 pub type RefreshFn = extern "C" fn(c_char);
@@ -85,26 +306,39 @@ pub fn set_vector_entry(entry: Address) {
 }
 
 /// pnat_vector_find(input, X4's SPACE callback, &pnat_vector_entry): how often it stands in the vector; the entry
-/// written where C writes it.
+/// written where C writes it (only when found).
 pub fn find_x4_space_entry(input: Address) -> u32 {
-    find_x4_space_entry_c(input)
+    let (count, last) = callbacks_find::find(input, x4_space());
+    if let Some(last) = last {
+        set_vector_entry(last);
+    }
+    count
+}
+
+/// pnat_vector_find(input, pnat_space, NULL): how often our callback stands in the vector.
+pub fn count_own_space(input: Address) -> u32 {
+    callbacks_find::find(input, own_space()).0
+}
+
+/// pnat_vector_find(input, X4's SPACE callback, NULL): how often X4's callback stands in the vector.
+pub fn count_x4_space(input: Address) -> u32 {
+    callbacks_find::find(input, x4_space()).0
 }
 
 /// pnat_vector_find(input, pnat_space, &where): how often our callback stands in the vector, and where its last.
 pub fn find_own_space(input: Address) -> (u32, Address) {
-    let mut found: *mut *mut void = core::ptr::null_mut();
-    let count = find_own_space_c(input, &mut found);
-    (count, at(found))
+    let (count, last) = callbacks_find::find(input, own_space());
+    (count, last.unwrap_or(Address::NULL))
 }
 
 /// pnat_swap8(at, pnat_space, X4's SPACE callback, 0): X4's callback back in the vector entry; true swapped.
 pub fn swap_space_out(entry: Address) -> bool {
-    is(swap_space_out_c(entry.as_c().cast()))
+    entries_write::swap(entry, own_space(), x4_space(), false)
 }
 
 /// pnat_swap8(at, X4's SPACE callback, pnat_space, 0): our callback in the vector entry; true swapped.
 pub fn swap_space_in(entry: Address) -> bool {
-    is(swap_space_in_c(entry.as_c().cast()))
+    entries_write::swap(entry, x4_space(), own_space(), false)
 }
 
 /// The stage text C names (`pnat_stage = s`).
@@ -148,7 +382,7 @@ fn status_c(out: *mut c_char, capacity: usize) -> c_int {
 
 /// pnat_refusals_text(out, sizeof out): the refusal log drained into `out`; its length.
 pub fn refusals_text(out: &mut [u8]) -> i32 {
-    refusals_text_c(out.as_mut_ptr().cast(), out.len())
+    refusals_log::text(out)
 }
 
 /// The controls of a pass, from C's arguments.
@@ -184,15 +418,70 @@ x4::c_api! {
         fn pnat_status(out: *mut c_char, capacity: usize) -> c_int = status_c(out, capacity);
         fn pnat_fail_changed(controller: *const u8, dead: c_int, foot: c_int) -> c_int =
             flag(changed_write::fail_changed(at(controller), dead, foot));
+        fn pnat_blocked(kind: c_uint, id: c_int) -> c_int = flag(ids_filter::blocked(kind, id));
+        fn pnat_name(kind: c_uint, id: c_uint) -> CText = ids_filter::name(kind, id);
+        fn pnat_tables() = ids_filter::write_bits();
+        fn pnat_refuse(kind: c_uint, id: c_int, value: c_int) = refusals_log::refuse(kind, id, value);
+        fn pnat_refusals_text(out: *mut c_char, capacity: usize) -> c_int =
+            refusals_log::text(slice_mut(out.cast::<u8>(), capacity));
+        fn pnat_fire_input(kind: c_uint, id: c_int, held: c_int) = fire_latch::latch(kind, id, held);
+        fn pnat_fire_buttons() -> u8 = fire_latch::buttons();
+        fn pnat_async_fail(why: CText) = refusals_log::async_fail(why);
+        fn pnat_is_live() -> c_int = flag(player_read::is_live());
+        fn pnat_player() -> *mut u8 = player_read::player().as_c();
+        fn pnat_player_quiet() -> c_int = flag(player_read::player_quiet());
+        fn pnat_window_ok() -> c_int = flag(player_read::window_ok());
+        fn pnat_authority_stock(controller: *mut void) -> u8 = authority_resolve::stock(at(controller));
+        #[hook] fn pnat_authority(controller: *mut void) -> u8 = authority_resolve::resolve(at(controller));
+        fn pnat_assist_of(controller: *mut void) -> u8 = authority_resolve::assist_of(at(controller));
+        #[hook] fn pnat_cursor(controller: *mut void) = handlers_apply::cursor(at(controller));
+        fn pnat_handler_ok() -> c_int = flag(handlers_apply::handler_ok());
+        fn pnat_state_window(id: c_int, active: u8) = handlers_apply::state_window(id, active);
+        fn pnat_range_window(id: c_int, value: f32) = handlers_apply::range_window(id, value);
+        fn pnat_state_accel(id: c_int, active: u8) = handlers_apply::state_accel(id, active);
+        fn pnat_state_reverse(id: c_int, active: u8) = handlers_apply::state_reverse(id, active);
+        fn pnat_range_wheel(id: c_int, value: f32) = handlers_apply::range_wheel(id, value);
+        fn pnat_action_stop(id: c_int) = handlers_apply::action_stop(id);
+        fn pnat_first(header: *mut Node, key: c_int, upper: *mut *mut Node) -> *mut Node = first_c(header, key, upper);
+        fn pnat_next(n: *mut Node) -> *mut Node = nodes_find::next(at(n)).as_c().cast();
+        #[hook] fn pnat_dispatch_action(map: *mut u8, id: c_int) = inputs_filter::action(at(map), id);
+        #[hook] fn pnat_dispatch_state(map: *mut u8, id: c_int, active: u8) =
+            inputs_filter::state(at(map), id, active);
+        #[hook] fn pnat_dispatch_range(map: *mut u8, id: c_int, value: f32) =
+            inputs_filter::range(at(map), id, value);
+        #[hook] fn pnat_space(context: c_int, active: u8) = space_apply::apply(context, active);
+        fn pnat_arm_using(requests: c_int) -> c_int = flag(modes_arm::arm_using(requests));
+        fn pstk_arm_refuse(why: CText) -> c_int = flag(modes_arm::refuse(why));
+        fn pstk_arm_refuse_pin(table: CText) -> c_int = flag(modes_arm::refuse_pin(table));
+        fn pnat_arm_stock_using(capture: c_int, slots: c_uint) -> c_int =
+            flag(modes_arm::arm_stock_using(capture, slots));
+        fn pnat_arm(requests: c_int) -> c_int = flag(modes_arm::arm(requests));
+        fn pnat_stock_pins(slots: c_uint) -> c_int = flag(modes_arm::stock_pins(slots));
+        fn pnat_arm_stock(capture: c_int, slots: c_uint) -> c_int = flag(modes_arm::arm_stock(capture, slots));
+        fn pnat_patch_used(i: c_uint) -> c_int = flag(pieces_install::uses_patch(i));
+        fn pnat_routers_used() -> c_int = flag(pieces_install::uses_routers());
+        fn pnat_swap8(slot: *mut void, expected: *mut void, value: *mut void, protect: c_int) -> c_int =
+            flag(entries_write::swap(at(slot), at(expected), at(value), is(protect)));
+        fn pstk_aim_slot() -> *mut *mut void = aim_slot().as_c().cast();
+        fn pstk_aim_install() -> c_int = flag(entries_write::aim_install());
+        fn pstk_aim_uninstall() -> c_int = flag(entries_write::aim_uninstall());
+        fn pstk_aim_intact() -> c_int = flag(entries_write::aim_intact());
+        fn pnat_vector_find(input: *mut u8, value: *mut void, found_at: *mut *mut *mut void) -> c_uint =
+            vector_find_c(input, value, found_at);
+        fn pnat_request(original: Option<extern "C" fn(*mut void, f64, c_int, f64) -> usize>, object: *mut void,
+            value: f64, axis: c_int, epsilon: f64, controller: *mut u8) -> usize =
+            request_c(original, object, value, axis, epsilon, controller);
+        fn pnat_request_owner(object: *mut void) -> *mut u8 = requests_find::owner(at(object)).as_c();
+        fn pnat_request_record(tick: u64, limits: *const f32, r: *mut PilotRecord) -> c_int =
+            record_c(tick, limits, r);
+        fn pnat_time_tls(now: *mut f64) -> c_int = time_c(now);
     }
     lua {
         lua_pilot_native = lua_export::pilot_native;
         lua_pilot_native_refusals = lua_export::pilot_native_refusals;
     }
     imports {
-        fn arm(requests: c_int) -> c_int = "pnat_arm(requests)";
         fn accept_ui() -> c_int = "accept_ui()";
-        fn refusals_text_c(out: *mut c_char, capacity: usize) -> c_int = "pnat_refusals_text(out, capacity)";
         fn base() -> Address = "pnat_base";
         fn image_base() -> Address = "image";
         fn mode() -> c_uint = "pnat_mode";
@@ -215,30 +504,14 @@ x4::c_api! {
         fn set_input(i: Address) = "(void)(pnat_input = i)";
         fn vector_entry_c() -> *mut *mut void = "pnat_vector_entry";
         fn set_vector_entry_c(e: *mut *mut void) = "(void)(pnat_vector_entry = e)";
-        fn find_x4_space_entry_c(input: Address) -> c_uint =
-            "pnat_vector_find(input, X4B(pnat_base, PNAT_SPACE_RVA), &pnat_vector_entry)";
-        fn count_own_space(input: Address) -> c_uint = "pnat_vector_find(input, (void *)pnat_space, NULL)";
-        fn count_x4_space(input: Address) -> c_uint = "pnat_vector_find(input, X4B(pnat_base, PNAT_SPACE_RVA), NULL)";
-        fn find_own_space_c(input: Address, found: *mut *mut *mut void) -> c_uint =
-            "pnat_vector_find(input, (void *)pnat_space, found)";
-        fn swap_space_out_c(entry: *mut *mut void) -> c_int =
-            "pnat_swap8(entry, (void *)pnat_space, X4B(pnat_base, PNAT_SPACE_RVA), 0)";
-        fn swap_space_in_c(entry: *mut *mut void) -> c_int =
-            "pnat_swap8(entry, X4B(pnat_base, PNAT_SPACE_RVA), (void *)pnat_space, 0)";
         fn set_route_controller(c: Address) = "(void)(pnat_route_controller = c)";
         fn set_cursor_resume() = "(void)(pnat_cursor_resume = X4B(pnat_base, PNAT_CURSOR_RESUME))";
-        fn routers_used() -> c_int = "pnat_routers_used()";
         fn aim_router(i: c_uint) =
             "(void)(pnat_vf_orig[i] = X4B(pnat_base, pnat_vf_originals[i]), pnat_vf_base[i] = X4B(pnat_base, pnat_vf_bases[i]))";
-        fn swap_router_in(i: c_uint) -> c_int =
-            "pnat_swap8((void **)(X4B(pnat_base, PNAT_VTABLE) + 8 * pnat_vf_slots[i]), pnat_vf_orig[i], (void *)(i == 0 ? pnat_vf6 : i == 1 ? pnat_vf7 : pnat_vf10), 1)";
-        fn swap_router_out(i: c_uint) -> c_int =
-            "pnat_swap8((void **)(X4B(pnat_base, PNAT_VTABLE) + 8 * pnat_vf_slots[i]), (void *)(i == 0 ? pnat_vf6 : i == 1 ? pnat_vf7 : pnat_vf10), pnat_vf_orig[i], 1)";
         fn router_moved(i: c_uint) -> c_int =
             "*(void *volatile *)(X4B(pnat_base, PNAT_VTABLE) + 8 * pnat_vf_slots[i]) != (void *)(i == 0 ? pnat_vf6 : i == 1 ? pnat_vf7 : pnat_vf10)";
         fn router_installed(i: c_uint) -> c_int = "pnat_vf_installed[i]";
         fn set_router_installed(i: c_uint, v: c_int) = "(void)(pnat_vf_installed[i] = v)";
-        fn patch_used(i: c_uint) -> c_int = "pnat_patch_used(i)";
         fn patch_installed(i: c_uint) -> c_int = "pnat_patches[i].installed";
         fn set_patch_installed(i: c_uint, v: c_int) = "(void)(pnat_patches[i].installed = v)";
         fn patch_take_original(i: c_uint) = "memcpy(&pnat_patches[i].original, X4B(pnat_base, pnat_patches[i].rva), 16)";
@@ -256,11 +529,6 @@ x4::c_api! {
             "(void)(memset(pnat_range_active, 0, sizeof(pnat_range_active)), memset(pnat_fire_held, 0, sizeof(pnat_fire_held)))";
         fn clear_requests() = "(void)(pnat_req_tick = 0, pnat_req_mask = 0)";
         fn set_live(v: c_int) = "(void)InterlockedExchange(&pnat_live, v)";
-        fn is_live() -> c_int = "pnat_is_live()";
-        fn authority_stock(controller: Address) -> u8 = "pnat_authority_stock(controller)";
-        fn assist_of(controller: Address) -> u8 = "pnat_assist_of(controller)";
-        fn player_quiet() -> c_int = "pnat_player_quiet()";
-        fn player() -> Address = "pnat_player()";
         fn set_flight_seen(v: c_uint) = "(void)(pnat_flight_seen = v)";
         fn flight_seen() -> c_uint = "pnat_flight_seen";
         fn set_natural(v: c_uint) = "(void)(pnat_natural = v)";
@@ -269,9 +537,6 @@ x4::c_api! {
         fn count_pass() = "(void)InterlockedIncrement64(&pnat_passes)";
         fn count_ui_pass() = "(void)InterlockedIncrement64(&pnat_ui_passes)";
         fn issued() -> u64 = "stats.issued";
-        fn aim_install() -> c_int = "pstk_aim_install()";
-        fn aim_uninstall() -> c_int = "pstk_aim_uninstall()";
-        fn aim_intact() -> c_int = "pstk_aim_intact()";
         fn aim_installed() -> c_int = "pstk_aim_installed";
         fn view_install() -> c_int = "pview_install()";
         fn view_uninstall() -> c_int = "pview_uninstall()";
@@ -389,9 +654,163 @@ x4::c_api! {
         fn natural() -> c_uint = "pnat_natural";
         fn assist() -> c_uint = "pnat_assist";
         fn stop_in_menu() -> c_uint = "pnat_stop_in_menu";
+        fn x4_space() -> Address = "X4B(pnat_base, PNAT_SPACE_RVA)";
+        fn own_space() -> Address = "(unsigned char *)pnat_space";
+        fn router_entry(i: c_uint) -> Address = "X4B(pnat_base, PNAT_VTABLE) + 8 * pnat_vf_slots[i]";
+        fn vf_orig(i: c_uint) -> Address = "(unsigned char *)pnat_vf_orig[i]";
+        fn router_code(i: c_uint) -> Address = "(unsigned char *)(i == 0 ? pnat_vf6 : i == 1 ? pnat_vf7 : pnat_vf10)";
+        fn patch_is_authority(i: c_uint) -> c_int = "pnat_patches[i].rva == PNAT_AUTHORITY_RVA";
+        fn block_word(kind: c_uint, word: c_uint) -> u32 = "pnat_block_bits[kind][word]";
+        fn set_block_word(kind: c_uint, word: c_uint, bits: u32) = "(void)(pnat_block_bits[kind][word] = bits)";
+        fn clear_block_bits() = "(void)memset(pnat_block_bits, 0, sizeof(pnat_block_bits))";
+        fn blocked_count() -> c_uint = "(unsigned)PNAT_BLOCKED_COUNT";
+        fn blocked_kind(i: c_uint) -> c_uint = "pnat_blocked_ids[i].kind";
+        fn blocked_id(i: c_uint) -> c_uint = "pnat_blocked_ids[i].id";
+        fn blocked_name(i: c_uint) -> CText = "pnat_blocked_ids[i].name";
+        fn count_refused() = "(void)InterlockedIncrement64(&pnat_refused)";
+        fn range_active(slot: c_uint) -> u8 = "pnat_range_active[slot]";
+        fn set_range_active(slot: c_uint, v: u8) = "(void)(pnat_range_active[slot] = v)";
+        fn refusal_head() -> c_uint = "pnat_refusal_head";
+        fn refusal_tail() -> c_uint = "pnat_refusal_tail";
+        fn advance_refusal_head() = "(void)++pnat_refusal_head";
+        fn advance_refusal_tail() = "(void)++pnat_refusal_tail";
+        fn count_refusal_dropped() = "(void)InterlockedIncrement64(&pnat_refusal_dropped)";
+        fn write_refusal(i: c_uint, tick: u64, kind: c_uint, id: c_uint, value: c_int) =
+            "(void)(pnat_refusals[i].tick = tick, pnat_refusals[i].kind = kind, pnat_refusals[i].id = id, pnat_refusals[i].value = value)";
+        fn refusal_tick(i: c_uint) -> u64 = "pnat_refusals[i].tick";
+        fn refusal_kind(i: c_uint) -> c_uint = "pnat_refusals[i].kind";
+        fn refusal_id(i: c_uint) -> c_uint = "pnat_refusals[i].id";
+        fn refusal_value(i: c_uint) -> c_int = "pnat_refusals[i].value";
+        fn fire_held(i: c_uint) -> u8 = "pnat_fire_held[i]";
+        fn set_fire_held(i: c_uint, v: u8) = "(void)(pnat_fire_held[i] = v)";
+        fn clear_fire_held() = "(void)memset(pnat_fire_held, 0, sizeof(pnat_fire_held))";
+        fn set_fail_stage(why: CText) = "(void)(pnat_fail_stage = why)";
+        fn count_async_failure() = "(void)InterlockedIncrement64(&pnat_async_failures)";
+        fn count_pilot_failure() = "(void)InterlockedIncrement64(&pilot_failures)";
+        fn live_now() -> c_long = "InterlockedCompareExchange(&pnat_live, 0, 0)";
+        fn universe_global() -> Address = "X4B(pnat_base, PNAT_UNIVERSE)";
+        fn universe_none_player() -> Address = "X4B(pnat_base, PNAT_UNIVERSE_NONE)";
+        fn universe_player_at(universe: Address) -> Address = "universe + 0x230";
+        fn assist_suspended_at(player: Address) -> Address = "player + 0x6aad";
+        fn activity_at(player: Address) -> Address = "player + 0x6ab4";
+        fn ship_flag_at(ship: Address) -> Address = "ship + 0xd1";
+        fn assist_call(controller: Address) -> u8 =
+            "((unsigned char (*)(void *, unsigned char))(*(void ***)controller)[49])(controller, 0)";
+        fn route_controller() -> Address = "(unsigned char *)pnat_route_controller";
+        fn slots_authority_c(controller: Address, answer: *mut u8) -> c_int = "pslot_authority(controller, answer)";
+        fn count_auth_routed() = "(void)InterlockedIncrement64(&pnat_auth_routed)";
+        fn count_auth_override() = "(void)InterlockedIncrement64(&pnat_auth_override)";
+        fn count_auth_natural() = "(void)InterlockedIncrement64(&pnat_auth_natural)";
+        fn stock_cursor(controller: Address) = "pstk_cursor(controller)";
+        fn cursor_original(controller: Address) = "pnat_fn.cursor_original(controller)";
+        fn count_cursor_call() = "(void)InterlockedIncrement64(&pnat_cursor_calls)";
+        fn count_window() = "(void)InterlockedIncrement64(&pnat_windows)";
+        fn state_handler(id: c_int, active: u8) = "pnat_fn.state_handler(id, active)";
+        fn range_handler(id: c_int, value: f32) = "pnat_fn.range_handler(id, value)";
+        fn throttle_lock() -> u8 = "*PNAT_U8(PNAT_THROTTLE_LOCK)";
+        fn setpoint() -> f32 = "*PNAT_F32(PNAT_SETPOINT)";
+        fn set_base_setpoint(v: f32) = "(void)(*PNAT_F32(PNAT_BASE_SETPOINT) = v)";
+        fn set_key_accelerate(v: u8) = "(void)(*PNAT_U8(PNAT_KEY_ACCEL) = v)";
+        fn set_key_decelerate(v: u8) = "(void)(*PNAT_U8(PNAT_KEY_DECEL) = v)";
+        fn axis_last() -> f32 = "*PNAT_F32(PNAT_AXIS_LAST)";
+        fn set_hold(v: f64) = "(void)(*(volatile double *)(X4B(pnat_base, PNAT_HOLD)) = v)";
+        fn key_reverse() -> u8 = "*PNAT_U8(PNAT_KEY_REVERSE)";
+        fn set_key_reverse(v: u8) = "(void)(*PNAT_U8(PNAT_KEY_REVERSE) = v)";
+        fn throttle(value: f32, a: c_char, b: c_char, c: c_char) = "pnat_fn.throttle(value, a, b, c)";
+        fn config_global() -> Address = "X4B(pnat_base, PNAT_CONFIG)";
+        fn wheel_step_at(config: Address) -> Address = "config + 0x6c";
+        fn set_full_stop() = "(void)(*PNAT_U8(PNAT_FULL_STOP) = 1)";
+        fn match_reset() = "pnat_fn.match_reset()";
+        fn count_dispatched(kind: c_uint) = "(void)InterlockedIncrement64(&pnat_dispatched[kind])";
+        fn count_wrapped() = "(void)InterlockedIncrement64(&pnat_wrapped)";
+        fn stock_dispatch(kind: c_uint, map: Address, id: c_int, value: u32) = "pstk_dispatch(kind, map, id, value)";
+        fn action_handler() -> Address = "X4B(pnat_base, PNAT_ACTION_HANDLER)";
+        fn state_handler_x4() -> Address = "X4B(pnat_base, PNAT_STATE_HANDLER)";
+        fn range_handler_x4() -> Address = "X4B(pnat_base, PNAT_RANGE_HANDLER)";
+        fn space_original(context: c_int, active: u8) = "pnat_fn.space_original(context, active)";
+        fn stock_space(active: u8) = "pstk_space(active)";
+        fn steering_lead() -> f64 = "*(volatile double *)(X4B(pnat_base, PNAT_LEAD))";
+        fn set_steering_timer(i: c_uint, v: f64) = "(void)(((volatile double *)(X4B(pnat_base, PNAT_TIMERS)))[i] = v)";
+        fn mouse_switch(input: Address) -> u8 = "((volatile unsigned char *)input)[0x9053]";
+        fn options_global() -> Address = "X4B(pnat_base, PNAT_OPTIONS)";
+        fn persistent_steering(options: Address) -> u8 =
+            "pnat_fn.option(options + 0x118, (const char *)(X4B(pnat_base, PNAT_PERSISTENT_NAME)), 0)";
+        fn steer_saved() -> u8 = "*PNAT_U8(PNAT_STEER_SAVED)";
+        fn set_steer_saved(v: u8) = "(void)(*PNAT_U8(PNAT_STEER_SAVED) = v)";
+        fn direct_saved() -> u8 = "*PNAT_U8(PNAT_DIRECT_SAVED)";
+        fn set_direct_saved(v: u8) = "(void)(*PNAT_U8(PNAT_DIRECT_SAVED) = v)";
+        fn steer_mode(input: Address, v: c_char) = "pnat_fn.steer_mode((void *)input, v)";
+        fn steer_direct(input: Address, v: c_char) = "pnat_fn.steer_direct((void *)input, v)";
+        fn steer_reset(input: Address) = "pnat_fn.steer_reset((void *)input, 0)";
+        fn set_space_flag(input: Address, v: u8) = "(void)(((volatile unsigned char *)input)[0x9064] = v)";
+        fn set_flight_input_on(input: Address, v: u8) = "(void)(((volatile unsigned char *)input)[0x9062] = v)";
+        fn steering_on(input: Address) -> u8 = "((volatile unsigned char *)input)[0x9056]";
+        fn set_steering_on(input: Address, v: u8) = "(void)(((volatile unsigned char *)input)[0x9056] = v)";
+        fn direct_on(input: Address) -> u8 = "((volatile unsigned char *)input)[0x9058]";
+        fn set_direct_on(input: Address, v: u8) = "(void)(((volatile unsigned char *)input)[0x9058] = v)";
+        fn cursor_object(input: Address) -> Address = "*(unsigned char **)(input + 0x8fe0)";
+        fn cursor_steering_off(cursor: Address) = "((void (*)(void *, char))(*(void ***)cursor)[1])(cursor, 0)";
+        fn cursor_direct_off(cursor: Address) = "((void (*)(void *, char))(*(void ***)cursor)[2])(cursor, 0)";
+        fn clear_steering_words() =
+            "(void)(*(volatile uint64_t *)(X4B(pnat_base, 0x2f4b750)) = 0, *(volatile uint64_t *)(X4B(pnat_base, 0x2f4b788)) = 0, *(volatile uint64_t *)(X4B(pnat_base, 0x2f4b720)) = 0, *(volatile uint64_t *)(X4B(pnat_base, 0x2f4b794)) = 0, *(volatile uint32_t *)(X4B(pnat_base, 0x2f4b758)) = 0, *(volatile uint32_t *)(X4B(pnat_base, 0x2f4b728)) = 0, *(volatile uint32_t *)(X4B(pnat_base, 0x2f4b790)) = 0)";
+        fn controller_for_key() -> Address = "(unsigned char *)pnat_fn.controller(X4B(pnat_base, PNAT_CONTROLLER_KEY))";
+        fn refresh(on: c_char) = "pnat_fn.refresh(on)";
+        fn count_space_on() = "(void)InterlockedIncrement64(&pnat_space_on)";
+        fn count_space_off() = "(void)InterlockedIncrement64(&pnat_space_off)";
+        fn pilot_armed() -> c_int = "pilot_armed";
+        fn pilot_suppress() -> c_uint = "pilot_suppress";
+        fn device_armed() -> c_int = "pilot_device_armed";
+        fn has_refresh_c() -> c_int = "pnat_fn.refresh != NULL";
+        fn has_handoff_c() -> c_int = "pstk_fn.handoff != NULL";
+        fn source_is_wire_c() -> c_int = "pilot_source == PILOT_SOURCE_WIRE";
+        fn set_mode(v: c_uint) = "(void)(pnat_mode = v)";
+        fn set_capture_requests(v: c_int) = "(void)(pnat_capture_requests = v)";
+        fn set_armed(v: c_int) = "(void)(pnat_armed = v)";
+        fn arm_why_at() -> *mut c_char = "pstk_arm_why";
+        fn arm_why_bytes() -> usize = "sizeof(pstk_arm_why)";
+        fn pin_failed_rva() -> c_uint = "pin_failed_rva";
+        fn local_slot() -> u32 = "stats.slot";
+        fn ui_thread_id() -> u32 = "ui_thread";
+        fn slots_arm_using(slots: c_uint) -> c_int = "pslot_arm_using(slots)";
+        fn stock_arm_reset(capture: c_int, slots: c_uint) =
+            "(void)(pstk_capturing = capture != 0, pstk_slot = 1, pilot_stock_slots = slots, pstk_slot_mask = slots, pstk_capture_slot = capture ? stats.slot : 0, pstk_scope_slot = 0, memset(&pstk_build, 0, sizeof(pstk_build)), memset(pstk_ring, 0, sizeof(pstk_ring)), memset(pstk_locals, 0, sizeof(pstk_locals)), memset(pstk_axis_drives, 0, sizeof(pstk_axis_drives)), pstk_held_set = 0, pstk_held_back = 0, pstk_held_last = \"-\", memset(pstk_held_states, 0, sizeof(pstk_held_states)), memset(pstk_held_ranges, 0, sizeof(pstk_held_ranges)), pstk_releases = pstk_released_events = 0, memset(pstk_slot_frames, 0, sizeof(pstk_slot_frames)), pstk_capture_start = pstk_first_apply = pstk_cursor_tick = 0, pstk_flight = 0, pstk_flight_known = 0, pstk_local_active = -1, pstk_cursor_live_set = 0)";
+        fn use_image() = "pnat_use_image()";
+        fn slots_use_image() = "pslot_use_image()";
+        fn stock_own_pins() -> c_int = "pstk_pins()";
+        fn slots_pins() -> c_int = "pslot_pins()";
+        fn construct_pins() -> c_int = "vps_pins()";
+        fn players_pins() -> c_int = "vpl_pins()";
+        fn aim_slot() -> Address = "X4B(pnat_base, PSTK_SHOOT_VTABLE) + 8 * PSTK_AIM_SLOT";
+        fn aim_original() -> Address = "(unsigned char *)pstk_fn.aim";
+        fn own_aim() -> Address = "(unsigned char *)pstk_aim";
+        fn set_aim_installed(v: c_int) = "(void)(pstk_aim_installed = v)";
+        fn set_aim_on(v: c_long) = "(void)InterlockedExchange(&pstk_aim_on, v)";
+        fn callbacks_begin_at(input: Address) -> Address = "input + 0x10";
+        fn callbacks_end_at(input: Address) -> Address = "input + 0x18";
+        fn count_request_call() = "(void)InterlockedIncrement64(&pnat_req_calls)";
+        fn count_request_record() = "(void)InterlockedIncrement64(&pnat_req_records)";
+        fn request_tick() -> u64 = "pnat_req_tick";
+        fn set_request_tick(tick: u64) = "(void)(pnat_req_tick = tick)";
+        fn request_mask() -> c_uint = "pnat_req_mask";
+        fn set_request_mask(mask: c_uint) = "(void)(pnat_req_mask = mask)";
+        fn request_value(i: c_uint) -> f32 = "pnat_req_values[i]";
+        fn set_request_value(i: c_uint, value: f32) = "(void)(pnat_req_values[i] = value)";
+        fn set_record_q(r: Address, i: c_uint, fraction: f32) =
+            "(void)(((pilot_record *)(void *)r)->q[i] = pilot_quantize(fraction))";
+        fn mark_record_requests(r: Address) = "(void)(((pilot_record *)(void *)r)->mode |= PILOT_MODE_REQUESTS)";
     }
     constants {
+        PNAT_MODE_NATIVE = MODE_NATIVE;
         PNAT_MODE_STOCK = MODE_STOCK;
+        PNAT_ACTION = KIND_ACTION;
+        PNAT_STATE = KIND_STATE;
+        PNAT_RANGE = KIND_RANGE;
+        PNAT_KINDS = KINDS;
+        PNAT_REFUSAL_RING = REFUSAL_RING;
+        PSTK_ACTION = KIND_ACTION;
+        PSTK_STATE = KIND_STATE;
+        PSTK_RANGE = KIND_RANGE;
+        PILOT_SLOTS = PILOT_SLOTS;
         PNAT_SLOTS_ROUTED = ROUTED_SLOTS;
         PNAT_PATCH_COUNT = PATCH_COUNT;
         PILOT_SUPPRESS_LEAD = SUPPRESS_LEAD_TICKS;
@@ -403,7 +822,13 @@ x4::c_api! {
         PNAT_CONTEXTS = CONTEXTS_REQUESTED.rva;
         PNAT_INPUT = INPUT.rva;
     }
+    layouts {
+        type pnat_node = Node { parent: parent, left: left, right: right, color: _color, spare: _spare, key: key,
+                                spare2: _spare2, handler: handler };
+        type pilot_record = PilotRecord {};
+    }
     c_includes {
+
         "players/input/pilot_native/c_kept.h";
         "players/input/pilot_native/c_shared_suit.h";
     }

@@ -58,8 +58,8 @@
  * session/join/join_parts.h with the modules the join includes between them (a part in Rust: its C off).
  *   records.h          the stop reason, section kinds, package versions, the records of versions 1 to 13,
  *                      the GATE record
- *   types.h            the tables of one capture or one package, the engine's pointers (records.h
- *                      first; the types part: rust.h includes it in the Rust build)
+ *   types.h            the tables of one capture or one package, the engine's pointers, the key caches
+ *                      (records.h first; the types part: rust.h includes it in the Rust build)
  *   state.h            test seams, the saver's and the joiner's state, small helpers
  *   keys.h             refusal notes, context and cue keys
  *   capture.h          the saver's AI, MD, identity and gone-row capture

@@ -54,11 +54,11 @@ pub struct State {
     pub kill_spared: AtomicI64,
     /// A body taken off before its seat ended (the kill guard could not).
     pub kill_late: AtomicI64,
-    /// X4's bytes at the kill site: the call of spare_on_kill, then test al,al (read by the kept C kill guard).
+    /// X4's bytes at the kill site: the call of spare_on_kill, then test al,al (kill_install, kill_verify).
     pub kill_bytes: Cell<[u8; 8]>,
-    /// Our bytes at the kill site: a call to the stub (written and checked by the kept C kill guard).
+    /// Our bytes at the kill site: a call to the stub (kill_install writes it).
     pub kill_patched: Cell<[u8; 5]>,
-    /// The kill site holds our call (the kept C kill guard sets it).
+    /// The kill site holds our call (kill_install / kill_restore).
     pub kill_installed: Flag,
     /// X4's 'in the universe' setter (set at arming; C tests set a fake).
     pub mark: Cell<Option<MarkFn>>,

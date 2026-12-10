@@ -2,12 +2,21 @@
 //! admission writes the session's state back. In Rust so far: PORD, the joiner's drop of the Path orders its load
 //! queued in X4's pathing manager (and the count of the session's at T); the shape refresh and hold around T (every
 //! compound from the poses of T through T+1); the joiner's ID map, the import observer and the package refusals; the
-//! saver's Lua state and the joiner's handover. Kept C: join_load and every other part of session/join/join/ (types,
-//! state, capture, package, files, pins, saver, writer, jobs, boot events, admission, status). History: docs/native/history/join.md
+//! saver's Lua state and the joiner's handover; the context and cue keys and their caches; the module audit and the
+//! CUEI capture; the saver's AI, MD, identity and gone-row capture. Kept C: join_load, the refusal notes, CUEI's int3 at the table clear and every other part of session/join/join/ (types, state, capture, package, files, pins, saver,
+//! writer, jobs, boot events, admission, status). History: docs/native/history/join.md
 mod c_api;
+mod contexts_capture;
+mod contexts_list;
+mod cues_capture;
+mod cues_name;
+mod cues_ordinal;
 mod handover_mark;
+mod identities_capture;
 mod ids_map;
 mod imports_observe;
+mod keys_cache;
+mod modules_audit;
 mod orders_text;
 mod orders_walk;
 mod packages_refuse;
@@ -15,6 +24,7 @@ mod probe_keep;
 mod shapes_hold;
 mod shapes_reset;
 mod state;
+mod types;
 
 pub use orders_text::write_classes;
 pub use orders_walk::{Classes, walk_orders};

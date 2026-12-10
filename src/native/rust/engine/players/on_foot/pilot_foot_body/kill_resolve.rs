@@ -1,6 +1,7 @@
 //! X4's KillRecursive asks first (spare_on_kill, slot 641) whether to spare a component: a slot's player is
-//! spared; a dying seat ship or cockpit room first takes its body off. Called from the kept C entry (c_kept.h)
+//! spared; a dying seat ship or cockpit room first takes its body off. Asked by the kill entry (kill_install.rs)
 //! on any thread X4 kills on.
+use x4::c::{c_int, flag};
 use x4::{Address, Ordering};
 
 use super::bodies_apply::disconnect_slot;
@@ -8,6 +9,11 @@ use super::c_api;
 use super::rooms_apply::walk_home;
 use super::state::STATE;
 use super::types::{LAST_SLOT, slot_bit};
+
+/// The kill entry's question (kill_install's shim calls it with X4's component in rcx): 1 spares it.
+pub extern "C" fn spare_query(component: Address) -> c_int {
+    flag(spare(component))
+}
 
 /// Whether X4 spares `component`; the bodies of a dying seat ship or room taken off first (pfbody_kill_query).
 pub fn spare(component: Address) -> bool {

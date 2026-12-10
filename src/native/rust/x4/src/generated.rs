@@ -275,6 +275,15 @@ crate::handle!(
     PlatformApi
 );
 crate::handle!(
+    InputMapping
+);
+crate::handle!(
+    ScriptValueTable
+);
+crate::handle!(
+    AiWakeTree
+);
+crate::handle!(
     Destructible
 );
 crate::handle!(
@@ -597,9 +606,6 @@ crate::handle!(
 );
 crate::handle!(
     InputManager
-);
-crate::handle!(
-    InputMapping
 );
 crate::handle!(
     InputObject
@@ -2576,9 +2582,6 @@ crate::handle!(
     AiScript
 );
 crate::handle!(
-    AiWakeTree
-);
-crate::handle!(
     CueDefinition
 );
 crate::handle!(
@@ -2691,9 +2694,6 @@ crate::handle!(
 );
 crate::handle!(
     ScriptSave
-);
-crate::handle!(
-    ScriptValueTable
 );
 crate::handle!(
     Scripts
@@ -13691,6 +13691,333 @@ pub mod platform_api {
     }
 }
 
+pub mod input_mapping {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18)
+        pub const RANGE_FIRE_PRIMARY_WEAPON: u32 = 0x11;
+        /// unverified: InputMapping range id STEERING_YAW
+        pub const RANGE_STEERING_YAW: u32 = 0x1;
+        /// unverified: replayed range 2 (likely STEERING_PITCH)
+        pub const RANGE_STEERING_PITCH: u32 = 0x2;
+        /// unverified: InputMapping range id STEERING_ROLL
+        pub const RANGE_STEERING_ROLL: u32 = 0x3;
+        /// unverified: InputMapping range id THROTTLE (run in a flight-control window)
+        pub const RANGE_THROTTLE: u32 = 0x4;
+        /// unverified: replayed range 5 (likely a strafe axis)
+        pub const RANGE_FLIGHT_5: u32 = 0x5;
+        /// unverified: replayed flight state (likely a strafe key; name unsure)
+        pub const STATE_FLIGHT_6: u32 = 0x6;
+        /// unverified: replayed flight state (name unsure)
+        pub const STATE_FLIGHT_7: u32 = 0x7;
+        /// unverified: InputMapping action id CYCLE_NEXT_PRIMARY_WEAPONGROUP (refused while live)
+        pub const ACTION_CYCLE_NEXT_PRIMARY_WEAPONGROUP: u32 = 0x8;
+        /// unverified: InputMapping action id CYCLE_PREV_PRIMARY_WEAPONGROUP (refused while live)
+        pub const ACTION_CYCLE_PREV_PRIMARY_WEAPONGROUP: u32 = 0x9;
+        /// unverified: InputMapping range id MOUSEWHEEL (throttle step only)
+        pub const RANGE_MOUSEWHEEL: u32 = 0xa;
+        /// unverified: InputMapping action id CYCLE_PREV_SECONDARY_WEAPONGROUP (refused while live)
+        pub const ACTION_CYCLE_PREV_SECONDARY_WEAPONGROUP: u32 = 0xb;
+        /// unverified: InputMapping state id ACCELERATE (re-stated input-only in native mode)
+        pub const STATE_ACCELERATE: u32 = 0xd;
+        /// unverified: InputMapping state id DECELERATE
+        pub const STATE_DECELERATE: u32 = 0xe;
+        /// unverified: InputMapping state id FULLFORWARD (run in a flight-control window)
+        pub const STATE_FULL_FORWARD: u32 = 0xf;
+        /// unverified: InputMapping state id FULLREVERSE (throttle step only)
+        pub const STATE_FULL_REVERSE: u32 = 0x10;
+        /// unverified: multimap node +0x10: right child (+0 parent, +8 left; map +8 the root)
+        pub const NODE_RIGHT: usize = 0x10;
+        /// unverified: InputMapping state id BOOST (refused while live)
+        pub const STATE_BOOST: u32 = 0x11;
+        /// unverified: InputMapping range id FIRE_SECONDARY_WEAPON (refused while live)
+        pub const RANGE_FIRE_SECONDARY_WEAPON: u32 = 0x12;
+        /// unverified: InputMapping range id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
+        pub const RANGE_FIRE_PRIMARY_WEAPON_AT_CURSOR: u32 = 0x13;
+        /// unverified: InputMapping range id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
+        pub const RANGE_FIRE_SECONDARY_WEAPON_AT_CURSOR: u32 = 0x14;
+        /// unverified: InputMapping range id STEERING_PRIMARY (a pad's sideways steering)
+        pub const RANGE_STEERING_PRIMARY: u32 = 0x15;
+        /// unverified: InputMapping range id STEERING_SECONDARY
+        pub const RANGE_STEERING_SECONDARY: u32 = 0x16;
+        /// unverified: InputMapping state id FIRE_PRIMARY_WEAPON (refused while live)
+        pub const STATE_FIRE_PRIMARY_WEAPON: u32 = 0x18;
+        /// unverified: InputMapping state id FIRE_SECONDARY_WEAPON (refused while live)
+        pub const STATE_FIRE_SECONDARY_WEAPON: u32 = 0x19;
+        /// unverified: multimap node +0x20: the action/state/range ID
+        pub const NODE_KEY: usize = 0x20;
+        /// unverified: multimap node +0x28: the handler
+        pub const NODE_HANDLER: usize = 0x28;
+        /// unverified: InputMapping state id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
+        pub const STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR: u32 = 0x30;
+        /// unverified: InputMapping state id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
+        pub const STATE_FIRE_SECONDARY_WEAPON_AT_CURSOR: u32 = 0x31;
+        /// unverified: the state handlers' multimap (actions at +0, ranges at +0x80)
+        pub const STATES: usize = 0x40;
+        /// unverified: InputMapping state id LOOTMAGNET (also the feedback's id argument)
+        pub const STATE_LOOTMAGNET: u32 = 0x50;
+        /// unverified: replayed flight state (name unsure)
+        pub const STATE_FLIGHT_5A: u32 = 0x5a;
+        /// unverified: InputMapping state id MATCH_SPEED (refused while live)
+        pub const STATE_MATCH_SPEED: u32 = 0x5b;
+        /// unverified: replayed flight state, first of 0x70..0x77 (names unsure)
+        pub const STATE_FLIGHT_70: u32 = 0x70;
+        /// unverified: InputMapping action id PAUSE (refused while live)
+        pub const ACTION_PAUSE: u32 = 0x75;
+        /// unverified: InputMapping action id STOP (throttle to zero, full stop, match speed off)
+        pub const ACTION_STOP: u32 = 0x7b;
+        /// unverified: the range handlers' multimap
+        pub const RANGES: usize = 0x80;
+        /// unverified: InputMapping action id COMM_ACTION (refused while live)
+        pub const ACTION_COMM_ACTION: u32 = 0x81;
+        /// unverified: InputMapping action id QUICKSAVE (refused while live)
+        pub const ACTION_QUICKSAVE: u32 = 0x82;
+        /// unverified: InputMapping action id QUICKLOAD (refused while live)
+        pub const ACTION_QUICKLOAD: u32 = 0x83;
+        /// unverified: InputMapping state id SUSPEND_FLIGHT_ASSIST (refused while live)
+        pub const STATE_SUSPEND_FLIGHT_ASSIST: u32 = 0x85;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_1 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_1: u32 = 0x8b;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_2 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_2: u32 = 0x8c;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_3 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_3: u32 = 0x8d;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_4 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_4: u32 = 0x8e;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_5 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_5: u32 = 0x8f;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_6 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_6: u32 = 0x90;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_7 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_7: u32 = 0x91;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_8 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_8: u32 = 0x92;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_9 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_9: u32 = 0x93;
+        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_10 (refused while live)
+        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_10: u32 = 0x94;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_1 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_1: u32 = 0x95;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_2 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_2: u32 = 0x96;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_3 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_3: u32 = 0x97;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_4 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_4: u32 = 0x98;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_5 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_5: u32 = 0x99;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_6 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_6: u32 = 0x9a;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_7 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_7: u32 = 0x9b;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_8 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_8: u32 = 0x9c;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_9 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_9: u32 = 0x9d;
+        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_10 (refused while live)
+        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_10: u32 = 0x9e;
+        /// unverified: InputMapping action id SAVEGAMEMENU (refused while live)
+        pub const ACTION_SAVEGAMEMENU: u32 = 0xa0;
+        /// unverified: InputMapping action id LOADGAMEMENU (refused while live)
+        pub const ACTION_LOADGAMEMENU: u32 = 0xa1;
+        /// unverified: InputMapping action id DOCK_ACTION (refused while live)
+        pub const ACTION_DOCK_ACTION: u32 = 0xaf;
+        /// unverified: InputMapping action id TOGGLE_AUTOPILOT (refused while live)
+        pub const ACTION_TOGGLE_AUTOPILOT: u32 = 0xb3;
+        /// unverified: InputMapping action id ADDON_DETAILMONITOR_A_SHIFT (refused while live)
+        pub const ACTION_ADDON_DETAILMONITOR_A_SHIFT: u32 = 0xd0;
+        /// unverified: InputMapping action id UNDOCK (refused while live)
+        pub const ACTION_UNDOCK: u32 = 0xd3;
+        /// unverified: InputMapping action id TOGGLE_FLIGHT_ASSIST (refused while live)
+        pub const ACTION_TOGGLE_FLIGHT_ASSIST: u32 = 0xdd;
+        /// unverified: InputMapping action id TOGGLE_SETA_MODE (refused while live)
+        pub const ACTION_TOGGLE_SETA_MODE: u32 = 0xe1;
+        /// unverified: a replayed flight action (name unsure; X4's input name table 0x2a0eaa8)
+        pub const ACTION_REPLAYED_105: u32 = 0x105;
+        /// unverified: InputMapping action id ADDON_DETAILMONITOR_REMOVE_ORDER (refused while live)
+        pub const ACTION_ADDON_DETAILMONITOR_REMOVE_ORDER: u32 = 0x107;
+        /// unverified: InputMapping action id GET_UP (refused while live)
+        pub const ACTION_GET_UP: u32 = 0x115;
+        /// unverified: InputMapping action id DEBUG_FEATURE_3 (refused while live)
+        pub const ACTION_DEBUG_FEATURE_3: u32 = 0x122;
+        /// unverified: InputMapping action id DEBUG_FEATURE_4 (refused while live)
+        pub const ACTION_DEBUG_FEATURE_4: u32 = 0x123;
+        /// unverified: InputMapping action id TOGGLE_TRAVEL_MODE (refused while live)
+        pub const ACTION_TOGGLE_TRAVEL_MODE: u32 = 0x12f;
+        /// unverified: InputMapping action id TOGGLE_SCAN_MODE (refused while live)
+        pub const ACTION_TOGGLE_SCAN_MODE: u32 = 0x130;
+        /// unverified: InputMapping action id TOGGLE_LONGRANGE_SCAN_MODE (refused while live)
+        pub const ACTION_TOGGLE_LONGRANGE_SCAN_MODE: u32 = 0x131;
+        /// unverified: InputMapping action id DEPLOY_COUNTERMEASURE (refused while live)
+        pub const ACTION_DEPLOY_COUNTERMEASURE: u32 = 0x133;
+        /// unverified: InputMapping action id TOGGLE_GUIDANCE (refused while live)
+        pub const ACTION_TOGGLE_GUIDANCE: u32 = 0x13f;
+        /// unverified: InputMapping action id CYCLE_NEXT_ACTIVE_WEAPON_AMMO (refused while live)
+        pub const ACTION_CYCLE_NEXT_ACTIVE_WEAPON_AMMO: u32 = 0x141;
+        /// unverified: InputMapping action id ADDON_DETAILMONITOR_TRAVELMODE (refused while live)
+        pub const ACTION_ADDON_DETAILMONITOR_TRAVELMODE: u32 = 0x142;
+        /// unverified: InputMapping action id ADDON_DETAILMONITOR_SETA (refused while live)
+        pub const ACTION_ADDON_DETAILMONITOR_SETA: u32 = 0x143;
+        /// unverified: InputMapping action id SCAN_ACTION (refused while live)
+        pub const ACTION_SCAN_ACTION: u32 = 0x147;
+        /// unverified: InputMapping action id TOGGLE_TURRET_ACTIVE (refused while live)
+        pub const ACTION_TOGGLE_TURRET_ACTIVE: u32 = 0x148;
+        /// unverified: InputMapping action id TOGGLE_DRONE_LAUNCH (refused while live)
+        pub const ACTION_TOGGLE_DRONE_LAUNCH: u32 = 0x149;
+        /// unverified: refused action (name unsure)
+        pub const ACTION_REFUSED_14A: u32 = 0x14a;
+        /// unverified: refused action (name unsure)
+        pub const ACTION_REFUSED_14B: u32 = 0x14b;
+        /// unverified: InputMapping action id SQUAD_ATTACK_TARGET (refused while live)
+        pub const ACTION_SQUAD_ATTACK_TARGET: u32 = 0x157;
+        /// unverified: InputMapping action id SQUAD_RESUME_ASSIGNMENT (refused while live)
+        pub const ACTION_SQUAD_RESUME_ASSIGNMENT: u32 = 0x158;
+        /// unverified: InputMapping action id DEPLOY_SATELLITE (refused while live)
+        pub const ACTION_DEPLOY_SATELLITE: u32 = 0x159;
+        /// unverified: InputMapping action id DEPLOY_NAVBEACON (refused while live)
+        pub const ACTION_DEPLOY_NAVBEACON: u32 = 0x15a;
+        /// unverified: InputMapping action id DEPLOY_RESOURCEPROBE (refused while live)
+        pub const ACTION_DEPLOY_RESOURCEPROBE: u32 = 0x15b;
+        /// unverified: InputMapping action id DEPLOY_MINE (refused while live)
+        pub const ACTION_DEPLOY_MINE: u32 = 0x15c;
+        /// unverified: InputMapping action id DEPLOY_LASERTOWER (refused while live)
+        pub const ACTION_DEPLOY_LASERTOWER: u32 = 0x15d;
+        /// unverified: InputMapping action id REPEAT_DEPLOYMENT (refused while live)
+        pub const ACTION_REPEAT_DEPLOYMENT: u32 = 0x15e;
+        /// unverified: InputMapping action id REPEAT_CIVILIAN_DEPLOYMENT (refused while live)
+        pub const ACTION_REPEAT_CIVILIAN_DEPLOYMENT: u32 = 0x15f;
+        /// unverified: InputMapping action id REPEAT_MILITARY_DEPLOYMENT (refused while live)
+        pub const ACTION_REPEAT_MILITARY_DEPLOYMENT: u32 = 0x160;
+        /// unverified: InputMapping action id TELEPORT_ACTION (refused while live)
+        pub const ACTION_TELEPORT_ACTION: u32 = 0x16c;
+        /// unverified: InputMapping action id ADDON_DETAILMONITOR_TELEPORT (refused while live)
+        pub const ACTION_ADDON_DETAILMONITOR_TELEPORT: u32 = 0x16d;
+        /// unverified: InputMapping action id TOGGLE_REDUCED_SPEED_MODE (refused while live)
+        pub const ACTION_TOGGLE_REDUCED_SPEED_MODE: u32 = 0x176;
+        /// unverified: InputMapping action id TOGGLE_COVER (refused while live)
+        pub const ACTION_TOGGLE_COVER: u32 = 0x179;
+        /// unverified: InputMapping action id TOGGLE_STANCE (refused while live)
+        pub const ACTION_TOGGLE_STANCE: u32 = 0x17d;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: InputMapping action dispatcher (equal range, every handler); pinned 0xf9
+            pub const DISPATCH_ACTION: Function =
+                Function::new(0x1255cd0, 0x0, c"", c"input_mapping.dispatch_action");
+            /// unverified: InputMapping state dispatcher; pinned 0x103
+            pub const DISPATCH_STATE: Function =
+                Function::new(0x1255dd0, 0x0, c"", c"input_mapping.dispatch_state");
+            /// unverified: InputMapping range dispatcher; pinned 0x101
+            pub const DISPATCH_RANGE: Function =
+                Function::new(0x1255ee0, 0x0, c"", c"input_mapping.dispatch_range");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches
+            pub const DISPATCH_ACTION_ENTRY: Site = Site::new(
+                0x1255cd0,
+                &[],
+                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_ACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: 16-byte entry patch to pnat_dispatch_state
+            pub const DISPATCH_STATE_ENTRY: Site = Site::new(
+                0x1255dd0,
+                &[],
+                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_STATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: 16-byte entry patch to pnat_dispatch_range
+            pub const DISPATCH_RANGE_ENTRY: Site = Site::new(
+                0x1255ee0,
+                &[],
+                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_RANGE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod script_value_table {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the save-time script value table (a tree: root +8, leftmost +0x20, size +0x28)
+        pub const INSTANCE: Global = Global { rva: 0x31be0c0 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the save-time table's leftmost node (the walk from it in save order; join's CUEI capture reads it)
+        pub const LEFTMOST: Field<*mut u8> = Field::at(0x20);
+        /// unverified: the table's node count (join's CUEI capture walks at most this many)
+        pub const SIZE: Field<u64> = Field::at(0x28);
+        /// unverified: node: value type
+        pub const NODE_TYPE: usize = 0x20;
+        /// unverified: node: the value pointer
+        pub const NODE_POINTER: usize = 0x28;
+        /// unverified: node: the save ordinal
+        pub const NODE_ORDINAL: usize = 0x30;
+        /// unverified: value type of an MD cue in the table
+        pub const TYPE_CUE: u32 = 0x5c;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: clears the cue table at the end of Save (two callers)
+            pub const CLEAR: Function =
+                Function::new(0xcbdc30, 0x0, c"", c"script_value_table.clear");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: one-shot int3 at the table clear entry during the join save
+            pub const CLEAR_ENTRY_SITE: Site = Site::new(
+                0xcbdc30,
+                &[],
+                Some(&crate::generated::script_value_table::proposed::function::CLEAR),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod ai_wake_tree {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: header: the leftmost node (AIDirector::Move walks the timed wakes from it in due order)
+        pub const LEFTMOST: Field<*mut u8> = Field::at(0x20);
+        /// unverified: node: left child (the in-order successor's descent)
+        pub const NODE_LEFT: Field<*mut u8> = Field::at(0x8);
+        /// unverified: node: the AIScriptContext whose timed wake it holds
+        pub const NODE_CONTEXT: Field<*mut u8> = Field::at(0x28);
+        /// unverified: node: parent
+        pub const NODE_PARENT: usize = 0x0;
+        /// unverified: header: root
+        pub const ROOT: usize = 0x8;
+        /// unverified: node: right
+        pub const NODE_RIGHT: usize = 0x10;
+        /// unverified: node: key (double due time)
+        pub const NODE_KEY: usize = 0x20;
+        /// unverified: header: node count
+        pub const SIZE: usize = 0x28;
+    }
+}
+
 pub mod destructible {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -18881,260 +19208,6 @@ pub mod input_manager {
         pub const OBJECT_FLIGHT_CONTROL: usize = 0xce0;
         /// unverified: input +0x63e0: three multimaps (action, state, range), 0x40 apart (d898c0)
         pub const MAPPINGS: usize = 0x63e0;
-    }
-}
-
-pub mod input_mapping {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: InputMapping range id STEERING_YAW
-        pub const RANGE_STEERING_YAW: u32 = 0x1;
-        /// unverified: replayed range 2 (likely STEERING_PITCH)
-        pub const RANGE_STEERING_PITCH: u32 = 0x2;
-        /// unverified: InputMapping range id STEERING_ROLL
-        pub const RANGE_STEERING_ROLL: u32 = 0x3;
-        /// unverified: InputMapping range id THROTTLE (run in a flight-control window)
-        pub const RANGE_THROTTLE: u32 = 0x4;
-        /// unverified: replayed range 5 (likely a strafe axis)
-        pub const RANGE_FLIGHT_5: u32 = 0x5;
-        /// unverified: replayed flight state (likely a strafe key; name unsure)
-        pub const STATE_FLIGHT_6: u32 = 0x6;
-        /// unverified: replayed flight state (name unsure)
-        pub const STATE_FLIGHT_7: u32 = 0x7;
-        /// unverified: InputMapping action id CYCLE_NEXT_PRIMARY_WEAPONGROUP (refused while live)
-        pub const ACTION_CYCLE_NEXT_PRIMARY_WEAPONGROUP: u32 = 0x8;
-        /// unverified: InputMapping action id CYCLE_PREV_PRIMARY_WEAPONGROUP (refused while live)
-        pub const ACTION_CYCLE_PREV_PRIMARY_WEAPONGROUP: u32 = 0x9;
-        /// unverified: InputMapping range id MOUSEWHEEL (throttle step only)
-        pub const RANGE_MOUSEWHEEL: u32 = 0xa;
-        /// unverified: InputMapping action id CYCLE_PREV_SECONDARY_WEAPONGROUP (refused while live)
-        pub const ACTION_CYCLE_PREV_SECONDARY_WEAPONGROUP: u32 = 0xb;
-        /// unverified: InputMapping state id ACCELERATE (re-stated input-only in native mode)
-        pub const STATE_ACCELERATE: u32 = 0xd;
-        /// unverified: InputMapping state id DECELERATE
-        pub const STATE_DECELERATE: u32 = 0xe;
-        /// unverified: InputMapping state id FULLFORWARD (run in a flight-control window)
-        pub const STATE_FULL_FORWARD: u32 = 0xf;
-        /// unverified: InputMapping state id FULLREVERSE (throttle step only)
-        pub const STATE_FULL_REVERSE: u32 = 0x10;
-        /// unverified: multimap node +0x10: right child (+0 parent, +8 left; map +8 the root)
-        pub const NODE_RIGHT: usize = 0x10;
-        /// unverified: InputMapping state id BOOST (refused while live)
-        pub const STATE_BOOST: u32 = 0x11;
-        /// unverified: InputMapping range id FIRE_SECONDARY_WEAPON (refused while live)
-        pub const RANGE_FIRE_SECONDARY_WEAPON: u32 = 0x12;
-        /// unverified: InputMapping range id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
-        pub const RANGE_FIRE_PRIMARY_WEAPON_AT_CURSOR: u32 = 0x13;
-        /// unverified: InputMapping range id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
-        pub const RANGE_FIRE_SECONDARY_WEAPON_AT_CURSOR: u32 = 0x14;
-        /// unverified: InputMapping range id STEERING_PRIMARY (a pad's sideways steering)
-        pub const RANGE_STEERING_PRIMARY: u32 = 0x15;
-        /// unverified: InputMapping range id STEERING_SECONDARY
-        pub const RANGE_STEERING_SECONDARY: u32 = 0x16;
-        /// unverified: InputMapping state id FIRE_PRIMARY_WEAPON (refused while live)
-        pub const STATE_FIRE_PRIMARY_WEAPON: u32 = 0x18;
-        /// unverified: InputMapping state id FIRE_SECONDARY_WEAPON (refused while live)
-        pub const STATE_FIRE_SECONDARY_WEAPON: u32 = 0x19;
-        /// unverified: multimap node +0x20: the action/state/range ID
-        pub const NODE_KEY: usize = 0x20;
-        /// unverified: multimap node +0x28: the handler
-        pub const NODE_HANDLER: usize = 0x28;
-        /// unverified: InputMapping state id FIRE_PRIMARY_WEAPON_AT_CURSOR (refused while live)
-        pub const STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR: u32 = 0x30;
-        /// unverified: InputMapping state id FIRE_SECONDARY_WEAPON_AT_CURSOR (refused while live)
-        pub const STATE_FIRE_SECONDARY_WEAPON_AT_CURSOR: u32 = 0x31;
-        /// unverified: the state handlers' multimap (actions at +0, ranges at +0x80)
-        pub const STATES: usize = 0x40;
-        /// unverified: InputMapping state id LOOTMAGNET (also the feedback's id argument)
-        pub const STATE_LOOTMAGNET: u32 = 0x50;
-        /// unverified: replayed flight state (name unsure)
-        pub const STATE_FLIGHT_5A: u32 = 0x5a;
-        /// unverified: InputMapping state id MATCH_SPEED (refused while live)
-        pub const STATE_MATCH_SPEED: u32 = 0x5b;
-        /// unverified: replayed flight state, first of 0x70..0x77 (names unsure)
-        pub const STATE_FLIGHT_70: u32 = 0x70;
-        /// unverified: InputMapping action id PAUSE (refused while live)
-        pub const ACTION_PAUSE: u32 = 0x75;
-        /// unverified: InputMapping action id STOP (throttle to zero, full stop, match speed off)
-        pub const ACTION_STOP: u32 = 0x7b;
-        /// unverified: the range handlers' multimap
-        pub const RANGES: usize = 0x80;
-        /// unverified: InputMapping action id COMM_ACTION (refused while live)
-        pub const ACTION_COMM_ACTION: u32 = 0x81;
-        /// unverified: InputMapping action id QUICKSAVE (refused while live)
-        pub const ACTION_QUICKSAVE: u32 = 0x82;
-        /// unverified: InputMapping action id QUICKLOAD (refused while live)
-        pub const ACTION_QUICKLOAD: u32 = 0x83;
-        /// unverified: InputMapping state id SUSPEND_FLIGHT_ASSIST (refused while live)
-        pub const STATE_SUSPEND_FLIGHT_ASSIST: u32 = 0x85;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_1 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_1: u32 = 0x8b;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_2 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_2: u32 = 0x8c;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_3 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_3: u32 = 0x8d;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_4 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_4: u32 = 0x8e;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_5 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_5: u32 = 0x8f;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_6 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_6: u32 = 0x90;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_7 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_7: u32 = 0x91;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_8 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_8: u32 = 0x92;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_9 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_9: u32 = 0x93;
-        /// unverified: InputMapping action id SELECT_PRIMARY_WEAPONGROUP_10 (refused while live)
-        pub const ACTION_SELECT_PRIMARY_WEAPONGROUP_10: u32 = 0x94;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_1 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_1: u32 = 0x95;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_2 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_2: u32 = 0x96;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_3 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_3: u32 = 0x97;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_4 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_4: u32 = 0x98;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_5 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_5: u32 = 0x99;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_6 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_6: u32 = 0x9a;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_7 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_7: u32 = 0x9b;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_8 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_8: u32 = 0x9c;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_9 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_9: u32 = 0x9d;
-        /// unverified: InputMapping action id SELECT_SECONDARY_WEAPONGROUP_10 (refused while live)
-        pub const ACTION_SELECT_SECONDARY_WEAPONGROUP_10: u32 = 0x9e;
-        /// unverified: InputMapping action id SAVEGAMEMENU (refused while live)
-        pub const ACTION_SAVEGAMEMENU: u32 = 0xa0;
-        /// unverified: InputMapping action id LOADGAMEMENU (refused while live)
-        pub const ACTION_LOADGAMEMENU: u32 = 0xa1;
-        /// unverified: InputMapping action id DOCK_ACTION (refused while live)
-        pub const ACTION_DOCK_ACTION: u32 = 0xaf;
-        /// unverified: InputMapping action id TOGGLE_AUTOPILOT (refused while live)
-        pub const ACTION_TOGGLE_AUTOPILOT: u32 = 0xb3;
-        /// unverified: InputMapping action id ADDON_DETAILMONITOR_A_SHIFT (refused while live)
-        pub const ACTION_ADDON_DETAILMONITOR_A_SHIFT: u32 = 0xd0;
-        /// unverified: InputMapping action id UNDOCK (refused while live)
-        pub const ACTION_UNDOCK: u32 = 0xd3;
-        /// unverified: InputMapping action id TOGGLE_FLIGHT_ASSIST (refused while live)
-        pub const ACTION_TOGGLE_FLIGHT_ASSIST: u32 = 0xdd;
-        /// unverified: InputMapping action id TOGGLE_SETA_MODE (refused while live)
-        pub const ACTION_TOGGLE_SETA_MODE: u32 = 0xe1;
-        /// unverified: a replayed flight action (name unsure; X4's input name table 0x2a0eaa8)
-        pub const ACTION_REPLAYED_105: u32 = 0x105;
-        /// unverified: InputMapping action id ADDON_DETAILMONITOR_REMOVE_ORDER (refused while live)
-        pub const ACTION_ADDON_DETAILMONITOR_REMOVE_ORDER: u32 = 0x107;
-        /// unverified: InputMapping action id GET_UP (refused while live)
-        pub const ACTION_GET_UP: u32 = 0x115;
-        /// unverified: InputMapping action id DEBUG_FEATURE_3 (refused while live)
-        pub const ACTION_DEBUG_FEATURE_3: u32 = 0x122;
-        /// unverified: InputMapping action id DEBUG_FEATURE_4 (refused while live)
-        pub const ACTION_DEBUG_FEATURE_4: u32 = 0x123;
-        /// unverified: InputMapping action id TOGGLE_TRAVEL_MODE (refused while live)
-        pub const ACTION_TOGGLE_TRAVEL_MODE: u32 = 0x12f;
-        /// unverified: InputMapping action id TOGGLE_SCAN_MODE (refused while live)
-        pub const ACTION_TOGGLE_SCAN_MODE: u32 = 0x130;
-        /// unverified: InputMapping action id TOGGLE_LONGRANGE_SCAN_MODE (refused while live)
-        pub const ACTION_TOGGLE_LONGRANGE_SCAN_MODE: u32 = 0x131;
-        /// unverified: InputMapping action id DEPLOY_COUNTERMEASURE (refused while live)
-        pub const ACTION_DEPLOY_COUNTERMEASURE: u32 = 0x133;
-        /// unverified: InputMapping action id TOGGLE_GUIDANCE (refused while live)
-        pub const ACTION_TOGGLE_GUIDANCE: u32 = 0x13f;
-        /// unverified: InputMapping action id CYCLE_NEXT_ACTIVE_WEAPON_AMMO (refused while live)
-        pub const ACTION_CYCLE_NEXT_ACTIVE_WEAPON_AMMO: u32 = 0x141;
-        /// unverified: InputMapping action id ADDON_DETAILMONITOR_TRAVELMODE (refused while live)
-        pub const ACTION_ADDON_DETAILMONITOR_TRAVELMODE: u32 = 0x142;
-        /// unverified: InputMapping action id ADDON_DETAILMONITOR_SETA (refused while live)
-        pub const ACTION_ADDON_DETAILMONITOR_SETA: u32 = 0x143;
-        /// unverified: InputMapping action id SCAN_ACTION (refused while live)
-        pub const ACTION_SCAN_ACTION: u32 = 0x147;
-        /// unverified: InputMapping action id TOGGLE_TURRET_ACTIVE (refused while live)
-        pub const ACTION_TOGGLE_TURRET_ACTIVE: u32 = 0x148;
-        /// unverified: InputMapping action id TOGGLE_DRONE_LAUNCH (refused while live)
-        pub const ACTION_TOGGLE_DRONE_LAUNCH: u32 = 0x149;
-        /// unverified: refused action (name unsure)
-        pub const ACTION_REFUSED_14A: u32 = 0x14a;
-        /// unverified: refused action (name unsure)
-        pub const ACTION_REFUSED_14B: u32 = 0x14b;
-        /// unverified: InputMapping action id SQUAD_ATTACK_TARGET (refused while live)
-        pub const ACTION_SQUAD_ATTACK_TARGET: u32 = 0x157;
-        /// unverified: InputMapping action id SQUAD_RESUME_ASSIGNMENT (refused while live)
-        pub const ACTION_SQUAD_RESUME_ASSIGNMENT: u32 = 0x158;
-        /// unverified: InputMapping action id DEPLOY_SATELLITE (refused while live)
-        pub const ACTION_DEPLOY_SATELLITE: u32 = 0x159;
-        /// unverified: InputMapping action id DEPLOY_NAVBEACON (refused while live)
-        pub const ACTION_DEPLOY_NAVBEACON: u32 = 0x15a;
-        /// unverified: InputMapping action id DEPLOY_RESOURCEPROBE (refused while live)
-        pub const ACTION_DEPLOY_RESOURCEPROBE: u32 = 0x15b;
-        /// unverified: InputMapping action id DEPLOY_MINE (refused while live)
-        pub const ACTION_DEPLOY_MINE: u32 = 0x15c;
-        /// unverified: InputMapping action id DEPLOY_LASERTOWER (refused while live)
-        pub const ACTION_DEPLOY_LASERTOWER: u32 = 0x15d;
-        /// unverified: InputMapping action id REPEAT_DEPLOYMENT (refused while live)
-        pub const ACTION_REPEAT_DEPLOYMENT: u32 = 0x15e;
-        /// unverified: InputMapping action id REPEAT_CIVILIAN_DEPLOYMENT (refused while live)
-        pub const ACTION_REPEAT_CIVILIAN_DEPLOYMENT: u32 = 0x15f;
-        /// unverified: InputMapping action id REPEAT_MILITARY_DEPLOYMENT (refused while live)
-        pub const ACTION_REPEAT_MILITARY_DEPLOYMENT: u32 = 0x160;
-        /// unverified: InputMapping action id TELEPORT_ACTION (refused while live)
-        pub const ACTION_TELEPORT_ACTION: u32 = 0x16c;
-        /// unverified: InputMapping action id ADDON_DETAILMONITOR_TELEPORT (refused while live)
-        pub const ACTION_ADDON_DETAILMONITOR_TELEPORT: u32 = 0x16d;
-        /// unverified: InputMapping action id TOGGLE_REDUCED_SPEED_MODE (refused while live)
-        pub const ACTION_TOGGLE_REDUCED_SPEED_MODE: u32 = 0x176;
-        /// unverified: InputMapping action id TOGGLE_COVER (refused while live)
-        pub const ACTION_TOGGLE_COVER: u32 = 0x179;
-        /// unverified: InputMapping action id TOGGLE_STANCE (refused while live)
-        pub const ACTION_TOGGLE_STANCE: u32 = 0x17d;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: InputMapping action dispatcher (equal range, every handler); pinned 0xf9
-            pub const DISPATCH_ACTION: Function =
-                Function::new(0x1255cd0, 0x0, c"", c"input_mapping.dispatch_action");
-            /// unverified: InputMapping state dispatcher; pinned 0x103
-            pub const DISPATCH_STATE: Function =
-                Function::new(0x1255dd0, 0x0, c"", c"input_mapping.dispatch_state");
-            /// unverified: InputMapping range dispatcher; pinned 0x101
-            pub const DISPATCH_RANGE: Function =
-                Function::new(0x1255ee0, 0x0, c"", c"input_mapping.dispatch_range");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches
-            pub const DISPATCH_ACTION_ENTRY: Site = Site::new(
-                0x1255cd0,
-                &[],
-                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_ACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: 16-byte entry patch to pnat_dispatch_state
-            pub const DISPATCH_STATE_ENTRY: Site = Site::new(
-                0x1255dd0,
-                &[],
-                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_STATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: 16-byte entry patch to pnat_dispatch_range
-            pub const DISPATCH_RANGE_ENTRY: Site = Site::new(
-                0x1255ee0,
-                &[],
-                Some(&crate::generated::input_mapping::proposed::function::DISPATCH_RANGE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
     }
 }
 
@@ -44898,26 +44971,6 @@ pub mod ai_script {
     }
 }
 
-pub mod ai_wake_tree {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: node: parent
-        pub const NODE_PARENT: usize = 0x0;
-        /// unverified: header: root
-        pub const ROOT: usize = 0x8;
-        /// unverified: node: right
-        pub const NODE_RIGHT: usize = 0x10;
-        /// unverified: node: key (double due time)
-        pub const NODE_KEY: usize = 0x20;
-        /// unverified: header: node count
-        pub const SIZE: usize = 0x28;
-    }
-}
-
 pub mod cue_definition {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -45935,47 +45988,6 @@ pub mod script_save {
                 None,
                 0x136bc0,
                 SiteKind::Call,
-                0x00,
-            );
-        }
-    }
-}
-
-pub mod script_value_table {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the save-time script value table (a tree: root +8, leftmost +0x20, size +0x28)
-        pub const INSTANCE: Global = Global { rva: 0x31be0c0 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: node: value type
-        pub const NODE_TYPE: usize = 0x20;
-        /// unverified: node: the value pointer
-        pub const NODE_POINTER: usize = 0x28;
-        /// unverified: node: the save ordinal
-        pub const NODE_ORDINAL: usize = 0x30;
-        /// unverified: value type of an MD cue in the table
-        pub const TYPE_CUE: u32 = 0x5c;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: clears the cue table at the end of Save (two callers)
-            pub const CLEAR: Function =
-                Function::new(0xcbdc30, 0x0, c"", c"script_value_table.clear");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: one-shot int3 at the table clear entry during the join save
-            pub const CLEAR_ENTRY_SITE: Site = Site::new(
-                0xcbdc30,
-                &[],
-                Some(&crate::generated::script_value_table::proposed::function::CLEAR),
-                0x0,
-                SiteKind::Other,
                 0x00,
             );
         }

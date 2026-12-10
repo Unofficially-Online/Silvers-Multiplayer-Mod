@@ -90,6 +90,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_disconnect_slot), 
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_disconnect_slot_as), int (unsigned k, int place)), "c_api.rs function pfbody_disconnect_slot_as: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_seat_ok), int (unsigned k)), "c_api.rs function pfbody_seat_ok: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_kill_query), int (unsigned char *component)), "c_api.rs function pfbody_kill_query: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_kill_install), int (void)), "c_api.rs function pfbody_kill_install: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_kill_uninstall), int (void)), "c_api.rs function pfbody_kill_uninstall: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_kill_intact), int (void)), "c_api.rs function pfbody_kill_intact: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_move_enter), unsigned (void *object)), "c_api.rs function pfbody_move_enter: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_move_leave), void (unsigned k)), "c_api.rs function pfbody_move_leave: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_move_parked), unsigned (void *object, void **out, unsigned capacity)), "c_api.rs function pfbody_move_parked: not the C prototype");
