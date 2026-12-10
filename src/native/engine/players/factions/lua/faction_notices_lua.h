@@ -4,6 +4,7 @@
  * Turn on: native_gate_faction_notices (on by default).
  * History: docs/native/history/faction_notices.md */
 
+#ifndef X4MP_RUST_FACTION_NOTICES /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* 1, or 0 and why it refused. */
@@ -16,3 +17,9 @@ static int lua_faction_notices(lua_State *L) {
     p_lua_pushlstring(L, fnot_stage, strlen(fnot_stage));
     return 2; /* why it refused */
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/factions/faction_notices/rust_check.h"
+#endif
+#else
+#include "players/factions/faction_notices/rust_lua.h"
+#endif

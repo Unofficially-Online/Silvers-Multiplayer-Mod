@@ -2677,6 +2677,8 @@ static const x4_function x4_fn_player_signal_pilot_return_to_chair = {0x716e20u,
 #define X4_OFF_PLAYER_GLOBAL_LOADOUT_LEVEL 0x8a6a8u
 /* unverified: return address of that call (the control mode store at 0x71674d follows) */
 #define X4_RVA_PLAYER_ENTER_CONTROL_POSITION_CALL_CONNECT_BY_FILTER_RETURN 0x71674au
+/* unverified: one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride) */
+#define X4_PLAYER_BLUEPRINT_ENTRY_SIZE 0x40u
 /* unverified: CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed) */
 #define X4_PLAYER_SETA_BLOCKED_HIT 0x7u
 /* unverified: CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire) */

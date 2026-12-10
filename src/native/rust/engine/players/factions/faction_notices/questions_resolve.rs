@@ -1,0 +1,81 @@
+//! The questions: X4's answer, or in factions mode "the player faction's" for an object of slot k's own company;
+//! each records the object and the slot on the asking thread. SIMULATION-AFFECTING: X4 branches on the answer.
+use x4::{Address, Ordering};
+
+use super::c_api;
+use super::state::STATE;
+use super::types::LAST_SLOT;
+
+/// An object's true owner (a C test's, else ui_trade's) (fnot_owner_of).
+fn owner_of(object: Address) -> Address {
+    match STATE.owner_test.get() {
+        Some(test) => c_api::owner_by_test(test, object),
+        None => c_api::trade_owner(object),
+    }
+}
+
+/// Slot k (2..N) whose own company `owner` is (the owner of slot k's ship), 0 none (fnot_company).
+fn company(owner: Address) -> u32 {
+    let mut k = 2;
+    while !owner.is_null() && k <= c_api::pilot_slot_count() && k <= LAST_SLOT {
+        let ship = c_api::pilot_slot_object(k - 1);
+        if !ship.is_null() && owner_of(ship) == owner {
+            return k;
+        }
+        k += 1;
+    }
+    0
+}
+
+/// Records what question q saw on this thread (fnot_note).
+fn note(q: u32, object: Address, company: u32, yes: bool) {
+    c_api::record_note(q, object, company, u8::from(yes));
+    STATE.asked.fetch_add(1, Ordering::SeqCst);
+}
+
+/// X4's player faction of the moment (a C test's cell, else ui_trade's); null when there is no cell.
+fn player_faction_now() -> Address {
+    let cell =
+        if c_api::cell_test_set() != 0 { c_api::cell_from_test() } else { c_api::player_faction_cell() };
+    if cell.is_null() { Address::NULL } else { Address::new(cell.load_plain::<usize>()) }
+}
+
+/// What question q decides for `object`: its owner, X4's player faction now, slot k's company (0 none).
+fn decide(q: u32, object: Address) -> (Address, Address, u32) {
+    let owner = owner_of(object);
+    let now = player_faction_now();
+    let company = if !owner.is_null() && !now.is_null() && owner != now && c_api::question_answers(q) != 0 {
+        company(owner)
+    } else {
+        0
+    };
+    (owner, now, company)
+}
+
+/// An inline question: X4's owner, or X4's player faction of the moment for slot k's company (fnot_owner).
+pub fn owner(q: u32, object: Address) -> Address {
+    if object.is_null() {
+        return Address::NULL;
+    }
+    let (owner, now, company) = decide(q, object);
+    note(q, object, company, (!owner.is_null() && owner == now) || company != 0);
+    if company != 0 {
+        STATE.company_answers.fetch_add(1, Ordering::SeqCst);
+        return now;
+    }
+    owner
+}
+
+/// A question as a call: yes when X4 says so, or for slot k's company (fnot_is_players).
+pub fn is_players(q: u32, object: Address) -> u8 {
+    if object.is_null() {
+        return 0;
+    }
+    let (owner, now, company) = decide(q, object);
+    let yes = (!owner.is_null() && owner == now) || company != 0;
+    note(q, object, company, yes);
+    if company != 0 {
+        STATE.company_answers.fetch_add(1, Ordering::SeqCst);
+    }
+    u8::from(yes)
+}

@@ -2,5 +2,7 @@
 //! A module of this folder is `pub mod <name>;` below, its files in `<name>/` (docs/NATIVE-RUST.md).
 
 // Modules (one line each, sorted).
+pub mod faction_notices;
 pub mod faction_present;
+pub mod research_owner;
 pub mod ui_faction;

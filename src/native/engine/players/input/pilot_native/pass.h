@@ -14,7 +14,7 @@ static int pnat_fail(const char *stage) {
  * one held, another), its ship, the input object, and whether the pass knew the slot dead, walking or in a
  * suit. */
 static char pnat_changed[96];
-static int pveh_in_suit;
+#include "players/input/pilot_native/c_shared_suit.h" /* pilot_death's tentative definition */
 static int pnat_fail_changed(const unsigned char *controller, int dead, int foot) {
     unsigned char *ship = NULL, *input = NULL;
     const int has_ship = controller && read_local(controller + 0x28, &ship, 8),

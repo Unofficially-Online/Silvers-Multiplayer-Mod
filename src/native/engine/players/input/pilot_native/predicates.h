@@ -3,9 +3,6 @@
 
 /* ---- The live flag and the player ---- */
 
-/* X4's byte and float globals, read and written in place. */
-#define PNAT_U8(rva) ((volatile unsigned char *)(X4B(pnat_base, (rva))))
-#define PNAT_F32(rva) ((volatile float *)(X4B(pnat_base, (rva))))
 static int pnat_is_live(void) {
     return InterlockedCompareExchange(&pnat_live, 0, 0) != 0;
 }

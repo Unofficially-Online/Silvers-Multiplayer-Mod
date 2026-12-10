@@ -32,3 +32,6 @@ class character_faction_list
 field capacity  0x10  status=proposed  -- the character lookup's factions argument (a small vector): its capacity; 2 = the two inline slots at +0 hold the data
 field size  0x18  status=proposed  -- its size (faction pointers in it)
 const inline_capacity  2  status=proposed  -- the capacity while the faction pointers sit inline at +0 (else +0 points at them)
+
+class player
+const blueprint_entry_size  0x40  status=proposed  -- one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride)

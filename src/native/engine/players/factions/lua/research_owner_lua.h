@@ -4,6 +4,7 @@
  * Turn on: native_gate_research_per_faction (on by default).
  * History: docs/native/history/research_owner.md */
 
+#ifndef X4MP_RUST_RESEARCH_OWNER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_research_per_faction(lua_State *L) {
@@ -53,3 +54,9 @@ static int lua_research_list(lua_State *L) {
     p_lua_pushnil(L);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/factions/research_owner/rust_check.h"
+#endif
+#else
+#include "players/factions/research_owner/rust_lua.h"
+#endif

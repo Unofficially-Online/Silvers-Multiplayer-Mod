@@ -5,6 +5,7 @@
  * Limits: needs parked controls and 16-byte compare-and-swap; 'native' mode is off in sessions.
  * History: docs/native/history/pilot_native.md */
 
+#ifndef X4MP_RUST_PILOT_NATIVE /* the C module; Rust: src/native/rust/engine */
 /* How it works: six pieces, inert until live, removed at stop+1 or on any stop.
  *   1 authority   an entry patch of X4's pathing predicate answers 1 for the routed PlayerController
  *   2 routing     PlayerController vtable slots 6, 7 and 10 jump to its own Agent branch for that controller
@@ -51,30 +52,31 @@
  *   pilot_native/native_handlers.h  'native' mode: cursor and handlers in a window or restated
  *   pilot_native/input_map.h        X4's InputMapping multimap: equal range and successor
  *   pilot_stock.h                   stock piloting (own module)
- *   pilot_native/forward.h          the modules the pass and the restore call, declared ahead
- *   pilot_native/dispatch.h         the dispatchers, the SPACE callback, the PlayerController's requests
- *   pilot_native/pins.h             pinned X4 functions of both modes; X4's functions from the image
- *   pilot_native/arm.h              arming in 'native' and in stock mode
- *   pilot_native/sites.h            compare-and-swap writes, the stock aim slot, the callback vector
+ *   pilot_native/c_kept_forward.h   the modules the pass and the restore call, declared ahead
+ *   pilot_native/c_kept_dispatch.h  the dispatchers, the SPACE callback, the PlayerController's requests
+ *   pilot_native/c_kept_pins.h      pinned X4 functions of both modes; X4's functions from the image
+ *   pilot_native/c_kept_arm.h       arming in 'native' and in stock mode
+ *   pilot_native/c_kept_sites.h     compare-and-swap writes, the stock aim slot, the callback vector
  *   players/ui_reload_hold.h        UI reloads held while live (own module)
  *   pilot_native/install.h          install, uninstall, intact
  *   pilot_native/pass.h             one pass: the schedule of every slot module; the restore chain
  *   pilot_native/status.h           its part of the PILOT_INPUTS row */
 
+#include "players/input/pilot_native/types.h"
 #include "players/input/pilot_native/shared.h"
-#include "players/input/pilot_native/routers.h"
-#include "players/input/pilot_native/refusals.h"
-#include "players/input/pilot_native/predicates.h"
-#include "players/input/pilot_native/native_handlers.h"
-#include "players/input/pilot_native/input_map.h"
+#include "players/input/pilot_native/c_kept.h" /* routers .. input_map: kept C in both builds */
+#else
+#include "players/input/pilot_native/rust.h"
+#endif
 #include "players/input/pilot_stock.h"
-#include "players/input/pilot_native/forward.h"
-#include "players/input/pilot_native/dispatch.h"
-#include "players/input/pilot_native/pins.h"
-#include "players/input/pilot_native/arm.h"
-#include "players/input/pilot_native/sites.h"
-/* UI reloads held while the session is live (native_gate_ui_reload_hold). */
+#include "players/input/pilot_native/c_kept_forward.h"
+#include "players/input/pilot_native/c_kept_dispatch.h"
+#include "players/input/pilot_native/c_kept_pins.h"
+#include "players/input/pilot_native/c_kept_arm.h"
+#include "players/input/pilot_native/c_kept_sites.h"
 #include "players/ui_reload_hold.h"
+#ifndef X4MP_RUST_PILOT_NATIVE
 #include "players/input/pilot_native/install.h"
 #include "players/input/pilot_native/pass.h"
 #include "players/input/pilot_native/status.h"
+#endif

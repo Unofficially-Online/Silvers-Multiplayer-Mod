@@ -1852,6 +1852,58 @@ int64_t x4navp_const_NAV_PLAYER_AUTOPILOTED(void);
 int64_t x4navp_const_NAV_PLAYER_ASSIST_SLOT(void);
 uint64_t x4navp_layout_nav_cadence_sample(uint32_t index);
 uint64_t x4navp_layout_nav_cadence_state(uint32_t index);
+int64_t x4rsch_const_PILOT_SLOTS(void);
+int64_t x4rsch_const_RSCH_LIBRARY(void);
+int64_t x4rsch_const_RSCH_LIBRARY_SIZE(void);
+int64_t x4rsch_const_RSCH_BLUEPRINTS(void);
+int64_t x4rsch_const_RSCH_BLUEPRINT_ENTRY(void);
+int64_t x4rsch_const_RSCH_LIST(void);
+int64_t x4rsch_const_RSCH_ENTRY(void);
+int64_t x4rsch_const_RSCH_ENTRIES_MAX(void);
+int64_t x4rsch_const_RSCH_REGION(void);
+int64_t x4rsch_const_RSCH_REGION_SIZE(void);
+int64_t x4rsch_const_RSCH_CANCEL_REGION(void);
+int64_t x4rsch_const_RSCH_CANCEL_REGION_SIZE(void);
+int64_t x4rsch_const_RSCH_ADD(void);
+int64_t x4rsch_const_RSCH_ADD_SIZE(void);
+int64_t x4rsch_const_RSCH_HAS(void);
+int64_t x4rsch_const_RSCH_HAS_SIZE(void);
+int64_t x4rsch_const_RSCH_FIND_BLUEPRINT(void);
+int64_t x4rsch_const_RSCH_FIND_BLUEPRINT_SIZE(void);
+int64_t x4rsch_const_RSCH_KNOWS(void);
+int64_t x4rsch_const_RSCH_KNOWS_SIZE(void);
+int64_t x4rsch_const_RSCH_POST(void);
+int64_t x4rsch_const_RSCH_POST_SIZE(void);
+int64_t x4rsch_const_RSCH_OWNER_VSLOT(void);
+int64_t x4rsch_const_RSCH_STUB(void);
+int64_t x4rsch_const_RSCH_SITES(void);
+int64_t x4rsch_const_RSCH_NOTICES(void);
+int64_t x4rsch_const_RSCH_UNKNOWN(void);
+int64_t x4rsch_const_RSCH_OWN(void);
+int64_t x4rsch_const_RSCH_SHARED(void);
+int64_t x4rsch_const_RSCH_USE_POST(void);
+int64_t x4rsch_const_RSCH_USE_KNOWS(void);
+int64_t x4rsch_const_RSCH_USE_ADD(void);
+int64_t x4rsch_const_RSCH_USES(void);
+int64_t x4fnot_const_PILOT_SLOTS(void);
+int64_t x4fnot_const_FNOT_POST_EVENT(void);
+int64_t x4fnot_const_FNOT_IS_PLAYERS(void);
+int64_t x4fnot_const_FNOT_PAGE(void);
+int64_t x4fnot_const_FNOT_STUB(void);
+int64_t x4fnot_const_FNOT_QUESTIONS(void);
+int64_t x4fnot_const_FNOT_POSTS(void);
+int64_t x4fnot_const_FNOT_SITES(void);
+int64_t x4pnat_const_PNAT_MODE_STOCK(void);
+int64_t x4pnat_const_PNAT_SLOTS_ROUTED(void);
+int64_t x4pnat_const_PNAT_PATCH_COUNT(void);
+int64_t x4pnat_const_PILOT_SUPPRESS_LEAD(void);
+int64_t x4pnat_const_PNAT_FLIGHT(void);
+int64_t x4pnat_const_PNAT_AUTOPILOT(void);
+int64_t x4pnat_const_PNAT_HIGHWAY(void);
+int64_t x4pnat_const_PNAT_STOP_IN_MENU(void);
+int64_t x4pnat_const_PNAT_COUNTER(void);
+int64_t x4pnat_const_PNAT_CONTEXTS(void);
+int64_t x4pnat_const_PNAT_INPUT(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -17961,6 +18013,266 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4navp_layout_nav_cadence_state(11u) != (uint64_t)(offsetof(nav_cadence_state, avoid))) {
         printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, avoid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/factions/research_owner: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_LIBRARY() != X4_RUST_CONST_BITS(RSCH_LIBRARY)) {
+        printf("rust shells: players/factions/research_owner: RSCH_LIBRARY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_LIBRARY_SIZE() != X4_RUST_CONST_BITS(RSCH_LIBRARY_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_LIBRARY_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_BLUEPRINTS() != X4_RUST_CONST_BITS(RSCH_BLUEPRINTS)) {
+        printf("rust shells: players/factions/research_owner: RSCH_BLUEPRINTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_BLUEPRINT_ENTRY() != X4_RUST_CONST_BITS(RSCH_BLUEPRINT_ENTRY)) {
+        printf("rust shells: players/factions/research_owner: RSCH_BLUEPRINT_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_LIST() != X4_RUST_CONST_BITS(RSCH_LIST)) {
+        printf("rust shells: players/factions/research_owner: RSCH_LIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_ENTRY() != X4_RUST_CONST_BITS(RSCH_ENTRY)) {
+        printf("rust shells: players/factions/research_owner: RSCH_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_ENTRIES_MAX() != X4_RUST_CONST_BITS(RSCH_ENTRIES_MAX)) {
+        printf("rust shells: players/factions/research_owner: RSCH_ENTRIES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_REGION() != X4_RUST_CONST_BITS(RSCH_REGION)) {
+        printf("rust shells: players/factions/research_owner: RSCH_REGION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_REGION_SIZE() != X4_RUST_CONST_BITS(RSCH_REGION_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_REGION_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_CANCEL_REGION() != X4_RUST_CONST_BITS(RSCH_CANCEL_REGION)) {
+        printf("rust shells: players/factions/research_owner: RSCH_CANCEL_REGION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_CANCEL_REGION_SIZE() != X4_RUST_CONST_BITS(RSCH_CANCEL_REGION_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_CANCEL_REGION_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_ADD() != X4_RUST_CONST_BITS(RSCH_ADD)) {
+        printf("rust shells: players/factions/research_owner: RSCH_ADD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_ADD_SIZE() != X4_RUST_CONST_BITS(RSCH_ADD_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_ADD_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_HAS() != X4_RUST_CONST_BITS(RSCH_HAS)) {
+        printf("rust shells: players/factions/research_owner: RSCH_HAS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_HAS_SIZE() != X4_RUST_CONST_BITS(RSCH_HAS_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_HAS_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_FIND_BLUEPRINT() != X4_RUST_CONST_BITS(RSCH_FIND_BLUEPRINT)) {
+        printf("rust shells: players/factions/research_owner: RSCH_FIND_BLUEPRINT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_FIND_BLUEPRINT_SIZE() != X4_RUST_CONST_BITS(RSCH_FIND_BLUEPRINT_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_FIND_BLUEPRINT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_KNOWS() != X4_RUST_CONST_BITS(RSCH_KNOWS)) {
+        printf("rust shells: players/factions/research_owner: RSCH_KNOWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_KNOWS_SIZE() != X4_RUST_CONST_BITS(RSCH_KNOWS_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_KNOWS_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_POST() != X4_RUST_CONST_BITS(RSCH_POST)) {
+        printf("rust shells: players/factions/research_owner: RSCH_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_POST_SIZE() != X4_RUST_CONST_BITS(RSCH_POST_SIZE)) {
+        printf("rust shells: players/factions/research_owner: RSCH_POST_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_OWNER_VSLOT() != X4_RUST_CONST_BITS(RSCH_OWNER_VSLOT)) {
+        printf("rust shells: players/factions/research_owner: RSCH_OWNER_VSLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_STUB() != X4_RUST_CONST_BITS(RSCH_STUB)) {
+        printf("rust shells: players/factions/research_owner: RSCH_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_SITES() != X4_RUST_CONST_BITS(RSCH_SITES)) {
+        printf("rust shells: players/factions/research_owner: RSCH_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_NOTICES() != X4_RUST_CONST_BITS(RSCH_NOTICES)) {
+        printf("rust shells: players/factions/research_owner: RSCH_NOTICES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_UNKNOWN() != X4_RUST_CONST_BITS(RSCH_UNKNOWN)) {
+        printf("rust shells: players/factions/research_owner: RSCH_UNKNOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_OWN() != X4_RUST_CONST_BITS(RSCH_OWN)) {
+        printf("rust shells: players/factions/research_owner: RSCH_OWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_SHARED() != X4_RUST_CONST_BITS(RSCH_SHARED)) {
+        printf("rust shells: players/factions/research_owner: RSCH_SHARED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_USE_POST() != X4_RUST_CONST_BITS(RSCH_USE_POST)) {
+        printf("rust shells: players/factions/research_owner: RSCH_USE_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_USE_KNOWS() != X4_RUST_CONST_BITS(RSCH_USE_KNOWS)) {
+        printf("rust shells: players/factions/research_owner: RSCH_USE_KNOWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_USE_ADD() != X4_RUST_CONST_BITS(RSCH_USE_ADD)) {
+        printf("rust shells: players/factions/research_owner: RSCH_USE_ADD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rsch_const_RSCH_USES() != X4_RUST_CONST_BITS(RSCH_USES)) {
+        printf("rust shells: players/factions/research_owner: RSCH_USES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/factions/faction_notices: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_POST_EVENT() != X4_RUST_CONST_BITS(FNOT_POST_EVENT)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_POST_EVENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_IS_PLAYERS() != X4_RUST_CONST_BITS(FNOT_IS_PLAYERS)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_IS_PLAYERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_PAGE() != X4_RUST_CONST_BITS(FNOT_PAGE)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_STUB() != X4_RUST_CONST_BITS(FNOT_STUB)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_QUESTIONS() != X4_RUST_CONST_BITS(FNOT_QUESTIONS)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_QUESTIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_POSTS() != X4_RUST_CONST_BITS(FNOT_POSTS)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_POSTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_const_FNOT_SITES() != X4_RUST_CONST_BITS(FNOT_SITES)) {
+        printf("rust shells: players/factions/faction_notices: FNOT_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_MODE_STOCK() != X4_RUST_CONST_BITS(PNAT_MODE_STOCK)) {
+        printf("rust shells: players/input/pilot_native: PNAT_MODE_STOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_SLOTS_ROUTED() != X4_RUST_CONST_BITS(PNAT_SLOTS_ROUTED)) {
+        printf("rust shells: players/input/pilot_native: PNAT_SLOTS_ROUTED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_PATCH_COUNT() != X4_RUST_CONST_BITS(PNAT_PATCH_COUNT)) {
+        printf("rust shells: players/input/pilot_native: PNAT_PATCH_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PILOT_SUPPRESS_LEAD() != X4_RUST_CONST_BITS(PILOT_SUPPRESS_LEAD)) {
+        printf("rust shells: players/input/pilot_native: PILOT_SUPPRESS_LEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_FLIGHT() != X4_RUST_CONST_BITS(PNAT_FLIGHT)) {
+        printf("rust shells: players/input/pilot_native: PNAT_FLIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_AUTOPILOT() != X4_RUST_CONST_BITS(PNAT_AUTOPILOT)) {
+        printf("rust shells: players/input/pilot_native: PNAT_AUTOPILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_HIGHWAY() != X4_RUST_CONST_BITS(PNAT_HIGHWAY)) {
+        printf("rust shells: players/input/pilot_native: PNAT_HIGHWAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_STOP_IN_MENU() != X4_RUST_CONST_BITS(PNAT_STOP_IN_MENU)) {
+        printf("rust shells: players/input/pilot_native: PNAT_STOP_IN_MENU differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_COUNTER() != X4_RUST_CONST_BITS(PNAT_COUNTER)) {
+        printf("rust shells: players/input/pilot_native: PNAT_COUNTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_CONTEXTS() != X4_RUST_CONST_BITS(PNAT_CONTEXTS)) {
+        printf("rust shells: players/input/pilot_native: PNAT_CONTEXTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pnat_const_PNAT_INPUT() != X4_RUST_CONST_BITS(PNAT_INPUT)) {
+        printf("rust shells: players/input/pilot_native: PNAT_INPUT differs from C's\n");
         abort();
     }
     ++checked;

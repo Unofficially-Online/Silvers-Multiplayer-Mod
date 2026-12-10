@@ -3,6 +3,7 @@
  * Turn on: the capture source 'native' only; sessions capture through native_gate_pilot_stock.
  * History: docs/native/history/pilot_native.md */
 
+#ifndef X4MP_RUST_PILOT_NATIVE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- X4's own controls for the capture ---- */
 
 /* gate.pilot_native(requests): X4's own controls for this client's pilot capture. After gate.pilot_inputs
@@ -27,3 +28,9 @@ static int lua_pilot_native_refusals(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/input/pilot_native/rust_check.h"
+#endif
+#else
+#include "players/input/pilot_native/rust_lua.h"
+#endif

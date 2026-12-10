@@ -1,0 +1,129 @@
+//! The posts: the latest yes of a post's own questions says whose notice it is; the notice goes to that slot's
+//! player, an immediate one through the scripts nobody owns first, in the slot's scope. SIMULATION-AFFECTING.
+use x4::{Address, Ordering};
+
+use super::c_api;
+use super::state::STATE;
+use super::types::LAST_SLOT;
+
+/// The slot (1..N) whose ship the object is: its pilot ship, or the ship its player sits in; 0 none
+/// (fnot_ship_slot).
+fn ship_slot(object: Address) -> u32 {
+    if object.is_null() {
+        return 0;
+    }
+    if c_api::pilot_slot_count() >= 1 && c_api::pilot_slot_object(0) == object {
+        return 1;
+    }
+    for k in 2..=LAST_SLOT {
+        if c_api::slot_player(k).is_null() {
+            continue;
+        }
+        let ship = c_api::slot_ship(k);
+        if (!ship.is_null() && ship == object)
+            || (k <= c_api::pilot_slot_count() && c_api::pilot_slot_object(k - 1) == object)
+        {
+            return k;
+        }
+    }
+    0
+}
+
+/// X4's own post on `target` (a C test's, else X4's PostEvent) (fnot_x4_post).
+fn x4_post(target: Address, event: Address, time: f64, immediate: u8) {
+    match STATE.post_test.get() {
+        Some(test) => c_api::post_by_test(test, target, event, time, immediate),
+        None => c_api::post_event(target, event, time, immediate),
+    }
+}
+
+/// The record of post p's questions that said yes last on this thread, its yes flags cleared: (object, company).
+fn take_latest(p: u32) -> (Address, u32) {
+    let first = c_api::post_first(p);
+    let end = first + c_api::post_count(p);
+    let mut best: Option<u32> = None;
+    for i in first..end {
+        if c_api::record_yes(i) != 0
+            && best.is_none_or(|b| (c_api::record_seq(i).wrapping_sub(c_api::record_seq(b)) as i32) > 0)
+        {
+            best = Some(i);
+        }
+    }
+    let object = best.map_or(Address::NULL, |b| c_api::record_object(b));
+    let company = best.map_or(0, |b| c_api::record_company(b));
+    for i in first..end {
+        c_api::record_clear_yes(i);
+    }
+    (object, company)
+}
+
+/// Post p: whose notice it is, then X4's post on that player; off the frame thread X4's post is unchanged
+/// (fnot_post).
+pub fn post(p: u32, source: Address, event: Address, time: f64, immediate: u8) {
+    let (object, company) = take_latest(p);
+    STATE.posted.fetch_add(1, Ordering::SeqCst);
+    if event.is_null() || source.is_null() || x4::os::thread_id() != c_api::ui_thread() {
+        if !event.is_null() && (!object.is_null() || company != 0) {
+            STATE.away.fetch_add(1, Ordering::SeqCst);
+        }
+        x4_post(source, event, time, immediate);
+        return;
+    }
+    let mut k = ship_slot(object);
+    if k == 0 {
+        k = company;
+    }
+    // Player 1's ship inside another slot's scope: X4's, as it was.
+    let p1 = c_api::slot_one_player();
+    if k == 1 && !p1.is_null() && source != p1 {
+        STATE.crossed.fetch_add(1, Ordering::SeqCst);
+        x4_post(source, event, time, immediate);
+        return;
+    }
+    let mut target = source;
+    if (2..=LAST_SLOT).contains(&k) && !c_api::slot_player(k).is_null() {
+        target = c_api::slot_player(k);
+    }
+    if target != source {
+        STATE.moved.fetch_add(1, Ordering::SeqCst);
+    }
+    let mut j = 0;
+    let mut i = 2;
+    while i <= LAST_SLOT && j == 0 {
+        let player = c_api::slot_player(i);
+        if !player.is_null() && player == target {
+            j = i;
+        }
+        i += 1;
+    }
+    if j == 0 || immediate == 0 {
+        x4_post(target, event, time, immediate);
+        return;
+    }
+    forward_then_post(j, target, event, time, immediate);
+}
+
+/// Immediate on player j: the scripts nobody owns first, in slot j's scope with its faction, then X4's post.
+fn forward_then_post(j: u32, target: Address, event: Address, time: f64, immediate: u8) {
+    if let Some(test) = STATE.told_test.get() {
+        c_api::told_by_test(test, j, event, time);
+        STATE.forwarded.fetch_add(1, Ordering::SeqCst);
+        x4_post(target, event, time, immediate);
+        return;
+    }
+    let entered = if c_api::stock_scope_slot() == j { false } else { c_api::slots_enter(j) != 0 };
+    if c_api::stock_scope_slot() == j {
+        let faction = c_api::mission_faction_enter(j) != 0;
+        c_api::forward_shared(j, event, time);
+        STATE.forwarded.fetch_add(1, Ordering::SeqCst);
+        if faction {
+            c_api::mission_faction_leave(j);
+        }
+    } else {
+        STATE.unscoped.fetch_add(1, Ordering::SeqCst);
+    }
+    x4_post(target, event, time, immediate);
+    if entered {
+        c_api::slots_leave(j);
+    }
+}

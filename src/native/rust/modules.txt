@@ -106,3 +106,6 @@ determinism/scripts/radar/gravidar_players c
 determinism/navigation/path_stamp c
 determinism/scripts/radar/gravidar_deadlines c
 determinism/navigation/nav_player c
+players/factions/research_owner c
+players/factions/faction_notices c
+players/input/pilot_native c

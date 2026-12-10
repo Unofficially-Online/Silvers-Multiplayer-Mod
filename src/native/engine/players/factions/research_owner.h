@@ -5,6 +5,7 @@
  * Limits: swaps never nest. A refused arming stops the session: research would go to nobody.
  * History: docs/native/history/research_owner.md */
 
+#ifndef X4MP_RUST_RESEARCH_OWNER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4 code reads the library of the universe's player: slot k's player inside slot k's scope, player 1's
  * elsewhere. For a scope the two players' library vectors are exchanged, and exchanged back when it closes.
@@ -36,48 +37,7 @@
 
 /* ---- The X4 facts ---- */
 
-#define RSCH_LIBRARY 0x7320u /* the blueprints' vector, then the research's */
-#define RSCH_LIBRARY_SIZE 48u
-#define RSCH_BLUEPRINTS 0x7320u
-#define RSCH_BLUEPRINT_ENTRY 0x40u
-#define RSCH_LIST 0x7338u
-#define RSCH_ENTRY 0x38u
-#define RSCH_ENTRIES_MAX 16384u
-#define RSCH_REGION 0x76241du /* the four owner questions and what follows each */
-#define RSCH_REGION_SIZE 2700u
-#define RSCH_REGION_SHA "feb5eac2726bf2bd3ad79eddd0803f709cf258e166c3810e2464efc96b9c6860"
-#define RSCH_CANCEL_REGION 0x763ca9u /* the owner question of a cancelled item and its notice */
-#define RSCH_CANCEL_REGION_SIZE 160u
-#define RSCH_CANCEL_REGION_SHA "07e4beebbda8f6ef0b874317d52edc523d368c86fb2e4854357782cb1dfb045b"
-#define RSCH_ADD 0x154840u /* (player, ware, time x3) */
-#define RSCH_ADD_SIZE 105u
-#define RSCH_ADD_SHA "95e840fa226e9185718ab74929238ce4730f16f86cd3aa0a200e45448e32cef3"
-#define RSCH_HAS 0x7224a0u /* pins the research list's place and its entry size */
-#define RSCH_HAS_SIZE 77u
-#define RSCH_HAS_SHA "d53a98ef1a96b0fb1e028a4770b56cad382cdf6889b4830c60fd60f5fab2ea5c"
-#define RSCH_FIND_BLUEPRINT 0x721c00u /* pins the blueprint list's place and its entry size */
-#define RSCH_FIND_BLUEPRINT_SIZE 104u
-#define RSCH_FIND_BLUEPRINT_SHA "420e6e51bc90fa8f65a227bcae486604fe824ecf7dfb5517f2952c761ccc9493"
-#define RSCH_KNOWS 0x7224f0u /* (player, key): is the item known */
-#define RSCH_KNOWS_SIZE 80u
-#define RSCH_KNOWS_SHA "2416b1251318405fe1ad4d8fada62c2ddf03f8fa92b3d1bd5a2364fc92fb1caa"
-#define RSCH_POST 0x99a3f0u /* EventSource::PostEvent(source, event, time, immediate) */
-#define RSCH_POST_SIZE 807u
-#define RSCH_POST_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
-#define RSCH_OWNER_VSLOT (0x1620u / 8u)
-#define RSCH_STUB 32u
-enum {
-    RSCH_UNKNOWN = 0,
-    RSCH_OWN,
-    RSCH_SHARED
-};
-enum {
-    RSCH_USE_POST = 0,
-    RSCH_USE_KNOWS,
-    RSCH_USE_ADD,
-    RSCH_USES
-};
-#define RSCH_SITES 5u
+#include "players/factions/research_owner/types.h"
 /* owner: the owner question's call; use: the call after it that takes the universe's player */
 static const struct {
     unsigned owner, use, target, kind;
@@ -86,10 +46,6 @@ static const struct {
                             {0x762a4bu, 0x762aacu, RSCH_ADD, RSCH_USE_ADD}, /* a finished research */
                             {0x762e05u, 0x762e9fu, RSCH_POST, RSCH_USE_POST}, /* production finished */
                             {0x763cafu, 0x763d3fu, RSCH_POST, RSCH_USE_POST}}; /* production cancelled */
-
-typedef void (*rsch_add_fn)(void *, void *, double, double, double);
-typedef uint64_t (*rsch_post_fn)(void *, void *, double, unsigned char);
-typedef uint64_t (*rsch_knows_fn)(void *, void *);
 
 /* ---- State (frame thread; the counters are interlocked) ---- */
 
@@ -109,15 +65,7 @@ static volatile LONG64 rsch_exchanges, rsch_nested, rsch_finishes, rsch_credited
 
 /* ---- Library notices stay the faction's ---- */
 
-/* The five notice types about a library, each with the X4 getter that returns it (checked at arming). */
-#define RSCH_NOTICES 5u
-static const struct {
-    unsigned getter, type;
-} rsch_notices[RSCH_NOTICES] = {{0x9745c0u, 0x164u}, /* U::PlayerResearchAddedEvent (research unlocked) */
-                                {0x974020u, 0x175u}, /* production started */
-                                {0x974030u, 0x172u}, /* production finished */
-                                {0x974060u, 0x171u}, /* production cancelled */
-                                {0x9745d0u, 0x151u}}; /* U::PlayerBlueprintAddedEvent */
+#include "players/factions/research_owner/c_shared.h" /* the notices' getters and types (tests read them) */
 static int rsch_notices_ok;
 /* Each getter reads "return type" in X4's code; else the notices are forwarded as before. */
 static int rsch_notices_check(const unsigned char *image) {
@@ -671,3 +619,6 @@ static void rsch_restore(void) {
         rsch_armed = 0;
     }
 }
+#else
+#include "players/factions/research_owner/rust.h"
+#endif

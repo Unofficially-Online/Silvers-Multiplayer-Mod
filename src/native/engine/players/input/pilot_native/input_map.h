@@ -1,11 +1,5 @@
 /* Pilot native, part: X4's InputMapping multimap, walked as X4 walks it. */
 
-/* A node of X4's InputMapping multimap, a red-black tree whose header's left is the root. */
-typedef struct pnat_node {
-    struct pnat_node *parent, *left, *right;
-    int color, spare, key, spare2;
-    void *handler;
-} pnat_node;
 /* The first node of key and the end of its equal range (upper), found exactly as X4's dispatchers do. */
 static pnat_node *pnat_first(pnat_node *header, int key, pnat_node **upper) {
     pnat_node *x = header->left, *up = header;

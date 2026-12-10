@@ -4,3 +4,4 @@
 // Modules (one line each, sorted).
 pub mod input_times;
 pub mod pilot_fresh;
+pub mod pilot_native;

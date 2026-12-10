@@ -7253,6 +7253,8 @@ pub mod player {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride)
+        pub const BLUEPRINT_ENTRY_SIZE: u32 = 0x40;
         /// unverified: CheckCanActivateSeta's reason 7: the player's flag +0x8a550, or hit within the last real second (+0x8a558, scaled by the speed)
         pub const SETA_BLOCKED_HIT: u32 = 0x7;
         /// unverified: CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire)
