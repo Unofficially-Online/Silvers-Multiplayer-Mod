@@ -3,6 +3,7 @@
  * gravidar_players_status() reads them. Both arm on the UI thread before the first admitted frame.
  * Module: determinism/scripts/radar/gravidar_players.h. */
 
+#ifndef X4MP_RUST_GRAVIDAR_PLAYERS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_gravidar_players(lua_State *L) {
@@ -31,3 +32,9 @@ static int lua_gravidar_players_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/gravidar_players/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/gravidar_players/rust_lua.h"
+#endif

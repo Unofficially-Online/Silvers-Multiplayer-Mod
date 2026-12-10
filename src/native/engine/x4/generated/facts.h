@@ -111,6 +111,9 @@ typedef struct { uintptr_t raw; } x4_find_space_in_range_action; /*  */
 typedef struct { uintptr_t raw; } x4_std_vector; /*  */
 typedef struct { uintptr_t raw; } x4_small_vector; /*  */
 typedef struct { uintptr_t raw; } x4_value; /*  */
+typedef struct { uintptr_t raw; } x4_node_chunk; /*  */
+typedef struct { uintptr_t raw; } x4_pathing_list_node; /*  */
+typedef struct { uintptr_t raw; } x4_job_payload; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
@@ -545,7 +548,6 @@ typedef struct { uintptr_t raw; } x4_music; /*  */
 typedef struct { uintptr_t raw; } x4_music_action; /*  */
 typedef struct { uintptr_t raw; } x4_music_system; /*  */
 typedef struct { uintptr_t raw; } x4_node; /*  */
-typedef struct { uintptr_t raw; } x4_node_chunk; /*  */
 typedef struct { uintptr_t raw; } x4_non_player; /*  */
 typedef struct { uintptr_t raw; } x4_omega_switched; /*  */
 typedef struct { uintptr_t raw; } x4_omega_switched_axis; /*  */
@@ -745,7 +747,6 @@ typedef struct { uintptr_t raw; } x4_pathing_agent; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_batch; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_batch_job; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_job; /*  */
-typedef struct { uintptr_t raw; } x4_pathing_list_node; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_order_node; /*  */
 typedef struct { uintptr_t raw; } x4_travel_drive; /*  */
 typedef struct { uintptr_t raw; } x4_travel_mode_charge_aborted_event; /*  */
@@ -860,7 +861,6 @@ typedef struct { uintptr_t raw; } x4_job; /*  */
 typedef struct { uintptr_t raw; } x4_job_db; /*  */
 typedef struct { uintptr_t raw; } x4_job_db_node; /*  */
 typedef struct { uintptr_t raw; } x4_job_engine; /*  */
-typedef struct { uintptr_t raw; } x4_job_payload; /*  */
 typedef struct { uintptr_t raw; } x4_job_slot; /*  */
 typedef struct { uintptr_t raw; } x4_job_state; /*  */
 typedef struct { uintptr_t raw; } x4_job_system; /*  */
@@ -2245,6 +2245,8 @@ static const x4_function x4_pin_navigation_controller_update_params_schedule = {
 /* unverified: the probe scheduling block of the per-frame update (135 bytes, holding the other two branch sites), hashed with every site read as its original branch */
 #define X4_RVA_NAVIGATION_CONTROLLER_UPDATE_PROBE_SCHEDULE 0xea7bd9u
 static const x4_function x4_pin_navigation_controller_update_probe_schedule = {0xea7bd9u, 0x87u, "f6e8a6b73096312e4fc0974e88f230fb80f8028c9c03823c07d7a907967a0f06", "navigation_controller.update_probe_schedule"};
+/* unverified: the four bytes at refresh_limit_load as one little-endian word: f2 0f 10 05, movsd xmm0,[rip+disp32] (the disp32 follows); path_stamp reads the limit only behind it */
+#define X4_NAVIGATION_CONTROLLER_REFRESH_LIMIT_LOAD_OPCODE 0x5100ff2u
 /* unverified: the pathing-state bank (0 or 1) the navigation controllers read; the census reads it before and after its rows (session/world_hash) */
 #define X4_RVA_NAVIGATION_CONTROLLER_BANK_READ 0x38f4ee4u
 /* unverified: the pathing-state bank (0 or 1) the update writes, always the other one (session/world_hash's bank phase check) */
@@ -3622,6 +3624,8 @@ static const x4_function x4_pin_player_controller_get_transform_whole = {0xd8a68
 /* unverified: the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation */
 #define X4_RVA_PLAYER_CONTROLLER_MAKE_COCKPIT_HEAD_START 0xd895a0u
 static const x4_function x4_pin_player_controller_make_cockpit_head_start = {0xd895a0u, 0x40u, "0b59be90a0c73c5ec6bcd16ab2a59764159136aebb00c2b8b4f9bb8eca581509", "player_controller.make_cockpit_head_start"};
+/* unverified: PlayerController vfunc49 0xd9bf70 (this, 0): the frame update's authority test 0xd98201 calls it through +0x188 and takes the Agent branch when it answers nonzero while flight control is parked and the ship is off a highway */
+#define X4_SLOT_PLAYER_CONTROLLER_ASSIST_ACTIVE 49u
 /* unverified: PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole */
 #define X4_RVA_PLAYER_CONTROLLER_CONSTRUCT_FROM 0xd83ae0u
 static const x4_function x4_fn_player_controller_construct_from = {0xd83ae0u, 0x2f9u, "8dc02f6d8f93ead6ba5f019efcebfcc668721cfb63bf05de76f6c1b44616cd93", "player_controller.construct_from"};
@@ -4576,6 +4580,8 @@ static const x4_function x4_fn_gravidar_mapped_bounds_map_insert = {0x10beb90u, 
 /* ---- sector ---- */
 
 #define X4_CLASS_SECTOR 0x58
+/* unverified: U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word */
+#define X4_SECTOR_MOVE_FULL_ATTENTION 0x5
 #define X4_RVA_SECTOR_COMPUTE_ATTENTION 0x78d6a0u /* its slot 703 */
 static const x4_function x4_fn_sector_compute_attention = {0x78d6a0u, 0x92u, "9819542918daad8a1c37ac3a4ce2c817c3ee7d7c6db7ea4e131cbc6c240ab3de", "sector.compute_attention"};
 /* unverified: the 0x15 code bytes around the invalidation call 0x784691 */
@@ -6395,6 +6401,26 @@ static const x4_function x4_fn_value_script_value_format_name = {0xccc890u, 0x0u
 #define X4_VALUE_SCRIPT_VALUE_TAG_POSITION 0x63u
 /* unverified: Value type tag of a script-context Value */
 #define X4_VALUE_SCRIPT_VALUE_TYPE_SCRIPT_CONTEXT 0x66u
+
+/* ---- node_chunk ---- */
+
+/* unverified: nodes in a pool chunk (selection tables' node pool: pick_order walks count nodes of 0x30 bytes from NODES) */
+#define X4_OFF_NODE_CHUNK_COUNT 0x0u
+/* unverified: the next older chunk of a node pool (the table's CHUNKS list runs newest first, NULL-ended) */
+#define X4_OFF_NODE_CHUNK_OLDER 0x8u
+#define X4_OFF_NODE_CHUNK_NODES 0x10u /* audited: first node of a chunk (count +0, older chunk +8) */
+
+/* ---- pathing_list_node ---- */
+
+/* unverified: the next node of a pathing batch's member list (the sentinel's NEXT is the first member); UpdateBatch 0xeaecc0 follows it for the member count */
+#define X4_OFF_PATHING_LIST_NODE_NEXT 0x8u
+#define X4_OFF_PATHING_LIST_NODE_AGENT 0x10u /* unverified: list node (0x18 bytes): the Agent */
+
+/* ---- job_payload ---- */
+
+/* unverified: the pathing batch a RunPass job payload carries (next to BODY at +8, the batch job 0xeaeb60) */
+#define X4_OFF_JOB_PAYLOAD_BATCH 0x0u
+#define X4_OFF_JOB_PAYLOAD_BODY 0x8u /* unverified: the inner body pointer of a job's payload */
 
 /* ---- notification_manager ---- */
 
@@ -11393,10 +11419,6 @@ static const x4_function x4_fn_music_system_command = {0x14f2cd0u, 0x0u, "", "mu
 
 #define X4_NODE_SELECTION_TABLE_NODE_SIZE 0x30u /* audited: bytes of a pool node */
 
-/* ---- node_chunk ---- */
-
-#define X4_OFF_NODE_CHUNK_NODES 0x10u /* audited: first node of a chunk (count +0, older chunk +8) */
-
 /* ---- non_player ---- */
 
 #define X4_RVA_NON_PLAYER_VTABLE 0x2b3ac58u /* checked: vtable of U::NonPlayer */
@@ -13233,10 +13255,6 @@ static const x4_function x4_fn_pathing_batch_job_run = {0xf29cd0u, 0x84u, "a1605
 
 #define X4_OFF_PATHING_JOB_PAYLOAD_CLEANUP 0x20u /* unverified: payload +0x20: cleanup word (must be 0) */
 
-/* ---- pathing_list_node ---- */
-
-#define X4_OFF_PATHING_LIST_NODE_AGENT 0x10u /* unverified: list node (0x18 bytes): the Agent */
-
 /* ---- pathing_order_node ---- */
 
 #define X4_OFF_PATHING_ORDER_NODE_ORDER 0x18u /* unverified: list node: the U::Path::*Order */
@@ -14606,10 +14624,6 @@ static const x4_function x4_fn_job_engine_move = {0xf0b870u, 0x539u, "43e3076f45
 #define X4_RVA_JOB_ENGINE_VTABLE 0x2c49ae0u /* checked: vtable of U::JobEngine */
 #define X4_RVA_JOB_ENGINE_JOBS_ENABLED 0x2f4b6deu /* checked: global job switch */
 #define X4_RVA_JOB_ENGINE_INSTANCE 0x6cf2300u /* checked: U::JobEngine pointer */
-
-/* ---- job_payload ---- */
-
-#define X4_OFF_JOB_PAYLOAD_BODY 0x8u /* unverified: the inner body pointer of a job's payload */
 
 /* ---- job_slot ---- */
 
@@ -21963,6 +21977,89 @@ static inline int x4_value_is_handle(x4_value handle) {
 #define x4_value_read_script_value_type_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_VALUE_SCRIPT_VALUE_TYPE, (out), (size))
 #define x4_value_read_script_value_payload(handle, out, size) ((void)sizeof(x4_value_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_VALUE_SCRIPT_VALUE_PAYLOAD), (out), (size)))
 #define x4_value_read_script_value_payload_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_VALUE_SCRIPT_VALUE_PAYLOAD, (out), (size))
+
+/* ---- node_chunk: sites, tables and accessors ---- */
+
+static inline x4_node_chunk x4_node_chunk_none(void) {
+    x4_node_chunk none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_node_chunk x4_node_chunk_from_raw(uintptr_t raw) {
+    x4_node_chunk handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_node_chunk x4_node_chunk_from_pointer(const void *pointer) {
+    x4_node_chunk handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_node_chunk_pointer(x4_node_chunk node_chunk) {
+    return (void *)node_chunk.raw;
+}
+static inline int x4_node_chunk_is_handle(x4_node_chunk handle) {
+    return handle.raw != 0;
+}
+#define x4_node_chunk_read_count(handle, out, size) ((void)sizeof(x4_node_chunk_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NODE_CHUNK_COUNT), (out), (size)))
+#define x4_node_chunk_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NODE_CHUNK_COUNT, (out), (size))
+#define x4_node_chunk_read_older(handle, out, size) ((void)sizeof(x4_node_chunk_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NODE_CHUNK_OLDER), (out), (size)))
+#define x4_node_chunk_read_older_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NODE_CHUNK_OLDER, (out), (size))
+#define x4_node_chunk_read_nodes(handle, out, size) ((void)sizeof(x4_node_chunk_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NODE_CHUNK_NODES), (out), (size)))
+#define x4_node_chunk_read_nodes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NODE_CHUNK_NODES, (out), (size))
+
+/* ---- pathing_list_node: sites, tables and accessors ---- */
+
+static inline x4_pathing_list_node x4_pathing_list_node_none(void) {
+    x4_pathing_list_node none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_pathing_list_node x4_pathing_list_node_from_raw(uintptr_t raw) {
+    x4_pathing_list_node handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_pathing_list_node x4_pathing_list_node_from_pointer(const void *pointer) {
+    x4_pathing_list_node handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_pathing_list_node_pointer(x4_pathing_list_node pathing_list_node) {
+    return (void *)pathing_list_node.raw;
+}
+static inline int x4_pathing_list_node_is_handle(x4_pathing_list_node handle) {
+    return handle.raw != 0;
+}
+#define x4_pathing_list_node_read_next(handle, out, size) ((void)sizeof(x4_pathing_list_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_LIST_NODE_NEXT), (out), (size)))
+#define x4_pathing_list_node_read_next_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_LIST_NODE_NEXT, (out), (size))
+#define x4_pathing_list_node_read_agent(handle, out, size) ((void)sizeof(x4_pathing_list_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_LIST_NODE_AGENT), (out), (size)))
+#define x4_pathing_list_node_read_agent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_LIST_NODE_AGENT, (out), (size))
+
+/* ---- job_payload: sites, tables and accessors ---- */
+
+static inline x4_job_payload x4_job_payload_none(void) {
+    x4_job_payload none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_job_payload x4_job_payload_from_raw(uintptr_t raw) {
+    x4_job_payload handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_job_payload x4_job_payload_from_pointer(const void *pointer) {
+    x4_job_payload handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_job_payload_pointer(x4_job_payload job_payload) {
+    return (void *)job_payload.raw;
+}
+static inline int x4_job_payload_is_handle(x4_job_payload handle) {
+    return handle.raw != 0;
+}
+#define x4_job_payload_read_batch(handle, out, size) ((void)sizeof(x4_job_payload_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOB_PAYLOAD_BATCH), (out), (size)))
+#define x4_job_payload_read_batch_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_PAYLOAD_BATCH, (out), (size))
+#define x4_job_payload_read_body(handle, out, size) ((void)sizeof(x4_job_payload_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOB_PAYLOAD_BODY), (out), (size)))
+#define x4_job_payload_read_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_PAYLOAD_BODY, (out), (size))
 
 /* ---- notification_manager: sites, tables and accessors ---- */
 
@@ -36283,31 +36380,6 @@ static inline int x4_node_is_handle(x4_node handle) {
     return handle.raw != 0;
 }
 
-/* ---- node_chunk: sites, tables and accessors ---- */
-
-static inline x4_node_chunk x4_node_chunk_none(void) {
-    x4_node_chunk none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_node_chunk x4_node_chunk_from_raw(uintptr_t raw) {
-    x4_node_chunk handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_node_chunk x4_node_chunk_from_pointer(const void *pointer) {
-    x4_node_chunk handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_node_chunk_pointer(x4_node_chunk node_chunk) {
-    return (void *)node_chunk.raw;
-}
-static inline int x4_node_chunk_is_handle(x4_node_chunk handle) {
-    return handle.raw != 0;
-}
-#define x4_node_chunk_read_nodes(handle, out, size) ((void)sizeof(x4_node_chunk_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NODE_CHUNK_NODES), (out), (size)))
-#define x4_node_chunk_read_nodes_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NODE_CHUNK_NODES, (out), (size))
-
 /* ---- non_player: sites, tables and accessors ---- */
 
 static inline x4_non_player x4_non_player_none(void) {
@@ -41839,31 +41911,6 @@ static inline int x4_pathing_job_is_handle(x4_pathing_job handle) {
 #define x4_pathing_job_read_payload_cleanup(handle, out, size) ((void)sizeof(x4_pathing_job_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_JOB_PAYLOAD_CLEANUP), (out), (size)))
 #define x4_pathing_job_read_payload_cleanup_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_JOB_PAYLOAD_CLEANUP, (out), (size))
 
-/* ---- pathing_list_node: sites, tables and accessors ---- */
-
-static inline x4_pathing_list_node x4_pathing_list_node_none(void) {
-    x4_pathing_list_node none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_pathing_list_node x4_pathing_list_node_from_raw(uintptr_t raw) {
-    x4_pathing_list_node handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_pathing_list_node x4_pathing_list_node_from_pointer(const void *pointer) {
-    x4_pathing_list_node handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_pathing_list_node_pointer(x4_pathing_list_node pathing_list_node) {
-    return (void *)pathing_list_node.raw;
-}
-static inline int x4_pathing_list_node_is_handle(x4_pathing_list_node handle) {
-    return handle.raw != 0;
-}
-#define x4_pathing_list_node_read_agent(handle, out, size) ((void)sizeof(x4_pathing_list_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_PATHING_LIST_NODE_AGENT), (out), (size)))
-#define x4_pathing_list_node_read_agent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_PATHING_LIST_NODE_AGENT, (out), (size))
-
 /* ---- pathing_order_node: sites, tables and accessors ---- */
 
 static inline x4_pathing_order_node x4_pathing_order_node_none(void) {
@@ -45296,31 +45343,6 @@ static inline int x4_job_engine_is_handle(x4_job_engine handle) {
 #define x4_job_engine_read_cursor_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_ENGINE_CURSOR, (out), (size))
 #define x4_job_engine_read_request_map(handle, out, size) ((void)sizeof(x4_job_engine_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOB_ENGINE_REQUEST_MAP), (out), (size)))
 #define x4_job_engine_read_request_map_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_ENGINE_REQUEST_MAP, (out), (size))
-
-/* ---- job_payload: sites, tables and accessors ---- */
-
-static inline x4_job_payload x4_job_payload_none(void) {
-    x4_job_payload none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_job_payload x4_job_payload_from_raw(uintptr_t raw) {
-    x4_job_payload handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_job_payload x4_job_payload_from_pointer(const void *pointer) {
-    x4_job_payload handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_job_payload_pointer(x4_job_payload job_payload) {
-    return (void *)job_payload.raw;
-}
-static inline int x4_job_payload_is_handle(x4_job_payload handle) {
-    return handle.raw != 0;
-}
-#define x4_job_payload_read_body(handle, out, size) ((void)sizeof(x4_job_payload_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOB_PAYLOAD_BODY), (out), (size)))
-#define x4_job_payload_read_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_PAYLOAD_BODY, (out), (size))
 
 /* ---- job_slot: sites, tables and accessors ---- */
 

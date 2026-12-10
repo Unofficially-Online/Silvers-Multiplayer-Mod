@@ -5,6 +5,7 @@
  * Turn on: native_gate_gravidar_deadlines (on in every session; needs gravidar_time_sync, world identities).
  * Limits: a failure stops the gate (stop 121). History: docs/native/history/gravidar_deadlines.md */
 
+#ifndef X4MP_RUST_GRAVIDAR_DEADLINES /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's U::Sector::Move runs a sector's factor pass when its deadline is due and sets the next one: 1 s on at
  * attention 5 or more, else 5 s plus a draw from the main thread's word. The deadline is not saved. The gate
@@ -28,30 +29,7 @@
  *                                    native_gate_gravidar_time_sync
  * Stop: GDL_STOP_REASON (121), on any failure counted in failures=. */
 
-/* ---- Constants and platform facts ---- */
-
-#define GDL_DOMAIN 0x58344c4752444c4eULL /* "X4LGRDLN" */
-/* The Linux gate (linux/gate_gravidar_deadlines.h) defines these for its executable. */
-#ifndef GDL_OWN_PLATFORM
-#define GDL_SLOT 0x2b1ff58u            /* U::Sector vtable 0x2b1ea48, slot 674 */
-#define GDL_MOVE X4_RVA_SECTOR_MOVE             /* U::Sector::Move */
-#define GDL_MOVE_LENGTH 0x2e2u
-#define GDL_UNIT_CTOR X4_RVA_ACTIVE_GRAVIDAR_UNIT_CONSTRUCT       /* AI::ActiveGravidarUnit ctor */
-#define GDL_UNIT_CTOR_LENGTH 0x1ffu
-#define GDL_FIELD X4_OFF_SECTOR_HAS_GRAVIDAR_FIELD
-#define GDL_DUE X4_OFF_SECTOR_RADAR_FACTOR_DUE
-#define GDL_TLS_READY X4_OFF_THREAD_STATE_INITIALIZED
-#define GDL_TLS_TIME X4_OFF_THREAD_STATE_GAME_TIME
-#define GDL_TLS_WORD X4_OFF_THREAD_STATE_RNG_STATE
-#endif
-#define GDL_ATTENTION X4_OFF_COMPONENT_ATTENTION
-#define GDL_TABLE 4096u
-#define GDL_STOP_REASON 121u
-typedef void (*gdl_move_fn)(void *);
-typedef struct {
-    uint64_t tick, calls, passes, keyed, dueset;
-    uint32_t open;
-} gdl_tally;
+#include "determinism/scripts/radar/gravidar_deadlines/types.h"
 
 /* ---- State ---- */
 
@@ -218,39 +196,7 @@ static void gdl_run(gdl_move_fn original, unsigned char *tls, void *self) {
     memcpy(&bits, &after, 8);
     gdl_now.dueset += lockstep_mix(key ^ lockstep_mix(bits));
 }
-#ifndef GDL_OWN_PLATFORM
-/* noinline keeps the TEB read out of the SEH funclet of the scope. */
-static __attribute__((noinline)) unsigned char *gdl_tls(void) {
-    void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return slots ? (unsigned char *)slots[0] : NULL;
-}
-#endif
-static __attribute__((noinline)) void gdl_move(void *self) {
-    gdl_run((gdl_move_fn)(X4P(GDL_MOVE)), gdl_tls(), self);
-}
-
-/* ---- Pins, arming, ownership ---- */
-
-#ifdef GDL_OWN_PLATFORM
-static int gdl_pinned(void);
-#else
-/* Sector::Move (field/deadline/attention layout, the FloatState draw), the
- * slot, the unit constructor's -1 times, the unit apply and the table lookup. */
-static int gdl_pinned(void) {
-    return hash_ok(X4P(GDL_MOVE), GDL_MOVE_LENGTH,
-                   "f09165f450b152e0f9d4aa10e0375599321552303a81e30106fa73172145c8d4") &&
-           hash_ok(X4P(GDL_UNIT_CTOR), GDL_UNIT_CTOR_LENGTH,
-                   "121342d781b4f419cbb4dd624a273bca4c12dd65ba6965f113f4d77239ce83bd") &&
-           hash_ok(X4P(GRAVIDAR_UNIT_APPLY), 2262,
-                   "a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df") &&
-           hash_ok(X4P(X4_RVA_GRAVIDAR_FIND_UNIT), 181,
-                   "43ced4fa9f55c0b96d47b6f3252a10fe3fcf3c7d6b9d95042f242ff9d9671840") &&
-           *(void **)(X4P(GDL_SLOT)) == (void *)(X4P(GDL_MOVE));
-}
-#endif
-static int gdl_owned(void) {
-    return !gdl_installed || *(void **)(X4P(GDL_SLOT)) == (void *)gdl_move;
-}
+#include "determinism/scripts/radar/gravidar_deadlines/c_kept.h"
 /* Before load, after native_gate_gravidar_time_sync (idempotent on a loading-UI reload). */
 static int gdl_arm(void) {
     if (gdl_armed) {
@@ -394,3 +340,6 @@ static int gdl_status(char *out, size_t cap) {
     status_text(&row, "stage", gdl_stage);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/radar/gravidar_deadlines/rust.h"
+#endif

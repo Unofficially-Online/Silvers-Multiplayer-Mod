@@ -3,6 +3,7 @@
  * thread. core/gate.c includes this file where these functions stood in the unit.
  * History: docs/native/history/nav_player.md */
 
+#ifndef X4MP_RUST_NAV_PLAYER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.nav_player(): after nav_cadence, before the first frame; 1 armed. */
@@ -23,3 +24,9 @@ static int lua_nav_player_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/nav_player/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/nav_player/rust_lua.h"
+#endif

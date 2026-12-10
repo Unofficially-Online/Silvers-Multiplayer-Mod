@@ -3,5 +3,7 @@
 
 // Modules (one line each, sorted).
 pub mod gravidar;
+pub mod gravidar_deadlines;
 pub mod gravidar_digest;
+pub mod gravidar_players;
 pub mod gravidar_posts;

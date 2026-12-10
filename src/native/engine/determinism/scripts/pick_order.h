@@ -5,6 +5,7 @@
  * Limits: a table whose pool does not account for its size stops the session (stop 174).
  * History: docs/native/history/pick_order.md */
 
+#ifndef X4MP_RUST_PICK_ORDER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Four copies of one X4 function pick from a selection table. Each one's entry jumps to a stub of ours,
  * which calls po_pick: the same draws from the same generator, walked in the order the mode asks for.
@@ -27,43 +28,14 @@
  *   native_gate_pick_order_rows   diagnostic: {from, to} ticks, at most 600; a row per pick of 2+ entries
  * Stop reason: PO_STOP_REASON. */
 
-/* ---- Constants and X4 facts ---- */
-
-#define PO_TARGETS 4u /* the four copies of X4's pick function */
-#define PO_STOP_REASON 174u /* 173 order canon */
-#define PO_RING 8192u /* rows kept */
-#define PO_MAX 1024u /* entries a table may hold to be walked by us */
-#define PO_CHUNKS 48u /* node chunks followed */
-#define PO_NODE X4_NODE_SELECTION_TABLE_NODE_SIZE /* bytes per node in a chunk */
-#define PO_STUB 0x80u /* bytes per stub on our page */
-// clang-format off: tools/dev/x4_build_table.py reads the numbers near these bytes by line
-enum {PO_OFF=0,PO_OBSERVE=1,PO_CANONICAL=2};
-static const struct {uint32_t rva,end;const char *sha;unsigned char orig[5];int state;} po_targets[PO_TARGETS]={
-    {0x4759e0u,0x475b51u,"60e9ea4fb91f49f573bf8672a0801083d4dea5f048d40ede296c4c87234761f8",{0x40,0x53,0x48,0x83,0xec},0},
-    {0x475b60u,0x475cd1u,"21df2d6562e15ad1ddb8f218e6048f77444b29c9d77608b95710bbc2a1d5e2a7",{0x40,0x53,0x48,0x83,0xec},0},
-    {0x476cf0u,0x476e8bu,"50d165c4e94358916c9018f27ea30d36d70a6df5cd93a6db129a92cdc50bb22c",{0x48,0x89,0x5c,0x24,0x08},1},
-    {0xe5a450u,0xe5a5ebu,"77b5261d33b8d0806ea0ea3350af70538f23abc82906fed5a5dc17c1203d4730",{0x48,0x89,0x5c,0x24,0x08},1},
-};
-// clang-format on
-#define PO_RNG_PLAIN 0x14ddf70u
-#define PO_RNG_STATE X4_RVA_RANDOM_I32_STATE
-typedef uint32_t (*po_rng_plain_fn)(uint32_t);
-typedef uint32_t (*po_rng_state_fn)(void *, uint32_t);
+#include "determinism/scripts/pick_order/types.h"
 
 /* ---- State ---- */
 
-/* One row of the window: written by the picking thread, published by `ready` = its index. */
-typedef struct {
-    volatile LONG64 ready;
-    uint64_t tick;
-    uint32_t caller, size, total, draw, target, native, canon;
-    int32_t mode;
-    uint8_t moved;
-} po_row_t;
 /* Arming and restore (UI thread at arm, main thread at the check and the stop). */
 static int po_mode, po_installed, po_restored;
 static unsigned po_done; /* bit i: target i patched */
-static unsigned char *po_page; /* the stubs, near the targets */
+#include "determinism/scripts/pick_order/c_shared.h"
 static po_row_t *po_ring;
 /* Counters: rows and failures by any thread (Interlocked); the pick counters by the picking thread. */
 static volatile LONG64 po_rows, po_failures;
@@ -128,7 +100,7 @@ static uint32_t po_draw(unsigned target, int32_t total, void *state) {
     return f((uint32_t)total);
 }
 /* The walk: subtract weights until below zero; a weight of 0 counts as 1. */
-static const unsigned char *po_walk(const unsigned char *const *nodes, unsigned count, int32_t r) {
+static const unsigned char *po_walk(const unsigned char **nodes, unsigned count, int32_t r) {
     for (unsigned i = 0; i < count; i++) {
         int32_t weight = *(const int32_t *)(nodes[i] + X4_OFF_SELECTION_TABLE_NODE_WEIGHT);
         r -= weight ? weight : 1;
@@ -251,151 +223,7 @@ static uint64_t po_pick(unsigned target, uint32_t caller, unsigned char *map, vo
     }
     return *(const uint64_t *)(picked + 0x20);
 }
-static uint64_t po_entry(unsigned char *map, uint64_t back, uint32_t target, void *state) {
-    uintptr_t base = (uintptr_t)image;
-    return po_pick(target,
-                   back >= base + 5 && back < X4B(base, X4_RVA_IMAGE_END) ? (uint32_t)(X4RB(base, back) - 5)
-                                                                          : 0,
-                   map, state);
-}
-
-/* ---- Stubs and install ---- */
-
-/* Entered by jmp from the function's first byte: return address on the stack, map in rcx, state in r9. */
-static void po_write_stub(unsigned char *p, unsigned target) {
-    static const unsigned char save[] = {
-            0x41, 0x51, 0x41, 0x52, 0x41, 0x53,                         /* push r9, r10, r11 */
-            0x48, 0x81, 0xec, 0x80, 0,    0,    0,                             /* sub rsp,0x80 */
-            0x0f, 0x11, 0x44, 0x24, 0x20, 0x0f, 0x11, 0x4c,
-            0x24, 0x30,     /* movups [rsp+0x20],xmm0; [rsp+0x30],xmm1 */
-            0x0f, 0x11, 0x54, 0x24, 0x40, 0x0f, 0x11, 0x5c,
-            0x24, 0x50,     /* xmm2, xmm3 */
-            0x0f, 0x11, 0x64, 0x24, 0x60, 0x0f, 0x11, 0x6c,
-            0x24, 0x70,     /* xmm4, xmm5 */
-            0x48, 0x8b, 0x94, 0x24, 0x98, 0,    0,    0, /* mov rdx,[rsp+0x98]: the return address */
-    };
-    static const unsigned char load[] = {
-            0x48, 0x81, 0xc4, 0x80, 0,    0,    0,
-            0x41, 0x5b, 0x41, 0x5a, 0x41, 0x59, 0xc3, /* add rsp,0x80; pop r11, r10, r9; ret */
-    };
-    static const unsigned char restore[] = {
-            0x0f, 0x10, 0x44, 0x24, 0x20, 0x0f, 0x10, 0x4c, 0x24, 0x30, 0x0f, 0x10, 0x54, 0x24, 0x40,
-            0x0f, 0x10, 0x5c, 0x24, 0x50, 0x0f, 0x10, 0x64, 0x24, 0x60, 0x0f, 0x10, 0x6c, 0x24, 0x70,
-    };
-    unsigned n = 0;
-    int32_t d;
-    void *entry = (void *)po_entry;
-    memset(p, 0xcc, PO_STUB);
-    memcpy(p, save, sizeof(save));
-    n = sizeof(save);
-    p[n++] = 0x41;
-    p[n++] = 0xb8;
-    p[n++] = (unsigned char)target;
-    p[n++] = 0;
-    p[n++] = 0;
-    p[n++] = 0; /* mov r8d,target */
-    p[n++] = 0xff;
-    p[n++] = 0x15;
-    d = (int32_t)(0x78 - (n + 4));
-    memcpy(p + n, &d, 4);
-    n += 4; /* call [rip] -> +0x78 */
-    memcpy(p + n, restore, sizeof(restore));
-    n += sizeof(restore);
-    memcpy(p + n, load, sizeof(load));
-    n += sizeof(load);
-    memcpy(p + 0x78, &entry, 8);
-}
-/* The stubs' unwind entries (x4/unwind.h): entered at their function's first byte (its caller's return
- * address on top), push r9, r10, r11; sub rsp,0x80. */
-static int po_unwind(void) {
-    static const unwind_op_t ops[4] = {UNWIND_PUSH(2, UW_R9), UNWIND_PUSH(4, UW_R10), UNWIND_PUSH(6, UW_R11),
-                                       UNWIND_ALLOC(13, 0x80)};
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        if (!unwind_stub_add("pick_order", po_page + PO_STUB * i, PO_STUB, po_targets[i].rva, ops, 4)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-static int32_t po_rel(unsigned i) {
-    return (int32_t)((intptr_t)(po_page + PO_STUB * i) - (intptr_t)(X4P(po_targets[i].rva) + 5));
-}
-/* 0 original, 1 ours, -1 anything else. */
-static int po_state_of(unsigned i) {
-    unsigned char now[5];
-    if (!read_local(X4P(po_targets[i].rva), now, 5)) {
-        return -1;
-    }
-    if (!memcmp(now, po_targets[i].orig, 5)) {
-        return 0;
-    }
-    if (po_page && now[0] == 0xe9) {
-        int32_t d;
-        memcpy(&d, now + 1, 4);
-        if (d == po_rel(i)) {
-            return 1;
-        }
-    }
-    return -1;
-}
-static int po_pins(void) {
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        unsigned char copy[0x200];
-        unsigned size = po_targets[i].end - po_targets[i].rva;
-        if (po_state_of(i) < 0 || size > sizeof(copy) || !read_local(X4P(po_targets[i].rva), copy, size)) {
-            return 0;
-        }
-        memcpy(copy, po_targets[i].orig, 5);
-        if (!hash_ok(copy, size, po_targets[i].sha)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-/* A page within rel32 reach of every target, searched outward from a point between them. */
-static unsigned char *po_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(0x700000u)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int ok = 1;
-            for (unsigned i = 0; i < PO_TARGETS && ok; i++) {
-                intptr_t d = (intptr_t)p - (intptr_t)(X4P(po_targets[i].rva) + 5);
-                ok = d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000;
-            }
-            if (ok) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static void po_restore(void) {
-    if (!po_installed) {
-        return;
-    }
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        if (!((po_done >> i) & 1u) || po_state_of(i) != 1) {
-            continue;
-        }
-        unsigned char now[5];
-        memcpy(now, X4P(po_targets[i].rva), 5);
-        if (view_cas_bytes(po_targets[i].rva, now, po_targets[i].orig, 5)) {
-            po_done &= ~(1u << i);
-        }
-    }
-    if (!po_done) {
-        po_installed = 0;
-        po_restored = 1;
-        po_mode = PO_OFF;
-    }
-}
+#include "determinism/scripts/pick_order/c_kept.h"
 static int po_window(uint64_t from, uint64_t to) {
     if (po_installed) {
         return from == po_from && to == po_to;
@@ -408,102 +236,7 @@ static int po_window(uint64_t from, uint64_t to) {
     po_to = to;
     return 1;
 }
-/* Before the snapshot load and the first admitted frame, on the MoveWorker; a rerun with the same mode is
- * accepted. */
-static int po_arm(int mode) {
-    if (po_installed) {
-        return stats.active && po_mode == mode;
-    }
-    if (mode != PO_OBSERVE && mode != PO_CANONICAL) {
-        po_stage = "mode";
-        return 0;
-    }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread) {
-        return 0;
-    }
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        if (po_state_of(i) != 0) {
-            po_stage = "pins";
-            return 0;
-        }
-    }
-    if (!po_pins()) {
-        po_stage = "pins";
-        return 0;
-    }
-    if (!po_ring) {
-        po_ring = VirtualAlloc(NULL, sizeof(po_row_t) * PO_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    }
-    if (!po_page) {
-        po_page = po_alloc_page();
-    }
-    if (!po_ring || !po_page) {
-        po_stage = "page";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(po_page, 0x1000, PAGE_READWRITE, &old)) {
-        po_stage = "page";
-        return 0;
-    }
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        po_write_stub(po_page + PO_STUB * i, i);
-    }
-    if (!VirtualProtect(po_page, 0x1000, PAGE_EXECUTE_READ, &ignored)) {
-        po_stage = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), po_page, 0x1000);
-    if (!po_unwind()) {
-        po_stage = "unwind";
-        return 0;
-    }
-    po_picks = po_moved = po_small = 0;
-    po_rows = 0;
-    po_failures = 0;
-    po_restored = 0;
-    po_mode = mode;
-    po_installed = 1;
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        unsigned char patch[5] = {0xe9};
-        int32_t d = po_rel(i);
-        memcpy(patch + 1, &d, 4);
-        if (!view_cas_bytes(po_targets[i].rva, po_targets[i].orig, patch, 5)) {
-            po_stage = "cas";
-            po_restore();
-            po_installed = 0;
-            po_mode = PO_OFF;
-            return 0;
-        }
-        po_done |= 1u << i;
-    }
-    po_stage = "armed";
-    return 1;
-}
-static int po_owned(void) {
-    for (unsigned i = 0; i < PO_TARGETS; i++) {
-        if ((po_done >> i) & 1u) {
-            unsigned char want[PO_STUB];
-            po_write_stub(want, i);
-            if (po_state_of(i) != 1 || memcmp(po_page + PO_STUB * i, want, PO_STUB)) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-static int po_check(void) {
-    if (InterlockedCompareExchange64(&po_failures, 0, 0)) {
-        return 0;
-    }
-    const char *why = !po_owned() ? "site_changed" : !po_pins() ? "block_changed" : NULL;
-    if (why) {
-        po_stage = why;
-        InterlockedIncrement64(&po_failures);
-        return 0;
-    }
-    return 1;
-}
+#include "determinism/scripts/pick_order/c_kept_arm.h"
 
 /* ---- Status and rows ---- */
 
@@ -554,3 +287,6 @@ static int po_status(char *out, size_t cap) {
     status_i64(&row, "failures", po_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/scripts/pick_order/rust.h"
+#endif

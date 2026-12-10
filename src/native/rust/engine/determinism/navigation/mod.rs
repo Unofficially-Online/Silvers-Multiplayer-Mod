@@ -5,5 +5,8 @@
 pub mod highway_players;
 pub mod nav;
 pub mod nav_cadence;
+pub mod nav_player;
 pub mod path_determinism;
+pub mod path_stamp;
 pub mod path_transforms;
+pub mod travel_determinism;

@@ -314,6 +314,15 @@ crate::handle!(
     Value
 );
 crate::handle!(
+    NodeChunk
+);
+crate::handle!(
+    PathingListNode
+);
+crate::handle!(
+    JobPayload
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -1616,9 +1625,6 @@ crate::handle!(
     Node
 );
 crate::handle!(
-    NodeChunk
-);
-crate::handle!(
     NonPlayer
 );
 crate::handle!(
@@ -2216,9 +2222,6 @@ crate::handle!(
     PathingJob
 );
 crate::handle!(
-    PathingListNode
-);
-crate::handle!(
     PathingOrderNode
 );
 crate::handle!(
@@ -2559,9 +2562,6 @@ crate::handle!(
 );
 crate::handle!(
     JobEngine
-);
-crate::handle!(
-    JobPayload
 );
 crate::handle!(
     JobSlot
@@ -5847,6 +5847,8 @@ pub mod navigation_controller {
         pub const REFRESHED_BANK_NONE: u32 = 0x2;
         /// unverified: bytes of one bank's transition entry: RefreshFromPathingState 0xea2a20 indexes [+0x50] by bank (shl 4 at 0xea2a9e, add at 0xea2aa2)
         pub const TRANSITION_ENTRY_SIZE: u32 = 0x10;
+        /// unverified: the four bytes at refresh_limit_load as one little-endian word: f2 0f 10 05, movsd xmm0,[rip+disp32] (the disp32 follows); path_stamp reads the limit only behind it
+        pub const REFRESH_LIMIT_LOAD_OPCODE: u32 = 0x5100ff2;
         /// unverified: bytes moved to the trampoline (two whole instructions)
         pub const SET_VELOCITY_STOLEN_SIZE: u32 = 0x7;
         /// unverified: position, three axis rows and linear velocity read from a slot
@@ -9030,6 +9032,11 @@ pub mod player_controller {
         pub const UPDATE_THROTTLE_SMOOTHING_SITE: u32 = 0xd98251;
         /// unverified: the image's only direct call of the nav upkeep (comment)
         pub const UPDATE_NAVIGATION_CALL_SITE: u32 = 0xd98476;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: PlayerController vfunc49 0xd9bf70 (this, 0): the frame update's authority test 0xd98201 calls it through +0x188 and takes the Agent branch when it answers nonzero while flight control is parked and the ship is off a highway
+            pub const ASSIST_ACTIVE: Slot = Slot(49);
+        }
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: PlayerController constructor from a former navigation controller (runs the transfer constructor 0xea4c00, then stores its own vtable); pin, whole
@@ -10686,6 +10693,8 @@ pub mod sector {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word
+        pub const MOVE_FULL_ATTENTION: i32 = 0x5;
         /// unverified: class id of a sector (HYB_SECTOR_CLASS)
         pub const CLASS_SECTOR: u32 = 0x58;
         /// unverified: pinned length (168 bytes)
@@ -14800,6 +14809,50 @@ pub mod value {
             pub const LESS: Function =
                 Function::new(0xcca610, 0x0, c"", c"value.less");
         }
+    }
+}
+
+pub mod node_chunk {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// audited: first node of a chunk (count +0, older chunk +8)
+    pub const NODES: usize = 0x10;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: nodes in a pool chunk (selection tables' node pool: pick_order walks count nodes of 0x30 bytes from NODES)
+        pub const COUNT: usize = 0x0;
+        /// unverified: the next older chunk of a node pool (the table's CHUNKS list runs newest first, NULL-ended)
+        pub const OLDER: usize = 0x8;
+    }
+}
+
+pub mod pathing_list_node {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the next node of a pathing batch's member list (the sentinel's NEXT is the first member); UpdateBatch 0xeaecc0 follows it for the member count
+        pub const NEXT: usize = 0x8;
+        /// unverified: list node (0x18 bytes): the Agent
+        pub const AGENT: usize = 0x10;
+    }
+}
+
+pub mod job_payload {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the pathing batch a RunPass job payload carries (next to BODY at +8, the batch job 0xeaeb60)
+        pub const BATCH: usize = 0x0;
+        /// unverified: the inner body pointer of a job's payload
+        pub const BODY: usize = 0x8;
     }
 }
 
@@ -35074,14 +35127,6 @@ pub mod node {
     pub const SELECTION_TABLE_NODE_SIZE: u32 = 0x30;
 }
 
-pub mod node_chunk {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// audited: first node of a chunk (count +0, older chunk +8)
-    pub const NODES: usize = 0x10;
-}
-
 pub mod non_player {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -40710,18 +40755,6 @@ pub mod pathing_job {
     }
 }
 
-pub mod pathing_list_node {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: list node (0x18 bytes): the Agent
-        pub const AGENT: usize = 0x10;
-    }
-}
-
 pub mod pathing_order_node {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -44464,18 +44497,6 @@ pub mod job_engine {
             pub const MOVE: Function =
                 Function::new(0xf0b870, 0x539, c"43e3076f45f0350110bb54bedb3673c60fcf9f2760332cb9bd8e4b00d70410ce", c"job_engine.move");
         }
-    }
-}
-
-pub mod job_payload {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the inner body pointer of a job's payload
-        pub const BODY: usize = 0x8;
     }
 }
 

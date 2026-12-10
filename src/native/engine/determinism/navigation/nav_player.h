@@ -5,6 +5,7 @@
  * On in every session: native_gate_nav_player; needs native_gate_nav_cadence. Stop reason 95 (nav cadence's).
  * History: docs/native/history/nav_player.md */
 
+#ifndef X4MP_RUST_NAV_PLAYER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each admitted call first re-states X4's authority test in X4's order (autopilot flag; flight control,
  * assist and highway; the ship's own flag). Agent-branch calls are bracketed by nav_cadence_enter and
@@ -25,42 +26,7 @@
  * Stop reason 95: an unreadable flag or ship, or the entry or the pinned code changed.
  * Status: calls by branch (manual, parked), the random word each upkeep drew (scoped, unscoped), rows. */
 
-/* ---- X4's authority test ---- */
-
-/* PlayerController vtable 0x2c39488 slot 33 */
-#define NAV_PLAYER_ENTRY X4_RVA_PLAYER_CONTROLLER_VTABLE_FRAME_UPDATE
-#define NAV_PLAYER_MOVE X4_RVA_PLAYER_CONTROLLER_FRAME_UPDATE /* PlayerController::vfunc33 */
-#define NAV_PLAYER_HEAD 0x52u        /* prologue through movaps xmm7,xmm1 (0xd97ecf) */
-#define NAV_PLAYER_HEAD_SHA "d64ba241e787c25c58da91288c68312ae3104604244d7d454bae839172e0f4e6"
-#define NAV_PLAYER_BRANCH 0xd981bbu  /* cmp [0x2f4b7d8],r15; jne 0xd98470 */
-#define NAV_PLAYER_CALL 0xd98470u    /* movaps xmm1,xmm7; mov rcx,rsi; call 0xea77f0 */
-/* qword, nonzero: vfunc33 takes the Agent branch */
-#define NAV_PLAYER_AUTOPILOT X4_RVA_PLAYER_AUTOPILOT_SHIP_ID
-/* the rest of the authority test, through 0xd98201 */
-#define NAV_PLAYER_TESTS X4_RVA_PLAYER_CONTROLLER_UPDATE_NAVIGATION_AUTHORITY_TEST
-/* byte: flight control (0 while the controls are parked) */
-#define NAV_PLAYER_FLIGHT X4_RVA_PLAYER_CONTROLLER_INPUT_FLIGHT_CONTROL
-#define NAV_PLAYER_HIGHWAY X4_RVA_PLAYER_ON_HIGHWAY /* byte: on a highway */
-#define NAV_PLAYER_ASSIST_SLOT 49u /* vtable +0x188: PlayerController vfunc49 0xd9bf70 (assist), argument 0 */
-#define NAV_PLAYER_OWN X4_OFF_COMPONENT_IN_UNIVERSE /* ship byte: clear = the Agent moves it */
-enum {
-    NAV_PLAYER_MANUAL,
-    NAV_PLAYER_PARKED,
-    NAV_PLAYER_AUTOPILOTED
-};
-typedef void (*nav_player_fn)(void *, double);
-typedef unsigned char (*nav_player_assist_fn)(void *, unsigned char);
-static const unsigned char nav_player_branch[13] = {0x4c, 0x39, 0x3d, 0x16, 0x36, 0x1b, 0x02,
-                                                    0x0f, 0x85, 0xa8, 0x02, 0x00, 0x00};
-/* cmp [0x2f4b828],r15b; jne 0xd981f0; call [rax+0x188] (rcx this, edx 0); test al,al; je 0xd981f0;
- * cmp [0x6b661d0],r15b; je 0xd98470; mov rax,[rsi+0x28]; cmp [rax+0xd1],r15b; je 0xd98470 */
-static const unsigned char nav_player_tests[57] = {
-        0x44, 0x38, 0x3d, 0x59, 0x36, 0x1b, 0x02, 0x75, 0x1f, 0x48, 0x8b, 0x06, 0x33, 0xd2, 0x48,
-        0x8b, 0xce, 0xff, 0x90, 0x88, 0x01, 0x00, 0x00, 0x84, 0xc0, 0x74, 0x0d, 0x44, 0x38, 0x3d,
-        0xe6, 0xdf, 0xdc, 0x05, 0x0f, 0x84, 0x80, 0x02, 0x00, 0x00, 0x48, 0x8b, 0x46, 0x28, 0x44,
-        0x38, 0xb8, 0xd1, 0x00, 0x00, 0x00, 0x0f, 0x84, 0x6f, 0x02, 0x00, 0x00};
-static const unsigned char nav_player_call[11] = {0x0f, 0x28, 0xcf, 0x48, 0x8b, 0xce,
-                                                  0xe8, 0x75, 0xf3, 0x10, 0x00};
+#include "determinism/navigation/nav_player/types.h"
 
 /* ---- State ---- */
 
@@ -79,17 +45,7 @@ static const char *nav_player_stage = "idle";
 
 /* ---- Pins and X4's test, re-stated ---- */
 
-static int nav_player_pins(void) {
-    unsigned char branch[sizeof(nav_player_branch)], tests[sizeof(nav_player_tests)],
-            call[sizeof(nav_player_call)];
-    return hash_ok(X4P(NAV_PLAYER_MOVE), NAV_PLAYER_HEAD, NAV_PLAYER_HEAD_SHA) &&
-           read_local(X4P(NAV_PLAYER_BRANCH), branch, sizeof(branch)) &&
-           !memcmp(branch, X4EXPECT(NAV_PLAYER_BRANCH, nav_player_branch, sizeof(branch)), sizeof(branch)) &&
-           read_local(X4P(NAV_PLAYER_TESTS), tests, sizeof(tests)) &&
-           !memcmp(tests, X4EXPECT(NAV_PLAYER_TESTS, nav_player_tests, sizeof(tests)), sizeof(tests)) &&
-           read_local(X4P(NAV_PLAYER_CALL), call, sizeof(call)) &&
-           !memcmp(call, X4EXPECT(NAV_PLAYER_CALL, nav_player_call, sizeof(call)), sizeof(call));
-}
+#include "determinism/navigation/nav_player/c_kept_pins.h"
 /* vfunc33's authority test (0xd981bb..0xd98201), re-stated in its order: NAV_PLAYER_AUTOPILOTED, NAV_PLAYER_PARKED
  * (the Agent branch without the autopilot flag), NAV_PLAYER_MANUAL, or -1 when a flag or the ship is unreadable. */
 static int nav_player_branch_of(void *self) {
@@ -212,19 +168,7 @@ static void nav_player_run(nav_player_fn original, void *self, double time, cons
         nav_player_row(self);
     }
 }
-/* noinline keeps the TEB read out of the caller. */
-static __attribute__((noinline)) void nav_player_move(void *self, double time) {
-    nav_player_run(nav_player_original_override ? nav_player_original_override
-                                                : (nav_player_fn)(X4P(NAV_PLAYER_MOVE)),
-                   self, time, actor_all_tls_rng());
-}
-
-/* ---- Arm, check, restore ---- */
-
-static void nav_player_move(void *self, double time);
-static int nav_player_owned(void) {
-    return !nav_player_installed || *(void *volatile *)(X4P(NAV_PLAYER_ENTRY)) == (void *)nav_player_move;
-}
+#include "determinism/navigation/nav_player/c_kept.h"
 /* After native_gate_nav_cadence (and its probe init), before the first admitted frame. */
 static int nav_player_arm(void) {
     if (nav_player_installed) {
@@ -302,3 +246,6 @@ static int nav_player_status(char *out, size_t capacity) {
     status_i64(&row, "failures", nav_player_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/navigation/nav_player/rust.h"
+#endif

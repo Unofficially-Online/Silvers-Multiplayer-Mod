@@ -3,6 +3,7 @@
  * the UI thread. core/gate.c includes this file where these functions stood in the unit.
  * History: docs/native/history/travel_determinism.md */
 
+#ifndef X4MP_RUST_TRAVEL_DETERMINISM /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.travel_determinism(): before the first frame; 1 armed. */
@@ -42,3 +43,9 @@ static int lua_travel_determinism_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/travel_determinism/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/travel_determinism/rust_lua.h"
+#endif

@@ -1740,6 +1740,43 @@ int64_t x4gzd_const_GZD_MAX(void);
 int64_t x4gzd_const_GZD_BLOCK_SYMS(void);
 int64_t x4gzd_const_GZD_THREADS_MAX(void);
 uint64_t x4gzd_layout_gzd_out(uint32_t index);
+int64_t x4po_const_PO_TARGETS(void);
+int64_t x4po_const_PO_RING(void);
+int64_t x4po_const_PO_MAX(void);
+int64_t x4po_const_PO_CHUNKS(void);
+int64_t x4po_const_PO_OFF(void);
+int64_t x4po_const_PO_OBSERVE(void);
+int64_t x4po_const_PO_CANONICAL(void);
+uint64_t x4po_layout_po_row_t(uint32_t index);
+int64_t x4td_const_TRAVEL_PRE_PARTS(void);
+int64_t x4td_const_TRAVEL_POST_PARTS(void);
+int64_t x4td_const_TRAVEL_DOMAIN(void);
+int64_t x4td_const_PATH_DET_CAPACITY(void);
+int64_t x4gp_const_GPLAY_MAX(void);
+int64_t x4gp_const_VIEW_MAX(void);
+uint64_t x4gp_layout_gplay_table(uint32_t index);
+int64_t x4pstamp_const_PATH_DET_CAPACITY(void);
+int64_t x4pstamp_const_PATH_DET_LOCAL(void);
+int64_t x4pstamp_const_PATH_DET_REFRESH_BIT(void);
+int64_t x4pstamp_const_PSTAMP_ON(void);
+int64_t x4pstamp_const_PSTAMP_CHECK(void);
+int64_t x4pstamp_const_PSTAMP_PLAIN(void);
+int64_t x4pstamp_const_PSTAMP_CURRENT(void);
+int64_t x4pstamp_const_PSTAMP_STALE(void);
+int64_t x4pstamp_const_PSTAMP_EVENT(void);
+int64_t x4gdl_const_GDL_DOMAIN(void);
+int64_t x4gdl_const_GDL_TABLE(void);
+int64_t x4gdl_const_GDL_STOP_REASON(void);
+int64_t x4gdl_const_GDL_FIELD(void);
+int64_t x4gdl_const_GDL_DUE(void);
+int64_t x4gdl_const_GDL_ATTENTION(void);
+uint64_t x4gdl_layout_gdl_tally(uint32_t index);
+int64_t x4navp_const_NAV_PLAYER_MANUAL(void);
+int64_t x4navp_const_NAV_PLAYER_PARKED(void);
+int64_t x4navp_const_NAV_PLAYER_AUTOPILOTED(void);
+int64_t x4navp_const_NAV_PLAYER_ASSIST_SLOT(void);
+uint64_t x4navp_layout_nav_cadence_sample(uint32_t index);
+uint64_t x4navp_layout_nav_cadence_state(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -16799,6 +16836,381 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4gzd_layout_gzd_out(6u) != (uint64_t)(offsetof(gzd_out, failed))) {
         printf("rust shells: session/join/deflate: gzd_out: offsetof(gzd_out, failed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_TARGETS() != X4_RUST_CONST_BITS(PO_TARGETS)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_TARGETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_RING() != X4_RUST_CONST_BITS(PO_RING)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_MAX() != X4_RUST_CONST_BITS(PO_MAX)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_CHUNKS() != X4_RUST_CONST_BITS(PO_CHUNKS)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_CHUNKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_OFF() != X4_RUST_CONST_BITS(PO_OFF)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_OBSERVE() != X4_RUST_CONST_BITS(PO_OBSERVE)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_const_PO_CANONICAL() != X4_RUST_CONST_BITS(PO_CANONICAL)) {
+        printf("rust shells: determinism/scripts/pick_order: PO_CANONICAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(0u) != (uint64_t)(sizeof(po_row_t))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: sizeof(po_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(1u) != (uint64_t)(offsetof(po_row_t, ready))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, ready) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(2u) != (uint64_t)(offsetof(po_row_t, tick))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(3u) != (uint64_t)(offsetof(po_row_t, caller))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, caller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(4u) != (uint64_t)(offsetof(po_row_t, size))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(5u) != (uint64_t)(offsetof(po_row_t, total))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, total) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(6u) != (uint64_t)(offsetof(po_row_t, draw))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, draw) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(7u) != (uint64_t)(offsetof(po_row_t, target))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(8u) != (uint64_t)(offsetof(po_row_t, native))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, native) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(9u) != (uint64_t)(offsetof(po_row_t, canon))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, canon) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(10u) != (uint64_t)(offsetof(po_row_t, mode))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, mode) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4po_layout_po_row_t(11u) != (uint64_t)(offsetof(po_row_t, moved))) {
+        printf("rust shells: determinism/scripts/pick_order: po_row_t: offsetof(po_row_t, moved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4td_const_TRAVEL_PRE_PARTS() != X4_RUST_CONST_BITS(TRAVEL_PRE_PARTS)) {
+        printf("rust shells: determinism/navigation/travel_determinism: TRAVEL_PRE_PARTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4td_const_TRAVEL_POST_PARTS() != X4_RUST_CONST_BITS(TRAVEL_POST_PARTS)) {
+        printf("rust shells: determinism/navigation/travel_determinism: TRAVEL_POST_PARTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4td_const_TRAVEL_DOMAIN() != X4_RUST_CONST_BITS(TRAVEL_DOMAIN)) {
+        printf("rust shells: determinism/navigation/travel_determinism: TRAVEL_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4td_const_PATH_DET_CAPACITY() != X4_RUST_CONST_BITS(PATH_DET_CAPACITY)) {
+        printf("rust shells: determinism/navigation/travel_determinism: PATH_DET_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_const_GPLAY_MAX() != X4_RUST_CONST_BITS(GPLAY_MAX)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: GPLAY_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: VIEW_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_layout_gplay_table(0u) != (uint64_t)(sizeof(gplay_table))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: gplay_table: sizeof(gplay_table) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_layout_gplay_table(1u) != (uint64_t)(offsetof(gplay_table, count))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: gplay_table: offsetof(gplay_table, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_layout_gplay_table(2u) != (uint64_t)(offsetof(gplay_table, pos))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: gplay_table: offsetof(gplay_table, pos) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_layout_gplay_table(3u) != (uint64_t)(offsetof(gplay_table, own))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: gplay_table: offsetof(gplay_table, own) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gp_layout_gplay_table(4u) != (uint64_t)(offsetof(gplay_table, index))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_players: gplay_table: offsetof(gplay_table, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PATH_DET_CAPACITY() != X4_RUST_CONST_BITS(PATH_DET_CAPACITY)) {
+        printf("rust shells: determinism/navigation/path_stamp: PATH_DET_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PATH_DET_LOCAL() != X4_RUST_CONST_BITS(PATH_DET_LOCAL)) {
+        printf("rust shells: determinism/navigation/path_stamp: PATH_DET_LOCAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PATH_DET_REFRESH_BIT() != X4_RUST_CONST_BITS(PATH_DET_REFRESH_BIT)) {
+        printf("rust shells: determinism/navigation/path_stamp: PATH_DET_REFRESH_BIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_ON() != X4_RUST_CONST_BITS(PSTAMP_ON)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_ON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_CHECK() != X4_RUST_CONST_BITS(PSTAMP_CHECK)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_CHECK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_PLAIN() != X4_RUST_CONST_BITS(PSTAMP_PLAIN)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_PLAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_CURRENT() != X4_RUST_CONST_BITS(PSTAMP_CURRENT)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_CURRENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_STALE() != X4_RUST_CONST_BITS(PSTAMP_STALE)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_STALE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstamp_const_PSTAMP_EVENT() != X4_RUST_CONST_BITS(PSTAMP_EVENT)) {
+        printf("rust shells: determinism/navigation/path_stamp: PSTAMP_EVENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_DOMAIN() != X4_RUST_CONST_BITS(GDL_DOMAIN)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_TABLE() != X4_RUST_CONST_BITS(GDL_TABLE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_TABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_STOP_REASON() != X4_RUST_CONST_BITS(GDL_STOP_REASON)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_FIELD() != X4_RUST_CONST_BITS(GDL_FIELD)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_FIELD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_DUE() != X4_RUST_CONST_BITS(GDL_DUE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_DUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_const_GDL_ATTENTION() != X4_RUST_CONST_BITS(GDL_ATTENTION)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: GDL_ATTENTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(0u) != (uint64_t)(sizeof(gdl_tally))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: sizeof(gdl_tally) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(1u) != (uint64_t)(offsetof(gdl_tally, tick))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(2u) != (uint64_t)(offsetof(gdl_tally, calls))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(3u) != (uint64_t)(offsetof(gdl_tally, passes))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, passes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(4u) != (uint64_t)(offsetof(gdl_tally, keyed))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, keyed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(5u) != (uint64_t)(offsetof(gdl_tally, dueset))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, dueset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gdl_layout_gdl_tally(6u) != (uint64_t)(offsetof(gdl_tally, open))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_deadlines: gdl_tally: offsetof(gdl_tally, open) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_const_NAV_PLAYER_MANUAL() != X4_RUST_CONST_BITS(NAV_PLAYER_MANUAL)) {
+        printf("rust shells: determinism/navigation/nav_player: NAV_PLAYER_MANUAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_const_NAV_PLAYER_PARKED() != X4_RUST_CONST_BITS(NAV_PLAYER_PARKED)) {
+        printf("rust shells: determinism/navigation/nav_player: NAV_PLAYER_PARKED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_const_NAV_PLAYER_AUTOPILOTED() != X4_RUST_CONST_BITS(NAV_PLAYER_AUTOPILOTED)) {
+        printf("rust shells: determinism/navigation/nav_player: NAV_PLAYER_AUTOPILOTED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_const_NAV_PLAYER_ASSIST_SLOT() != X4_RUST_CONST_BITS(NAV_PLAYER_ASSIST_SLOT)) {
+        printf("rust shells: determinism/navigation/nav_player: NAV_PLAYER_ASSIST_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(0u) != (uint64_t)(sizeof(nav_cadence_sample))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: sizeof(nav_cadence_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(1u) != (uint64_t)(offsetof(nav_cadence_sample, time))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(2u) != (uint64_t)(offsetof(nav_cadence_sample, params))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, params) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(3u) != (uint64_t)(offsetof(nav_cadence_sample, probe))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, probe) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(4u) != (uint64_t)(offsetof(nav_cadence_sample, params_on))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, params_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(5u) != (uint64_t)(offsetof(nav_cadence_sample, probe_on))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, probe_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_sample(6u) != (uint64_t)(offsetof(nav_cadence_sample, valid))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_sample: offsetof(nav_cadence_sample, valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(0u) != (uint64_t)(sizeof(nav_cadence_state))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: sizeof(nav_cadence_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(1u) != (uint64_t)(offsetof(nav_cadence_state, tick))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(2u) != (uint64_t)(offsetof(nav_cadence_state, params))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, params) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(3u) != (uint64_t)(offsetof(nav_cadence_state, probe))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, probe) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(4u) != (uint64_t)(offsetof(nav_cadence_state, attention))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, attention) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(5u) != (uint64_t)(offsetof(nav_cadence_state, behaviour))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, behaviour) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(6u) != (uint64_t)(offsetof(nav_cadence_state, params_on))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, params_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(7u) != (uint64_t)(offsetof(nav_cadence_state, probe_on))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, probe_on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(8u) != (uint64_t)(offsetof(nav_cadence_state, probe_present))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, probe_present) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(9u) != (uint64_t)(offsetof(nav_cadence_state, body))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, body) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(10u) != (uint64_t)(offsetof(nav_cadence_state, zone_scene))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, zone_scene) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4navp_layout_nav_cadence_state(11u) != (uint64_t)(offsetof(nav_cadence_state, avoid))) {
+        printf("rust shells: determinism/navigation/nav_player: nav_cadence_state: offsetof(nav_cadence_state, avoid) differs\n");
         abort();
     }
     ++checked;

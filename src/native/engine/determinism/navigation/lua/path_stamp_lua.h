@@ -4,6 +4,7 @@
  * where the function stood in the unit.
  * History: docs/native/history/path_stamp.md */
 
+#ifndef X4MP_RUST_PATH_STAMP /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Status ---- */
 
 /* gate.path_stamp_status(): the PATH_STAMP row, or nil. */
@@ -19,3 +20,9 @@ static int lua_path_stamp_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/path_stamp/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/path_stamp/rust_lua.h"
+#endif

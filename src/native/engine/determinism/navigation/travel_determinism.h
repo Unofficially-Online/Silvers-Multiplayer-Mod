@@ -6,6 +6,7 @@
  * On in every session: native_gate_travel_determinism; needs native_gate_serial_pathing, _path_determinism.
  * History: docs/native/history/travel_determinism.md */
 
+#ifndef X4MP_RUST_TRAVEL_DETERMINISM /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  *   travel_arm()                           gate.travel_determinism: UI thread, before the first frame
  *   travel_queue(mgr, cb, payload, ...)    called by X4 from RunPass's two queue calls, on the pathing thread
@@ -24,25 +25,8 @@
 
 /* ---- The two queue calls ---- */
 
-#define TRAVEL_SITE_A 0xeae940u /* aligned word holding the rel32 at 0xeae943 */
-#define TRAVEL_SITE_B 0xeae9a0u /* aligned word holding the rel32 at 0xeae9a1 */
-#define TRAVEL_QUEUE 0x14bc2d0u
-#define TRAVEL_JOB_THUNK 0xf29cd0u
-#define TRAVEL_BATCH_JOB 0xeaeb60u
-#define TRAVEL_SLOT 4048u
-#define TRAVEL_DOMAIN 0x58344c5452415645ULL /* "X4LTRAVE" */
-typedef int (*travel_queue_fn)(void *, void *, void *, unsigned, unsigned);
-typedef void (*travel_job_fn)(void *, void *);
-static int travel_pins(void) {
-    return hash_ok(X4P(0xeae3c0), 1939,
-                   "bf0257fcb5e544638c7b2ce0d85e1a6b3c5abeaf1aa6839ebbf2ee50ccddb13b") && /* RunPass */
-           hash_ok(X4P(TRAVEL_BATCH_JOB), 339,
-                   "160804451a484e2717cf4d09c259a570fbc7439af163764d020e530b08f9156e") &&
-           hash_ok(X4P(TRAVEL_JOB_THUNK), 132,
-                   "a16058aac9e81a35586aeadc02cd42ab45f9a194059099ba0af6a548f9b79022") &&
-           /* Barrier semaphore created with initial 0, maximum 1: surplus releases fail harmlessly. */
-           hash_ok(X4P(0xeabb3b), 17, "e24a397fe29e0d13a58e985c34c9f270ea4df765f51431d7d0327adc7423a767");
-}
+#include "determinism/navigation/travel_determinism/types.h"
+#include "determinism/navigation/travel_determinism/c_kept_pins.h"
 
 /* ---- State ---- */
 
@@ -137,13 +121,6 @@ static void travel_join_timing(uint64_t entered, uint64_t released, uint64_t joi
         travel_sum_pass_us += travel_last_us;
     }
 }
-/* The pre-release work by part (sums, per tick as rates): the snapshot boundary, the AI
- * schedule, the Gravidar publish, the zone/AI settles, the pilot/firing/cutscene/command-order modules, the
- * tempzone slot, the route drain. */
-#define TRAVEL_PRE_PARTS 7u
-/* ...and the post work's parts (path_release after the wait): the travel snapshot's splices, an empty part
- * (the removed world trace's boundary), the tempzone grant, the path stamping, the command order's events, the spline routes (sum_post_*_us). */
-#define TRAVEL_POST_PARTS 6u
 static uint64_t travel_sum_post_part_us[TRAVEL_POST_PARTS], travel_last_post_part_us[TRAVEL_POST_PARTS];
 static void travel_post_timing(const LARGE_INTEGER at[TRAVEL_POST_PARTS + 1]) {
     for (unsigned i = 0; i < TRAVEL_POST_PARTS; i++) {
@@ -303,104 +280,7 @@ static __attribute__((noinline)) int travel_queue(void *mgr, void *cb, void *pay
                              payload, cat, prio);
 }
 
-/* ---- Install and restore ---- */
-
-static int travel_swap(unsigned site, uint64_t expected, uint64_t value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(site), 8, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    uint64_t actual = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(X4P(site)), (LONG64)value,
-                                                             (LONG64)expected);
-    VirtualProtect(X4P(site), 8, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(site), 8);
-    return actual == expected;
-}
-static int travel_patch_word(unsigned site, unsigned offset, uint64_t original, uint64_t *patched) {
-    intptr_t distance = (intptr_t)(thunk + TRAVEL_SLOT) - (intptr_t)(X4P(site) + offset + 4);
-    if (distance < INT32_MIN || distance > INT32_MAX) {
-        return 0;
-    }
-    int32_t relative = (int32_t)distance;
-    *patched = original;
-    memcpy((unsigned char *)patched + offset, &relative, 4);
-    return 1;
-}
-static void travel_restore(void) {
-    if (!travel_installed) {
-        return;
-    }
-    InterlockedExchange(&travel_active, 0);
-    const unsigned sites[2] = {TRAVEL_SITE_A, TRAVEL_SITE_B};
-    for (unsigned i = 0; i < 2; i++) {
-        if (travel_site_patched[i] && travel_swap(sites[i], travel_patched[i], travel_original[i])) {
-            travel_site_patched[i] = 0;
-        }
-    }
-    travel_restored = !travel_site_patched[0] && !travel_site_patched[1];
-    if (travel_restored) {
-        travel_installed = 0;
-    }
-}
-static int travel_arm(void) {
-    if (travel_installed) {
-        return stats.active; /* Identical rerun after a loading-UI reload. */
-    }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread ||
-        !thunk || !path_installed || !(path_options & 1) || !(path_det_mask & PATH_DET_BUDGET_BIT) ||
-        !travel_pins() || !thunk_slot_ready(TRAVEL_SLOT)) {
-        return 0;
-    }
-    memcpy(&travel_original[0], X4P(TRAVEL_SITE_A), 8);
-    memcpy(&travel_original[1], X4P(TRAVEL_SITE_B), 8);
-    if (!travel_patch_word(TRAVEL_SITE_A, 3, travel_original[0], &travel_patched[0]) ||
-        !travel_patch_word(TRAVEL_SITE_B, 1, travel_original[1], &travel_patched[1])) {
-        return 0;
-    }
-    travel_installed = 1;
-    travel_site_patched[0] = travel_swap(TRAVEL_SITE_A, travel_original[0], travel_patched[0]);
-    travel_site_patched[1] =
-            travel_site_patched[0] && travel_swap(TRAVEL_SITE_B, travel_original[1], travel_patched[1]);
-    if (!travel_site_patched[1]) {
-        travel_restore();
-        travel_installed = 0;
-        return 0;
-    }
-    InterlockedExchange(&travel_active, 1);
-    return 1;
-}
-/* Other modules' pins over RunPass see X4's two words (fp_patch_view); path_pass.h pins it whole after the
- * arm. */
-static int travel_overlaps(const void *source, size_t bytes) {
-    if (!travel_installed || !image || !source || !bytes) {
-        return 0;
-    }
-    const unsigned char *p = source;
-    return (p < X4P(TRAVEL_SITE_A) + 8 && p + bytes > X4P(TRAVEL_SITE_A)) ||
-           (p < X4P(TRAVEL_SITE_B) + 8 && p + bytes > X4P(TRAVEL_SITE_B));
-}
-static void travel_unpatch_copy(const void *source, void *copy, size_t bytes) {
-    if (!travel_overlaps(source, bytes)) {
-        return;
-    }
-    const unsigned char *p = source;
-    for (unsigned i = 0; i < 2; i++) {
-        const unsigned char *at = i ? X4P(TRAVEL_SITE_B) : X4P(TRAVEL_SITE_A);
-        if (p >= at + 8 || p + bytes <= at) {
-            continue;
-        }
-        const size_t lo = at < p ? (size_t)(p - at) : 0,
-                     hi = at + 8 > p + bytes ? (size_t)(p + bytes - at) : 8;
-        unsigned char *c = (unsigned char *)copy + (at + lo - p);
-        if (!memcmp(c, (const unsigned char *)&travel_patched[i] + lo, hi - lo)) {
-            memcpy(c, (const unsigned char *)&travel_original[i] + lo, hi - lo);
-        }
-    }
-}
-static int travel_owned(void) {
-    return !travel_installed || (*(volatile uint64_t *)(X4P(TRAVEL_SITE_A)) == travel_patched[0] &&
-                                 *(volatile uint64_t *)(X4P(TRAVEL_SITE_B)) == travel_patched[1]);
-}
+#include "determinism/navigation/travel_determinism/c_kept.h"
 
 /* ---- Status ---- */
 
@@ -460,3 +340,6 @@ static int travel_status(char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/navigation/travel_determinism/rust.h"
+#endif

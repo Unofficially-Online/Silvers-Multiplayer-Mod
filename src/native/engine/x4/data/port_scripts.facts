@@ -8,6 +8,7 @@ class navigation_controller
 pin update_head  0xea77f0  len=0x20  in=update  status=proposed  -- the first 32 bytes of NavigationController's per-frame update (vfunc 33), checked before its vtable entry is swapped
 pin update_params_schedule  0xea7866  len=0x147  in=update  status=proposed  -- the parameter scheduling block of NavigationController's per-frame update (327 bytes, holding two of nav_cadence's four branch sites), hashed with every site read as its original branch
 pin update_probe_schedule  0xea7bd9  len=0x87  in=update  status=proposed  -- the probe scheduling block of the per-frame update (135 bytes, holding the other two branch sites), hashed with every site read as its original branch
+const refresh_limit_load_opcode  0x5100ff2  status=proposed  -- the four bytes at refresh_limit_load as one little-endian word: f2 0f 10 05, movsd xmm0,[rip+disp32] (the disp32 follows); path_stamp reads the limit only behind it
 
 class gravidar
 pin run_whole  0x10ae0e0  len=0x124e  in=run  status=proposed  -- the whole of AI::Gravidar::Run 0x10ae0e0 (slot 1, the radar thread loop), 4686 bytes, hashed before the publish call is moved to the thunk
@@ -30,3 +31,19 @@ field items  0x0  status=proposed  -- the items inline while CAPACITY holds the 
 
 class value
 field script_value_type  0x0  status=proposed  -- a script Value's type tag (int at +0: 0x47 ware, 0x50 macro, 0x11 order ...), next to the payload at +8; the table comparator compares two Values' payloads at 0xcca8bf only once their tags matched (order_canon's detour reads it there)
+
+class node_chunk
+field count  0x0  status=proposed  -- nodes in a pool chunk (selection tables' node pool: pick_order walks count nodes of 0x30 bytes from NODES)
+field older  0x8  status=proposed  -- the next older chunk of a node pool (the table's CHUNKS list runs newest first, NULL-ended)
+
+class pathing_list_node
+field next  0x8  status=proposed  -- the next node of a pathing batch's member list (the sentinel's NEXT is the first member); UpdateBatch 0xeaecc0 follows it for the member count
+
+class job_payload
+field batch  0x0  status=proposed  -- the pathing batch a RunPass job payload carries (next to BODY at +8, the batch job 0xeaeb60)
+
+class sector
+const move_full_attention  0x5  type=int  status=proposed  -- U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word
+
+class player_controller
+slot assist_active  49  status=proposed  -- PlayerController vfunc49 0xd9bf70 (this, 0): the frame update's authority test 0xd98201 calls it through +0x188 and takes the Agent branch when it answers nonzero while flight control is parked and the ship is off a highway

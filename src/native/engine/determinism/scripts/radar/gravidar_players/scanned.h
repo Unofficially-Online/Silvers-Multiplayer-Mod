@@ -3,7 +3,6 @@
 
 /* The pass reads the zone groups only in its sector scan: for the players' entries and the turn's from the
  * cursor. Those are known at the sort; the other sectors keep X4's order, which nobody reads meanwhile. */
-static void gturn_restore(void); /* determinism/scripts/radar/gravidar_turn.h */
 static int gscan_on;
 static uint64_t gscan_steps, gscan_sorted, gscan_all;
 static int gscan_marks(unsigned char *worker, unsigned count, unsigned char *marks) {

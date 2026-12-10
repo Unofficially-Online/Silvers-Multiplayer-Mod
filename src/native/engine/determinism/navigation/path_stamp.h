@@ -6,6 +6,7 @@
  * On in every session: native_gate_path_stamp = true | 'check'; needs path_determinism and path_parallel.
  * History: docs/native/history/path_stamp.md */
 
+#ifndef X4MP_RUST_PATH_STAMP /* the C module; Rust: src/native/rust/engine */
 /* How it works, in three places of path_release (core/gate.c), all on the MoveWorker.
  *   1. In the wait for the pathing pass, once its batches are laid out: the walk's sorted list (reads only).
  *   2. Right after the pathing join: the plain stamps. For a controller whose refresh would only store its
@@ -31,27 +32,7 @@
  * Status PATH_STAMP: steps, lists, steps whole (inline, held), remade, plain and late counts, unexpected
  * stores, times, and in 'check' the three kinds of difference; failures is their sum. */
 
-/* ---- X4 facts ---- */
-
-/* into RefreshFromPathingState (pinned whole): movsd xmm0,[rip+d], the waypoint time's limit */
-#define PSTAMP_LIMIT_AT 0xa6u
-#define PSTAMP_POST 0xea35e0u /* PostTransitionEvents(owner, entry) */
-#define PSTAMP_POST_SIZE 1319u
-#define PSTAMP_POST_SHA "55ee34c5ef450f0f308b7c55a920eb84e65c03d6c5f8c84b0079d914eaec691c"
-#define PSTAMP_CONTROLLER 0xd0u /* 'check': the controller's bytes compared around X4's refresh */
-
-/* ---- Kinds, modes and state ---- */
-
-enum {
-    PSTAMP_PLAIN,
-    PSTAMP_CURRENT,
-    PSTAMP_STALE,
-    PSTAMP_EVENT
-};
-enum {
-    PSTAMP_ON = 1,
-    PSTAMP_CHECK = 2
-};
+#include "determinism/navigation/path_stamp/types.h"
 /* pstamp_mode interlocked; the limit and stage set at arm (UI thread), then the MoveWorker's. */
 static volatile LONG pstamp_mode;
 static double pstamp_limit = -0.9999;
@@ -160,24 +141,7 @@ static void pstamp_before_release(void) {
         ResetEvent(ppar_lists_event);
     }
 }
-/* path_release's wait for the pass (its semaphore done), the list made on the way. */
-static DWORD pstamp_wait(unsigned char *manager, const unsigned char *nav_vtable, HANDLE done, DWORD ms) {
-    if (!pstamp_mode || !ppar_lists_event || !(path_det_mask & PATH_DET_REFRESH_BIT) ||
-        path_det_early_every || !stats.active) {
-        return WaitForSingleObject(done, ms);
-    }
-    HANDLE either[2] = {ppar_lists_event, done};
-    const DWORD first = WaitForMultipleObjects(2, either, FALSE, ms);
-    if (first == WAIT_OBJECT_0 + 1) {
-        ++pstamp_inline;
-        return WAIT_OBJECT_0;
-    } /* the pass is over and laid out nothing */
-    if (first != WAIT_OBJECT_0) {
-        return first;
-    }
-    pstamp_list(manager, nav_vtable);
-    return WaitForSingleObject(done, ms);
-}
+#include "determinism/navigation/path_stamp/c_kept.h"
 
 /* ---- 2. The plain stamps, right after the pathing join ---- */
 
@@ -534,3 +498,6 @@ static int pstamp_status(char *out, size_t capacity) {
                pstamp_check_list + pstamp_check_kind + pstamp_check_store + pstamp_unexpected);
     return status_end(&row);
 }
+#else
+#include "determinism/navigation/path_stamp/rust.h"
+#endif
