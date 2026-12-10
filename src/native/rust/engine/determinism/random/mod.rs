@@ -10,3 +10,4 @@ pub mod move_rng;
 pub mod present_rng;
 pub mod region_rng;
 pub mod swarm_seed;
+pub mod turret_boot;

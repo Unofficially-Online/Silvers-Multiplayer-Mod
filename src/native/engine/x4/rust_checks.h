@@ -754,6 +754,8 @@ int64_t x4swseed_const_SWSEED_FN_SIZE(void);
 int64_t x4swseed_const_SWSEED_SITE(void);
 int64_t x4swseed_const_SWSEED_ORIGINAL(void);
 int64_t x4swseed_const_SWSEED_PATCHED(void);
+int64_t x4tboot_const_TBOOT_SITE(void);
+int64_t x4tboot_const_TBOOT_UPDATE(void);
 int64_t x4marena_const_MA_SLOT(void);
 int64_t x4marena_const_MA_REGION(void);
 int64_t x4marena_const_MA_TABLE_BITS(void);
@@ -9766,6 +9768,16 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4swseed_const_SWSEED_PATCHED() != X4_RUST_CONST_BITS(SWSEED_PATCHED)) {
         printf("rust shells: determinism/random/swarm_seed: SWSEED_PATCHED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tboot_const_TBOOT_SITE() != X4_RUST_CONST_BITS(TBOOT_SITE)) {
+        printf("rust shells: determinism/random/turret_boot: TBOOT_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tboot_const_TBOOT_UPDATE() != X4_RUST_CONST_BITS(TBOOT_UPDATE)) {
+        printf("rust shells: determinism/random/turret_boot: TBOOT_UPDATE differs from C's\n");
         abort();
     }
     ++checked;

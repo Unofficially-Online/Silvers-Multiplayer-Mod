@@ -10876,6 +10876,18 @@ void x4tast_c_view_cas(void);
 void x4tast_c_view_cas(void) {
     __builtin_trap();
 }
+void x4tboot_c_accept_ui_c(void);
+void x4tboot_c_accept_ui_c(void) {
+    __builtin_trap();
+}
+void x4tboot_c_install_c(void);
+void x4tboot_c_install_c(void) {
+    __builtin_trap();
+}
+void x4tboot_c_pins_c(void);
+void x4tboot_c_pins_c(void) {
+    __builtin_trap();
+}
 void x4td_c_accept_ui_c(void);
 void x4td_c_accept_ui_c(void) {
     __builtin_trap();

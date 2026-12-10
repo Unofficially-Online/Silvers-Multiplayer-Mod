@@ -7,7 +7,7 @@
  * build X4.exe size 55413280 sha256 747d79777ff60cea1b426be565d139acb1483a6e8ae0f2b1b28d9f3b47bda5cd
  * What it took from the sources (tests/test_x4_build_table_sources.py fails when they change: run --write):
  * sources 0x1bc1000-0x2f3b280,0x2f3c000-0x6d26140,0x6e19000-0x6e2c310 sha256 3515cff40b2705155b4c9a90c1c412e15d5ae2dcde5c1c7f1a3999c1a24ebfe2
- * placed in the base sha256 07c0eeaa2ba15b79424e88ed7cae6abff1972a0ae701cd44611dc2de96689695 */
+ * placed in the base sha256 30b469b31c7e4eabd1987c532d25bd285ab9374808159c3dca9109358666c67f */
 #pragma once
 #define X4B1_ROWS 8962u
 #define X4B1_PINS 3706u
@@ -8366,7 +8366,7 @@ static const unsigned short x4b1_pin_order[X4B1_PINS]={
 #define X4B1_BYTES 59u
 /* Byte literals of the sources whose bytes moved (9.00 RVA, length, 9.00 bytes, the build's bytes; X4EXPECT). */
 static const x4_bytes x4b1_bytes[X4B1_BYTES]={
-    {0x177680u,11u,"\x48\x83\xec\x38\x48\x8b\x05\x6d\x22\xba\x03","\x48\x83\xec\x38\x48\x8b\x05\x3d\x22\xba\x03"},   /* players/slots/cover_slots/state.h:69 */
+    {0x177680u,11u,"\x48\x83\xec\x38\x48\x8b\x05\x6d\x22\xba\x03","\x48\x83\xec\x38\x48\x8b\x05\x3d\x22\xba\x03"},   /* players/slots/cover_slots/types.h:70 */
     {0x1b5940u,11u,"\x48\x83\xec\x28\x48\x8b\x05\xad\x3f\xb6\x03","\x48\x83\xec\x28\x48\x8b\x05\x7d\x3f\xb6\x03"},   /* presentation/ui/replay/ui_guard_table.h:22 */
     {0x1b6290u,7u,"\x48\x8b\x15\x19\xb5\xb3\x06","\x48\x8b\x15\x11\xb5\xb3\x06"},   /* presentation/ui/replay/ui_guard_table.h:71 */
     {0x1b62e0u,11u,"\x85\xc9\x7e\x4d\x4c\x8b\x0d\x65\xb5\xb3\x06","\x85\xc9\x7e\x4d\x4c\x8b\x0d\x85\xb5\xb3\x06"},   /* presentation/ui/replay/ui_guard_table.h:160 */

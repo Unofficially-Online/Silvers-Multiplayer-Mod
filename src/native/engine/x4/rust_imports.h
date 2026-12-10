@@ -4321,6 +4321,21 @@ X4_API int x4swseed_c_srow_done_c(char *out, size_t capacity, int answer) {
     return srow_done("swarm_seed_status", out, capacity, answer);
 }
 
+/* ---- determinism/random/turret_boot ---- */
+
+X4_API int x4tboot_c_pins_c(void);
+X4_API int x4tboot_c_pins_c(void) {
+    return tboot_pins();
+}
+X4_API int x4tboot_c_install_c(void);
+X4_API int x4tboot_c_install_c(void) {
+    return tboot_install();
+}
+X4_API int x4tboot_c_accept_ui_c(void);
+X4_API int x4tboot_c_accept_ui_c(void) {
+    return accept_ui();
+}
+
 /* ---- determinism/creation/macro_arena ---- */
 
 X4_API int x4marena_c_commit_c(unsigned char *p);

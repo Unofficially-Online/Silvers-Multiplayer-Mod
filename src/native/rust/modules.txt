@@ -44,6 +44,7 @@ determinism/scripts/ai_wait_rng c
 determinism/random/present_rng c
 determinism/random/move_rng c
 determinism/random/swarm_seed c
+determinism/random/turret_boot c
 determinism/creation/macro_arena c
 determinism/random/region_rng c
 players/on_foot/pilot_foot_slots c
