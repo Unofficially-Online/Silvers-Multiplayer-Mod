@@ -95,6 +95,7 @@ players/missions/ui_missions c
 presentation/ui/menus/player_settings c
 presentation/ui/menus/order_drag c
 presentation/ui/menus/ui_construct c
+presentation/ui/menus/ui_build c
 presentation/ui/menus/ui_trade c
 presentation/ui/undock_screen c
 presentation/ui/replay/ui_guard c

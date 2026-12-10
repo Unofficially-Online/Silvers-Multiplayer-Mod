@@ -72,6 +72,7 @@
 #include "presentation/ui/replay/pilot_foot_guard.h" /* the docked menu's GetUp claimed */
 /* The build and assets families: claims on the guard's hooks. */
 #include "presentation/ui/menus/ui_build.h"
+#include "presentation/ui/menus/ui_construct.h" /* the station plans: parts of the build family */
 /* Missions and conversations of slot 1 (families missions, conversation; captured in the guard's hook). */
 #include "players/missions/ui_missions.h"
 #include "players/slots/pilot_room_attention.h" /* a slot's player's room is inroom, as X4's own player's */

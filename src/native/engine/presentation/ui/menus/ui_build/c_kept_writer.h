@@ -1,5 +1,5 @@
-/* UI build, part: the record writer: bytes and numbers, strings and their pool, stock structs,
- * tagged components, counts, the stock UI's arrays and the loadout. */
+/* UI build, kept C part (both builds until the codec is ported): the record writer: bytes and numbers,
+ * strings and their pool, stock structs, tagged components, counts, the stock UI's arrays and the loadout. */
 
 /* ---- The record writer ---- */
 

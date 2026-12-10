@@ -1,0 +1,61 @@
+//! Batch R9, read back by test_x4_near.c (x4/tests/test_x4_near_regions.h test_xr_r9) against C's own answers:
+//! return-address entries of five to eight arguments (nav_search's search: four registers, then a float, a
+//! pointer, a byte and a double on the stack), their frame unwound through.
+use core::ffi::{c_int, c_void};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use crate::Address;
+
+/// 1 when the last `return_body8` found its own return address in a stack walk from inside it, else 0.
+static WALKED8: AtomicU32 = AtomicU32::new(0);
+
+/// The register arguments and the return address mixed as the C reference mixes them.
+fn mix(a: u64, b: u64, c: u64, d: u64, ret: Address) -> u64 {
+    ret.value() as u64 ^ a ^ (b << 4) ^ (c << 8) ^ (d << 12)
+}
+
+/// Five arguments: the fifth a float on the stack.
+extern "C" fn return_body5(a: u64, b: u64, c: u64, d: u64, e: f32, ret: Address) -> u64 {
+    mix(a, b, c, d, ret) ^ (u64::from(e.to_bits()) << 16)
+}
+crate::return_address_hook!(x4_test_return_entry5, return_body5, 5);
+
+/// Six arguments: then a pointer-sized word.
+extern "C" fn return_body6(a: u64, b: u64, c: u64, d: u64, e: f32, f: u64, ret: Address) -> u64 {
+    return_body5(a, b, c, d, e, ret) ^ (f << 20)
+}
+crate::return_address_hook!(x4_test_return_entry6, return_body6, 6);
+
+/// Seven arguments: then a byte.
+#[allow(clippy::too_many_arguments)]
+extern "C" fn return_body7(a: u64, b: u64, c: u64, d: u64, e: f32, f: u64, g: u8, ret: Address) -> u64 {
+    return_body6(a, b, c, d, e, f, ret) ^ (u64::from(g) << 24)
+}
+crate::return_address_hook!(x4_test_return_entry7, return_body7, 7);
+
+/// Eight arguments (nav_search's shape): then a double; walks the stack from inside.
+#[allow(clippy::too_many_arguments)]
+extern "C" fn return_body8(
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    e: f32,
+    f: u64,
+    g: u8,
+    h: f64,
+    ret: Address,
+) -> u64 {
+    let mut frames = [core::ptr::null_mut::<c_void>(); 8];
+    let found = crate::os::capture_rtl(0, &mut frames);
+    let walked = frames[..found].iter().any(|&frame| frame as usize == ret.value());
+    WALKED8.store(u32::from(walked), Ordering::Relaxed);
+    return_body7(a, b, c, d, e, f, g, ret) ^ h.to_bits().rotate_left(28)
+}
+crate::return_address_hook!(x4_test_return_entry8, return_body8, 8);
+
+/// Whether the last eight-argument body's stack walk passed through the entry's frame to its caller.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_return_walked8() -> c_int {
+    WALKED8.load(Ordering::Relaxed) as c_int
+}

@@ -1,5 +1,7 @@
-/* UI build, part: the claims (the stock UI exports these families take, with their argument
- * specs and answers), the claims that run in a slot's faction scope, the Lua records' families. */
+/* UI build, C-owned part (both builds): the claims (the stock UI exports these families take, with their
+ * argument specs and answers), the claims that run in a slot's faction scope, the Lua records' families, the
+ * two pinned plot functions and the functions of other modules this family calls. Tests and the kept C parts
+ * index these tables. */
 
 /* ---- The claims ---- */
 
@@ -142,3 +144,36 @@ static int uibuild_claim_scoped(const uibuild_claim *c) {
  * scope). */
 static const unsigned uibuild_lua_family[UIBUILD_LUA_MAX + 1] = {0, UIREP_FAMILY_BUILD, UIREP_FAMILY_BUILD,
                                                                  UIREP_FAMILY_ASSETS, UIREP_FAMILY_BUILD};
+
+/* ---- The pins ---- */
+
+/* GetBuildPlotSize and GetBuildPlotCenterOffset, pinned. */
+static const struct {
+    unsigned rva, size;
+    const char *sha;
+} uibuild_pin_table[] = {
+        {UIBUILD_PLOT_SIZE, 0xa4,
+         "6128e55da7880a565acf5cdcf118040db98e9064462b36a03f32c0fdab4cdfdb"}, /* GetBuildPlotSize: hidden pointer, station */
+        {UIBUILD_PLOT_CENTER, 0x9d,
+         "532c9825a60c284002e7dfa97e90b1cdfb790f3044bfb2efe1255ca7a7dfcc60"}, /* GetBuildPlotCenterOffset */
+};
+
+/* ---- Functions of other modules, defined further down the unit ---- */
+
+/* presentation/ui/menus/ui_trade.h: the trade family's faction scope and owners. */
+static int uitrade_wanted(void);
+static int uitrade_scope_enter(unsigned slot);
+static int uitrade_scope_leave(void);
+static void *uitrade_slot_faction(unsigned slot);
+static void *uitrade_owner(void *object);
+static void *volatile *uitrade_player_faction(void);
+/* players/missions/mission_owners.h: slot k's own call scope. */
+static int mpp_call_enter(unsigned k);
+static int mpp_call_leave(unsigned k);
+/* presentation/ui/menus/ui_construct.h: the station plans, included at the end. */
+static uint64_t uicons_rx_base(void);
+static uint64_t uicons_apply(unsigned slot, uint64_t container, const char **skip, int *ran);
+static volatile uint64_t *uicons_cid_counter(void);
+static void uicons_reset(void);
+static int uicons_pins(void);
+static void uicons_bind_image(void);

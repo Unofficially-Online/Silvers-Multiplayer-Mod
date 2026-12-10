@@ -64,6 +64,7 @@ unsafe extern "system" {
         user: *mut u64,
     ) -> i32;
     fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
+    fn GetCurrentThread() -> *mut c_void;
 }
 
 /// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
@@ -134,6 +135,16 @@ pub fn event_create(manual_reset: bool, initially_set: bool) -> Option<Handle> {
 pub fn semaphore_create(initial: i32, maximum: i32) -> Option<Handle> {
     // SAFETY: a plain Windows call.
     handle_of(unsafe { CreateSemaphoreW(core::ptr::null_mut(), initial, maximum, core::ptr::null()) })
+}
+
+/// SetThreadPriority's lowest priority (THREAD_PRIORITY_LOWEST).
+pub const PRIORITY_LOWEST: i32 = -2;
+
+/// C's `GetCurrentThread()`: the calling thread's pseudo-handle (for set_priority and the like; never close it).
+pub fn current() -> Handle {
+    // SAFETY: a plain Windows call; the pseudo-handle is a constant, never NULL.
+    let raw = unsafe { GetCurrentThread() };
+    Handle(NonNull::new(raw).unwrap_or(NonNull::dangling()))
 }
 
 /// C's `Sleep(milliseconds)`.

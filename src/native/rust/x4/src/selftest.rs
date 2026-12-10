@@ -311,6 +311,9 @@ mod r6;
 /// Batch R8's file calls (read, private write, flush, replacing move) and the one-stream SHA-256 hash.
 mod files;
 
+/// Batch R9's return-address entries of five to eight arguments.
+mod r9;
+
 mod b3i {
     use crate::facts::Function;
     use crate::module::Needs;

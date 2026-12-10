@@ -6,6 +6,7 @@
  * Limits: in factions mode players 2+ may use only the claims that run in their faction scope.
  * History: docs/native/history/ui_build.md */
 
+#ifndef X4MP_RUST_UI_BUILD /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The UI guard hooks every inventoried export; these families claim some of them by name. In a local phase
  * a claimed call goes into this client's open batch instead of being refused, and X4's function does not run.
@@ -30,28 +31,37 @@
  * A malformed batch, differing references or a replayed call's fault stop the replay: UIREP_STOP_REASON. */
 
 /* Parts, in include order (each needs only the ones above it):
- *   presentation/ui/menus/ui_build/types.h    the batch format, the stock UI's structs, the types
- *   presentation/ui/menus/ui_build/claims.h   the claims, the scoped ones, the Lua records' families
- *   presentation/ui/menus/ui_build/state.h    the pins, other modules' functions, the state; refusals
- *   presentation/ui/menus/ui_build/writer.h   the record writer: numbers, strings, components, arrays
- *   presentation/ui/menus/ui_build/capture.h  a claimed call's record; the slot rules; the append
- *   presentation/ui/menus/ui_build/batches.h  a call or a Lua record into the open batch; batches out
- *   presentation/ui/menus/ui_build/reader.h   the record reader: numbers, strings, components, arrays
- *   presentation/ui/menus/ui_build/decode.h   the arguments of a claimed call, rebuilt
- *   presentation/ui/menus/ui_build/apply.h    reassembly, the check, the records one by one
- *   presentation/ui/menus/ui_build/control.h  the rows; arming */
+ *   presentation/ui/menus/ui_build/types.h           the batch format, the stock UI's structs, the types
+ *   presentation/ui/menus/ui_build/c_shared.h        the claims, the scoped ones, the Lua records' families;
+ *                                                    the pins; other modules' functions (C-owned)
+ *   presentation/ui/menus/ui_build/state.h           the state; refusals
+ *   presentation/ui/menus/ui_build/c_kept_writer.h   the record writer: numbers, strings, components, arrays
+ *   presentation/ui/menus/ui_build/c_kept_capture.h  a claimed call's record; the slot rules; the append
+ *   presentation/ui/menus/ui_build/c_kept_decide.h   a call or a Lua record into the open batch
+ *   presentation/ui/menus/ui_build/batches.h         batches out; a received part's check
+ *   presentation/ui/menus/ui_build/c_kept_reader.h   the record reader: numbers, strings, components, arrays
+ *   presentation/ui/menus/ui_build/c_kept_decode.h   the arguments of a claimed call, rebuilt
+ *   presentation/ui/menus/ui_build/c_kept_check.h    a whole batch walked
+ *   presentation/ui/menus/ui_build/apply.h           reassembly
+ *   presentation/ui/menus/ui_build/c_kept_apply.h    the records one by one
+ *   presentation/ui/menus/ui_build/apply_lua.h       a Lua record's answer
+ *   presentation/ui/menus/ui_build/control.h         the rows; arming
+ * c_kept_* stay C in both builds until the codec, the capture and the apply are ported (the card's plan). */
 
 #include "presentation/ui/menus/ui_build/types.h"
-#include "presentation/ui/menus/ui_build/claims.h"
+#include "presentation/ui/menus/ui_build/c_shared.h"
 #include "presentation/ui/menus/ui_build/state.h"
-#include "presentation/ui/menus/ui_build/writer.h"
-#include "presentation/ui/menus/ui_build/capture.h"
+#include "presentation/ui/menus/ui_build/c_kept_writer.h"
+#include "presentation/ui/menus/ui_build/c_kept_capture.h"
+#include "presentation/ui/menus/ui_build/c_kept_decide.h"
 #include "presentation/ui/menus/ui_build/batches.h"
-#include "presentation/ui/menus/ui_build/reader.h"
-#include "presentation/ui/menus/ui_build/decode.h"
+#include "presentation/ui/menus/ui_build/c_kept_reader.h"
+#include "presentation/ui/menus/ui_build/c_kept_decode.h"
+#include "presentation/ui/menus/ui_build/c_kept_check.h"
 #include "presentation/ui/menus/ui_build/apply.h"
+#include "presentation/ui/menus/ui_build/c_kept_apply.h"
+#include "presentation/ui/menus/ui_build/apply_lua.h"
 #include "presentation/ui/menus/ui_build/control.h"
-
-/* ---- The station plans: parts of this family ---- */
-
-#include "presentation/ui/menus/ui_construct.h"
+#else
+#include "presentation/ui/menus/ui_build/rust.h"
+#endif

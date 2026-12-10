@@ -450,6 +450,55 @@ static void test_xr_r7(void) {
            "caller's rbx in and out, own frame unwound through) PASS\n");
 }
 
+/* Batch R9: return_address_hook! of 5..8 arguments (nav_search's search: four registers, then a float, a
+ * pointer, a byte and a double on the stack): each entry answers what C's __builtin_return_address(0)
+ * gives at the same call instruction, and a stack walk from inside the 8-argument body passes through the
+ * frame. */
+uint64_t x4_test_return_entry5(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e);
+uint64_t x4_test_return_entry6(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e, uint64_t f);
+uint64_t x4_test_return_entry7(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e, uint64_t f,
+                               uint8_t g);
+uint64_t x4_test_return_entry8(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e, uint64_t f, uint8_t g,
+                               double h);
+int x4_test_return_walked8(void);
+typedef uint64_t (*test_xr_8_fn)(uint64_t, uint64_t, uint64_t, uint64_t, float, uint64_t, uint8_t, double);
+static uint64_t test_xr_bits(float e, double h, int with_h) {
+    uint32_t eb;
+    uint64_t hb;
+    memcpy(&eb, &e, 4);
+    memcpy(&hb, &h, 8);
+    return ((uint64_t)eb << 16) ^ (with_h ? (hb << 28 | hb >> 36) : 0);
+}
+__attribute__((noinline)) static uint64_t test_xr_c_return8(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                                                            float e, uint64_t f, uint8_t g, double h) {
+    return (uint64_t)(uintptr_t)__builtin_return_address(0) ^ a ^ (b << 4) ^ (c << 8) ^ (d << 12) ^
+           test_xr_bits(e, h, 1) ^ (f << 20) ^ ((uint64_t)g << 24);
+}
+/* One call instruction for all eight-argument functions; the shorter entries are called through the same
+ * pointer type (the extra stack arguments are the caller's and are ignored, as the x64 convention allows). */
+__attribute__((noinline)) static uint64_t test_xr_call_8(test_xr_8_fn volatile *f) {
+    const uint64_t answer = (*f)(0x11, 0x22, 0x33, 0x44, 2.5f, 0x1234567, 0xa5, -1.0e100);
+    __asm__ volatile("" ::: "memory");
+    return answer;
+}
+static void test_xr_r9(void) {
+    test_xr_8_fn volatile f = test_xr_c_return8;
+    const uint64_t c8 = test_xr_call_8(&f);
+    f = (test_xr_8_fn)(void *)x4_test_return_entry8;
+    assert(test_xr_call_8(&f) == c8 && x4_test_return_walked8() == 1);
+    const uint64_t x8 = test_xr_bits(2.5f, -1.0e100, 1) ^ test_xr_bits(2.5f, 0, 0);
+    const uint64_t c7 = c8 ^ x8; /* without the double */
+    f = (test_xr_8_fn)(void *)x4_test_return_entry7;
+    assert(test_xr_call_8(&f) == c7);
+    f = (test_xr_8_fn)(void *)x4_test_return_entry6;
+    assert(test_xr_call_8(&f) == (c7 ^ ((uint64_t)0xa5 << 24)));
+    f = (test_xr_8_fn)(void *)x4_test_return_entry5;
+    assert(test_xr_call_8(&f) == (c7 ^ ((uint64_t)0xa5 << 24) ^ ((uint64_t)0x1234567 << 20)));
+    printf("x4 near: R9 return-address entries of 5..8 arguments (a float, a pointer, a byte, a double on "
+           "the stack copied to the body; the return address as C's at the same call; frame unwound through) "
+           "PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
@@ -457,6 +506,7 @@ static void test_xn_regions(void) {
     test_xr_r5();
     test_xr_r6();
     test_xr_r7();
+    test_xr_r9();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }

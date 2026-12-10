@@ -185,8 +185,16 @@ typedef void *(*uibuild_coord_fn)(void *, uint64_t);
 
 /* ---- State ---- */
 
-/* The longest faction ID of a slot (uibuild_faction_id). */
+/* The longest faction ID of a slot (uibuild_faction_id), and a slot's entry with its terminating zero. */
 #define UIBUILD_FACTION_ID 48u
+#define UIBUILD_FACTION_ID_BYTES (UIBUILD_FACTION_ID + 1u)
+/* The record reader's arena: four batches. */
+#define UIBUILD_ARENA_BYTES (UIBUILD_BATCH_MAX * 4u)
+/* X4's functions: where a claimed function is (tests: stand-ins), and the plot's size and centre. */
+typedef struct {
+    void *(*entry)(unsigned claim); /* where a claimed function is (tests: stand-ins) */
+    uibuild_coord_fn plot_size, plot_center; /* GetBuildPlotSize, GetBuildPlotCenterOffset */
+} uibuild_fns;
 /* A refusal in the ring: its tick, what was refused and why. */
 typedef struct {
     uint64_t tick;

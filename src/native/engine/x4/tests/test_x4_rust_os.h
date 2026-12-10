@@ -20,6 +20,8 @@ int x4_test_file_write(const uint16_t *path, size_t units, const unsigned char *
                        size_t piece);
 int64_t x4_test_file_read(const uint16_t *path, size_t units, unsigned char *out, size_t capacity);
 int x4_test_file_sha(const uint16_t *path, size_t units, size_t chunk, unsigned char *sha, uint64_t *bytes);
+uint32_t x4_test_files_r9(const uint16_t *dir, size_t dir_units, const uint16_t *path, size_t units);
+int x4_test_memory_ex(uint64_t *out);
 int x4_test_lua_text(lua_State *L, size_t capacity, const unsigned char *text, size_t length);
 uint64_t *x4_test_run_table(size_t count, size_t *room);
 size_t x4_test_walk_thread(uint32_t id, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity);
@@ -208,6 +210,35 @@ static void test_ro_files(void) {
     printf("rust os: R8 files: a private temporary file written in pieces, flushed and moved over the old "
            "one, the whole-file read and the streamed one-stream SHA-256 as C's calls give (3 piece sizes, "
            "3 chunk sizes, missing, too small, empty) PASS\n");
+}
+
+static void test_ro_files_r9(void) {
+    /* Batch R9: the join's folder, delete, seek and priority calls; mem_count's private bytes */
+    wchar_t dir[MAX_PATH], inside[MAX_PATH + 16];
+    test_ro_files_path(dir, L"x4_test_rust_r9_dir");
+    RemoveDirectoryW(dir); /* a folder left by an earlier run */
+    wcscpy(inside, dir);
+    wcscat(inside, L"\\r9.bin");
+    const int before = GetThreadPriority(GetCurrentThread());
+    assert(x4_test_files_r9((const uint16_t *)dir, wcslen(dir) + 1, (const uint16_t *)inside,
+                            wcslen(inside) + 1) == 0x1ff);
+    assert(GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_LOWEST);
+    assert(SetThreadPriority(GetCurrentThread(), before));
+    assert(GetFileAttributesW(inside) == INVALID_FILE_ATTRIBUTES && RemoveDirectoryW(dir));
+    PROCESS_MEMORY_COUNTERS_EX m0, m1;
+    uint64_t rust[3];
+    memset(&m0, 0, sizeof(m0));
+    m0.cb = sizeof(m0);
+    m1 = m0;
+    assert(K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m0, sizeof(m0)));
+    assert(x4_test_memory_ex(rust) == 1);
+    assert(K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m1, sizeof(m1)));
+    const uint64_t slack = 64u << 20; /* the process may move a little between the three calls */
+    assert(rust[2] && rust[2] + slack >= m0.PrivateUsage && rust[2] <= m1.PrivateUsage + slack);
+    assert(rust[0] && rust[0] + slack >= m0.WorkingSetSize && rust[0] <= m1.WorkingSetSize + slack);
+    assert(rust[1] >= rust[0] && rust[1] + slack >= m0.PeakWorkingSetSize);
+    printf("rust os: R9 create_directory (made, already there), file_attributes, File::seek, delete_file, "
+           "thread::current().set_priority and process_memory_ex (PrivateUsage, cb 80) as C's calls PASS\n");
 }
 
 /* The C twin of x4_test_lua_text: a status method that always pushes text. */
@@ -408,6 +439,7 @@ static void test_rs_os(void) {
     test_ro_file();
     test_ro_sha256();
     test_ro_files();
+    test_ro_files_r9();
     test_ro_lua_text();
     test_ro_walk();
     test_ro_figures();

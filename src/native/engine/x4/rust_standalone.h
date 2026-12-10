@@ -12200,6 +12200,174 @@ void x4tsw_c_view_ui_scope(void);
 void x4tsw_c_view_ui_scope(void) {
     __builtin_trap();
 }
+void x4ubld_c_accept_ui(void);
+void x4ubld_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4ubld_c_add_lua_c(void);
+void x4ubld_c_add_lua_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_async_fail(void);
+void x4ubld_c_async_fail(void) {
+    __builtin_trap();
+}
+void x4ubld_c_batch_hash_c(void);
+void x4ubld_c_batch_hash_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_batch_ok_c(void);
+void x4ubld_c_batch_ok_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_cid_counter(void);
+void x4ubld_c_cid_counter(void) {
+    __builtin_trap();
+}
+void x4ubld_c_claim_entry(void);
+void x4ubld_c_claim_entry(void) {
+    __builtin_trap();
+}
+void x4ubld_c_claim_family(void);
+void x4ubld_c_claim_family(void) {
+    __builtin_trap();
+}
+void x4ubld_c_claim_guard(void);
+void x4ubld_c_claim_guard(void) {
+    __builtin_trap();
+}
+void x4ubld_c_claim_name(void);
+void x4ubld_c_claim_name(void) {
+    __builtin_trap();
+}
+void x4ubld_c_claim_why(void);
+void x4ubld_c_claim_why(void) {
+    __builtin_trap();
+}
+void x4ubld_c_component_of(void);
+void x4ubld_c_component_of(void) {
+    __builtin_trap();
+}
+void x4ubld_c_construct_bind(void);
+void x4ubld_c_construct_bind(void) {
+    __builtin_trap();
+}
+void x4ubld_c_construct_pins(void);
+void x4ubld_c_construct_pins(void) {
+    __builtin_trap();
+}
+void x4ubld_c_construct_reset(void);
+void x4ubld_c_construct_reset(void) {
+    __builtin_trap();
+}
+void x4ubld_c_entries_c(void);
+void x4ubld_c_entries_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_families(void);
+void x4ubld_c_families(void) {
+    __builtin_trap();
+}
+void x4ubld_c_fingerprint(void);
+void x4ubld_c_fingerprint(void) {
+    __builtin_trap();
+}
+void x4ubld_c_fold_c(void);
+void x4ubld_c_fold_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_guard_armed(void);
+void x4ubld_c_guard_armed(void) {
+    __builtin_trap();
+}
+void x4ubld_c_guard_count(void);
+void x4ubld_c_guard_count(void) {
+    __builtin_trap();
+}
+void x4ubld_c_guard_entry_names(void);
+void x4ubld_c_guard_entry_names(void) {
+    __builtin_trap();
+}
+void x4ubld_c_guard_installed(void);
+void x4ubld_c_guard_installed(void) {
+    __builtin_trap();
+}
+void x4ubld_c_hex_c(void);
+void x4ubld_c_hex_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_is_container(void);
+void x4ubld_c_is_container(void) {
+    __builtin_trap();
+}
+void x4ubld_c_is_plan_claim(void);
+void x4ubld_c_is_plan_claim(void) {
+    __builtin_trap();
+}
+void x4ubld_c_pin_count(void);
+void x4ubld_c_pin_count(void) {
+    __builtin_trap();
+}
+void x4ubld_c_pin_failed(void);
+void x4ubld_c_pin_failed(void) {
+    __builtin_trap();
+}
+void x4ubld_c_pin_holds(void);
+void x4ubld_c_pin_holds(void) {
+    __builtin_trap();
+}
+void x4ubld_c_pin_rva(void);
+void x4ubld_c_pin_rva(void) {
+    __builtin_trap();
+}
+void x4ubld_c_planned(void);
+void x4ubld_c_planned(void) {
+    __builtin_trap();
+}
+void x4ubld_c_push_part_c(void);
+void x4ubld_c_push_part_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_queue_room(void);
+void x4ubld_c_queue_room(void) {
+    __builtin_trap();
+}
+void x4ubld_c_replay_armed(void);
+void x4ubld_c_replay_armed(void) {
+    __builtin_trap();
+}
+void x4ubld_c_replaying(void);
+void x4ubld_c_replaying(void) {
+    __builtin_trap();
+}
+void x4ubld_c_script_plan_c(void);
+void x4ubld_c_script_plan_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_set_pin_failed(void);
+void x4ubld_c_set_pin_failed(void) {
+    __builtin_trap();
+}
+void x4ubld_c_step_c(void);
+void x4ubld_c_step_c(void) {
+    __builtin_trap();
+}
+void x4ubld_c_tick(void);
+void x4ubld_c_tick(void) {
+    __builtin_trap();
+}
+void x4ubld_c_ui_thread(void);
+void x4ubld_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4ubld_c_unclaim_all(void);
+void x4ubld_c_unclaim_all(void) {
+    __builtin_trap();
+}
+void x4ubld_c_unhex_c(void);
+void x4ubld_c_unhex_c(void) {
+    __builtin_trap();
+}
 void x4ucon_c_accept_ui(void);
 void x4ucon_c_accept_ui(void) {
     __builtin_trap();

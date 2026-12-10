@@ -853,7 +853,8 @@ static void run_transport_case(unsigned which, unsigned remote, const char *cont
             assert(done_seen >= (which == TC_TERMINAL_RETRY ? 3 : 1));
         }
         if (which == TC_STALE) {
-            assert(ignored_seen == 2);
+            /* each tick's stale GO is ignored; a slow client's resend draws another */
+            assert(ignored_seen >= 2);
         }
     } else {
         assert(!portable_wire_closed);

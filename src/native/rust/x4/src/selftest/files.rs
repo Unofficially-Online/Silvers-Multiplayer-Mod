@@ -1,6 +1,7 @@
 //! Batch R8's file calls, read back by test_x4_rust.c (x4/tests/test_x4_rust_os.h) against C's own calls: the
 //! join's file write (a private temporary file in pieces, flushed, moved over the target), its whole-file read
-//! and its streamed SHA-256 (a one-stream BCrypt hash), each written here with os::File as a module would.
+//! and its streamed SHA-256 (a one-stream BCrypt hash), each written here with os::File as a module would; batch
+//! R9's folder, delete, seek, current-thread priority and private-bytes calls.
 use core::ffi::c_int;
 
 use crate::crypto::Sha256Algorithm;
@@ -116,4 +117,41 @@ pub extern "C" fn x4_test_file_sha(
     ffi::slice_mut(bytes, 1)[0] = total;
     let closed = hash.destroy() & algorithm.close();
     c_int::from(ok && closed)
+}
+
+/// Batch R9's calls for the join's writer and saver, each step's answer as one bit: create_directory twice (made,
+/// then "already there"), file_attributes of the folder (a directory), a private file written, opened, seek(4) and
+/// three bytes read, delete_file, file_attributes of the deleted file (none), delete_file again (refused), the
+/// calling thread set to the lowest priority through thread::current (the C test reads it back).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_files_r9(dir: *const u16, dir_units: usize, path: *const u16, units: usize) -> u32 {
+    let dir = ffi::slice(dir, dir_units);
+    let path = ffi::slice(path, units);
+    let mut bits = 0u32;
+    let mut step = |n: u32, ok: bool| bits |= u32::from(ok) << n;
+    step(0, os::create_directory(dir));
+    step(1, os::create_directory(dir));
+    step(2, os::file_attributes(dir).is_some_and(|a| a & 0x10 != 0));
+    let written = File::create_private(path).is_some_and(|mut f| f.write(b"0123456789") && f.flush());
+    step(3, written);
+    let mut three = [0u8; 3];
+    let read = File::open_read(path, false)
+        .is_some_and(|mut f| f.seek(4) && f.read_some(&mut three) == Some(3) && &three == b"456");
+    step(4, read);
+    step(5, os::delete_file(path));
+    step(6, os::file_attributes(path).is_none());
+    step(7, !os::delete_file(path));
+    step(8, crate::thread::current().set_priority(crate::thread::PRIORITY_LOWEST));
+    bits
+}
+
+/// os::process_memory_ex into out[0..3]: working set, peak working set, private bytes; 1 when the call worked.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_memory_ex(out: *mut u64) -> c_int {
+    let out = ffi::slice_mut(out, 3);
+    let Some(m) = os::process_memory_ex() else {
+        return 0;
+    };
+    out.copy_from_slice(&[m.working_set, m.peak_working_set, m.private_usage]);
+    1
 }

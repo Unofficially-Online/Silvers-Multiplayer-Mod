@@ -346,12 +346,28 @@ static DWORD WINAPI test_nmesh_builder(LPVOID unused) {
     return 0;
 }
 /* Load-proof waits (30 Nov: the 400 ms stall case failed while the full Python suite ran beside the gate
- * build): a condition another thread makes true is waited for, up to 10 s, then asserted. */
-#define TEST_NMESH_UNTIL(cond)                                                      \
-    do {                                                                            \
-        for (int test_until_i = 0; test_until_i < 10000 && !(cond); test_until_i++) \
-            Sleep(1);                                                               \
-        assert(cond);                                                               \
+ * build): a condition another thread makes true is waited for by the clock (up to 60 s: Sleep(1) loops ran
+ * out early on a loaded PC), then the lock is taken once: the thread that made it true wrote it under the
+ * lock together with others (the gate ARRIVED, then nmesh_closed), so after the barrier the test reads all
+ * of them, not one written and one not yet. */
+#define TEST_NMESH_WAIT_MS 60000
+static void test_nmesh_lock_barrier(void) {
+    if (nmesh_lock_ready) {
+        EnterCriticalSection(&nmesh_lock);
+        LeaveCriticalSection(&nmesh_lock);
+    }
+}
+#define TEST_NMESH_WAIT(cond)                                                    \
+    do {                                                                         \
+        const ULONGLONG test_wait_until = GetTickCount64() + TEST_NMESH_WAIT_MS; \
+        while (!(cond) && GetTickCount64() < test_wait_until)                    \
+            Sleep(1);                                                            \
+        test_nmesh_lock_barrier();                                               \
+    } while (0)
+#define TEST_NMESH_UNTIL(cond) \
+    do {                       \
+        TEST_NMESH_WAIT(cond); \
+        assert(cond);          \
     } while (0)
 static void test_nmesh_settle(void) {
     for (int i = 0; i < 1000 && (test_nmesh_head != test_nmesh_tail || nmesh_busy_now || nmesh_held); i++) {
@@ -564,9 +580,7 @@ static void test_nav_mesh(void) {
     nmesh_closed = 0;
     SetEvent(nmesh_open);
     LeaveCriticalSection(&nmesh_lock); /* a join opens */
-    for (int i = 0; i < 200 && !nmesh_deferred; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_deferred);
     assert(nmesh_deferred && test_nmesh_built_count == 3);
     InterlockedExchange(&test_nmesh_busy_id, 0);
     nmesh_open_builds();
@@ -592,9 +606,7 @@ static void test_nav_mesh(void) {
      * that join defers the ID it takes at once (no timeout); tick 1's update lets the load's IDs go and join
      * 1 builds all of them at its game time; an ID asked for in tick 1 follows two joins later. */
     test_nmesh_arm_sync();
-    for (int i = 0; i < 10000 && nmesh_gate == NMESH_GATE_WAIT; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_gate != NMESH_GATE_WAIT);
     assert(nmesh_gate == NMESH_GATE_ARRIVED && nmesh_closed && !nmesh_pre_gate && !nmesh_joins);
     boot_phase = 1;
     InterlockedExchange(&test_nmesh_debounce, 1); /* the load: requests, no join yet */
@@ -652,9 +664,7 @@ static void test_nav_mesh(void) {
      * joins build the same set (receipt). */
     char other[64];
     test_nmesh_arm_sync();
-    for (int i = 0; i < 10000 && nmesh_gate == NMESH_GATE_WAIT; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_gate != NMESH_GATE_WAIT);
     boot_phase = 2;
     for (unsigned i = 0; i < 12; i++) {
         test_nmesh_request(0x70b - i, 0);
@@ -679,9 +689,7 @@ static void test_nav_mesh(void) {
     InterlockedExchange(&test_nmesh_debounce, 0);
     /* The transition: what the load asked for and is no longer busy is all built at the first join. */
     test_nmesh_arm_sync();
-    for (int i = 0; i < 10000 && nmesh_gate == NMESH_GATE_WAIT; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_gate != NMESH_GATE_WAIT);
     boot_phase = 2;
     for (unsigned i = 0; i < 4; i++) {
         test_nmesh_request(0xb01 + i, 0);
@@ -706,17 +714,13 @@ static void test_nav_mesh(void) {
     assert(nmesh_gate == NMESH_GATE_WAIT && !nmesh_closed);
     InterlockedExchange(&test_nmesh_slow, 1);
     test_nmesh_request(0xc01, 0);
-    for (int i = 0; i < 10000 && !nmesh_pre_gate; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_pre_gate);
     assert(nmesh_pre_gate == 1 && !test_nmesh_built_count);
     InterlockedExchange(&test_nmesh_unpatched, 0);
     boot_phase = 1;
     test_nmesh_request(0xc02, 0); /* the load is requested */
     InterlockedExchange(&test_nmesh_slow, 0);
-    for (int i = 0; i < 10000 && !nmesh_held; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_held);
     TEST_NMESH_UNTIL(test_nmesh_built_count == 1 && nmesh_held && nmesh_held_id == 0xc02);
     assert(test_nmesh_built_count == 1 && test_nmesh_built[0] == 0xc01 && nmesh_held &&
            nmesh_held_id == 0xc02 && nmesh_waited == 1 && nmesh_gate == NMESH_GATE_FORCED && nmesh_closed &&
@@ -734,9 +738,7 @@ static void test_nav_mesh(void) {
     stats.issued = 50;
     InterlockedExchange(&test_nmesh_debounce, 1);
     test_nmesh_request(0xd01, 0);
-    for (int i = 0; i < 10000 && !nmesh_busy_now; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_busy_now);
     assert(nmesh_busy_now && nmesh_held && !test_nmesh_built_count);
     QueryPerformanceCounter(&t0);
     assert(!nmesh_join_with(test_nmesh_cache, 50, 9.0, NMESH_JOIN_MS) && test_nmesh_ms_since(t0) < 2000 &&
@@ -749,9 +751,7 @@ static void test_nav_mesh(void) {
     /* The cache's shutdown (run flag cleared) lets a take waiting at the gate, and a held build, go: X4 waits
      * for the thread. The module fails (shutdown), so a gate still running would stop. */
     test_nmesh_arm_sync();
-    for (int i = 0; i < 10000 && nmesh_gate == NMESH_GATE_WAIT; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_gate != NMESH_GATE_WAIT);
     boot_phase = 3;
     stats.issued = 60;
     assert(nmesh_join_with(test_nmesh_cache, 60, 10.0, NMESH_JOIN_MS) && nmesh_closed);
@@ -767,9 +767,7 @@ static void test_nav_mesh(void) {
            !strcmp(nmesh_stage, "shutdown") && nmesh_failures == 1 && !nmesh_closed);
     assert(!nmesh_join_with(test_nmesh_cache, 62, 10.5, NMESH_JOIN_MS));
     test_nmesh_arm_sync();
-    for (int i = 0; i < 10000 && nmesh_gate == NMESH_GATE_WAIT; i++) {
-        Sleep(1);
-    }
+    TEST_NMESH_WAIT(nmesh_gate != NMESH_GATE_WAIT);
     assert(nmesh_gate ==
            NMESH_GATE_ARRIVED); /* the flag is still clear: the take gate lets the next wake go */
     test_nmesh_request(0xe03, 0);
@@ -1194,6 +1192,7 @@ static void test_nav_mesh_async(void) {
     HANDLE releaser = test_nma_hold_until(104);
     stats.issued = 101;
     test_nmesh_request(0x901, 0);
+    TEST_NMESH_WAIT(nmesh_gated >= 1);
     Sleep(20);
     assert(!test_nma_npub && !test_nmesh_built_count && nmesh_gated >= 1);
     test_nma_join(101);
@@ -1616,6 +1615,24 @@ static DWORD WINAPI test_nsplit_caller(LPVOID unused) {
     }
     return 0;
 }
+/* 400 rounds of going back and forth; then, on a loaded PC where a target has not been called yet, on until
+ * it was, by the clock (60 s), with a Sleep(1) after each change so the callers run. */
+static void test_nsplit_flip(int32_t ra, int32_t rb) {
+    const ULONGLONG split_until = GetTickCount64() + TEST_NMESH_WAIT_MS;
+    for (int round = 0; round < 400 || ((!InterlockedCompareExchange64(&test_nsplit_calls[0], 0, 0) ||
+                                         !InterlockedCompareExchange64(&test_nsplit_calls[1], 0, 0)) &&
+                                        GetTickCount64() < split_until);
+         round++) {
+        assert(nmesh_cas(0, ra, rb)); /* by nmesh_split_cas */
+        if (round >= 400) {
+            Sleep(1); /* a loaded PC: let the callers run on each target */
+        }
+        assert(nmesh_cas(0, rb, ra));
+        if (round >= 400) {
+            Sleep(1);
+        }
+    }
+}
 static void test_nav_mesh_split(void) {
     unsigned split = 0;
     for (unsigned i = 0; i < NMESH_SITES; i++) {
@@ -1664,10 +1681,7 @@ static void test_nav_mesh_split(void) {
     for (unsigned k = 0; k < 3; k++) {
         assert((callers[k] = CreateThread(NULL, 0, test_nsplit_caller, NULL, 0, NULL)) != NULL);
     }
-    for (int round = 0; round < 400; round++) {
-        assert(nmesh_cas(0, ra, rb)); /* by nmesh_split_cas */
-        assert(nmesh_cas(0, rb, ra));
-    }
+    test_nsplit_flip(ra, rb);
     InterlockedExchange(&test_nsplit_stop, 1);
     for (unsigned k = 0; k < 3; k++) {
         assert(WaitForSingleObject(callers[k], 5000) == WAIT_OBJECT_0);

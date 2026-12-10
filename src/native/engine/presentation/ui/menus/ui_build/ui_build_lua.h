@@ -3,6 +3,7 @@
  * No switch of its own: the build and assets families of native_gate_ui_replay (on in every session).
  * History: docs/native/history/ui_build.md */
 
+#ifndef X4MP_RUST_UI_BUILD /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points: gate.* methods on the UI thread. Callers in tools/dev/: the probe is native_gate_probe.lua,
  * the build core native_gate_ui_build_core.lua, the replay core native_gate_ui_replay_core.lua.
  *   gate.ui_build(factions, ids)         the probe, at arming after gate.ui_replay and gate.ui_guard
@@ -266,3 +267,9 @@ static int lua_ui_build_refusals(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/ui_build/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/ui_build/rust_lua.h"
+#endif

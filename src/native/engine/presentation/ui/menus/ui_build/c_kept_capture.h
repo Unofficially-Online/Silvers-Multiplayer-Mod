@@ -1,5 +1,5 @@
-/* UI build, part: the record of one claimed call (its arguments by spec letter), the slot rules
- * at the capture, and a whole record appended to the open batch. */
+/* UI build, kept C part (both builds until the capture is ported): the record of one claimed call (its
+ * arguments by spec letter), the slot rules at the capture, and a whole record appended to the open batch. */
 
 /* ---- Capture ---- */
 

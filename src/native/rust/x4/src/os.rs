@@ -216,6 +216,8 @@ const OPEN_EXISTING: u32 = 3;
 const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x01;
 const MOVEFILE_WRITE_THROUGH: u32 = 0x08;
+const FILE_BEGIN: u32 = 0;
+const ERROR_ALREADY_EXISTS: u32 = 183;
 
 unsafe extern "system" {
     fn IsProcessorFeaturePresent(feature: u32) -> i32;
@@ -258,6 +260,10 @@ unsafe extern "system" {
     fn GetFileSizeEx(file: *mut c_void, size: *mut i64) -> i32;
     fn FlushFileBuffers(file: *mut c_void) -> i32;
     fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    fn SetFilePointerEx(file: *mut c_void, at: i64, position: *mut i64, method: u32) -> i32;
+    fn DeleteFileW(path: *const u16) -> i32;
+    fn CreateDirectoryW(path: *const u16, security: *mut c_void) -> i32;
+    fn GetFileAttributesW(path: *const u16) -> u32;
 }
 
 /// The CPU has a 16-byte compare-exchange (C's `IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)`).
@@ -435,6 +441,43 @@ impl File {
         // SAFETY: an open handle.
         unsafe { FlushFileBuffers(self.0) != 0 }
     }
+
+    /// C's `SetFilePointerEx(file, at, NULL, FILE_BEGIN)`: true when the next read or write starts at byte `at`.
+    pub fn seek(&mut self, at: i64) -> bool {
+        // SAFETY: an open handle; no out-parameter (NULL).
+        unsafe { SetFilePointerEx(self.0, at, core::ptr::null_mut(), FILE_BEGIN) != 0 }
+    }
+}
+
+/// C's `DeleteFileW(path)`: true when the file was deleted; false when it failed or `path` has no terminating 0.
+pub fn delete_file(path: &[u16]) -> bool {
+    if !path.contains(&0) {
+        return false;
+    }
+    // SAFETY: a NUL-terminated wide path that lives for the call.
+    unsafe { DeleteFileW(path.as_ptr()) != 0 }
+}
+
+/// C's `CreateDirectoryW(path, NULL) || GetLastError() == ERROR_ALREADY_EXISTS`: true when the folder was made or
+/// was there already; false when it failed otherwise or `path` has no terminating 0.
+pub fn create_directory(path: &[u16]) -> bool {
+    if !path.contains(&0) {
+        return false;
+    }
+    // SAFETY: a NUL-terminated wide path that lives for the call; no security attributes.
+    let made = unsafe { CreateDirectoryW(path.as_ptr(), core::ptr::null_mut()) != 0 };
+    made || last_error() == ERROR_ALREADY_EXISTS
+}
+
+/// C's `GetFileAttributesW(path)`: Some(the attributes) when the file or folder exists, None for
+/// INVALID_FILE_ATTRIBUTES or a `path` without its terminating 0 (C's `!= INVALID_FILE_ATTRIBUTES` test).
+pub fn file_attributes(path: &[u16]) -> Option<u32> {
+    if !path.contains(&0) {
+        return None;
+    }
+    // SAFETY: a NUL-terminated wide path that lives for the call.
+    let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
+    (attributes != u32::MAX).then_some(attributes)
 }
 
 /// C's `MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`: true when `from` replaced
@@ -591,6 +634,32 @@ pub fn process_memory() -> Option<ProcessMemory> {
         peak_working_set: u64_at(&m, 8),
         working_set: u64_at(&m, 16),
         pagefile: u64_at(&m, 56),
+    })
+}
+
+/// The process's memory with its private bytes (PROCESS_MEMORY_COUNTERS_EX).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct ProcessMemoryEx {
+    /// WorkingSetSize
+    pub working_set: u64,
+    /// PeakWorkingSetSize
+    pub peak_working_set: u64,
+    /// PrivateUsage
+    pub private_usage: u64,
+}
+
+/// C's `K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof(m))` with a
+/// PROCESS_MEMORY_COUNTERS_EX `m` and `m.cb = 80` (mem_count's memory_status; C reaches the same kernel32 function
+/// through GetProcAddress, a direct import is the same call): None when it failed.
+pub fn process_memory_ex() -> Option<ProcessMemoryEx> {
+    let mut m = [0u8; 80]; // PROCESS_MEMORY_COUNTERS_EX
+    m[..4].copy_from_slice(&80u32.to_le_bytes());
+    // SAFETY: an 80-byte record on the stack with its size set.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), m.as_mut_ptr(), 80) };
+    (ok != 0).then(|| ProcessMemoryEx {
+        working_set: u64_at(&m, 16),
+        peak_working_set: u64_at(&m, 8),
+        private_usage: u64_at(&m, 72),
     })
 }
 

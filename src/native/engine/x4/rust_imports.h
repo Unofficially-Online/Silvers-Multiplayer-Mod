@@ -9619,6 +9619,228 @@ X4_API unsigned char *x4ucon_c_get_ammo(uibuild_reader *r, uint32_t *count) {
     return (unsigned char *)uibuild_gammo(r, count);
 }
 
+/* ---- presentation/ui/menus/ui_build ---- */
+
+X4_API int x4ubld_c_accept_ui(void);
+X4_API int x4ubld_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API uint32_t x4ubld_c_ui_thread(void);
+X4_API uint32_t x4ubld_c_ui_thread(void) {
+    return (uint32_t)ui_thread;
+}
+X4_API uint64_t x4ubld_c_tick(void);
+X4_API uint64_t x4ubld_c_tick(void) {
+    return (uint64_t)stats.issued;
+}
+X4_API uint32_t x4ubld_c_families(void);
+X4_API uint32_t x4ubld_c_families(void) {
+    return (uint32_t)uirep_families;
+}
+X4_API int x4ubld_c_replay_armed(void);
+X4_API int x4ubld_c_replay_armed(void) {
+    return uirep_armed;
+}
+X4_API long x4ubld_c_replaying(void);
+X4_API long x4ubld_c_replaying(void) {
+    return InterlockedCompareExchange(&uirep_replaying, 0, 0);
+}
+X4_API uint32_t x4ubld_c_queue_room(void);
+X4_API uint32_t x4ubld_c_queue_room(void) {
+    return (uint32_t)(UIREP_QUEUE - uirep_queue_count);
+}
+X4_API int x4ubld_c_push_part_c(const uint8_t *data, uint32_t n);
+X4_API int x4ubld_c_push_part_c(const uint8_t *data, uint32_t n) {
+    (void)data;
+    (void)n;
+    return uirep_push(UIBUILD_OP_PART, data, n);
+}
+X4_API void x4ubld_c_async_fail(const char *why);
+X4_API void x4ubld_c_async_fail(const char *why) {
+    (void)why;
+    uirep_async_fail(why);
+}
+X4_API unsigned char *x4ubld_c_component_of(uint64_t runtime);
+X4_API unsigned char *x4ubld_c_component_of(uint64_t runtime) {
+    (void)runtime;
+    return (unsigned char *)uirep_component(runtime);
+}
+X4_API int x4ubld_c_guard_armed(void);
+X4_API int x4ubld_c_guard_armed(void) {
+    return uiguard_armed;
+}
+X4_API int x4ubld_c_guard_installed(void);
+X4_API int x4ubld_c_guard_installed(void) {
+    return uiguard_installed;
+}
+X4_API uint32_t x4ubld_c_guard_count(void);
+X4_API uint32_t x4ubld_c_guard_count(void) {
+    return (uint32_t)uiguard_count;
+}
+X4_API int x4ubld_c_guard_entry_names(uint32_t index, uint32_t claim);
+X4_API int x4ubld_c_guard_entry_names(uint32_t index, uint32_t claim) {
+    (void)index;
+    (void)claim;
+    return (int)(uiguard_tab[index].kind == UIGUARD_FFI && !strcmp(uiguard_tab[index].name, uibuild_claims[claim].name));
+}
+X4_API void x4ubld_c_unclaim_all(void);
+X4_API void x4ubld_c_unclaim_all(void) {
+    uiguard_unclaim(uibuild_claim_decide);
+}
+X4_API int x4ubld_c_claim_guard(uint32_t index);
+X4_API int x4ubld_c_claim_guard(uint32_t index) {
+    (void)index;
+    return uiguard_claim(index, uibuild_claim_decide);
+}
+X4_API const char *x4ubld_c_claim_why(void);
+X4_API const char *x4ubld_c_claim_why(void) {
+    return uiguard_claim_why;
+}
+X4_API const char *x4ubld_c_claim_name(uint32_t claim);
+X4_API const char *x4ubld_c_claim_name(uint32_t claim) {
+    (void)claim;
+    return uibuild_claims[claim].name;
+}
+X4_API uint32_t x4ubld_c_claim_family(uint32_t claim);
+X4_API uint32_t x4ubld_c_claim_family(uint32_t claim) {
+    (void)claim;
+    return (uint32_t)uibuild_claims[claim].family;
+}
+X4_API const uibuild_claim *x4ubld_c_claim_entry(uint32_t claim);
+X4_API const uibuild_claim *x4ubld_c_claim_entry(uint32_t claim) {
+    (void)claim;
+    return &uibuild_claims[claim];
+}
+X4_API int x4ubld_c_is_plan_claim(const char *what);
+X4_API int x4ubld_c_is_plan_claim(const char *what) {
+    (void)what;
+    return !strcmp(what, UIBUILD_PLAN_CLAIM);
+}
+X4_API uint32_t x4ubld_c_pin_count(void);
+X4_API uint32_t x4ubld_c_pin_count(void) {
+    return (uint32_t)UIBUILD_PINS;
+}
+X4_API int x4ubld_c_pin_holds(uint32_t i);
+X4_API int x4ubld_c_pin_holds(uint32_t i) {
+    (void)i;
+    return hash_ok(X4P(uibuild_pin_table[i].rva), uibuild_pin_table[i].size, uibuild_pin_table[i].sha);
+}
+X4_API uint32_t x4ubld_c_pin_rva(uint32_t i);
+X4_API uint32_t x4ubld_c_pin_rva(uint32_t i) {
+    (void)i;
+    return uibuild_pin_table[i].rva;
+}
+X4_API void x4ubld_c_set_pin_failed(uint32_t rva);
+X4_API void x4ubld_c_set_pin_failed(uint32_t rva) {
+    (void)rva;
+    (void)(pin_failed_rva = rva);
+}
+X4_API uint32_t x4ubld_c_pin_failed(void);
+X4_API uint32_t x4ubld_c_pin_failed(void) {
+    return (uint32_t)pin_failed_rva;
+}
+X4_API int x4ubld_c_construct_pins(void);
+X4_API int x4ubld_c_construct_pins(void) {
+    return uicons_pins();
+}
+X4_API void x4ubld_c_construct_bind(void);
+X4_API void x4ubld_c_construct_bind(void) {
+    uicons_bind_image();
+}
+X4_API void x4ubld_c_construct_reset(void);
+X4_API void x4ubld_c_construct_reset(void) {
+    uicons_reset();
+}
+X4_API uint64_t x4ubld_c_cid_counter(void);
+X4_API uint64_t x4ubld_c_cid_counter(void) {
+    return (uint64_t)*uicons_cid_counter();
+}
+X4_API int x4ubld_c_is_container(unsigned char *object);
+X4_API int x4ubld_c_is_container(unsigned char *object) {
+    (void)object;
+    return uicons_is(object, UICONS_IS_CLASS_SLOT, UICONS_CLASS_CONTAINER);
+}
+X4_API unsigned char *x4ubld_c_planned(unsigned char *object);
+X4_API unsigned char *x4ubld_c_planned(unsigned char *object) {
+    (void)object;
+    return (unsigned char *)uicons_planned(object);
+}
+X4_API void x4ubld_c_entries_c(unsigned char *planned, size_t *count);
+X4_API void x4ubld_c_entries_c(unsigned char *planned, size_t *count) {
+    (void)planned;
+    (void)count;
+    (void)uicons_entries(planned, count);
+}
+X4_API uint64_t x4ubld_c_fingerprint(unsigned char *planned);
+X4_API uint64_t x4ubld_c_fingerprint(unsigned char *planned) {
+    (void)planned;
+    return uicons_fingerprint(planned);
+}
+X4_API int x4ubld_c_script_plan_c(uint64_t runtime, const uint8_t *spec, const char **why);
+X4_API int x4ubld_c_script_plan_c(uint64_t runtime, const uint8_t *spec, const char **why) {
+    (void)runtime;
+    (void)spec;
+    (void)why;
+    return uicons_script_plan(runtime, (const char *)spec, why);
+}
+X4_API int x4ubld_c_unhex_c(const uint8_t *text, size_t length, uint8_t *out, uint32_t capacity, uint32_t *n);
+X4_API int x4ubld_c_unhex_c(const uint8_t *text, size_t length, uint8_t *out, uint32_t capacity, uint32_t *n) {
+    (void)text;
+    (void)length;
+    (void)out;
+    (void)capacity;
+    (void)n;
+    return pstk_unhex((const char *)text, length, out, capacity, n);
+}
+X4_API void x4ubld_c_hex_c(unsigned char *data, uint32_t n, char *out);
+X4_API void x4ubld_c_hex_c(unsigned char *data, uint32_t n, char *out) {
+    (void)data;
+    (void)n;
+    (void)out;
+    pilot_hex(data, n, out);
+}
+X4_API int x4ubld_c_batch_ok_c(uint32_t slot, const char **why);
+X4_API int x4ubld_c_batch_ok_c(uint32_t slot, const char **why) {
+    (void)slot;
+    (void)why;
+    return uibuild_batch_ok(&uibuild_rx_slot[slot], why);
+}
+X4_API uint64_t x4ubld_c_batch_hash_c(uint32_t slot, uint64_t seed);
+X4_API uint64_t x4ubld_c_batch_hash_c(uint32_t slot, uint64_t seed) {
+    (void)slot;
+    (void)seed;
+    return pstk_fnv(uibuild_rx_slot[slot].buf, uibuild_rx_slot[slot].length, seed);
+}
+X4_API void x4ubld_c_fold_c(uint32_t slot, uint64_t result, uint32_t ran);
+X4_API void x4ubld_c_fold_c(uint32_t slot, uint64_t result, uint32_t ran) {
+    (void)slot;
+    (void)result;
+    (void)ran;
+    uibuild_fold(&uibuild_rx_slot[slot], result, ran);
+}
+X4_API int x4ubld_c_add_lua_c(uint32_t id, const uint8_t *data, uint32_t n, int scoped, const char **why);
+X4_API int x4ubld_c_add_lua_c(uint32_t id, const uint8_t *data, uint32_t n, int scoped, const char **why) {
+    (void)id;
+    (void)data;
+    (void)n;
+    (void)scoped;
+    (void)why;
+    return uibuild_add_lua(id, data, n, scoped, why);
+}
+X4_API int x4ubld_c_step_c(uint32_t slot, uint64_t tick, char *what, size_t capacity, unsigned *lua, const uint8_t **payload, unsigned *length, const char **why, int *scope);
+X4_API int x4ubld_c_step_c(uint32_t slot, uint64_t tick, char *what, size_t capacity, unsigned *lua, const uint8_t **payload, unsigned *length, const char **why, int *scope) {
+    (void)slot;
+    (void)tick;
+    (void)what;
+    (void)capacity;
+    (void)lua;
+    (void)payload;
+    (void)length;
+    (void)why;
+    (void)scope;
+    return uibuild_step(slot, tick, what, capacity, lua, payload, length, why, scope);
+}
+
 /* ---- presentation/ui/menus/ui_trade ---- */
 
 X4_API int x4uitrade_c_accept_ui(void);

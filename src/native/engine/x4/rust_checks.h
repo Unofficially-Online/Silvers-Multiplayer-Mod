@@ -1838,6 +1838,39 @@ uint64_t x4ucon_layout_uicons_fns(uint32_t index);
 uint64_t x4ucon_layout_uicons_macro1(uint32_t index);
 uint64_t x4ucon_layout_uicons_group1(uint32_t index);
 uint64_t x4ucon_layout_uibuild_ammo(uint32_t index);
+int64_t x4ubld_const_UIBUILD_PART_HEAD(void);
+int64_t x4ubld_const_UIREP_EVENT_FIT(void);
+int64_t x4ubld_const_UIREP_EVENT_MAX(void);
+int64_t x4ubld_const_UIBUILD_PART_DATA(void);
+int64_t x4ubld_const_UIBUILD_PARTS_MAX(void);
+int64_t x4ubld_const_UIBUILD_BATCH_MAX(void);
+int64_t x4ubld_const_UIBUILD_VERSION(void);
+int64_t x4ubld_const_UIBUILD_HEAD(void);
+int64_t x4ubld_const_UIBUILD_RECORDS_MAX(void);
+int64_t x4ubld_const_UIBUILD_STRINGS_MAX(void);
+int64_t x4ubld_const_UIBUILD_RING(void);
+int64_t x4ubld_const_UIBUILD_LUA_MAX(void);
+int64_t x4ubld_const_UIBUILD_FACTION_ID(void);
+int64_t x4ubld_const_UIBUILD_FACTION_ID_BYTES(void);
+int64_t x4ubld_const_UIBUILD_ARENA_BYTES(void);
+int64_t x4ubld_const_UIBUILD_CLAIMS(void);
+int64_t x4ubld_const_PILOT_SLOTS(void);
+int64_t x4ubld_const_UIGUARD_MAX(void);
+int64_t x4ubld_const_UIREP_QUEUE(void);
+int64_t x4ubld_const_UIBUILD_OP_PART(void);
+int64_t x4ubld_const_UIREP_FAMILY_BUILD(void);
+int64_t x4ubld_const_UIREP_FAMILY_ASSETS(void);
+int64_t x4ubld_const_UIBUILD_FAMILIES(void);
+int64_t x4ubld_const_UIBUILD_RX_IDLE(void);
+int64_t x4ubld_const_UIBUILD_RX_PARTS(void);
+int64_t x4ubld_const_UIBUILD_RX_READY(void);
+int64_t x4ubld_const_UIBUILD_RX_LUA(void);
+int64_t x4ubld_const_UIBUILD_PLOT_SIZE(void);
+int64_t x4ubld_const_UIBUILD_PLOT_CENTER(void);
+uint64_t x4ubld_layout_uibuild_fns(uint32_t index);
+uint64_t x4ubld_layout_uibuild_refusal(uint32_t index);
+uint64_t x4ubld_layout_uibuild_rx(uint32_t index);
+uint64_t x4ubld_layout_uibuild_claim(uint32_t index);
 int64_t x4uitrade_const_PILOT_SLOTS(void);
 int64_t x4uitrade_const_UITRADE_HOOKS(void);
 int64_t x4uitrade_const_UITRADE_ARGS(void);
@@ -18973,6 +19006,321 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4ucon_layout_uibuild_ammo(3u) != (uint64_t)(offsetof(uibuild_ammo, optional))) {
         printf("rust shells: presentation/ui/menus/ui_construct: uibuild_ammo: offsetof(uibuild_ammo, optional) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_PART_HEAD() != X4_RUST_CONST_BITS(UIBUILD_PART_HEAD)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_PART_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIREP_EVENT_FIT() != X4_RUST_CONST_BITS(UIREP_EVENT_FIT)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIREP_EVENT_FIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIREP_EVENT_MAX() != X4_RUST_CONST_BITS(UIREP_EVENT_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIREP_EVENT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_PART_DATA() != X4_RUST_CONST_BITS(UIBUILD_PART_DATA)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_PART_DATA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_PARTS_MAX() != X4_RUST_CONST_BITS(UIBUILD_PARTS_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_PARTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_BATCH_MAX() != X4_RUST_CONST_BITS(UIBUILD_BATCH_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_BATCH_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_VERSION() != X4_RUST_CONST_BITS(UIBUILD_VERSION)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_VERSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_HEAD() != X4_RUST_CONST_BITS(UIBUILD_HEAD)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RECORDS_MAX() != X4_RUST_CONST_BITS(UIBUILD_RECORDS_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RECORDS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_STRINGS_MAX() != X4_RUST_CONST_BITS(UIBUILD_STRINGS_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_STRINGS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RING() != X4_RUST_CONST_BITS(UIBUILD_RING)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_LUA_MAX() != X4_RUST_CONST_BITS(UIBUILD_LUA_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_LUA_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_FACTION_ID() != X4_RUST_CONST_BITS(UIBUILD_FACTION_ID)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_FACTION_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_FACTION_ID_BYTES() != X4_RUST_CONST_BITS(UIBUILD_FACTION_ID_BYTES)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_FACTION_ID_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_ARENA_BYTES() != X4_RUST_CONST_BITS(UIBUILD_ARENA_BYTES)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_ARENA_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_CLAIMS() != X4_RUST_CONST_BITS(UIBUILD_CLAIMS)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_CLAIMS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/menus/ui_build: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIGUARD_MAX() != X4_RUST_CONST_BITS(UIGUARD_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIGUARD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIREP_QUEUE() != X4_RUST_CONST_BITS(UIREP_QUEUE)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIREP_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_OP_PART() != X4_RUST_CONST_BITS(UIBUILD_OP_PART)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_OP_PART differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIREP_FAMILY_BUILD() != X4_RUST_CONST_BITS(UIREP_FAMILY_BUILD)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIREP_FAMILY_BUILD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIREP_FAMILY_ASSETS() != X4_RUST_CONST_BITS(UIREP_FAMILY_ASSETS)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIREP_FAMILY_ASSETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_FAMILIES() != X4_RUST_CONST_BITS(UIBUILD_FAMILIES)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_FAMILIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RX_IDLE() != X4_RUST_CONST_BITS(UIBUILD_RX_IDLE)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RX_IDLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RX_PARTS() != X4_RUST_CONST_BITS(UIBUILD_RX_PARTS)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RX_PARTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RX_READY() != X4_RUST_CONST_BITS(UIBUILD_RX_READY)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RX_READY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_RX_LUA() != X4_RUST_CONST_BITS(UIBUILD_RX_LUA)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_RX_LUA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_PLOT_SIZE() != X4_RUST_CONST_BITS(UIBUILD_PLOT_SIZE)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_PLOT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_const_UIBUILD_PLOT_CENTER() != X4_RUST_CONST_BITS(UIBUILD_PLOT_CENTER)) {
+        printf("rust shells: presentation/ui/menus/ui_build: UIBUILD_PLOT_CENTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_fns(0u) != (uint64_t)(sizeof(uibuild_fns))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_fns: sizeof(uibuild_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_fns(1u) != (uint64_t)(offsetof(uibuild_fns, entry))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_fns: offsetof(uibuild_fns, entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_fns(2u) != (uint64_t)(offsetof(uibuild_fns, plot_size))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_fns: offsetof(uibuild_fns, plot_size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_fns(3u) != (uint64_t)(offsetof(uibuild_fns, plot_center))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_fns: offsetof(uibuild_fns, plot_center) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_refusal(0u) != (uint64_t)(sizeof(uibuild_refusal))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_refusal: sizeof(uibuild_refusal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_refusal(1u) != (uint64_t)(offsetof(uibuild_refusal, tick))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_refusal: offsetof(uibuild_refusal, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_refusal(2u) != (uint64_t)(offsetof(uibuild_refusal, what))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_refusal: offsetof(uibuild_refusal, what) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_refusal(3u) != (uint64_t)(offsetof(uibuild_refusal, why))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_refusal: offsetof(uibuild_refusal, why) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(0u) != (uint64_t)(sizeof(uibuild_rx))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: sizeof(uibuild_rx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(1u) != (uint64_t)(offsetof(uibuild_rx, state))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(2u) != (uint64_t)(offsetof(uibuild_rx, seq))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(3u) != (uint64_t)(offsetof(uibuild_rx, count))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(4u) != (uint64_t)(offsetof(uibuild_rx, next))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(5u) != (uint64_t)(offsetof(uibuild_rx, length))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(6u) != (uint64_t)(offsetof(uibuild_rx, buf))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, buf) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(7u) != (uint64_t)(offsetof(uibuild_rx, at))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(8u) != (uint64_t)(offsetof(uibuild_rx, record))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(9u) != (uint64_t)(offsetof(uibuild_rx, records))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, records) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(10u) != (uint64_t)(offsetof(uibuild_rx, results))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, results) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(11u) != (uint64_t)(offsetof(uibuild_rx, ran))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, ran) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(12u) != (uint64_t)(offsetof(uibuild_rx, strings))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, strings) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(13u) != (uint64_t)(offsetof(uibuild_rx, string_at))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, string_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(14u) != (uint64_t)(offsetof(uibuild_rx, pool))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, pool) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(15u) != (uint64_t)(offsetof(uibuild_rx, pool_length))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, pool_length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_rx(16u) != (uint64_t)(offsetof(uibuild_rx, hash))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_rx: offsetof(uibuild_rx, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(0u) != (uint64_t)(sizeof(uibuild_claim))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: sizeof(uibuild_claim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(1u) != (uint64_t)(offsetof(uibuild_claim, name))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(2u) != (uint64_t)(offsetof(uibuild_claim, family))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, family) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(3u) != (uint64_t)(offsetof(uibuild_claim, spec))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, spec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(4u) != (uint64_t)(offsetof(uibuild_claim, ret))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, ret) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(5u) != (uint64_t)(offsetof(uibuild_claim, pred))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, pred) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(6u) != (uint64_t)(offsetof(uibuild_claim, slots))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, slots) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(7u) != (uint64_t)(offsetof(uibuild_claim, arg))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, arg) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ubld_layout_uibuild_claim(8u) != (uint64_t)(offsetof(uibuild_claim, after))) {
+        printf("rust shells: presentation/ui/menus/ui_build: uibuild_claim: offsetof(uibuild_claim, after) differs\n");
         abort();
     }
     ++checked;

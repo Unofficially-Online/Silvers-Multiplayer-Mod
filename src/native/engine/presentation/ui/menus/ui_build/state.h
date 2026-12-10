@@ -1,38 +1,4 @@
-/* UI build, part: the two pinned plot functions, the functions of other modules this one calls,
- * the state; a refusal, and the open batch emptied. */
-
-/* ---- The pins ---- */
-
-/* GetBuildPlotSize and GetBuildPlotCenterOffset, pinned. */
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} uibuild_pin_table[] = {
-        {UIBUILD_PLOT_SIZE, 0xa4,
-         "6128e55da7880a565acf5cdcf118040db98e9064462b36a03f32c0fdab4cdfdb"}, /* GetBuildPlotSize: hidden pointer, station */
-        {UIBUILD_PLOT_CENTER, 0x9d,
-         "532c9825a60c284002e7dfa97e90b1cdfb790f3044bfb2efe1255ca7a7dfcc60"}, /* GetBuildPlotCenterOffset */
-};
-
-/* ---- Functions of other modules, defined further down the unit ---- */
-
-/* presentation/ui/menus/ui_trade.h: the trade family's faction scope and owners. */
-static int uitrade_wanted(void);
-static int uitrade_scope_enter(unsigned slot);
-static int uitrade_scope_leave(void);
-static void *uitrade_slot_faction(unsigned slot);
-static void *uitrade_owner(void *object);
-static void *volatile *uitrade_player_faction(void);
-/* players/missions/mission_owners.h: slot k's own call scope. */
-static int mpp_call_enter(unsigned k);
-static int mpp_call_leave(unsigned k);
-/* presentation/ui/menus/ui_construct.h: the station plans, included at the end. */
-static uint64_t uicons_rx_base(void);
-static uint64_t uicons_apply(unsigned slot, uint64_t container, const char **skip, int *ran);
-static volatile uint64_t *uicons_cid_counter(void);
-static void uicons_reset(void);
-static int uicons_pins(void);
-static void uicons_bind_image(void);
+/* UI build, part: the state; a refusal, and the open batch emptied. */
 
 /* ---- State ---- */
 
@@ -42,12 +8,9 @@ static int uibuild_armed, uibuild_factions;
 static const char *uibuild_arm_why = "-";
 static unsigned short uibuild_guard_of[UIBUILD_CLAIMS]; /* the guard table's index of each claim */
 static const uibuild_claim *uibuild_claim_at[UIGUARD_MAX];
-static char uibuild_faction_id[PILOT_SLOTS][UIBUILD_FACTION_ID + 1];
-/* X4's functions: where a claimed function is (tests: stand-ins), and the plot's size and centre. */
-static struct {
-    void *(*entry)(unsigned claim); /* where a claimed function is (tests: stand-ins) */
-    uibuild_coord_fn plot_size, plot_center; /* GetBuildPlotSize, GetBuildPlotCenterOffset */
-} uibuild_fn;
+static char uibuild_faction_id[PILOT_SLOTS][UIBUILD_FACTION_ID_BYTES];
+/* X4's functions (types.h uibuild_fns). */
+static uibuild_fns uibuild_fn;
 /* Refusals: the capture writes the ring on the UI thread, the Lua surface drains it. */
 static uibuild_refusal uibuild_ring[UIBUILD_RING];
 static unsigned uibuild_ring_head, uibuild_ring_tail;
@@ -79,7 +42,7 @@ static int (*uibuild_own_enter)(unsigned k), (*uibuild_own_leave)(unsigned k);
 static uibuild_rx uibuild_rx_slot[PILOT_SLOTS];
 static uint64_t uibuild_frame_tick, uibuild_frame_hash;
 static unsigned uibuild_frame_batches;
-static __attribute__((aligned(16))) unsigned char uibuild_arena[UIBUILD_BATCH_MAX * 4];
+static __attribute__((aligned(16))) unsigned char uibuild_arena[UIBUILD_ARENA_BYTES];
 static unsigned uibuild_arena_used;
 /* ui_construct.h's switches, defined here because this family's rows read them first: the construction ID
  * counter is kept canonical; its pins held and its functions are bound. */
