@@ -168,6 +168,14 @@ impl X4Lock {
         call_locked(self.0.as_c().cast(), body)
     }
 
+    /// C's `InitializeCriticalSection(section)` on memory of ours that X4 then uses as its lock (gravidar_shadow's
+    /// record handed to X4 by address): the 40 bytes at the address must be writable and not yet a live section.
+    pub fn initialize(self) {
+        // SAFETY: the caller's writable memory of CRITICAL_SECTION size (40 bytes), not a section in use, as C's
+        // call on the same bytes assumes.
+        unsafe { InitializeCriticalSection(self.0.as_c().cast()) };
+    }
+
     /// EnterCriticalSection alone (C's enter in one call, left by `leave` in a later one, as gravidar's hold).
     pub fn enter(self) {
         // SAFETY: X4's own initialized CRITICAL_SECTION, as the C module's EnterCriticalSection call assumes.

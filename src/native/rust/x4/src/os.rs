@@ -217,6 +217,7 @@ unsafe extern "system" {
     fn GetProcessHeap() -> *mut c_void;
     fn HeapAlloc(heap: *mut c_void, flags: u32, bytes: usize) -> *mut c_void;
     fn HeapFree(heap: *mut c_void, flags: u32, memory: *mut c_void) -> i32;
+    fn HeapReAlloc(heap: *mut c_void, flags: u32, memory: *mut c_void, bytes: usize) -> *mut c_void;
     fn MultiByteToWideChar(
         page: u32,
         flags: u32,
@@ -263,6 +264,14 @@ pub fn heap_alloc(bytes: usize) -> Option<crate::Address> {
 pub fn heap_free(block: crate::Address) -> bool {
     // SAFETY: the caller's block of the process heap (HeapFree checks and fails on a foreign pointer in debug heaps).
     unsafe { HeapFree(GetProcessHeap(), 0, block.value() as *mut c_void) != 0 }
+}
+
+/// C's `HeapReAlloc(GetProcessHeap(), 0, block, bytes)`: the block grown or shrunk (perhaps moved; its contents kept
+/// up to the smaller size), None when it failed (the old block is then still the caller's).
+pub fn heap_realloc(block: crate::Address, bytes: usize) -> Option<crate::Address> {
+    // SAFETY: the caller's block of the process heap; HeapReAlloc answers NULL on failure and leaves it as it was.
+    let grown = unsafe { HeapReAlloc(GetProcessHeap(), 0, block.value() as *mut c_void, bytes) };
+    (!grown.is_null()).then(|| crate::Address::new(grown as usize))
 }
 
 /// C's `VirtualAlloc(NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)`: zeroed read-write pages (a table

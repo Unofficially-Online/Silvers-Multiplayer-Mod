@@ -431,6 +431,30 @@ macro_rules! hub {
     };
 }
 
+/// One c_api function: exported as `<prefix>_<name>`; with `#[return_address]`, the export is an entry that hands
+/// the function X4's return address as its last argument (`x4::return_address_hook!`).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! c_api_function {
+    ([return_address] $prefix:ident $function:ident ( $( $arg:ident : $arg_type:ty ),* ) $( -> $result:ty )?
+     = $body:expr) => {
+        #[doc = concat!("C's `", stringify!($function), "` behind its return-address entry (return_address).")]
+        pub extern "C" fn $function( $( $arg : $arg_type ),* ) $( -> $result )? {
+            $body
+        }
+        $crate::return_address_hook!(@c_api $prefix, $function, [$( $arg )*]);
+    };
+    ([$( $marker:ident )?] $prefix:ident $function:ident ( $( $arg:ident : $arg_type:ty ),* ) $( -> $result:ty )?
+     = $body:expr) => {
+        $( #[doc = concat!("(", stringify!($marker), ")")] )?
+        #[doc = concat!("C's `", stringify!($function), "`.")]
+        #[unsafe(export_name = concat!(stringify!($prefix), "_", stringify!($function)))]
+        pub extern "C" fn $function( $( $arg : $arg_type ),* ) $( -> $result )? {
+            $body
+        }
+    };
+}
+
 /// The module's C interface while its C twin exists; tools/dev/rust_shell.py writes the C shell from the same text.
 /// Sections in this order, each optional:
 /// ```ignore
@@ -460,6 +484,9 @@ macro_rules! hub {
 /// so C's tests and neighbours read the same name in place either way.
 /// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
 /// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
+/// `#[return_address] fn name(a: A, .., ret: Address) -> R`: a hook as `#[hook]` (up to four of X4's arguments)
+/// whose export is an entry handing the function X4's return address as `ret` (C's `__builtin_return_address(0)`);
+/// C's prototype is the one without `ret`;
 /// `c_includes`: C headers the shell includes at its end, in order.
 /// `opaque { type pslot_slot = PslotSlot; }`: a neighbour's C record the module only passes by pointer (a c_api
 /// function's or an import's `*const PslotSlot` is C's `const pslot_slot *`, so C's exact prototype is kept); the
@@ -522,12 +549,9 @@ macro_rules! c_api {
             #[allow(unused_imports)]
             use super::*;
             $( $(
-                $( #[doc = concat!("(", stringify!($marker), ")")] )?
-                #[doc = concat!("C's `", stringify!($function), "`.")]
-                #[unsafe(export_name = concat!(stringify!($prefix), "_", stringify!($function)))]
-                pub extern "C" fn $function( $( $arg : $arg_type ),* ) $( -> $result )? {
-                    $body
-                }
+                $crate::c_api_function!(
+                    [$( $marker )?] $prefix $function ( $( $arg : $arg_type ),* ) $( -> $result )? = $body
+                );
             )* )?
         }
 

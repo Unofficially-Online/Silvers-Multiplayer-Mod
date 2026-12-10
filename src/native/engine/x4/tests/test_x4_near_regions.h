@@ -369,11 +369,61 @@ static void test_xr_r5(void) {
            "vtable_router! as pilot_native's routers PASS\n");
 }
 
+/* Batch R6: return-address entries of four register arguments (x4::return_address_hook! N = 4 and c_api's
+ * #[return_address]) answer what C's __builtin_return_address(0) gives at the same call, and a stack walk from
+ * inside the body passes through the entry's frame; thread::scoped = deflate's pool; HeapReAlloc; a
+ * CRITICAL_SECTION initialized on our memory. */
+uintptr_t x4_test_return_entry4(uint32_t a, uint32_t b, uint32_t c, uint32_t d);
+int x4_test_return_walked(void);
+uintptr_t x4test6_ra_one(uint32_t x);
+uintptr_t x4test6_ra_four(uint32_t a, uint32_t b, uint32_t c, uint32_t d);
+uint64_t x4_test_scoped(uint32_t helpers, uint32_t count, uint32_t *threads);
+int x4_test_heap_realloc(size_t bytes);
+int x4_test_lock_initialize(void *section);
+typedef uintptr_t (*test_xr_four_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
+__attribute__((noinline)) static uintptr_t test_xr_c_return4(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    return (uintptr_t)__builtin_return_address(0) ^ a ^ ((uintptr_t)b << 8) ^ ((uintptr_t)c << 16) ^
+           ((uintptr_t)d << 24);
+}
+/* One call instruction for all: the C reference and the Rust entries see the same return address. */
+__attribute__((noinline)) static uintptr_t test_xr_call_four(test_xr_four_fn volatile *f) {
+    const uintptr_t answer = (*f)(0x11, 0x22, 0x33, 0x44);
+    __asm__ volatile("" ::: "memory");
+    return answer;
+}
+static void test_xr_r6(void) {
+    test_xr_four_fn volatile four = test_xr_c_return4;
+    const uintptr_t c = test_xr_call_four(&four);
+    four = x4_test_return_entry4;
+    assert(test_xr_call_four(&four) == c && x4_test_return_walked() == 1);
+    four = x4test6_ra_four;
+    assert(test_xr_call_four(&four) == c);
+    test_xc_one_fn volatile one = test_xc_c_return;
+    const uintptr_t c1 = test_xc_call_one(&one, 0x5a5a);
+    one = x4test6_ra_one;
+    assert(test_xc_call_one(&one, 0x5a5a) == c1);
+    /* the pool: 3 helpers + the caller take 40 numbers once each (sum 1..40 = 820), beside's 7 answered */
+    uint32_t threads = 0;
+    assert(x4_test_scoped(3, 40, &threads) == 820 + 7000000ull && threads >= 1 && threads <= 4);
+    assert(x4_test_scoped(0, 5, &threads) == 15 + 7000000ull && threads == 1);
+    assert(x4_test_scoped(2, 0, &threads) == 7000000ull && threads == 0);
+    assert(x4_test_heap_realloc(1 << 20) == 1 && x4_test_heap_realloc(8) == 1);
+    assert(x4_test_heap_realloc((size_t)1 << 62) == -2); /* refused: the old block is still the caller's */
+    _Alignas(16) static unsigned char section[sizeof(CRITICAL_SECTION)];
+    assert(x4_test_lock_initialize(section) == 1);
+    EnterCriticalSection((CRITICAL_SECTION *)section); /* C uses it as its own */
+    LeaveCriticalSection((CRITICAL_SECTION *)section);
+    DeleteCriticalSection((CRITICAL_SECTION *)section);
+    printf("x4 near: R6 return-address entries of four arguments (own frame, unwound through) and c_api "
+           "#[return_address], thread::scoped as deflate's pool, heap_realloc, X4Lock::initialize PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
     test_xr_c_heap();
     test_xr_r5();
+    test_xr_r6();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }

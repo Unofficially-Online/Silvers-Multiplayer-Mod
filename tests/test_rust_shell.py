@@ -158,6 +158,23 @@ class WrapTests(unittest.TestCase):
         self.assertTrue(rust_shell.wrapped('d/p'))
         rust_shell.wrap('d/p')
         self.assertEqual(umbrella.read_text(encoding='utf-8'), text)  # idempotent
+        # pilot_native's form: own parts between the other modules' includes are switched to C, except c_kept*/c_shared*
+        span = ('/* N. */\nstatic int n_hold;\n#include "e/stock.h"\n#include "d/n/c_kept_forward.h"\n'
+                '#include "d/n/dispatch.h"\n#include "d/n/pins.h" /* pins */\n#include "d/n/c_shared_arm.h"\n'
+                '#include "e/reload.h"\n#include "d/n/install.h"\n')
+        native = self.write('d/n.h', span)
+        rust_shell.wrap('d/n')
+        own = '#ifndef X4MP_RUST_N /* ' + rust_shell.OWN_PART_NOTE + ' */\n'
+        self.assertEqual(native.read_text(encoding='utf-8'),
+                         '/* N. */\n#ifndef X4MP_RUST_N /* ' + rust_shell.UMBRELLA_NOTE + ' */\nstatic int n_hold;\n'
+                         '#else\n#include "d/n/rust.h"\n#endif\n#include "e/stock.h"\n#include "d/n/c_kept_forward.h"\n'
+                         + own + '#include "d/n/dispatch.h"\n#include "d/n/pins.h" /* pins */\n#endif\n'
+                         '#include "d/n/c_shared_arm.h"\n#include "e/reload.h"\n#ifndef X4MP_RUST_N\n'
+                         '#include "d/n/install.h"\n' + rust_shell.CHECK_INCLUDE.format(module='d/n') + '#endif\n')
+        self.assertTrue(rust_shell.wrapped('d/n'))
+        before = native.read_text(encoding='utf-8')
+        rust_shell.wrap('d/n')
+        self.assertEqual(native.read_text(encoding='utf-8'), before)  # idempotent
         # code between the includes of other modules is refused, nothing written
         bad = self.write('d/q.h', '/* Q. */\nstatic int q;\n#include "e/eye.h"\nstatic int r;\n#include "e/walk.h"\n')
         with self.assertRaises(SystemExit):

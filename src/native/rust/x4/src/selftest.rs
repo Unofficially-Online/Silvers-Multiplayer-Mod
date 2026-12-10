@@ -305,6 +305,9 @@ mod os;
 /// Batch R4's run-time-sized code regions, export table entries and C-heap blocks.
 mod regions;
 
+/// Batch R6's four-argument return-address entries, c_api return-address functions, scoped pool, heap, locks.
+mod r6;
+
 mod b3i {
     use crate::facts::Function;
     use crate::module::Needs;

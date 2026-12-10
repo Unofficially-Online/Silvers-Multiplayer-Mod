@@ -149,11 +149,16 @@ targets!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O);
 targets!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 
 /// A hook entry that knows where X4's call returns to (C's `__builtin_return_address(0)` in a noinline hook):
-/// `x4::return_address_hook!(entry, body, N)` makes the naked function `entry` (exported under that name, so C
-/// tests compare it as `(void *)entry`) that X4's site or vtable entry is aimed at as
-/// `Code::of::<unsafe extern "C" fn()>(entry)`. It loads the return address at [rsp] into argument N + 1's
-/// register and jumps to `body`, an `extern "C" fn` of X4's N arguments (N = 0 to 3, all passed in registers)
-/// plus `ret: Address` last. `body` returns straight to X4, with X4's stack as the call left it:
+/// `x4::return_address_hook!(entry, body, N)` makes the function `entry` (exported under that name, so C tests
+/// compare it as `(void *)entry`) that X4's site or vtable entry is aimed at as
+/// `Code::of::<unsafe extern "C" fn()>(entry)`. `body` is an `extern "C" fn` of X4's N arguments (N = 0 to 4, all
+/// passed in registers) plus `ret: Address` last:
+/// - N = 0 to 3: a naked entry loads the return address at [rsp] into argument N + 1's register and jumps to
+///   `body`, which returns straight to X4 with X4's stack as the call left it;
+/// - N = 4: `ret` is a stack argument, so the entry has a frame of its own (sub rsp, 0x38; the return address
+///   stored at the fifth argument's slot; call `body`; add rsp, 0x38; ret) with an unwind entry for that frame
+///   (stack walks and exceptions pass through it). X4's four register arguments reach `body` untouched and its
+///   answer (rax or xmm0) reaches X4 untouched.
 /// ```ignore
 /// /// X4's aim getter (one controller argument) answered by the call site it came from.
 /// pub extern "C" fn player_get(controller: Address, ret: Address) -> CInt { ... }
@@ -161,27 +166,88 @@ targets!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 /// ```
 /// A C hook that ends in `musttail return x4_store(..)` (find_order) becomes a body that calls X4's function and
 /// returns its answer: the same arguments reach X4's function and the same answer reaches X4's caller.
+/// A c_api function X4 calls under its C name takes the mark `#[return_address]` instead (see `x4::c_api!`): its
+/// last argument `ret: Address` is the return address, and the C prototype is the one without it.
 #[macro_export]
 macro_rules! return_address_hook {
     ($entry:ident, $body:path, 0) => {
-        $crate::return_address_hook!(@entry $entry, $body, "mov rcx, [rsp]");
+        $crate::return_address_hook!(@naked $entry, $body, "mov rcx, [rsp]");
     };
     ($entry:ident, $body:path, 1) => {
-        $crate::return_address_hook!(@entry $entry, $body, "mov rdx, [rsp]");
+        $crate::return_address_hook!(@naked $entry, $body, "mov rdx, [rsp]");
     };
     ($entry:ident, $body:path, 2) => {
-        $crate::return_address_hook!(@entry $entry, $body, "mov r8, [rsp]");
+        $crate::return_address_hook!(@naked $entry, $body, "mov r8, [rsp]");
     };
     ($entry:ident, $body:path, 3) => {
-        $crate::return_address_hook!(@entry $entry, $body, "mov r9, [rsp]");
+        $crate::return_address_hook!(@naked $entry, $body, "mov r9, [rsp]");
     };
-    (@entry $entry:ident, $body:path, $load:literal) => {
+    ($entry:ident, $body:path, 4) => {
+        $crate::return_address_hook!(@frame [stringify!($entry)], $body);
+        unsafe extern "C" {
+            #[doc = concat!("The entry of `", stringify!($body), "` (x4::return_address_hook!, four arguments).")]
+            #[allow(dead_code)]
+            pub fn $entry();
+        }
+    };
+    (@naked $entry:ident, $body:path, $load:literal) => {
         /// # Safety
         /// Only X4's call reaches it (a patched site or entry), with the arguments `body` takes before `ret`.
         #[unsafe(naked)]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $entry() {
-            core::arch::naked_asm!($load, "jmp {body}", body = sym $body)
+            ::core::arch::naked_asm!($load, "jmp {body}", body = sym $body)
+        }
+    };
+    // The four-argument entry under the symbol the literals `$name` concatenate to.
+    (@frame [$($name:tt)*], $body:path) => {
+        ::core::arch::global_asm!(
+            ".text",
+            concat!(".globl ", $($name)*),
+            ".p2align 4",
+            concat!(".seh_proc ", $($name)*),
+            concat!($($name)*, ":"),
+            "sub rsp, 0x38",
+            ".seh_stackalloc 0x38",
+            ".seh_endprologue",
+            "mov rax, qword ptr [rsp + 0x38]",
+            "mov qword ptr [rsp + 0x20], rax",
+            "call {body}",
+            "nop",
+            "add rsp, 0x38",
+            "ret",
+            ".seh_endproc",
+            body = sym $body,
+        );
+    };
+    // c_api's `#[return_address] fn name(.., ret: Address)`: the entry exported as `<prefix>_<name>` jumps to (or,
+    // with four of X4's arguments, calls) the c_api function `name`, which takes the return address last.
+    (@c_api $prefix:ident, $function:ident, [$a:ident]) => {
+        $crate::return_address_hook!(@c_api_naked $prefix, $function, "mov rcx, [rsp]");
+    };
+    (@c_api $prefix:ident, $function:ident, [$a:ident $b:ident]) => {
+        $crate::return_address_hook!(@c_api_naked $prefix, $function, "mov rdx, [rsp]");
+    };
+    (@c_api $prefix:ident, $function:ident, [$a:ident $b:ident $c:ident]) => {
+        $crate::return_address_hook!(@c_api_naked $prefix, $function, "mov r8, [rsp]");
+    };
+    (@c_api $prefix:ident, $function:ident, [$a:ident $b:ident $c:ident $d:ident]) => {
+        $crate::return_address_hook!(@c_api_naked $prefix, $function, "mov r9, [rsp]");
+    };
+    (@c_api $prefix:ident, $function:ident, [$a:ident $b:ident $c:ident $d:ident $e:ident]) => {
+        $crate::return_address_hook!(@frame [stringify!($prefix), "_", stringify!($function)], $function);
+    };
+    (@c_api_naked $prefix:ident, $function:ident, $load:literal) => {
+        #[doc = concat!("The entry X4 calls for `", stringify!($function), "` (its return address loaded).")]
+        #[allow(non_snake_case)]
+        pub mod $function {
+            /// # Safety
+            /// Only X4's call reaches it, with the arguments the c_api function takes before `ret`.
+            #[unsafe(naked)]
+            #[unsafe(export_name = concat!(stringify!($prefix), "_", stringify!($function)))]
+            pub unsafe extern "C" fn entry() {
+                ::core::arch::naked_asm!($load, "jmp {body}", body = sym super::$function)
+            }
         }
     };
 }

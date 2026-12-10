@@ -221,13 +221,17 @@ def parse_entry(api, section, entry, source):
             fail()
         api.includes.append(m.group(1))
     elif section in ('functions', 'imports'):
-        m = re.match(r'(?:#\[\s*(hook)\s*\]\s*)?fn\s+(\w+)\s*\(', entry)
+        m = re.match(r'(?:#\[\s*(hook|return_address)\s*\]\s*)?fn\s+(\w+)\s*\(', entry)
         if not m or (m.group(1) and section != 'functions'):
             fail()
         if m.group(1):
             api.hooks.add(m.group(2))
         close = matching(entry, m.end() - 1, '(', ')')
         args = parse_args(entry[m.end():close])
+        if m.group(1) == 'return_address':   # the entry hands X4's return address as the last argument: not C's
+            if not args or len(args) > 5 or re.sub(r'^(?:x4::)?', '', args[-1][1].strip()) != 'Address':
+                fail()
+            args = args[:-1]
         tail = entry[close + 1:].strip()
         result = None
         if tail.startswith('->'):
@@ -747,10 +751,30 @@ def unswitched(body, define):
     body = body[opening.end():]
     middle = re.search(rf'#else\n#include "[^"]*/rust(_lua)?\.h"\n#endif\n(.*?)#ifndef {define}\n', body, re.S)
     if middle:
-        body = body[:middle.start()] + middle.group(2) + body[middle.end():]
+        own = re.compile(rf'#ifndef {define} /\* {re.escape(OWN_PART_NOTE)} \*/\n(.*?)#endif\n', re.S)
+        span = own.sub(lambda m: m.group(1), middle.group(2))
+        body = body[:middle.start()] + span + body[middle.end():]
     cut = body.rstrip().rfind('#endif')
     body = body[:cut]
     return re.sub(r'#else\n#include "[^"]*/rust(_lua)?\.h"\n?\s*$', '', body.rstrip() + '\n')
+
+
+def own_parts_switched(includes, define, module):
+    """The include span with the module's OWN parts inside it switched to the C build (`#ifndef define` .. `#endif`
+    around each run of adjacent own includes); own parts named c_kept*.h / c_shared*.h stay in both builds (pilot_native
+    keeps parts between pilot_stock.h and ui_reload_hold.h, and ports them one by one)."""
+    out, run = [], []
+    for line in includes.splitlines(keepends=True) + ['']:
+        m = FOREIGN_INCLUDE.match(line)
+        name = Path(m.group(1)).name if m else ''
+        if m and m.group(1).startswith(module + '/') and not name.startswith(('c_kept', 'c_shared')):
+            run.append(line)
+            continue
+        if run:
+            out.append(f'#ifndef {define} /* {OWN_PART_NOTE} */\n' + ''.join(run) + '#endif\n')
+            run = []
+        out.append(line)
+    return ''.join(out)
 
 
 def switched(text, define, module, rust_include, with_check, note):
@@ -758,7 +782,8 @@ def switched(text, define, module, rust_include, with_check, note):
     holds them) `#else` the Rust part `#endif`; an older switch of this tool is rebuilt the same way. When the body
     includes other modules in its middle, those lines stay outside the switch, after the Rust part (they use the
     module's functions, which rust.h then gives): `#ifndef` the C before them `#else` the Rust part `#endif`, the
-    includes, `#ifndef` the C after them (and the checks) `#endif`."""
+    includes (the module's own parts among them switched: own_parts_switched), `#ifndef` the C after them (and the
+    checks) `#endif`."""
     top = re.match(r'(\s*/\*.*?\*/\s*\n)', text, re.S)
     head = top.group(1) if top else ''
     body = unswitched(text[len(head):], define)
@@ -769,6 +794,7 @@ def switched(text, define, module, rust_include, with_check, note):
     if run is None:
         return f'{head}#ifndef {define} /* {note} */\n{body.rstrip()}\n{check}{rust}'
     before, includes, after = body[:run[0]], body[run[0]:run[1]], body[run[1]:]
+    includes = own_parts_switched(includes, define, module)
     return (f'{head}#ifndef {define} /* {note} */\n{before.rstrip()}\n{rust}{includes}#ifndef {define}\n'
             f'{after.rstrip()}\n{check}#endif\n')
 
@@ -791,6 +817,7 @@ def wrapped(module):
 # Short notes: the switch line must stay within 110 columns for every module path (the ratchets count it).
 UMBRELLA_NOTE = 'the C module; Rust: src/native/rust/engine'
 LUA_NOTE = 'the C Lua methods; Rust: rust_lua.h'
+OWN_PART_NOTE = 'an own part between other modules: C only'
 
 
 def wrap(module):
