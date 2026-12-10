@@ -3,3 +3,4 @@
 
 // Modules (one line each, sorted).
 pub mod faction_present;
+pub mod ui_faction;

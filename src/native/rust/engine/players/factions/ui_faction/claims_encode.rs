@@ -1,0 +1,328 @@
+//! Capture: the guard's hook in a local phase of this client's UI. A claimed call becomes one record of this
+//! client's slot (claim, token, arguments by spec); the menu gets a predicted answer and X4's function does not run.
+use x4::Ordering::SeqCst;
+use x4::c::Word;
+use x4::{Address, CText};
+
+use super::c_api::{self, FAMILY_FACTION, GUARD_ENTRIES_MAX, PLAYER_SLOTS};
+use super::parts_write;
+use super::state::STATE;
+use super::types::{
+    ARRAY_MAX, Blacklist, Claim, FactionSetting, FightRule, Logo, PRED_TOKEN, PRED_TRUE, RECORD_MAX,
+    REF_BYTES, RING, Refusal, STR_NULL, STRING_MAX, Supply, TOKEN, TradeRule, XMM_SAVE_BELOW_FRAME,
+};
+use super::view_set::{Relation, slot_relation};
+
+/// A record being written into the capture's buffer; `why` is set at the first failure and stops every later
+/// write (C's uifac_writer over the static record).
+pub struct Writer {
+    /// Bytes written.
+    pub n: u32,
+    /// The buffer's size.
+    pub cap: u32,
+    /// The first failure, NULL none.
+    pub why: CText,
+}
+
+impl Writer {
+    /// Bytes into the record (uifac_put).
+    fn put(&mut self, bytes: &[u8]) {
+        if !self.why.is_null() {
+            return;
+        }
+        let k = bytes.len() as u32;
+        if k > self.cap - self.n {
+            self.why = CText::of(c"too_long");
+            return;
+        }
+        let at = self.n as usize;
+        STATE.record.with_mut(|b| b[at..at + bytes.len()].copy_from_slice(bytes));
+        self.n += k;
+    }
+
+    /// One byte (uifac_put8).
+    fn put8(&mut self, v: u32) {
+        self.put(&[v as u8]);
+    }
+
+    /// Four bytes, least significant first (uifac_put32).
+    fn put32(&mut self, v: u32) {
+        self.put(&v.to_le_bytes());
+    }
+
+    /// A record of the menu's memory by a guarded read; None and "memory" when NULL or unreadable (uifac_read).
+    fn read<T: x4::mem::Plain>(&mut self, from: Address) -> Option<T> {
+        if !self.why.is_null() {
+            return None;
+        }
+        let value = if from.is_null() { None } else { from.read::<T>() };
+        if value.is_none() {
+            self.why = CText::of(c"memory");
+        }
+        value
+    }
+
+    /// A string by guarded reads, NULL as the tag when `nullable` (uifac_string).
+    fn string(&mut self, s: Address, nullable: bool) {
+        let mut text = [0u8; STRING_MAX as usize + 1];
+        let mut length = 0u32;
+        if !self.why.is_null() {
+            return;
+        }
+        if s.is_null() {
+            if nullable {
+                self.put8(STR_NULL);
+            } else {
+                self.why = CText::of(c"string");
+            }
+            return;
+        }
+        if !cstr(s, &mut text, &mut length) {
+            self.why = CText::of(c"string");
+            return;
+        }
+        self.put8(length);
+        self.put(&text[..length as usize]);
+    }
+
+    /// An array's count, "array" past the limit (uifac_count).
+    fn count(&mut self, v: u64) -> u32 {
+        if v > ARRAY_MAX {
+            if self.why.is_null() {
+                self.why = CText::of(c"array");
+            }
+            return 0;
+        }
+        v as u32
+    }
+
+    /// A counted list of strings (uifac_strings).
+    fn strings(&mut self, list: Address, count: u64) {
+        let n = self.count(count);
+        if n != 0 && list.is_null() && self.why.is_null() {
+            self.why = CText::of(c"array");
+        }
+        self.put8(n);
+        let mut i = 0u32;
+        while i < n && self.why.is_null() {
+            if let Some(s) = self.read::<Address>(list.offset(8 * i as usize)) {
+                self.string(s, false);
+            }
+            i += 1;
+        }
+    }
+}
+
+/// A C string from the menu's memory by guarded reads (32 bytes at a time, else one): true with `out` NUL-ended
+/// and its length, false when unreadable or longer than STRING_MAX (uifac_cstr; ui_inventory.h calls it too).
+pub fn cstr(s: Address, out: &mut [u8; STRING_MAX as usize + 1], length: &mut u32) -> bool {
+    let mut n = 0u32;
+    while !s.is_null() {
+        let mut chunk = [0u8; 32];
+        let mut want = 32usize;
+        match s.offset(n as usize).read::<[u8; 32]>() {
+            Some(read) => chunk = read,
+            None => {
+                let Some(one) = s.offset(n as usize).read::<u8>() else { return false };
+                chunk[0] = one;
+                want = 1;
+            }
+        }
+        for &byte in &chunk[..want] {
+            if byte == 0 {
+                out[n as usize] = 0;
+                *length = n;
+                return true;
+            }
+            if n >= STRING_MAX {
+                return false;
+            }
+            out[n as usize] = byte;
+            n += 1;
+        }
+    }
+    false
+}
+
+/// A float argument in xmm0..3, where the guard's shared routine saved them below its frame (uifac_xmm).
+fn xmm(frame: Address, i: u32) -> u32 {
+    frame.offset((16 * i as usize).wrapping_sub(XMM_SAVE_BELOW_FRAME)).load_plain::<u32>()
+}
+
+/// The call's arguments into the record by the claim's spec: true, or false and `w.why` (uifac_encode).
+fn encode(c: &Claim, frame: Address, w: &mut Writer) -> bool {
+    let spec = c.spec();
+    let mut i = 0u32;
+    while (i as usize) < spec.len() && w.why.is_null() {
+        let a = c_api::guard_arg(frame, i);
+        match spec[i as usize] {
+            b'I' => {
+                if a == 0 || c_api::component_of(a).is_null() || c_api::check_of(a) == 0 {
+                    w.why = CText::of(c"unmapped");
+                } else {
+                    let mut reference = [0u8; REF_BYTES];
+                    c_api::put_ref(&mut reference, a);
+                    w.put(&reference);
+                }
+            }
+            b'r' | b'i' => w.put32(a as u32),
+            b's' | b'F' => w.string(Address::new(a as usize), false),
+            b'b' => w.put8(u32::from((a & 0xff) != 0)),
+            b'f' => w.put32(if i >= 4 { a as u32 } else { xmm(frame, i) }),
+            b'd' => {
+                if i < 4 {
+                    w.why = CText::of(c"double");
+                } else {
+                    w.put32(a as u32);
+                    w.put32((a >> 32) as u32);
+                }
+            }
+            b'n' => {}
+            b'B' => encode_blacklist(w, Address::new(a as usize)),
+            b'G' => encode_fight_rule(w, Address::new(a as usize)),
+            b'T' => encode_trade_rule(w, Address::new(a as usize)),
+            b'L' => encode_logo(w, Address::new(a as usize)),
+            b'O' => encode_supplies(w, Address::new(a as usize), c_api::guard_arg(frame, i + 1)),
+            _ => w.why = CText::of(c"spec"),
+        }
+        i += 1;
+    }
+    w.why.is_null()
+}
+
+/// A BlacklistInfo2 ('B').
+fn encode_blacklist(w: &mut Writer, at: Address) {
+    let Some(b) = w.read::<Blacklist>(at) else { return };
+    w.put32(b.id);
+    w.string(b.kind, false);
+    w.string(b.name, false);
+    w.put8(u32::from(b.use_macro_whitelist != 0));
+    w.strings(b.macros, u64::from(b.macro_count));
+    w.put8(u32::from(b.use_faction_whitelist != 0));
+    w.strings(b.factions, u64::from(b.faction_count));
+    w.string(b.relation, true);
+    w.put8(u32::from(b.hazardous != 0));
+}
+
+/// A FightRuleInfo with its faction settings ('G').
+fn encode_fight_rule(w: &mut Writer, at: Address) {
+    let Some(g) = w.read::<FightRule>(at) else { return };
+    let n = w.count(u64::from(g.faction_count));
+    if n != 0 && g.factions.is_null() && w.why.is_null() {
+        w.why = CText::of(c"array");
+    }
+    w.put32(g.id as u32);
+    w.string(g.name, false);
+    w.put8(n);
+    let mut e = 0u32;
+    while e < n && w.why.is_null() {
+        let at = g.factions.offset(size_of::<FactionSetting>() * e as usize);
+        let Some(s) = w.read::<FactionSetting>(at) else { break };
+        w.string(s.faction, false);
+        w.string(s.civilian, true);
+        w.string(s.military, true);
+        e += 1;
+    }
+}
+
+/// A TradeRuleInfo ('T').
+fn encode_trade_rule(w: &mut Writer, at: Address) {
+    let Some(t) = w.read::<TradeRule>(at) else { return };
+    w.put32(t.id);
+    w.string(t.name, false);
+    w.strings(t.factions, u64::from(t.faction_count));
+    w.put8(u32::from(t.is_whitelist != 0));
+}
+
+/// A UILogo ('L').
+fn encode_logo(w: &mut Writer, at: Address) {
+    let Some(l) = w.read::<Logo>(at) else { return };
+    w.string(l.file, true);
+    w.string(l.icon, true);
+    w.put8(u32::from(l.is_personal != 0));
+}
+
+/// SupplyOverrides with their count from the next argument ('O').
+fn encode_supplies(w: &mut Writer, list: Address, count: u64) {
+    let n = w.count(count);
+    if n != 0 && list.is_null() && w.why.is_null() {
+        w.why = CText::of(c"array");
+    }
+    w.put8(n);
+    let mut e = 0u32;
+    while e < n && w.why.is_null() {
+        let Some(s) = w.read::<Supply>(list.offset(size_of::<Supply>() * e as usize)) else { break };
+        w.string(s.macro_name, true);
+        w.put32(s.amount as u32);
+        e += 1;
+    }
+}
+
+/// A refusal of a capture: counted, and a row while the ring has room (uifac_note).
+pub fn note(what: CText, why: CText) {
+    STATE.refused.fetch_add(1, SeqCst);
+    let head = STATE.ring_head.get();
+    if head.wrapping_sub(STATE.ring_tail.get()) >= RING {
+        return;
+    }
+    STATE.ring.set_at((head % RING) as usize, Refusal { tick: c_api::issued(), what, why });
+    STATE.ring_head.set(head.wrapping_add(1));
+}
+
+/// The claimed call in a local phase: 1 handled (`ret` the menu's answer; X4's function never runs here), 0 not
+/// this family's (`ret` untouched). A refusal answers 0 and is a row of this client (uifac_claim_decide).
+pub fn claim_decide(index: u32, frame: Address, ret: Option<Word<u64>>) -> i32 {
+    let claim = if index < GUARD_ENTRIES_MAX { STATE.claim_at.at(index as usize) } else { None };
+    let Some(claim) = claim else { return 0 };
+    if !STATE.armed.is_set() || c_api::families() & FAMILY_FACTION == 0 {
+        return 0;
+    }
+    let c = STATE.claims.at(usize::from(claim));
+    let slot = c_api::capture_slot();
+    let ret = ret.expect("uifac_claim_decide ret");
+    ret.set(0);
+    if !(1..=PLAYER_SLOTS).contains(&slot) {
+        note(c.name, CText::of(c"slot"));
+        return 1;
+    }
+    if c.entity != 0 {
+        let relation = slot_relation(slot);
+        let refused = match relation {
+            Relation::None => true,
+            Relation::Same(_) => false,
+            Relation::Other(_) => c_api::settings_slot_ready(slot) == 0,
+        };
+        if refused {
+            let why = if matches!(relation, Relation::None) { c"no_faction" } else { c"player_entity" };
+            note(c.name, CText::of(why));
+            return 1;
+        }
+    }
+    let mut w = Writer { n: 0, cap: RECORD_MAX as u32, why: CText::NULL };
+    let mut token = 0u32;
+    w.put8(u32::from(claim));
+    if c.pred == PRED_TOKEN {
+        token = TOKEN | (slot << 16) | ((STATE.token_seq.get() % 0xffff) + 1);
+        w.put32(token);
+    }
+    if !encode(&c, frame, &mut w) {
+        note(c.name, w.why);
+        return 1;
+    }
+    if let Err(why) = parts_write::send(w.n) {
+        note(c.name, why);
+        return 1;
+    }
+    if token != 0 {
+        STATE.token_seq.bump();
+    }
+    STATE.captured.fetch_add(1, SeqCst);
+    ret.set(if c.pred == PRED_TOKEN {
+        u64::from(token)
+    } else if c.pred == PRED_TRUE {
+        1
+    } else {
+        0
+    });
+    1
+}

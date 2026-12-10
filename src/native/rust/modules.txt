@@ -7,11 +7,13 @@ determinism/creation/guidance_local c
 determinism/creation/registry c
 determinism/creation/runtime_ids c
 determinism/flight/dock c
+players/factions/ui_faction c
 players/input/pilot_fresh c
 determinism/scripts/interrupt_origin c
 players/on_foot/foot_predict c
 determinism/navigation/path_determinism c
 players/inventory/ui_inventory c
+presentation/ui/menus/ui_compslot c
 session/world_nav c
 session/seta c
 session/world_hash c

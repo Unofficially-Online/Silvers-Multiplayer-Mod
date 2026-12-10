@@ -1,0 +1,115 @@
+//! Which seats and airlocks a slot may use: its own ship's, a post aboard another, and the refused seat's reason
+//! for the guard's row.
+use x4::{Address, CText, data, image};
+
+use super::c_api::{self, SLOTS};
+use super::classes_read::{CLASS_AIRLOCK, CLASS_CONTROL, under};
+use super::state::STATE;
+
+/// The pilot's control position, as C reads it at X4B(pnat_base, PSLOT_PILOT_POSITION); None unreadable.
+fn pilot_position(base: Address) -> Option<i32> {
+    image::address_in(base, data::player::global::CONTROL_POSITION_PILOT.rva).read::<i32>()
+}
+
+/// Slot k's click on a seat: NULL text (a seat click) when it may sit there, else why not (uics_seat_term).
+/// Its own ship's seat while it walks; a secondary post or a pilot seat it may take on another ship of its faction.
+pub fn seat_term(k: u32, class: u32, component: Address) -> CText {
+    if class != CLASS_CONTROL || !(2..=SLOTS).contains(&k) {
+        return CText::of(c"class");
+    }
+    if c_api::own_walking() == 0 {
+        return CText::of(c"not_walking");
+    }
+    if under(component, c_api::slot_ship(k)) {
+        return CText::NULL;
+    }
+    let here = c_api::ship_here(k);
+    if here.is_null() {
+        return CText::of(c"no_ship_here");
+    }
+    if !under(component, here) {
+        return CText::of(c"elsewhere");
+    }
+    let pilot = match pilot_position(c_api::image_base()) {
+        Some(pilot) if pilot != 0 => pilot,
+        _ => return CText::of(c"pilot_position"),
+    };
+    let seen = STATE.call.seen_position.get();
+    if seen == 0 || seen == pilot {
+        return if c_api::death_armed() != 0 { c_api::sit_term(k, here) } else { CText::of(c"death_off") };
+    }
+    if c_api::may_post(k, here) != 0 { CText::NULL } else { CText::of(c"post") }
+}
+
+/// A refused seat click names its term in the guard's row: seat/<term>/pos<seen>.<pilot>/here<ship id>/at<id>
+/// (uics_seat_note).
+pub fn seat_note(term: CText, k: u32, component: Address) {
+    // C reads into the locals and ignores a failure: a failed read may leave part of a value, as C's.
+    let mut pilot = [0i32];
+    let mut here = [0u64];
+    let mut at = [0u64];
+    let ship = if (2..=SLOTS).contains(&k) { c_api::ship_here(k) } else { Address::NULL };
+    let base = c_api::image_base();
+    if !base.is_null() {
+        let _ =
+            image::address_in(base, data::player::global::CONTROL_POSITION_PILOT.rva).read_slice(&mut pilot);
+    }
+    if !ship.is_null() {
+        let _ = ship.offset(data::component::RUNTIME_ID.offset).read_slice(&mut here);
+    }
+    if !component.is_null() {
+        let _ = component.offset(data::component::RUNTIME_ID.offset).read_slice(&mut at);
+    }
+    c_api::guard_detail_seat(term, STATE.call.seen_position.get(), pilot[0], here[0], at[0]);
+}
+
+/// The seat is on a ship a slot 2..N has as its own: its controlled ship or its seat's (uics_other_slot_seat).
+pub fn other_slot_seat(component: Address) -> bool {
+    let ship = if component.is_null() { Address::NULL } else { c_api::ship_of(component) };
+    if ship.is_null() {
+        return false;
+    }
+    let mut j = 2;
+    while j <= SLOTS && j <= c_api::input_slot_count() {
+        if (c_api::input_slot_resolved(j - 1) != 0 && c_api::input_slot_object(j - 1) == ship)
+            || (c_api::slot_seated(j) != 0 && c_api::slot_ship(j) == ship)
+        {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+/// Slot 1's seat on another player's ship: the peeked control position is a secondary post, not the pilot's, and
+/// X4's player is on foot (uics_post_aboard_ok).
+pub fn post_aboard_ok() -> bool {
+    let mut pilot = STATE.seams.pilot_position.get();
+    if pilot == 0 {
+        let base = c_api::image_base();
+        if base.is_null() {
+            return false;
+        }
+        match pilot_position(base) {
+            Some(read) => pilot = read,
+            None => return false,
+        }
+    }
+    let seen = STATE.call.seen_position.get();
+    if seen == 0 || pilot == 0 || seen == pilot {
+        return false;
+    }
+    let seated = match STATE.seams.post_seated.get() {
+        Some(test) => test(),
+        None => c_api::canon_seated(),
+    };
+    seated == 0
+}
+
+/// Slot k's click is on an airlock of its own ship while it walks and may leave (uics_slot_airlock).
+pub fn slot_airlock(k: u32, class: u32, component: Address) -> bool {
+    if class != CLASS_AIRLOCK || !(2..=SLOTS).contains(&k) || c_api::vehicle_may(k) == 0 {
+        return false;
+    }
+    under(component, c_api::slot_ship(k))
+}

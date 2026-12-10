@@ -3,6 +3,7 @@
  * Turn on: with the faction family (native_gate_ui_replay lists 'faction', on by default).
  * History: docs/native/history/ui_faction.md */
 
+#ifndef X4MP_RUST_UI_FACTION /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.ui_faction_pins(): 1, or 0 and the first pinned function that differs (this family's or the trade
@@ -191,3 +192,9 @@ static int lua_ui_faction_view(lua_State *L) {
     p_lua_pushnumber(L, r);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/factions/ui_faction/rust_check.h"
+#endif
+#else
+#include "players/factions/ui_faction/rust_lua.h"
+#endif

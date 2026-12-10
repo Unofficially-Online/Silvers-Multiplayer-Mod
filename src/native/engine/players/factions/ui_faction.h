@@ -5,6 +5,7 @@
  * Turn on: native_gate_ui_replay lists 'faction' (on by default; needs native_gate_ui_guard). Stop 164.
  * History: docs/native/history/ui_faction.md */
 
+#ifndef X4MP_RUST_UI_FACTION /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The family claims UI guard entries by name. In a local phase a claimed call becomes one record of this
  * client's slot (claim, token, arguments by spec), sent as parts through the replay's queue; the menu gets
@@ -69,5 +70,6 @@ static const char uifac_kind_letter[UIFAC_KINDS] = {'-', 'b', 'f', 't'};
 #include "players/factions/ui_faction/run.h"
 #include "players/factions/ui_faction/status.h"
 #include "players/factions/ui_faction/arming.h"
-
-#include "presentation/ui/menus/player_settings.h" /* native_gate_player_settings_per_slot: slot k's own player settings */
+#else
+#include "players/factions/ui_faction/rust.h"
+#endif

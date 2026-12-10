@@ -27,7 +27,7 @@ static const uifac_pin uifac_pin_table[] = {
 };
 static const uifac_pin *uifac_pin_tab = uifac_pin_table; /* tests: none */
 
-/* ---- Player settings per slot: declared here, included at the end ---- */
+/* ---- Player settings per slot: declared here, included after this module (ui_replay.h) ---- */
 
 /* presentation/ui/menus/player_settings.h (native_gate_player_settings_per_slot). */
 #ifndef X4MP_RUST_PLAYER_SETTINGS

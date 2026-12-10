@@ -289,7 +289,7 @@ static int uirep_pass(uint64_t tick) {
     }
     return uirep_guard_pass(tick);
 }
-/* presentation/ui/menus/player_settings.h, through players/factions/ui_faction.h included at the end */
+/* presentation/ui/menus/player_settings.h, included at the end after players/factions/ui_faction.h */
 static void pss_restore(void);
 static void rsch_restore(void); /* players/factions/research_owner.h */
 static void uirep_restore(void) {

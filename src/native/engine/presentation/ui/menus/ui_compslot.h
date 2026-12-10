@@ -6,6 +6,7 @@
  * Limits: classes without a verdict row stay refused; a joiner forgets which panels a player hacked.
  * History: docs/native/history/ui_compslot.md */
 
+#ifndef X4MP_RUST_UI_COMPSLOT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * This module claims five of the UI guard's entries: PerformCompSlotPlayerAction, the Lua PerformAction,
  * TransportPlayerToTarget, TeleportPlayerTo and StartControlPanelHack. At a click the export runs once as a
@@ -30,7 +31,8 @@
  * A fault at the apply stops the replay: UIREP_STOP_REASON, why ui_compslot_fault. */
 
 /* Parts, in include order (each needs only the ones above it):
- *   presentation/ui/menus/ui_compslot/classes.h   X4's code, the classes and verdict rows; the state
+ *   presentation/ui/menus/ui_compslot/types.h     X4's code, the action classes, the types (C and Rust)
+ *   presentation/ui/menus/ui_compslot/classes.h   the verdict rows; the state
  *   presentation/ui/menus/ui_compslot/seats.h     verdicts, and the seats and airlocks a slot may use
  *   presentation/ui/menus/ui_compslot/peek.h      the peek: the perform hooks and the export
  *   presentation/ui/menus/ui_compslot/capture.h   the capture, and the clicks that stay on this client
@@ -38,6 +40,7 @@
  *   presentation/ui/menus/ui_compslot/apply.h     a received event's check, and its apply per class
  *   presentation/ui/menus/ui_compslot/arming.h    arming and the status row */
 
+#include "presentation/ui/menus/ui_compslot/types.h"
 #include "presentation/ui/menus/ui_compslot/classes.h"
 #include "presentation/ui/menus/ui_compslot/seats.h"
 #include "presentation/ui/menus/ui_compslot/peek.h"
@@ -45,3 +48,9 @@
 #include "presentation/ui/menus/ui_compslot/decide.h"
 #include "presentation/ui/menus/ui_compslot/apply.h"
 #include "presentation/ui/menus/ui_compslot/arming.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/ui_compslot/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/ui_compslot/rust.h"
+#endif

@@ -7,4 +7,5 @@ pub mod md_media;
 pub mod md_presentation;
 pub mod order_drag;
 pub mod player_settings;
+pub mod ui_compslot;
 pub mod ui_trade;

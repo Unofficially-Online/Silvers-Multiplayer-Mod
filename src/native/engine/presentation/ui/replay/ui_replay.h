@@ -86,5 +86,7 @@
 /* The faction family: the player faction's settings for every slot (claims on the guard's hooks; uses the
  * trade scope). */
 #include "players/factions/ui_faction.h"
+/* Slot k's own player settings (native_gate_player_settings_per_slot): the faction family's scopes and view. */
+#include "presentation/ui/menus/player_settings.h"
 /* The inventory family's native part: the inventory menu's Drop (a claim on the guard's hook). */
 #include "players/inventory/ui_inventory.h"

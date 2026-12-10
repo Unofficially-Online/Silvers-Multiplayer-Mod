@@ -76,7 +76,12 @@ static int uifac_event_ok(unsigned slot, unsigned op, const unsigned char *data,
                           const char **why);
 static int uifac_ready(void);
 static int uifac_pass(uint64_t tick);
+#ifndef X4MP_RUST_UI_FACTION
 static const char *uifac_why;
+#else /* the Rust state as players/factions/ui_faction/rust.h declares it, needed before it */
+const char **x4uifac_state_uifac_why(void);
+#define uifac_why (*x4uifac_state_uifac_why())
+#endif
 /* presentation/ui/menus/ui_construct.h: the construction ID counter at this client's UI move */
 static void uicons_cid_ui(int enter);
 static void uicons_cid_probe(int on);

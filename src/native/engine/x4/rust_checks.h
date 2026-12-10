@@ -158,6 +158,70 @@ uint64_t x4rid_layout_rid_caller_t(uint32_t index);
 uint64_t x4rid_layout_rid_row_t(uint32_t index);
 uint64_t x4rid_layout_rid_site_t(uint32_t index);
 uint64_t x4rid_layout_rid_body_t(uint32_t index);
+int64_t x4uifac_const_PILOT_SLOTS(void);
+int64_t x4uifac_const_UIREP_EVENT_FIT(void);
+int64_t x4uifac_const_UIREP_EVENT_MAX(void);
+int64_t x4uifac_const_UIREP_QUEUE(void);
+int64_t x4uifac_const_UIREP_REF(void);
+int64_t x4uifac_const_UIGUARD_MAX(void);
+int64_t x4uifac_const_UIGUARD_FFI(void);
+int64_t x4uifac_const_UIREP_FAMILY_FACTION(void);
+int64_t x4uifac_const_UIFAC_OP_PART(void);
+int64_t x4uifac_const_UIFAC_PART_HEAD(void);
+int64_t x4uifac_const_UIFAC_PART_DATA(void);
+int64_t x4uifac_const_UIFAC_PARTS_MAX(void);
+int64_t x4uifac_const_UIFAC_RECORD_MAX(void);
+int64_t x4uifac_const_UIFAC_STRING_MAX(void);
+int64_t x4uifac_const_UIFAC_STR_NULL(void);
+int64_t x4uifac_const_UIFAC_ARRAY_MAX(void);
+int64_t x4uifac_const_UIFAC_ARGS(void);
+int64_t x4uifac_const_UIFAC_TOKEN(void);
+int64_t x4uifac_const_UIFAC_TOKEN_MASK(void);
+int64_t x4uifac_const_UIFAC_TOKENS(void);
+int64_t x4uifac_const_UIFAC_RING(void);
+int64_t x4uifac_const_UIFAC_TREE_MAX(void);
+int64_t x4uifac_const_UIFAC_DEPTH_MAX(void);
+int64_t x4uifac_const_UIFAC_K_NONE(void);
+int64_t x4uifac_const_UIFAC_K_BLACKLIST(void);
+int64_t x4uifac_const_UIFAC_K_FIGHT(void);
+int64_t x4uifac_const_UIFAC_K_TRADE(void);
+int64_t x4uifac_const_UIFAC_KINDS(void);
+int64_t x4uifac_const_UIFAC_RET_VOID(void);
+int64_t x4uifac_const_UIFAC_RET_BOOL(void);
+int64_t x4uifac_const_UIFAC_RET_ID(void);
+int64_t x4uifac_const_UIFAC_PRED_VOID(void);
+int64_t x4uifac_const_UIFAC_PRED_TRUE(void);
+int64_t x4uifac_const_UIFAC_PRED_TOKEN(void);
+int64_t x4uifac_const_UIFAC_RX_IDLE(void);
+int64_t x4uifac_const_UIFAC_RX_PARTS(void);
+int64_t x4uifac_const_UIFAC_RX_READY(void);
+int64_t x4uifac_const_UIFAC_CLAIMS(void);
+int64_t x4uifac_const_UIFAC_PIN_COUNT(void);
+int64_t x4uifac_const_UIFAC_M_HEADER(void);
+int64_t x4uifac_const_UIFAC_M_ROOT(void);
+int64_t x4uifac_const_UIFAC_M_LEFTMOST(void);
+int64_t x4uifac_const_UIFAC_M_SIZE(void);
+int64_t x4uifac_const_UIFAC_N_LEFT(void);
+int64_t x4uifac_const_UIFAC_N_RIGHT(void);
+int64_t x4uifac_const_UIFAC_N_KEY(void);
+int64_t x4uifac_const_UIFAC_N_VALUE(void);
+int64_t x4uifac_const_UIFAC_GAME(void);
+int64_t x4uifac_const_UIFAC_GAME_PLAYER(void);
+int64_t x4uifac_const_UIFAC_E_SHIPS_WAIT(void);
+int64_t x4uifac_const_UIFAC_E_TAXI_WAITS(void);
+int64_t x4uifac_const_UIFAC_E_LOOP_RESERVE(void);
+int64_t x4uifac_const_UIFAC_E_LOADOUT(void);
+uint64_t x4uifac_layout_uifac_claim(uint32_t index);
+uint64_t x4uifac_layout_uifac_pin(uint32_t index);
+uint64_t x4uifac_layout_uifac_refusal(uint32_t index);
+uint64_t x4uifac_layout_uifac_mapping(uint32_t index);
+uint64_t x4uifac_layout_uifac_rx(uint32_t index);
+uint64_t x4uifac_layout_uifac_blacklist(uint32_t index);
+uint64_t x4uifac_layout_uifac_fsetting(uint32_t index);
+uint64_t x4uifac_layout_uifac_fightrule(uint32_t index);
+uint64_t x4uifac_layout_uifac_traderule(uint32_t index);
+uint64_t x4uifac_layout_uifac_logo(uint32_t index);
+uint64_t x4uifac_layout_uifac_supply(uint32_t index);
 int64_t x4pfresh_const_PSTK_RING(void);
 int64_t x4pfresh_const_PSTK_BYTES_MAX(void);
 int64_t x4pfresh_const_PSTK_FLAG_CURSOR(void);
@@ -237,6 +301,17 @@ int64_t x4uiinv_const_PILOT_SLOTS(void);
 int64_t x4uiinv_const_PNAT_UNIVERSE(void);
 int64_t x4uiinv_const_UIREP_ID(void);
 uint64_t x4uiinv_layout_uiinv_ware_amount(uint32_t index);
+int64_t x4uics_const_UICS_NAME_MAX(void);
+int64_t x4uics_const_UICS_TYPE_MAX(void);
+int64_t x4uics_const_UICS_SHADOW_SLOTS(void);
+int64_t x4uics_const_UICS_PASS(void);
+int64_t x4uics_const_UICS_PEEK(void);
+int64_t x4uics_const_UICS_APPLY(void);
+int64_t x4uics_const_UIREP_REF(void);
+int64_t x4uics_const_PILOT_SLOTS(void);
+int64_t x4uics_const_PFOOT_SEAT_CLICK(void);
+uint64_t x4uics_layout_uics_slot_arg(uint32_t index);
+uint64_t x4uics_layout_uics_message_details(uint32_t index);
 int64_t x4wnav_const_WORLD_NAV_BANK_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_RAW_BYTES(void);
 int64_t x4wnav_const_WORLD_NAV_TIMING_BYTES(void);
@@ -3074,6 +3149,591 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4uifac_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/factions/ui_faction: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIREP_EVENT_FIT() != X4_RUST_CONST_BITS(UIREP_EVENT_FIT)) {
+        printf("rust shells: players/factions/ui_faction: UIREP_EVENT_FIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIREP_EVENT_MAX() != X4_RUST_CONST_BITS(UIREP_EVENT_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIREP_EVENT_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIREP_QUEUE() != X4_RUST_CONST_BITS(UIREP_QUEUE)) {
+        printf("rust shells: players/factions/ui_faction: UIREP_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIREP_REF() != X4_RUST_CONST_BITS(UIREP_REF)) {
+        printf("rust shells: players/factions/ui_faction: UIREP_REF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIGUARD_MAX() != X4_RUST_CONST_BITS(UIGUARD_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIGUARD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIGUARD_FFI() != X4_RUST_CONST_BITS(UIGUARD_FFI)) {
+        printf("rust shells: players/factions/ui_faction: UIGUARD_FFI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIREP_FAMILY_FACTION() != X4_RUST_CONST_BITS(UIREP_FAMILY_FACTION)) {
+        printf("rust shells: players/factions/ui_faction: UIREP_FAMILY_FACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_OP_PART() != X4_RUST_CONST_BITS(UIFAC_OP_PART)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_OP_PART differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PART_HEAD() != X4_RUST_CONST_BITS(UIFAC_PART_HEAD)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PART_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PART_DATA() != X4_RUST_CONST_BITS(UIFAC_PART_DATA)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PART_DATA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PARTS_MAX() != X4_RUST_CONST_BITS(UIFAC_PARTS_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PARTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RECORD_MAX() != X4_RUST_CONST_BITS(UIFAC_RECORD_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RECORD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_STRING_MAX() != X4_RUST_CONST_BITS(UIFAC_STRING_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_STRING_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_STR_NULL() != X4_RUST_CONST_BITS(UIFAC_STR_NULL)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_STR_NULL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_ARRAY_MAX() != X4_RUST_CONST_BITS(UIFAC_ARRAY_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_ARRAY_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_ARGS() != X4_RUST_CONST_BITS(UIFAC_ARGS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_ARGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_TOKEN() != X4_RUST_CONST_BITS(UIFAC_TOKEN)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_TOKEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_TOKEN_MASK() != X4_RUST_CONST_BITS(UIFAC_TOKEN_MASK)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_TOKEN_MASK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_TOKENS() != X4_RUST_CONST_BITS(UIFAC_TOKENS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_TOKENS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RING() != X4_RUST_CONST_BITS(UIFAC_RING)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_TREE_MAX() != X4_RUST_CONST_BITS(UIFAC_TREE_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_TREE_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_DEPTH_MAX() != X4_RUST_CONST_BITS(UIFAC_DEPTH_MAX)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_DEPTH_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_K_NONE() != X4_RUST_CONST_BITS(UIFAC_K_NONE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_K_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_K_BLACKLIST() != X4_RUST_CONST_BITS(UIFAC_K_BLACKLIST)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_K_BLACKLIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_K_FIGHT() != X4_RUST_CONST_BITS(UIFAC_K_FIGHT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_K_FIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_K_TRADE() != X4_RUST_CONST_BITS(UIFAC_K_TRADE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_K_TRADE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_KINDS() != X4_RUST_CONST_BITS(UIFAC_KINDS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RET_VOID() != X4_RUST_CONST_BITS(UIFAC_RET_VOID)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RET_VOID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RET_BOOL() != X4_RUST_CONST_BITS(UIFAC_RET_BOOL)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RET_BOOL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RET_ID() != X4_RUST_CONST_BITS(UIFAC_RET_ID)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RET_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PRED_VOID() != X4_RUST_CONST_BITS(UIFAC_PRED_VOID)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PRED_VOID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PRED_TRUE() != X4_RUST_CONST_BITS(UIFAC_PRED_TRUE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PRED_TRUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PRED_TOKEN() != X4_RUST_CONST_BITS(UIFAC_PRED_TOKEN)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PRED_TOKEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RX_IDLE() != X4_RUST_CONST_BITS(UIFAC_RX_IDLE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RX_IDLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RX_PARTS() != X4_RUST_CONST_BITS(UIFAC_RX_PARTS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RX_PARTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_RX_READY() != X4_RUST_CONST_BITS(UIFAC_RX_READY)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_RX_READY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_CLAIMS() != X4_RUST_CONST_BITS(UIFAC_CLAIMS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_CLAIMS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_PIN_COUNT() != X4_RUST_CONST_BITS(UIFAC_PIN_COUNT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_PIN_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_M_HEADER() != X4_RUST_CONST_BITS(UIFAC_M_HEADER)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_M_HEADER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_M_ROOT() != X4_RUST_CONST_BITS(UIFAC_M_ROOT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_M_ROOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_M_LEFTMOST() != X4_RUST_CONST_BITS(UIFAC_M_LEFTMOST)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_M_LEFTMOST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_M_SIZE() != X4_RUST_CONST_BITS(UIFAC_M_SIZE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_M_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_N_LEFT() != X4_RUST_CONST_BITS(UIFAC_N_LEFT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_N_LEFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_N_RIGHT() != X4_RUST_CONST_BITS(UIFAC_N_RIGHT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_N_RIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_N_KEY() != X4_RUST_CONST_BITS(UIFAC_N_KEY)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_N_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_N_VALUE() != X4_RUST_CONST_BITS(UIFAC_N_VALUE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_N_VALUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_GAME() != X4_RUST_CONST_BITS(UIFAC_GAME)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_GAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_GAME_PLAYER() != X4_RUST_CONST_BITS(UIFAC_GAME_PLAYER)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_GAME_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_E_SHIPS_WAIT() != X4_RUST_CONST_BITS(UIFAC_E_SHIPS_WAIT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_E_SHIPS_WAIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_E_TAXI_WAITS() != X4_RUST_CONST_BITS(UIFAC_E_TAXI_WAITS)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_E_TAXI_WAITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_E_LOOP_RESERVE() != X4_RUST_CONST_BITS(UIFAC_E_LOOP_RESERVE)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_E_LOOP_RESERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_const_UIFAC_E_LOADOUT() != X4_RUST_CONST_BITS(UIFAC_E_LOADOUT)) {
+        printf("rust shells: players/factions/ui_faction: UIFAC_E_LOADOUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(0u) != (uint64_t)(sizeof(uifac_claim))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: sizeof(uifac_claim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(1u) != (uint64_t)(offsetof(uifac_claim, name))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(2u) != (uint64_t)(offsetof(uifac_claim, spec))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, spec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(3u) != (uint64_t)(offsetof(uifac_claim, ret))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, ret) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(4u) != (uint64_t)(offsetof(uifac_claim, pred))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, pred) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(5u) != (uint64_t)(offsetof(uifac_claim, kind))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(6u) != (uint64_t)(offsetof(uifac_claim, entity))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, entity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_claim(7u) != (uint64_t)(offsetof(uifac_claim, subject))) {
+        printf("rust shells: players/factions/ui_faction: uifac_claim: offsetof(uifac_claim, subject) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_pin(0u) != (uint64_t)(sizeof(uifac_pin))) {
+        printf("rust shells: players/factions/ui_faction: uifac_pin: sizeof(uifac_pin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_pin(1u) != (uint64_t)(offsetof(uifac_pin, rva))) {
+        printf("rust shells: players/factions/ui_faction: uifac_pin: offsetof(uifac_pin, rva) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_pin(2u) != (uint64_t)(offsetof(uifac_pin, size))) {
+        printf("rust shells: players/factions/ui_faction: uifac_pin: offsetof(uifac_pin, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_pin(3u) != (uint64_t)(offsetof(uifac_pin, sha))) {
+        printf("rust shells: players/factions/ui_faction: uifac_pin: offsetof(uifac_pin, sha) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_refusal(0u) != (uint64_t)(sizeof(uifac_refusal))) {
+        printf("rust shells: players/factions/ui_faction: uifac_refusal: sizeof(uifac_refusal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_refusal(1u) != (uint64_t)(offsetof(uifac_refusal, tick))) {
+        printf("rust shells: players/factions/ui_faction: uifac_refusal: offsetof(uifac_refusal, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_refusal(2u) != (uint64_t)(offsetof(uifac_refusal, what))) {
+        printf("rust shells: players/factions/ui_faction: uifac_refusal: offsetof(uifac_refusal, what) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_refusal(3u) != (uint64_t)(offsetof(uifac_refusal, why))) {
+        printf("rust shells: players/factions/ui_faction: uifac_refusal: offsetof(uifac_refusal, why) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_mapping(0u) != (uint64_t)(sizeof(uifac_mapping))) {
+        printf("rust shells: players/factions/ui_faction: uifac_mapping: sizeof(uifac_mapping) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_mapping(1u) != (uint64_t)(offsetof(uifac_mapping, token))) {
+        printf("rust shells: players/factions/ui_faction: uifac_mapping: offsetof(uifac_mapping, token) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_mapping(2u) != (uint64_t)(offsetof(uifac_mapping, id))) {
+        printf("rust shells: players/factions/ui_faction: uifac_mapping: offsetof(uifac_mapping, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_mapping(3u) != (uint64_t)(offsetof(uifac_mapping, kind))) {
+        printf("rust shells: players/factions/ui_faction: uifac_mapping: offsetof(uifac_mapping, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(0u) != (uint64_t)(sizeof(uifac_rx))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: sizeof(uifac_rx) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(1u) != (uint64_t)(offsetof(uifac_rx, state))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(2u) != (uint64_t)(offsetof(uifac_rx, seq))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(3u) != (uint64_t)(offsetof(uifac_rx, count))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(4u) != (uint64_t)(offsetof(uifac_rx, next))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(5u) != (uint64_t)(offsetof(uifac_rx, length))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(6u) != (uint64_t)(offsetof(uifac_rx, claim))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, claim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(7u) != (uint64_t)(offsetof(uifac_rx, subject_at))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, subject_at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(8u) != (uint64_t)(offsetof(uifac_rx, token))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, token) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_rx(9u) != (uint64_t)(offsetof(uifac_rx, buf))) {
+        printf("rust shells: players/factions/ui_faction: uifac_rx: offsetof(uifac_rx, buf) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(0u) != (uint64_t)(sizeof(uifac_blacklist))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: sizeof(uifac_blacklist) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(1u) != (uint64_t)(offsetof(uifac_blacklist, id))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(2u) != (uint64_t)(offsetof(uifac_blacklist, type))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(3u) != (uint64_t)(offsetof(uifac_blacklist, name))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(4u) != (uint64_t)(offsetof(uifac_blacklist, usemacrowhitelist))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, usemacrowhitelist) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(5u) != (uint64_t)(offsetof(uifac_blacklist, nummacros))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, nummacros) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(6u) != (uint64_t)(offsetof(uifac_blacklist, macros))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, macros) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(7u) != (uint64_t)(offsetof(uifac_blacklist, usefactionwhitelist))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, usefactionwhitelist) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(8u) != (uint64_t)(offsetof(uifac_blacklist, numfactions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, numfactions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(9u) != (uint64_t)(offsetof(uifac_blacklist, factions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, factions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(10u) != (uint64_t)(offsetof(uifac_blacklist, relation))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, relation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_blacklist(11u) != (uint64_t)(offsetof(uifac_blacklist, hazardous))) {
+        printf("rust shells: players/factions/ui_faction: uifac_blacklist: offsetof(uifac_blacklist, hazardous) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fsetting(0u) != (uint64_t)(sizeof(uifac_fsetting))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fsetting: sizeof(uifac_fsetting) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fsetting(1u) != (uint64_t)(offsetof(uifac_fsetting, faction))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fsetting: offsetof(uifac_fsetting, faction) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fsetting(2u) != (uint64_t)(offsetof(uifac_fsetting, civilian))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fsetting: offsetof(uifac_fsetting, civilian) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fsetting(3u) != (uint64_t)(offsetof(uifac_fsetting, military))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fsetting: offsetof(uifac_fsetting, military) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fightrule(0u) != (uint64_t)(sizeof(uifac_fightrule))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fightrule: sizeof(uifac_fightrule) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fightrule(1u) != (uint64_t)(offsetof(uifac_fightrule, id))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fightrule: offsetof(uifac_fightrule, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fightrule(2u) != (uint64_t)(offsetof(uifac_fightrule, name))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fightrule: offsetof(uifac_fightrule, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fightrule(3u) != (uint64_t)(offsetof(uifac_fightrule, numfactions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fightrule: offsetof(uifac_fightrule, numfactions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_fightrule(4u) != (uint64_t)(offsetof(uifac_fightrule, factions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_fightrule: offsetof(uifac_fightrule, factions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(0u) != (uint64_t)(sizeof(uifac_traderule))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: sizeof(uifac_traderule) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(1u) != (uint64_t)(offsetof(uifac_traderule, id))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: offsetof(uifac_traderule, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(2u) != (uint64_t)(offsetof(uifac_traderule, name))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: offsetof(uifac_traderule, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(3u) != (uint64_t)(offsetof(uifac_traderule, numfactions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: offsetof(uifac_traderule, numfactions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(4u) != (uint64_t)(offsetof(uifac_traderule, factions))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: offsetof(uifac_traderule, factions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_traderule(5u) != (uint64_t)(offsetof(uifac_traderule, iswhitelist))) {
+        printf("rust shells: players/factions/ui_faction: uifac_traderule: offsetof(uifac_traderule, iswhitelist) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_logo(0u) != (uint64_t)(sizeof(uifac_logo))) {
+        printf("rust shells: players/factions/ui_faction: uifac_logo: sizeof(uifac_logo) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_logo(1u) != (uint64_t)(offsetof(uifac_logo, file))) {
+        printf("rust shells: players/factions/ui_faction: uifac_logo: offsetof(uifac_logo, file) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_logo(2u) != (uint64_t)(offsetof(uifac_logo, icon))) {
+        printf("rust shells: players/factions/ui_faction: uifac_logo: offsetof(uifac_logo, icon) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_logo(3u) != (uint64_t)(offsetof(uifac_logo, ispersonal))) {
+        printf("rust shells: players/factions/ui_faction: uifac_logo: offsetof(uifac_logo, ispersonal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_supply(0u) != (uint64_t)(sizeof(uifac_supply))) {
+        printf("rust shells: players/factions/ui_faction: uifac_supply: sizeof(uifac_supply) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_supply(1u) != (uint64_t)(offsetof(uifac_supply, macro))) {
+        printf("rust shells: players/factions/ui_faction: uifac_supply: offsetof(uifac_supply, macro) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uifac_layout_uifac_supply(2u) != (uint64_t)(offsetof(uifac_supply, amount))) {
+        printf("rust shells: players/factions/ui_faction: uifac_supply: offsetof(uifac_supply, amount) differs\n");
+        abort();
+    }
+    ++checked;
     if (x4pfresh_const_PSTK_RING() != X4_RUST_CONST_BITS(PSTK_RING)) {
         printf("rust shells: players/input/pilot_fresh: PSTK_RING differs from C's\n");
         abort();
@@ -4301,6 +4961,96 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4uiinv_layout_uiinv_ware_amount(2u) != (uint64_t)(offsetof(uiinv_ware_amount, amount))) {
         printf("rust shells: players/inventory/ui_inventory: uiinv_ware_amount: offsetof(uiinv_ware_amount, amount) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_NAME_MAX() != X4_RUST_CONST_BITS(UICS_NAME_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_NAME_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_TYPE_MAX() != X4_RUST_CONST_BITS(UICS_TYPE_MAX)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_TYPE_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_SHADOW_SLOTS() != X4_RUST_CONST_BITS(UICS_SHADOW_SLOTS)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_SHADOW_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_PASS() != X4_RUST_CONST_BITS(UICS_PASS)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_PASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_PEEK() != X4_RUST_CONST_BITS(UICS_PEEK)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_PEEK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UICS_APPLY() != X4_RUST_CONST_BITS(UICS_APPLY)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UICS_APPLY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_UIREP_REF() != X4_RUST_CONST_BITS(UIREP_REF)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: UIREP_REF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_const_PFOOT_SEAT_CLICK() != X4_RUST_CONST_BITS(PFOOT_SEAT_CLICK)) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: PFOOT_SEAT_CLICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_slot_arg(0u) != (uint64_t)(sizeof(uics_slot_arg))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_slot_arg: sizeof(uics_slot_arg) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_slot_arg(1u) != (uint64_t)(offsetof(uics_slot_arg, component))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_slot_arg: offsetof(uics_slot_arg, component) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_slot_arg(2u) != (uint64_t)(offsetof(uics_slot_arg, connection))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_slot_arg: offsetof(uics_slot_arg, connection) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(0u) != (uint64_t)(sizeof(uics_message_details))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: sizeof(uics_message_details) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(1u) != (uint64_t)(offsetof(uics_message_details, poi))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: offsetof(uics_message_details, poi) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(2u) != (uint64_t)(offsetof(uics_message_details, component))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: offsetof(uics_message_details, component) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(3u) != (uint64_t)(offsetof(uics_message_details, type))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: offsetof(uics_message_details, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(4u) != (uint64_t)(offsetof(uics_message_details, connection))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: offsetof(uics_message_details, connection) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uics_layout_uics_message_details(5u) != (uint64_t)(offsetof(uics_message_details, flags))) {
+        printf("rust shells: presentation/ui/menus/ui_compslot: uics_message_details: offsetof(uics_message_details, flags) differs\n");
         abort();
     }
     ++checked;
