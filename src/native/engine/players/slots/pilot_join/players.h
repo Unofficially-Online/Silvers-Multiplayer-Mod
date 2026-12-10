@@ -3,8 +3,19 @@
 
 static int join_ids_replay(const uint64_t *ids,
                            unsigned n); /* session/join/join_ids.h (the hot join's allocator) */
+#ifndef X4MP_RUST_JOIN_IDS
 static unsigned join_ids_replay_n, join_ids_replay_done, join_ids_replay_other,
         join_ids_replay_wrong; /* its counters (tentative) */
+#else /* the Rust state as session/join/join_ids/rust.h declares it, needed before it */
+unsigned *x4jids_state_join_ids_replay_n(void);
+#define join_ids_replay_n (*x4jids_state_join_ids_replay_n())
+unsigned *x4jids_state_join_ids_replay_done(void);
+#define join_ids_replay_done (*x4jids_state_join_ids_replay_done())
+unsigned *x4jids_state_join_ids_replay_other(void);
+#define join_ids_replay_other (*x4jids_state_join_ids_replay_other())
+unsigned *x4jids_state_join_ids_replay_wrong(void);
+#define join_ids_replay_wrong (*x4jids_state_join_ids_replay_wrong())
+#endif
 static char pjoin_why_text[192];
 static uint64_t pjoin_replay_got(unsigned i); /* core/gate.c: join_ids_replay_got[i] of the last replay */
 static int join_ids_replay_end(void);

@@ -72,14 +72,8 @@ static uint64_t join_ids_assign_pinned(void *object) {
 /* Objects the join save leaves out (the slots' virtual players) are rebuilt after the admission with the
  * session's IDs. The calling thread's next n shared allocations take those slots in order, from a private
  * list. */
-#define JOIN_IDS_REPLAY_MAX 256u
-static rid_local_t join_ids_replay_list;
-static volatile LONG join_ids_replay_on;
-static DWORD join_ids_replay_thread;
-static uint64_t join_ids_replay_ids[JOIN_IDS_REPLAY_MAX],
-        join_ids_replay_got[JOIN_IDS_REPLAY_MAX]; /* named; taken */
-static unsigned join_ids_replay_n, join_ids_replay_done, join_ids_replay_other, join_ids_replay_wrong;
-static volatile LONG64 join_ids_replays, join_ids_replay_failures;
+/* The replay's state is the module's (session/join/join_ids.h, or join_ids/rust.h in Rust), its list
+ * join_ids/c_shared.h's. */
 static uint64_t join_ids_assign_replay(void *object) {
     unsigned char *map = rid_map();
     const created_assign_fn original = rid_assign_original();
@@ -110,62 +104,6 @@ static uint64_t join_ids_assign_replay(void *object) {
     } /* past the n: the shared head, counted against the replay */
     LeaveCriticalSection(lock);
     return result;
-}
-__attribute__((unused)) static int join_ids_replay(const uint64_t *ids, unsigned n) {
-    if (InterlockedCompareExchange(&join_ids_replay_on, 0, 0) || !ids || !n || n > JOIN_IDS_REPLAY_MAX ||
-        rid_mode != RID_SET) {
-        return 0;
-    }
-    unsigned char *map = rid_map();
-    if (!map) {
-        return 0;
-    }
-    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
-    EnterCriticalSection(lock);
-    const uint32_t head = *(volatile uint32_t *)(map + RID_F_HEAD);
-    int ok = head != 0;
-    for (unsigned i = 0; i < n && ok; i++) {
-        const uint32_t slot = (uint32_t)ids[i] & 0x1ffffffu;
-        ok = slot && !(ids[i] >> 41) && slot < head && rid_slot(map, slot) && !rid_slot_used(map, slot) &&
-             rid_slot_generation(map, slot) == (uint32_t)(ids[i] >> 25);
-        for (unsigned j = 0; j < i && ok; j++) {
-            ok = ((uint32_t)ids[j] & 0x1ffffffu) != slot;
-        }
-    }
-    if (ok) {
-        for (unsigned i = 0; i < n; i++) {
-            const uint32_t prev = i ? (uint32_t)ids[i - 1] & 0x1ffffffu : 0u,
-                           next = i + 1 < n ? (uint32_t)ids[i + 1] & 0x1ffffffu : 0u;
-            *rid_slot(map, (uint32_t)ids[i] & 0x1ffffffu) = (uint64_t)prev | ((uint64_t)next << 32);
-            join_ids_replay_ids[i] = ids[i];
-        }
-        memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list));
-        join_ids_replay_list.head = (uint32_t)ids[0] & 0x1ffffffu;
-        join_ids_replay_list.tail = (uint32_t)ids[n - 1] & 0x1ffffffu;
-        join_ids_replay_list.free = n;
-        join_ids_replay_n = n;
-        join_ids_replay_done = join_ids_replay_other = join_ids_replay_wrong = 0;
-        join_ids_replay_thread = GetCurrentThreadId();
-        InterlockedExchange(&join_ids_replay_on, 1);
-        InterlockedIncrement64(&join_ids_replays);
-    } else {
-        InterlockedIncrement64(&join_ids_replay_failures);
-    }
-    LeaveCriticalSection(lock);
-    return ok;
-}
-__attribute__((unused)) static int join_ids_replay_end(void) {
-    if (!InterlockedExchange(&join_ids_replay_on, 0)) {
-        return 0;
-    }
-    const int ok =
-            join_ids_replay_done == join_ids_replay_n && !join_ids_replay_other && !join_ids_replay_wrong;
-    if (!ok) {
-        InterlockedIncrement64(&join_ids_replay_failures);
-    }
-    memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list));
-    join_ids_replay_thread = 0;
-    return ok;
 }
 /* ---- Saved MD cues ---- */
 

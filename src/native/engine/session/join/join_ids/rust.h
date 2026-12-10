@@ -32,6 +32,26 @@ volatile int64_t *x4jids_state_join_ids_appended(void);
 #define join_ids_appended (*x4jids_state_join_ids_appended())
 volatile int64_t *x4jids_state_join_ids_skipped(void);
 #define join_ids_skipped (*x4jids_state_join_ids_skipped())
+volatile long *x4jids_state_join_ids_replay_on(void);
+#define join_ids_replay_on (*x4jids_state_join_ids_replay_on())
+unsigned long *x4jids_state_join_ids_replay_thread(void);
+#define join_ids_replay_thread (*x4jids_state_join_ids_replay_thread())
+uint64_t (*x4jids_state_join_ids_replay_ids(void))[256];
+#define join_ids_replay_ids (*x4jids_state_join_ids_replay_ids())
+uint64_t (*x4jids_state_join_ids_replay_got(void))[256];
+#define join_ids_replay_got (*x4jids_state_join_ids_replay_got())
+unsigned *x4jids_state_join_ids_replay_n(void);
+#define join_ids_replay_n (*x4jids_state_join_ids_replay_n())
+unsigned *x4jids_state_join_ids_replay_done(void);
+#define join_ids_replay_done (*x4jids_state_join_ids_replay_done())
+unsigned *x4jids_state_join_ids_replay_other(void);
+#define join_ids_replay_other (*x4jids_state_join_ids_replay_other())
+unsigned *x4jids_state_join_ids_replay_wrong(void);
+#define join_ids_replay_wrong (*x4jids_state_join_ids_replay_wrong())
+volatile int64_t *x4jids_state_join_ids_replays(void);
+#define join_ids_replays (*x4jids_state_join_ids_replays())
+volatile int64_t *x4jids_state_join_ids_replay_failures(void);
+#define join_ids_replay_failures (*x4jids_state_join_ids_replay_failures())
 
 /* ---- Functions ---- */
 
@@ -42,6 +62,14 @@ static inline int join_ids_skip(unsigned char *map, uint32_t want, const char **
 int x4jids_join_ids_status(char *out, size_t capacity);
 static inline int join_ids_status(char *out, size_t capacity) {
     return x4jids_join_ids_status(out, capacity);
+}
+int x4jids_join_ids_replay(const uint64_t *ids, unsigned n);
+static inline int join_ids_replay(const uint64_t *ids, unsigned n) {
+    return x4jids_join_ids_replay(ids, n);
+}
+int x4jids_join_ids_replay_end(void);
+static inline int join_ids_replay_end(void) {
+    return x4jids_join_ids_replay_end();
 }
 
 /* ---- C headers the Rust module still needs, in this order ---- */

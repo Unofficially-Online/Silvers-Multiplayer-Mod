@@ -44,3 +44,6 @@ static __thread join_ids_pending_t join_ids_pending;
 static __thread uint64_t join_ids_placing;
 static int join_ids_on; /* native_gate_join_ids */
 static uint32_t join_ids_want; /* the session's next slot */
+/* The replay's private list (kept C join_ids_assign_replay takes from it; join_ids_replay sets it up). */
+#define JOIN_IDS_REPLAY_MAX 256u
+static rid_local_t join_ids_replay_list;

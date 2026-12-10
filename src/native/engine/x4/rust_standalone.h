@@ -2368,6 +2368,30 @@ void x4jids_c_load_list_free_raw(void);
 void x4jids_c_load_list_free_raw(void) {
     __builtin_trap();
 }
+void x4jids_c_map_raw(void);
+void x4jids_c_map_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_mode_is_set_raw(void);
+void x4jids_c_mode_is_set_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_replay_list_clear_raw(void);
+void x4jids_c_replay_list_clear_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_replay_list_free_raw(void);
+void x4jids_c_replay_list_free_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_replay_list_head_raw(void);
+void x4jids_c_replay_list_head_raw(void) {
+    __builtin_trap();
+}
+void x4jids_c_replay_list_tail_raw(void);
+void x4jids_c_replay_list_tail_raw(void) {
+    __builtin_trap();
+}
 void x4jids_c_slot_generation_raw(void);
 void x4jids_c_slot_generation_raw(void) {
     __builtin_trap();

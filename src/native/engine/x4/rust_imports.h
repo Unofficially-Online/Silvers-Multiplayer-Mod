@@ -12419,6 +12419,33 @@ X4_API uint32_t x4jids_c_load_list_free_raw(void);
 X4_API uint32_t x4jids_c_load_list_free_raw(void) {
     return join_ids_list.free;
 }
+X4_API unsigned char *x4jids_c_map_raw(void);
+X4_API unsigned char *x4jids_c_map_raw(void) {
+    return rid_map();
+}
+X4_API int x4jids_c_mode_is_set_raw(void);
+X4_API int x4jids_c_mode_is_set_raw(void) {
+    return rid_mode == RID_SET;
+}
+X4_API void x4jids_c_replay_list_head_raw(uint32_t slot);
+X4_API void x4jids_c_replay_list_head_raw(uint32_t slot) {
+    (void)slot;
+    join_ids_replay_list.head = slot;
+}
+X4_API void x4jids_c_replay_list_tail_raw(uint32_t slot);
+X4_API void x4jids_c_replay_list_tail_raw(uint32_t slot) {
+    (void)slot;
+    join_ids_replay_list.tail = slot;
+}
+X4_API void x4jids_c_replay_list_free_raw(uint32_t count);
+X4_API void x4jids_c_replay_list_free_raw(uint32_t count) {
+    (void)count;
+    join_ids_replay_list.free = count;
+}
+X4_API void x4jids_c_replay_list_clear_raw(void);
+X4_API void x4jids_c_replay_list_clear_raw(void) {
+    memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list));
+}
 
 /* ---- determinism/scripts/timed_sweep ---- */
 

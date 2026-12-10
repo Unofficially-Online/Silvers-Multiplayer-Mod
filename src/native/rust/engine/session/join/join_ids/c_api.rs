@@ -1,11 +1,12 @@
 //! What the C unit sees of join IDs while C code still reads it (tools/dev/rust_shell.py), and what it takes from
-//! the runtime IDs' C names (X4's ID map: counts, link words, used bits, generations; the load list's counts).
-//! The hooks, the per-thread state, placing, the replay, the cues, arm and restore stay C (join_ids/c_*.h).
+//! the runtime IDs' C names (X4's ID map: counts, link words, used bits, generations; the load list's counts; the
+//! replay's list). The hooks, the per-thread state, placing, the replay's allocations, the cues, arm and restore
+//! stay C (join_ids/c_*.h).
 use x4::c::*;
 use x4::{Address, CText, Row};
 
-use super::state::STATE;
-use super::{skip_to, write_status};
+use super::state::{REPLAY_MAX, STATE};
+use super::{replay_end, replay_start, skip_to, write_status};
 
 /// The map's free-list head and free count (C's rid_counts(map).head and .free, read once).
 pub fn counts_of(map: Address) -> (u32, u32) {
@@ -39,6 +40,36 @@ pub fn load_list_free() -> u32 {
     load_list_free_raw()
 }
 
+/// X4's runtime ID map (C's rid_map()); null before the game made it.
+pub fn map_of_ids() -> Address {
+    map_raw()
+}
+
+/// Whether runtime IDs run in set mode (C's `rid_mode == RID_SET`).
+pub fn mode_is_set() -> bool {
+    mode_is_set_raw() != 0
+}
+
+/// The replay's list (C's join_ids_replay_list) zeroed, then its head, tail and free count set.
+pub fn replay_list_set(head: u32, tail: u32, free: u32) {
+    replay_list_clear_raw();
+    replay_list_head_raw(head);
+    replay_list_tail_raw(tail);
+    replay_list_free_raw(free);
+}
+
+/// The replay's list zeroed (C's memset of join_ids_replay_list).
+pub fn replay_list_clear() {
+    replay_list_clear_raw();
+}
+
+/// join_ids_replay for C: a NULL list or more than REPLAY_MAX IDs is refused (None) before the list is looked at.
+fn replay_c(ids: *const u64, n: c_uint) -> c_int {
+    let count = n as usize;
+    let named = if ids.is_null() || count > REPLAY_MAX { None } else { Some(refer_slice(ids, count)) };
+    flag(replay_start(named))
+}
+
 /// join_ids_skip for C: 1, or 0 with the reason in `*why` (written only then, as C).
 fn skip_c(map: Address, want: u32, why: *mut *const c_char) -> c_int {
     match skip_to(map, want) {
@@ -64,10 +95,22 @@ x4::c_api! {
         join_ids_other: Volatile<i64> = STATE.other;
         join_ids_appended: Volatile<i64> = STATE.appended;
         join_ids_skipped: Volatile<i64> = STATE.skipped;
+        join_ids_replay_on: Volatile<c_long> = STATE.replay_on;
+        join_ids_replay_thread: c_ulong = STATE.replay_thread;
+        join_ids_replay_ids: [u64; 256] = STATE.replay_ids;
+        join_ids_replay_got: [u64; 256] = STATE.replay_got;
+        join_ids_replay_n: c_uint = STATE.replay_n;
+        join_ids_replay_done: c_uint = STATE.replay_done;
+        join_ids_replay_other: c_uint = STATE.replay_other;
+        join_ids_replay_wrong: c_uint = STATE.replay_wrong;
+        join_ids_replays: Volatile<i64> = STATE.replays;
+        join_ids_replay_failures: Volatile<i64> = STATE.replay_failures;
     }
     functions {
         fn join_ids_skip(map: Address, want: u32, why: *mut *const c_char) -> c_int = skip_c(map, want, why);
         fn join_ids_status(out: *mut c_char, capacity: usize) -> c_int = write_status(Row::begin_c(out, capacity));
+        fn join_ids_replay(ids: *const u64, n: c_uint) -> c_int = replay_c(ids, n);
+        fn join_ids_replay_end() -> c_int = flag(replay_end());
     }
     imports {
         fn counts_raw(map: Address, head: &mut u32, free: &mut u32) =
@@ -77,6 +120,12 @@ x4::c_api! {
         fn slot_generation_raw(map: Address, slot: u32) -> u32 = "rid_slot_generation(map, slot)";
         fn load_list_allocs_raw() -> u64 = "join_ids_list.allocs";
         fn load_list_free_raw() -> u32 = "join_ids_list.free";
+        fn map_raw() -> Address = "rid_map()";
+        fn mode_is_set_raw() -> c_int = "rid_mode == RID_SET";
+        fn replay_list_head_raw(slot: u32) = "join_ids_replay_list.head = slot";
+        fn replay_list_tail_raw(slot: u32) = "join_ids_replay_list.tail = slot";
+        fn replay_list_free_raw(count: u32) = "join_ids_replay_list.free = count";
+        fn replay_list_clear_raw() = "memset(&join_ids_replay_list, 0, sizeof(join_ids_replay_list))";
     }
     c_includes {
         "session/join/join_ids/c_kept_place.h";
