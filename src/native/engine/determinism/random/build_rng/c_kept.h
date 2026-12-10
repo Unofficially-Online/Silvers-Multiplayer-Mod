@@ -76,7 +76,7 @@ static int brng_cas(int32_t expected, int32_t value) {
     memcpy(v, &value, 4);
     return view_cas_bytes(BRNG_SITE + 1, e, v, 4);
 }
-#if defined(X4MP_RUST_BUILD_RNG) || defined(X4MP_RUST_SHELL_CHECK)
+#ifdef X4_RUST_BRIDGE /* in every Rust build: x4/rust_imports.h calls it, this module C or Rust */
 /* The Rust arming's step, C's brng_arm statements as they stand there (the page's 4096 bytes): the page
  * writable, the trampoline, executable again, the cache flushed; 0 when a protection change failed. */
 static int brng_page_write(void) {
