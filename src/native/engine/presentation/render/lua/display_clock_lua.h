@@ -3,6 +3,7 @@
  * Turn on: native_gate_display_clock (on in every session; {slots}: the probe arms those clients only).
  * History: docs/native/history/display_clock.md */
 
+#ifndef X4MP_RUST_DISPLAY_CLOCK /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_display_clock(1|0)       the display clock for named draws on or off; 1 when set
  *   lua_display_clock_status()   the DISPLAY_CLOCK row */
@@ -26,3 +27,9 @@ static int lua_display_clock_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/display_clock/rust_check.h"
+#endif
+#else
+#include "presentation/render/display_clock/rust_lua.h"
+#endif

@@ -369,10 +369,10 @@ static void test_xr_r5(void) {
            "vtable_router! as pilot_native's routers PASS\n");
 }
 
-/* Batch R6: return-address entries of four register arguments (x4::return_address_hook! N = 4 and c_api's
- * #[return_address]) answer what C's __builtin_return_address(0) gives at the same call, and a stack walk from
- * inside the body passes through the entry's frame; thread::scoped = deflate's pool; HeapReAlloc; a
- * CRITICAL_SECTION initialized on our memory. */
+/* Batch R6: return-address entries of four register arguments (x4::return_address_hook! N = 4 and
+ * c_api's #[return_address]) answer what C's __builtin_return_address(0) gives at the same call, and a
+ * stack walk from inside the body passes through the entry's frame; thread::scoped = deflate's pool;
+ * HeapReAlloc; a CRITICAL_SECTION initialized on our memory. */
 uintptr_t x4_test_return_entry4(uint32_t a, uint32_t b, uint32_t c, uint32_t d);
 int x4_test_return_walked(void);
 uintptr_t x4test6_ra_one(uint32_t x);
@@ -418,12 +418,45 @@ static void test_xr_r6(void) {
            "#[return_address], thread::scoped as deflate's pool, heap_realloc, X4Lock::initialize PASS\n");
 }
 
+/* Batch R7: x4::rbx_entry! = region_camera's rc_ev_entry shape (stack arguments copied down, the caller's
+ * rbx handed in by address and loaded back). The helper calls an entry with 1..4 in registers, 5..7 on the
+ * stack and rbx = rbx_in, and stores rbx after the call; its return label lets the body's stack walk look
+ * for it. */
+void x4_test_rbx_expect(uintptr_t caller_return);
+void x4_test_rbx_entry0(void);
+void x4_test_rbx_entry1(void);
+void x4_test_rbx_entry2(void);
+void x4_test_rbx_entry3(void);
+uint64_t test_xr_rbx_call(void (*entry)(void), uint64_t rbx_in, uint64_t *rbx_out);
+extern char test_xr_rbx_return[];
+__asm__(".text\n.p2align 4\ntest_xr_rbx_call:\n"
+        " pushq %rbx\n pushq %rsi\n subq $0x48,%rsp\n"
+        " movq %r8,%rsi\n movq %rdx,%rbx\n movq %rcx,%rax\n"
+        " movq $5,0x20(%rsp)\n movq $6,0x28(%rsp)\n movq $7,0x30(%rsp)\n"
+        " movl $1,%ecx\n movl $2,%edx\n movl $3,%r8d\n movl $4,%r9d\n"
+        " callq *%rax\n"
+        "test_xr_rbx_return:\n"
+        " movq %rbx,(%rsi)\n addq $0x48,%rsp\n popq %rsi\n popq %rbx\n retq\n");
+static void test_xr_r7(void) {
+    uint64_t rbx = 0;
+    x4_test_rbx_expect((uintptr_t)test_xr_rbx_return);
+    assert(test_xr_rbx_call(x4_test_rbx_entry2, 100, &rbx) == 1 + 4 + 9 + 16 + 25 + 36 + 100000ull);
+    assert(rbx == (100 ^ 0x5a5a) && x4_test_return_walked() == 1);
+    assert(test_xr_rbx_call(x4_test_rbx_entry0, 3, &rbx) == 1 + 4 + 9 + 16 + 3000ull && rbx == 5);
+    assert(test_xr_rbx_call(x4_test_rbx_entry1, 4, &rbx) == 1 + 4 + 9 + 16 + 25 + 4000ull && rbx == 9);
+    assert(test_xr_rbx_call(x4_test_rbx_entry3, 6, &rbx) == 1 + 4 + 9 + 16 + 25 + 36 + 49 + 6000ull &&
+           rbx == 7);
+    printf("x4 near: R7 rbx_entry! as region_camera's rc_ev_entry (0-3 stack arguments copied down, the "
+           "caller's rbx in and out, own frame unwound through) PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
     test_xr_c_heap();
     test_xr_r5();
     test_xr_r6();
+    test_xr_r7();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }

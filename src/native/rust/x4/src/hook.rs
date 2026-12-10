@@ -286,3 +286,67 @@ macro_rules! vtable_router {
         }
     };
 }
+
+/// An entry for an X4 call whose caller keeps a value in rbx and takes it back changed (region_camera's
+/// rc_ev_entry: EffectField's distance call, the chosen sector returned in rbx): `x4::rbx_entry!(entry, body, K)`
+/// makes the function `entry` (exported under that name) for a call of four register arguments and K stack
+/// arguments (K = 0 to 3). It has its own frame with an unwind entry: the K stack arguments copied down to the
+/// body's stack slots, the address of a slot holding the caller's rbx as the body's last argument, the call, then
+/// rbx loaded back from that slot. `body` is an `extern "C" fn` of the 4 + K arguments plus `rbx: &mut usize`; its
+/// answer (rax or xmm0) reaches X4 untouched:
+/// ```ignore
+/// /// EffectField's distance call: the nearest view point's sector into the caller's rbx.
+/// extern "C" fn distance(object: Address, point: Address, space: Address, flag: u32, e: u64, f: f32,
+///     sector: &mut usize) -> f32 { ... }
+/// x4::rbx_entry!(rc_ev_entry, distance, 2);
+/// // aimed by: Code::of::<unsafe extern "C" fn()>(rc_ev_entry)
+/// ```
+#[macro_export]
+macro_rules! rbx_entry {
+    ($entry:ident, $body:path, 0) => {
+        $crate::rbx_entry!(@frame $entry, $body, "0x38", [], "0x20", "0x28");
+    };
+    ($entry:ident, $body:path, 1) => {
+        $crate::rbx_entry!(@frame $entry, $body, "0x38",
+            ["mov rax, qword ptr [rsp + 0x60]", "mov qword ptr [rsp + 0x20], rax"], "0x28", "0x30");
+    };
+    ($entry:ident, $body:path, 2) => {
+        $crate::rbx_entry!(@frame $entry, $body, "0x48",
+            ["mov rax, qword ptr [rsp + 0x70]", "mov qword ptr [rsp + 0x20], rax",
+             "mov rax, qword ptr [rsp + 0x78]", "mov qword ptr [rsp + 0x28], rax"], "0x30", "0x38");
+    };
+    ($entry:ident, $body:path, 3) => {
+        $crate::rbx_entry!(@frame $entry, $body, "0x48",
+            ["mov rax, qword ptr [rsp + 0x70]", "mov qword ptr [rsp + 0x20], rax",
+             "mov rax, qword ptr [rsp + 0x78]", "mov qword ptr [rsp + 0x28], rax",
+             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x30], rax"], "0x38", "0x40");
+    };
+    // frame size, the stack copies, the slot of the pointer argument, the slot of rbx's copy
+    (@frame $entry:ident, $body:path, $size:literal, [$($copy:literal),*], $pointer:literal, $slot:literal) => {
+        ::core::arch::global_asm!(
+            ".text",
+            concat!(".globl ", stringify!($entry)),
+            ".p2align 4",
+            concat!(".seh_proc ", stringify!($entry)),
+            concat!(stringify!($entry), ":"),
+            concat!("sub rsp, ", $size),
+            concat!(".seh_stackalloc ", $size),
+            ".seh_endprologue",
+            $($copy,)*
+            concat!("mov qword ptr [rsp + ", $slot, "], rbx"),
+            concat!("lea rax, [rsp + ", $slot, "]"),
+            concat!("mov qword ptr [rsp + ", $pointer, "], rax"),
+            "call {body}",
+            concat!("mov rbx, qword ptr [rsp + ", $slot, "]"),
+            concat!("add rsp, ", $size),
+            "ret",
+            ".seh_endproc",
+            body = sym $body,
+        );
+        unsafe extern "C" {
+            #[doc = concat!("The rbx entry of `", stringify!($body), "` (x4::rbx_entry!).")]
+            #[allow(dead_code)]
+            pub fn $entry();
+        }
+    };
+}

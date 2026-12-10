@@ -314,6 +314,9 @@ crate::handle!(
     Anark
 );
 crate::handle!(
+    EffectObject
+);
+crate::handle!(
     SteeringFlightControlModel
 );
 crate::handle!(
@@ -2502,9 +2505,6 @@ crate::handle!(
 );
 crate::handle!(
     EffectManager
-);
-crate::handle!(
-    EffectObject
 );
 crate::handle!(
     EffectObjectCreator
@@ -14579,6 +14579,112 @@ pub mod anark {
                 None,
                 0x0,
                 SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod effect_object {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the effect's start, double game time
+    pub const START_TIME: usize = 0x268;
+    /// checked: fade-in time (comment only)
+    pub const FADE_IN: usize = 0x270;
+    /// checked: fade-out time (comment only)
+    pub const FADE_OUT: usize = 0x274;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: fade slot of an effect (comment only)
+        pub const FADE: Slot = Slot(862);
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: mov r64,[rip+d32] load of the settings 0x6cf1910 (group effects)
+        pub const VISIBLE_DISTANCE_SETTINGS_LOAD_SITE: Site = Site::new(
+            0xd715e0,
+            &[],
+            None,
+            0x6cf1910,
+            SiteKind::Load,
+            0x05,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of U::EffectObject
+        pub const VTABLE: Global = Global { rva: 0x2c39778 };
+        /// checked: EffectObject creations tried, uint32 (RC_EFFECT_ATTEMPTS)
+        pub const CREATE_ATTEMPTS: Global = Global { rva: 0x6adfd28 };
+        /// checked: of which culled by the camera distance (RC_EFFECT_CULLS)
+        pub const CREATE_CULLS: Global = Global { rva: 0x6adfd2c };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: [rbp+0x3f0] in 0xd717a0: the effect's time, the 7th argument (RC_EFFECT_TIME)
+        pub const CREATE_FRAME_TIME: usize = 0x3f0;
+        /// unverified: EffectObject (factory create) (route view)
+        pub const CREATE_POSITIONAL_RETURN: u32 = 0x8e1b44;
+        /// unverified: EffectObject (second factory) (route view)
+        pub const IMPORT_POSITIONAL_RETURN: u32 = 0x8e48a6;
+        /// unverified: comment only: where an effect makes its shake controller (0xb0 bytes)
+        pub const MAKE_SHAKE: u32 = 0xd651b9;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the effect's draw (vtable +0x15a8): U::EffectObject's vtable 0x2c39778 holds the draw 0xd79d40 there; the display clock and fx_clock swap that entry
+            pub const DRAW: Slot = Slot(693);
+        }
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 0xb0 bytes from 0xd73060 (group effect_rows)
+            pub const CREATOR_CREATE: Function =
+                Function::new(0xd73060, 0xb0, c"08300420ff6118795721ed295170e9850dfd0075be3c4ecc8e6028f3d2c1927f", c"effect_object.creator_create");
+            /// unverified: FUN_140153980: hidden at a time, a read (comment only)
+            pub const HIDDEN_AT: Function =
+                Function::new(0x153980, 0x0, c"", c"effect_object.hidden_at");
+            /// unverified: U::EffectObject slot 693, the effect's draw (comment only; fx_clock patches it)
+            pub const DRAW: Function =
+                Function::new(0xd79d40, 0x0, c"", c"effect_object.draw");
+            /// unverified: U::EffectObject slot 862, the fade scale (comment only)
+            pub const FADE: Function =
+                Function::new(0xd7a230, 0x0, c"", c"effect_object.fade");
+            /// unverified: FUN_140d7b280: the effect's scale (comment only)
+            pub const SCALE: Function =
+                Function::new(0xd7b280, 0x0, c"", c"effect_object.scale");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 0x17a bytes from 0xd715e0 (group effects)
+            pub const VISIBLE_DISTANCE_BLOCK: Function =
+                Function::new(0xd715e0, 0x17a, c"b1bb4b38c3be77c113ed61a9521f417d23f9c8b74c1086d151988afaff5efcc9", c"effect_object.visible_distance_block");
+            /// unverified: pin 0xf0 bytes from 0xd72370 (group effects)
+            pub const CREATE_CULL_BLOCK: Function =
+                Function::new(0xd72370, 0xf0, c"7eb648e1190d2199a7c674d9bf8be466bf4b5bfdf78157b3aa407bac6a78344a", c"effect_object.create_cull_block");
+            /// unverified: pin 0x6e bytes from 0xd74a62 (group effect_rows)
+            pub const SPAWN_CREATOR_CALL_BLOCK: Function =
+                Function::new(0xd74a62, 0x6e, c"9fe08a4b063b13010791612d3b4fb5fe657f441b070e602a1841edc586a3f496", c"effect_object.spawn_creator_call_block");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: call 56: e8 call of x4_camera_get_active_offset (0x9fcb90), group policy (stub moves 0x49,0x89,0xe8 first)
+            pub const CREATE_CAMERA_OFFSET_SITE: Site = Site::new(
+                0xd723e8,
+                &[],
+                Some(&crate::generated::effect::proposed::function::CREATE),
+                0x9fcb90,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: call 3: e8 call of x4_effect_creator_create (0xd73060), group effect_rows
+            pub const SPAWN_CREATE_CREATOR_SITE: Site = Site::new(
+                0xd74ac6,
+                &[],
+                Some(&crate::generated::effect::proposed::function::SPAWN),
+                0xd73060,
+                SiteKind::Call,
                 0x00,
             );
         }
@@ -43931,107 +44037,6 @@ pub mod effect_manager {
                 Some(&crate::generated::effect::proposed::function::SPAWN),
                 0x0,
                 SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
-pub mod effect_object {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the effect's start, double game time
-    pub const START_TIME: usize = 0x268;
-    /// checked: fade-in time (comment only)
-    pub const FADE_IN: usize = 0x270;
-    /// checked: fade-out time (comment only)
-    pub const FADE_OUT: usize = 0x274;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: fade slot of an effect (comment only)
-        pub const FADE: Slot = Slot(862);
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: mov r64,[rip+d32] load of the settings 0x6cf1910 (group effects)
-        pub const VISIBLE_DISTANCE_SETTINGS_LOAD_SITE: Site = Site::new(
-            0xd715e0,
-            &[],
-            None,
-            0x6cf1910,
-            SiteKind::Load,
-            0x05,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of U::EffectObject
-        pub const VTABLE: Global = Global { rva: 0x2c39778 };
-        /// checked: EffectObject creations tried, uint32 (RC_EFFECT_ATTEMPTS)
-        pub const CREATE_ATTEMPTS: Global = Global { rva: 0x6adfd28 };
-        /// checked: of which culled by the camera distance (RC_EFFECT_CULLS)
-        pub const CREATE_CULLS: Global = Global { rva: 0x6adfd2c };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: [rbp+0x3f0] in 0xd717a0: the effect's time, the 7th argument (RC_EFFECT_TIME)
-        pub const CREATE_FRAME_TIME: usize = 0x3f0;
-        /// unverified: EffectObject (factory create) (route view)
-        pub const CREATE_POSITIONAL_RETURN: u32 = 0x8e1b44;
-        /// unverified: EffectObject (second factory) (route view)
-        pub const IMPORT_POSITIONAL_RETURN: u32 = 0x8e48a6;
-        /// unverified: comment only: where an effect makes its shake controller (0xb0 bytes)
-        pub const MAKE_SHAKE: u32 = 0xd651b9;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0xb0 bytes from 0xd73060 (group effect_rows)
-            pub const CREATOR_CREATE: Function =
-                Function::new(0xd73060, 0xb0, c"08300420ff6118795721ed295170e9850dfd0075be3c4ecc8e6028f3d2c1927f", c"effect_object.creator_create");
-            /// unverified: FUN_140153980: hidden at a time, a read (comment only)
-            pub const HIDDEN_AT: Function =
-                Function::new(0x153980, 0x0, c"", c"effect_object.hidden_at");
-            /// unverified: U::EffectObject slot 693, the effect's draw (comment only; fx_clock patches it)
-            pub const DRAW: Function =
-                Function::new(0xd79d40, 0x0, c"", c"effect_object.draw");
-            /// unverified: U::EffectObject slot 862, the fade scale (comment only)
-            pub const FADE: Function =
-                Function::new(0xd7a230, 0x0, c"", c"effect_object.fade");
-            /// unverified: FUN_140d7b280: the effect's scale (comment only)
-            pub const SCALE: Function =
-                Function::new(0xd7b280, 0x0, c"", c"effect_object.scale");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x17a bytes from 0xd715e0 (group effects)
-            pub const VISIBLE_DISTANCE_BLOCK: Function =
-                Function::new(0xd715e0, 0x17a, c"b1bb4b38c3be77c113ed61a9521f417d23f9c8b74c1086d151988afaff5efcc9", c"effect_object.visible_distance_block");
-            /// unverified: pin 0xf0 bytes from 0xd72370 (group effects)
-            pub const CREATE_CULL_BLOCK: Function =
-                Function::new(0xd72370, 0xf0, c"7eb648e1190d2199a7c674d9bf8be466bf4b5bfdf78157b3aa407bac6a78344a", c"effect_object.create_cull_block");
-            /// unverified: pin 0x6e bytes from 0xd74a62 (group effect_rows)
-            pub const SPAWN_CREATOR_CALL_BLOCK: Function =
-                Function::new(0xd74a62, 0x6e, c"9fe08a4b063b13010791612d3b4fb5fe657f441b070e602a1841edc586a3f496", c"effect_object.spawn_creator_call_block");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: call 56: e8 call of x4_camera_get_active_offset (0x9fcb90), group policy (stub moves 0x49,0x89,0xe8 first)
-            pub const CREATE_CAMERA_OFFSET_SITE: Site = Site::new(
-                0xd723e8,
-                &[],
-                Some(&crate::generated::effect::proposed::function::CREATE),
-                0x9fcb90,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: call 3: e8 call of x4_effect_creator_create (0xd73060), group effect_rows
-            pub const SPAWN_CREATE_CREATOR_SITE: Site = Site::new(
-                0xd74ac6,
-                &[],
-                Some(&crate::generated::effect::proposed::function::SPAWN),
-                0xd73060,
-                SiteKind::Call,
                 0x00,
             );
         }

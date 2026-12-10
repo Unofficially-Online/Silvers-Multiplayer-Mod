@@ -63,6 +63,17 @@ impl Sha256Algorithm {
     /// C's `BCryptCreateHash(algorithm, &hash, NULL, 0, NULL, 0, BCRYPT_HASH_REUSABLE_FLAG) >= 0`: a reusable
     /// hash object, None when BCrypt refused.
     pub fn create_hash(self) -> Option<Sha256Hash> {
+        self.create_hash_flags(BCRYPT_HASH_REUSABLE_FLAG)
+    }
+
+    /// C's `BCryptCreateHash(algorithm, &hash, NULL, 0, NULL, 0, 0) >= 0`: a one-stream hash object (finished
+    /// once, then destroyed), None when BCrypt refused.
+    pub fn create_hash_once(self) -> Option<Sha256Hash> {
+        self.create_hash_flags(0)
+    }
+
+    /// BCryptCreateHash with BCrypt's own object memory, no secret and `flags`.
+    fn create_hash_flags(self, flags: u32) -> Option<Sha256Hash> {
         let mut hash = core::ptr::null_mut();
         // SAFETY: an open provider, an out-parameter on the stack, BCrypt's own object memory (NULL, 0).
         let status = unsafe {
@@ -73,7 +84,7 @@ impl Sha256Algorithm {
                 0,
                 core::ptr::null_mut(),
                 0,
-                BCRYPT_HASH_REUSABLE_FLAG,
+                flags,
             )
         };
         if status < 0 {

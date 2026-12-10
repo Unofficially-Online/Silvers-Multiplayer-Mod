@@ -113,6 +113,7 @@ typedef struct { uintptr_t raw; } x4_universe_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_ik_value; /*  */
 typedef struct { uintptr_t raw; } x4_ffi; /*  */
 typedef struct { uintptr_t raw; } x4_anark; /*  */
+typedef struct { uintptr_t raw; } x4_effect_object; /*  */
 typedef struct { uintptr_t raw; } x4_steering_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_find_space_in_range_action; /*  */
 typedef struct { uintptr_t raw; } x4_std_vector; /*  */
@@ -843,7 +844,6 @@ typedef struct { uintptr_t raw; } x4_effect; /*  */
 typedef struct { uintptr_t raw; } x4_effect_element; /*  */
 typedef struct { uintptr_t raw; } x4_effect_field; /*  */
 typedef struct { uintptr_t raw; } x4_effect_manager; /*  */
-typedef struct { uintptr_t raw; } x4_effect_object; /*  */
 typedef struct { uintptr_t raw; } x4_effect_object_creator; /*  */
 typedef struct { uintptr_t raw; } x4_effect_spawn_context; /*  */
 typedef struct { uintptr_t raw; } x4_particles; /*  */
@@ -6321,6 +6321,52 @@ static const x4_function x4_pin_anark_get_elapsed_time_start = {0x13a28d0u, 0x40
 #define X4_ANARK_GET_ELAPSED_TIME_REGISTRATION 0x13a2e9au
 /* unverified: lea r8,["getElapsedTime"] of the same registration */
 #define X4_ANARK_GET_ELAPSED_TIME_NAME_REGISTRATION 0x13a2eaeu
+
+/* ---- effect_object ---- */
+
+/* unverified: the effect's draw (vtable +0x15a8): U::EffectObject's vtable 0x2c39778 holds the draw 0xd79d40 there; the display clock and fx_clock swap that entry */
+#define X4_SLOT_EFFECT_OBJECT_DRAW 693u
+/* unverified: pin 0x17a bytes from 0xd715e0 (group effects) */
+#define X4_RVA_EFFECT_OBJECT_VISIBLE_DISTANCE_BLOCK 0xd715e0u
+static const x4_function x4_pin_effect_object_visible_distance_block = {0xd715e0u, 0x17au, "b1bb4b38c3be77c113ed61a9521f417d23f9c8b74c1086d151988afaff5efcc9", "effect_object.visible_distance_block"};
+/* unverified: pin 0xf0 bytes from 0xd72370 (group effects) */
+#define X4_RVA_EFFECT_OBJECT_CREATE_CULL_BLOCK 0xd72370u
+static const x4_function x4_pin_effect_object_create_cull_block = {0xd72370u, 0xf0u, "7eb648e1190d2199a7c674d9bf8be466bf4b5bfdf78157b3aa407bac6a78344a", "effect_object.create_cull_block"};
+/* unverified: pin 0xb0 bytes from 0xd73060 (group effect_rows) */
+#define X4_RVA_EFFECT_OBJECT_CREATOR_CREATE 0xd73060u
+static const x4_function x4_fn_effect_object_creator_create = {0xd73060u, 0xb0u, "08300420ff6118795721ed295170e9850dfd0075be3c4ecc8e6028f3d2c1927f", "effect_object.creator_create"};
+/* unverified: pin 0x6e bytes from 0xd74a62 (group effect_rows) */
+#define X4_RVA_EFFECT_OBJECT_SPAWN_CREATOR_CALL_BLOCK 0xd74a62u
+static const x4_function x4_pin_effect_object_spawn_creator_call_block = {0xd74a62u, 0x6eu, "9fe08a4b063b13010791612d3b4fb5fe657f441b070e602a1841edc586a3f496", "effect_object.spawn_creator_call_block"};
+/* unverified: FUN_140153980: hidden at a time, a read (comment only) */
+#define X4_RVA_EFFECT_OBJECT_HIDDEN_AT 0x153980u
+static const x4_function x4_fn_effect_object_hidden_at = {0x153980u, 0x0u, "", "effect_object.hidden_at"};
+/* unverified: U::EffectObject slot 693, the effect's draw (comment only; fx_clock patches it) */
+#define X4_RVA_EFFECT_OBJECT_DRAW 0xd79d40u
+static const x4_function x4_fn_effect_object_draw = {0xd79d40u, 0x0u, "", "effect_object.draw"};
+/* unverified: U::EffectObject slot 862, the fade scale (comment only) */
+#define X4_RVA_EFFECT_OBJECT_FADE 0xd7a230u
+static const x4_function x4_fn_effect_object_fade = {0xd7a230u, 0x0u, "", "effect_object.fade"};
+/* unverified: FUN_140d7b280: the effect's scale (comment only) */
+#define X4_RVA_EFFECT_OBJECT_SCALE 0xd7b280u
+static const x4_function x4_fn_effect_object_scale = {0xd7b280u, 0x0u, "", "effect_object.scale"};
+#define X4_OFF_EFFECT_OBJECT_START_TIME 0x268u /* checked: the effect's start, double game time */
+#define X4_OFF_EFFECT_OBJECT_FADE_IN 0x270u /* checked: fade-in time (comment only) */
+#define X4_OFF_EFFECT_OBJECT_FADE_OUT 0x274u /* checked: fade-out time (comment only) */
+#define X4_SLOT_EFFECT_OBJECT_FADE 862u /* checked: fade slot of an effect (comment only) */
+/* unverified: [rbp+0x3f0] in 0xd717a0: the effect's time, the 7th argument (RC_EFFECT_TIME) */
+#define X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME 0x3f0u
+/* unverified: EffectObject (factory create) (route view) */
+#define X4_EFFECT_OBJECT_CREATE_POSITIONAL_RETURN 0x8e1b44u
+/* unverified: EffectObject (second factory) (route view) */
+#define X4_EFFECT_OBJECT_IMPORT_POSITIONAL_RETURN 0x8e48a6u
+/* unverified: comment only: where an effect makes its shake controller (0xb0 bytes) */
+#define X4_EFFECT_OBJECT_MAKE_SHAKE 0xd651b9u
+#define X4_RVA_EFFECT_OBJECT_VTABLE 0x2c39778u /* checked: vtable of U::EffectObject */
+/* checked: EffectObject creations tried, uint32 (RC_EFFECT_ATTEMPTS) */
+#define X4_RVA_EFFECT_OBJECT_CREATE_ATTEMPTS 0x6adfd28u
+/* checked: of which culled by the camera distance (RC_EFFECT_CULLS) */
+#define X4_RVA_EFFECT_OBJECT_CREATE_CULLS 0x6adfd2cu
 
 /* ---- steering_flight_control_model ---- */
 
@@ -14451,50 +14497,6 @@ static const x4_function x4_pin_effect_field_move_near_block = {0xee0a40u, 0x320
 /* ---- effect_manager ---- */
 
 
-/* ---- effect_object ---- */
-
-/* unverified: pin 0x17a bytes from 0xd715e0 (group effects) */
-#define X4_RVA_EFFECT_OBJECT_VISIBLE_DISTANCE_BLOCK 0xd715e0u
-static const x4_function x4_pin_effect_object_visible_distance_block = {0xd715e0u, 0x17au, "b1bb4b38c3be77c113ed61a9521f417d23f9c8b74c1086d151988afaff5efcc9", "effect_object.visible_distance_block"};
-/* unverified: pin 0xf0 bytes from 0xd72370 (group effects) */
-#define X4_RVA_EFFECT_OBJECT_CREATE_CULL_BLOCK 0xd72370u
-static const x4_function x4_pin_effect_object_create_cull_block = {0xd72370u, 0xf0u, "7eb648e1190d2199a7c674d9bf8be466bf4b5bfdf78157b3aa407bac6a78344a", "effect_object.create_cull_block"};
-/* unverified: pin 0xb0 bytes from 0xd73060 (group effect_rows) */
-#define X4_RVA_EFFECT_OBJECT_CREATOR_CREATE 0xd73060u
-static const x4_function x4_fn_effect_object_creator_create = {0xd73060u, 0xb0u, "08300420ff6118795721ed295170e9850dfd0075be3c4ecc8e6028f3d2c1927f", "effect_object.creator_create"};
-/* unverified: pin 0x6e bytes from 0xd74a62 (group effect_rows) */
-#define X4_RVA_EFFECT_OBJECT_SPAWN_CREATOR_CALL_BLOCK 0xd74a62u
-static const x4_function x4_pin_effect_object_spawn_creator_call_block = {0xd74a62u, 0x6eu, "9fe08a4b063b13010791612d3b4fb5fe657f441b070e602a1841edc586a3f496", "effect_object.spawn_creator_call_block"};
-/* unverified: FUN_140153980: hidden at a time, a read (comment only) */
-#define X4_RVA_EFFECT_OBJECT_HIDDEN_AT 0x153980u
-static const x4_function x4_fn_effect_object_hidden_at = {0x153980u, 0x0u, "", "effect_object.hidden_at"};
-/* unverified: U::EffectObject slot 693, the effect's draw (comment only; fx_clock patches it) */
-#define X4_RVA_EFFECT_OBJECT_DRAW 0xd79d40u
-static const x4_function x4_fn_effect_object_draw = {0xd79d40u, 0x0u, "", "effect_object.draw"};
-/* unverified: U::EffectObject slot 862, the fade scale (comment only) */
-#define X4_RVA_EFFECT_OBJECT_FADE 0xd7a230u
-static const x4_function x4_fn_effect_object_fade = {0xd7a230u, 0x0u, "", "effect_object.fade"};
-/* unverified: FUN_140d7b280: the effect's scale (comment only) */
-#define X4_RVA_EFFECT_OBJECT_SCALE 0xd7b280u
-static const x4_function x4_fn_effect_object_scale = {0xd7b280u, 0x0u, "", "effect_object.scale"};
-#define X4_OFF_EFFECT_OBJECT_START_TIME 0x268u /* checked: the effect's start, double game time */
-#define X4_OFF_EFFECT_OBJECT_FADE_IN 0x270u /* checked: fade-in time (comment only) */
-#define X4_OFF_EFFECT_OBJECT_FADE_OUT 0x274u /* checked: fade-out time (comment only) */
-#define X4_SLOT_EFFECT_OBJECT_FADE 862u /* checked: fade slot of an effect (comment only) */
-/* unverified: [rbp+0x3f0] in 0xd717a0: the effect's time, the 7th argument (RC_EFFECT_TIME) */
-#define X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME 0x3f0u
-/* unverified: EffectObject (factory create) (route view) */
-#define X4_EFFECT_OBJECT_CREATE_POSITIONAL_RETURN 0x8e1b44u
-/* unverified: EffectObject (second factory) (route view) */
-#define X4_EFFECT_OBJECT_IMPORT_POSITIONAL_RETURN 0x8e48a6u
-/* unverified: comment only: where an effect makes its shake controller (0xb0 bytes) */
-#define X4_EFFECT_OBJECT_MAKE_SHAKE 0xd651b9u
-#define X4_RVA_EFFECT_OBJECT_VTABLE 0x2c39778u /* checked: vtable of U::EffectObject */
-/* checked: EffectObject creations tried, uint32 (RC_EFFECT_ATTEMPTS) */
-#define X4_RVA_EFFECT_OBJECT_CREATE_ATTEMPTS 0x6adfd28u
-/* checked: of which culled by the camera distance (RC_EFFECT_CULLS) */
-#define X4_RVA_EFFECT_OBJECT_CREATE_CULLS 0x6adfd2cu
-
 /* ---- effect_object_creator ---- */
 
 /* unverified: EffectObjectCreator from UniverseClass::Import (route view) */
@@ -22017,6 +22019,46 @@ static inline void *x4_anark_pointer(x4_anark anark) {
 static inline int x4_anark_is_handle(x4_anark handle) {
     return handle.raw != 0;
 }
+
+/* ---- effect_object: sites, tables and accessors ---- */
+
+/* checked: mov r64,[rip+d32] load of the settings 0x6cf1910 (group effects) */
+#define X4_RVA_EFFECT_OBJECT_VISIBLE_DISTANCE_SETTINGS_LOAD_SITE 0xd715e0u
+static const x4_site x4_site_effect_object_visible_distance_settings_load_site = {0xd715e0u, 0u, NULL, NULL, 0x6cf1910u, X4_SITE_LOAD, 0x05};
+/* unverified: call 56: e8 call of x4_camera_get_active_offset (0x9fcb90), group policy (stub moves 0x49,0x89,0xe8 first) */
+#define X4_RVA_EFFECT_OBJECT_CREATE_CAMERA_OFFSET_SITE 0xd723e8u
+static const x4_site x4_site_effect_object_create_camera_offset_site = {0xd723e8u, 0u, NULL, &x4_fn_effect_create, 0x9fcb90u, X4_SITE_CALL, 0x00};
+/* unverified: call 3: e8 call of x4_effect_creator_create (0xd73060), group effect_rows */
+#define X4_RVA_EFFECT_OBJECT_SPAWN_CREATE_CREATOR_SITE 0xd74ac6u
+static const x4_site x4_site_effect_object_spawn_create_creator_site = {0xd74ac6u, 0u, NULL, &x4_fn_effect_spawn, 0xd73060u, X4_SITE_CALL, 0x00};
+static inline x4_effect_object x4_effect_object_none(void) {
+    x4_effect_object none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_effect_object x4_effect_object_from_raw(uintptr_t raw) {
+    x4_effect_object handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_effect_object x4_effect_object_from_pointer(const void *pointer) {
+    x4_effect_object handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_effect_object_pointer(x4_effect_object effect_object) {
+    return (void *)effect_object.raw;
+}
+static inline int x4_effect_object_is_handle(x4_effect_object handle) {
+    return handle.raw != 0;
+}
+#define x4_effect_object_read_start_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_START_TIME), (out), (size)))
+#define x4_effect_object_read_start_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_START_TIME, (out), (size))
+#define x4_effect_object_read_fade_in(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_FADE_IN), (out), (size)))
+#define x4_effect_object_read_fade_in_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_FADE_IN, (out), (size))
+#define x4_effect_object_read_fade_out(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_FADE_OUT), (out), (size)))
+#define x4_effect_object_read_fade_out_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_FADE_OUT, (out), (size))
+#define x4_effect_object_read_create_frame_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME), (out), (size)))
+#define x4_effect_object_read_create_frame_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME, (out), (size))
 
 /* ---- steering_flight_control_model: sites, tables and accessors ---- */
 
@@ -44882,46 +44924,6 @@ static inline void *x4_effect_manager_pointer(x4_effect_manager effect_manager) 
 static inline int x4_effect_manager_is_handle(x4_effect_manager handle) {
     return handle.raw != 0;
 }
-
-/* ---- effect_object: sites, tables and accessors ---- */
-
-/* checked: mov r64,[rip+d32] load of the settings 0x6cf1910 (group effects) */
-#define X4_RVA_EFFECT_OBJECT_VISIBLE_DISTANCE_SETTINGS_LOAD_SITE 0xd715e0u
-static const x4_site x4_site_effect_object_visible_distance_settings_load_site = {0xd715e0u, 0u, NULL, NULL, 0x6cf1910u, X4_SITE_LOAD, 0x05};
-/* unverified: call 56: e8 call of x4_camera_get_active_offset (0x9fcb90), group policy (stub moves 0x49,0x89,0xe8 first) */
-#define X4_RVA_EFFECT_OBJECT_CREATE_CAMERA_OFFSET_SITE 0xd723e8u
-static const x4_site x4_site_effect_object_create_camera_offset_site = {0xd723e8u, 0u, NULL, &x4_fn_effect_create, 0x9fcb90u, X4_SITE_CALL, 0x00};
-/* unverified: call 3: e8 call of x4_effect_creator_create (0xd73060), group effect_rows */
-#define X4_RVA_EFFECT_OBJECT_SPAWN_CREATE_CREATOR_SITE 0xd74ac6u
-static const x4_site x4_site_effect_object_spawn_create_creator_site = {0xd74ac6u, 0u, NULL, &x4_fn_effect_spawn, 0xd73060u, X4_SITE_CALL, 0x00};
-static inline x4_effect_object x4_effect_object_none(void) {
-    x4_effect_object none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_effect_object x4_effect_object_from_raw(uintptr_t raw) {
-    x4_effect_object handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_effect_object x4_effect_object_from_pointer(const void *pointer) {
-    x4_effect_object handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_effect_object_pointer(x4_effect_object effect_object) {
-    return (void *)effect_object.raw;
-}
-static inline int x4_effect_object_is_handle(x4_effect_object handle) {
-    return handle.raw != 0;
-}
-#define x4_effect_object_read_start_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_START_TIME), (out), (size)))
-#define x4_effect_object_read_start_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_START_TIME, (out), (size))
-#define x4_effect_object_read_fade_in(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_FADE_IN), (out), (size)))
-#define x4_effect_object_read_fade_in_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_FADE_IN, (out), (size))
-#define x4_effect_object_read_fade_out(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_FADE_OUT), (out), (size)))
-#define x4_effect_object_read_fade_out_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_FADE_OUT, (out), (size))
-#define x4_effect_object_read_create_frame_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME), (out), (size)))
-#define x4_effect_object_read_create_frame_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME, (out), (size))
 
 /* ---- effect_object_creator: sites, tables and accessors ---- */
 

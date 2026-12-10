@@ -16,6 +16,10 @@ int x4_test_utf16(const unsigned char *text, size_t length, uint16_t *wide, size
 int x4_test_file(const uint16_t *path, size_t units, const unsigned char *data, const size_t *parts,
                  size_t n);
 int x4_test_sha256(const unsigned char *data, size_t length, size_t split, unsigned char *out);
+int x4_test_file_write(const uint16_t *path, size_t units, const unsigned char *data, size_t size,
+                       size_t piece);
+int64_t x4_test_file_read(const uint16_t *path, size_t units, unsigned char *out, size_t capacity);
+int x4_test_file_sha(const uint16_t *path, size_t units, size_t chunk, unsigned char *sha, uint64_t *bytes);
 int x4_test_lua_text(lua_State *L, size_t capacity, const unsigned char *text, size_t length);
 uint64_t *x4_test_run_table(size_t count, size_t *room);
 size_t x4_test_walk_thread(uint32_t id, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity);
@@ -149,6 +153,61 @@ static void test_ro_sha256(void) {
     }
     printf("rust os: the BCrypt SHA-256 stream hashes as C's (\"abc\", 6 lengths in two parts, the object "
            "reused) PASS\n");
+}
+
+/* Batch R8: the join's file write, read and SHA-256 written with os::File (x4/src/selftest/files.rs). */
+static void test_ro_files_path(wchar_t *path, const wchar_t *name) {
+    const DWORD n = GetTempPathW(MAX_PATH - 40, path);
+    assert(n && n < MAX_PATH - 40);
+    wcscpy(path + n, name);
+}
+
+static void test_ro_files(void) {
+    wchar_t path[MAX_PATH], temp[MAX_PATH + 8], missing[MAX_PATH];
+    test_ro_files_path(path, L"x4_test_rust_r8.bin");
+    test_ro_files_path(missing, L"x4_test_rust_r8_none.bin");
+    wcscpy(temp, path);
+    wcscat(temp, L".tmp");
+    const size_t units = wcslen(path) + 1;
+    static unsigned char data[10000], back[16384];
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (unsigned char)(i * 13 + 5);
+    }
+    static const size_t pieces[] = {3000, 10000, 1};
+    for (size_t p = 0; p < sizeof(pieces) / sizeof(*pieces); p++) {
+        assert(x4_test_file((const uint16_t *)path, units, data + 1, &pieces[0], 1) == 1); /* an old file */
+        assert(x4_test_file_write((const uint16_t *)path, units, data, sizeof(data), pieces[p]) == 1);
+        assert(test_ro_read_back(path, back, sizeof(back)) == sizeof(data));
+        assert(!memcmp(back, data, sizeof(data)));
+        assert(GetFileAttributesW(temp) == INVALID_FILE_ATTRIBUTES); /* the temporary file was moved */
+    }
+    assert(x4_test_file_write((const uint16_t *)path, units - 1, data, sizeof(data), 100) == 0); /* no 0 */
+    memset(back, 0, sizeof(back));
+    assert(x4_test_file_read((const uint16_t *)path, units, back, sizeof(back)) == (int64_t)sizeof(data));
+    assert(!memcmp(back, data, sizeof(data)));
+    assert(x4_test_file_read((const uint16_t *)path, units, back, sizeof(data) - 1) == -1); /* too small */
+    assert(x4_test_file_read((const uint16_t *)missing, wcslen(missing) + 1, back, sizeof(back)) == -1);
+    unsigned char sha[32], c[32];
+    uint64_t bytes = 0;
+    test_ro_sha256_c(data, sizeof(data), c);
+    static const size_t chunks[] = {1000, 4096, 7};
+    for (size_t k = 0; k < sizeof(chunks) / sizeof(*chunks); k++) {
+        memset(sha, 0, sizeof(sha));
+        assert(x4_test_file_sha((const uint16_t *)path, units, chunks[k], sha, &bytes) == 1);
+        assert(bytes == sizeof(data) && !memcmp(sha, c, 32));
+    }
+    assert(x4_test_file_sha((const uint16_t *)missing, wcslen(missing) + 1, 1000, sha, &bytes) == 0);
+    /* an empty file: the read refuses it (C's size <= 0), the hash is SHA-256 of nothing */
+    const size_t none = 0;
+    assert(x4_test_file((const uint16_t *)path, units, data, &none, 1) == 1);
+    assert(x4_test_file_read((const uint16_t *)path, units, back, sizeof(back)) == -1);
+    test_ro_sha256_c(data, 0, c);
+    assert(x4_test_file_sha((const uint16_t *)path, units, 1000, sha, &bytes) == 1);
+    assert(bytes == 0 && !memcmp(sha, c, 32));
+    assert(DeleteFileW(path));
+    printf("rust os: R8 files: a private temporary file written in pieces, flushed and moved over the old "
+           "one, the whole-file read and the streamed one-stream SHA-256 as C's calls give (3 piece sizes, "
+           "3 chunk sizes, missing, too small, empty) PASS\n");
 }
 
 /* The C twin of x4_test_lua_text: a status method that always pushes text. */
@@ -348,6 +407,7 @@ static void test_rs_os(void) {
     test_ro_utf16();
     test_ro_file();
     test_ro_sha256();
+    test_ro_files();
     test_ro_lua_text();
     test_ro_walk();
     test_ro_figures();

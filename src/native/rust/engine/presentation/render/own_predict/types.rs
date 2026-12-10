@@ -2,6 +2,8 @@
 //! (the command model, an axis's response model), laid out as the C's opred_command and opred_axis.
 use core::ffi::{c_int, c_uint};
 
+use x4::data::{player, player_controller, player_input};
+
 /// Steps a slot's ring holds (OPRED_RING).
 pub const RING: usize = 64;
 /// Reset reasons: read, parent, jump, ship, dead (OPRED_RESETS).
@@ -344,3 +346,17 @@ pub const RESET_JUMP: c_int = 2;
 pub const RESET_SHIP: c_int = 3;
 /// Dead or unresolved.
 pub const RESET_DEAD: c_int = 4;
+/// Bytes of a pose block slot 10 copies: PosRot and the two words after it (OPRED_BLOCK_BYTES).
+pub const BLOCK_BYTES: usize = 0x60;
+/// Bytes a pose block holds at least: PosRot (OPRED_BLOCK_MIN).
+pub const BLOCK_MIN: usize = 0x40;
+/// The bank's processed yaw, pitch and roll, three floats (OPRED_BANK_ROT).
+pub const BANK_ROT: u32 = player_controller::global::INPUT_ROTATION.rva;
+/// The bank's smoothed throttle, a float (OPRED_BANK_THROTTLE).
+pub const BANK_THROTTLE: u32 = player_controller::global::CONTROLS_THROTTLE_SMOOTHED.rva;
+/// The bank's strafe, three floats (OPRED_BANK_LINEAR).
+pub const BANK_LINEAR: u32 = player_input::global::LINEAR.rva;
+/// The bank's flight control byte: the stick steers only with it (OPRED_BANK_FLIGHT).
+pub const BANK_FLIGHT: u32 = player_controller::global::INPUT_FLIGHT_CONTROL.rva;
+/// The bank's autopilot word, nonzero while the autopilot flies (OPRED_BANK_AUTOPILOT).
+pub const BANK_AUTOPILOT: u32 = player::global::AUTOPILOT_SHIP_ID.rva;

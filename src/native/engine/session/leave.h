@@ -5,6 +5,7 @@
  * Limits: a relay of an earlier release ignores both messages. A sealed wire sends no NGBUSY.
  * History: docs/native/history/leave.md */
 
+#ifndef X4MP_RUST_LEAVE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4 is asked to end the game when its running module's state is 2 or 3.
  * The world has gone when X4's teardown flag was seen or g_Universe changed.
@@ -28,18 +29,7 @@
 
 /* ---- X4's game client and the state ---- */
 
-#define LEAVE_STOP_REASON 6u
-#define LEAVE_COPIES 3u
-#define LEAVE_CLIENT 0x6cf1520u /* X4::GameClient * */
-#define LEAVE_MODULE 0x2a0u /* the running module */
-#define LEAVE_STATE 0x70u /* the module's state: 2 ended, 3 ended with what comes next named */
-#define LEAVE_QUIT_MODULE 0xef38d0u /* U::QuitModuleAction: the three offsets above, in code */
-#define LEAVE_UNIVERSE 0x3d198f8u /* g_Universe */
-/* From LEAVE_QUIT_MODULE+7, after mov rax,[rip+d32]: mov rcx,[rax+0x2a0]; mov al,1; test rcx,rcx; je +7; mov
- * dword [rcx+0x70],2; ret. */
-static const unsigned char leave_shape[22] = {0x48, 0x8b, 0x88, 0xa0, 0x02, 0x00, 0x00, 0xb0,
-                                              0x01, 0x48, 0x85, 0xc9, 0x74, 0x07, 0xc7, 0x41,
-                                              0x70, 0x02, 0x00, 0x00, 0x00, 0xc3};
+#include "session/leave/types.h"
 /* 0 not looked yet, 1 X4's code is the expected one, -1 it is not: the fallback alone. */
 static int leave_pin;
 static volatile LONG leave_went, leave_told;
@@ -155,3 +145,9 @@ static int leave_busy_tell(uint64_t tick, uint64_t ms) {
     InterlockedIncrement64(&leave_busy_sent);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/leave/rust_check.h"
+#endif
+#else
+#include "session/leave/rust.h"
+#endif

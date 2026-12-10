@@ -38,6 +38,10 @@ pub struct State {
     pub present: PresentCounts,
     /// The camera's view bank following the presented own ship (render_display's rdisp_follow_enter).
     pub follow: FollowCounts,
+    /// The HUD's swaps (presentation/ui/own_predict_hud.h's status row reads them).
+    pub hud: HudCounts,
+    /// Slot 10's display offsets of the step, for the HUD's mean.
+    pub offset: OffsetMean,
 }
 
 /// The arming and the frame (C's opred_mode .. opred_failures).
@@ -137,6 +141,32 @@ pub struct FollowCounts {
     pub replaced: Cell<u64>,
 }
 
+/// The HUD's swap counters (C's opred_hud_*).
+#[repr(C)]
+pub struct HudCounts {
+    /// Swaps at this tick's display.
+    pub exact: Cell<u64>,
+    /// Swaps before this tick's frame: the previous display advanced one step.
+    pub provisional: Cell<u64>,
+    /// Stale predictions.
+    pub stale: Cell<u64>,
+    /// Swaps refused.
+    pub refused: Cell<u64>,
+}
+
+/// The display offsets slot 10 drew with during a step, and their mean over steps (C's opred_offset_*).
+#[repr(C)]
+pub struct OffsetMean {
+    /// The step being summed.
+    pub tick: Cell<u64>,
+    /// Its offsets' sum.
+    pub sum: Cell<f64>,
+    /// The mean the HUD aims at.
+    pub mean: Cell<f64>,
+    /// Its offsets counted.
+    pub count: Cell<c_uint>,
+}
+
 /// The one state.
 pub static STATE: State = State {
     blocks: Cell::new([[0.0; 32]; PILOT_SLOTS]),
@@ -192,4 +222,11 @@ pub static STATE: State = State {
         cached: Cell::new(0),
         replaced: Cell::new(0),
     },
+    hud: HudCounts {
+        exact: Cell::new(0),
+        provisional: Cell::new(0),
+        stale: Cell::new(0),
+        refused: Cell::new(0),
+    },
+    offset: OffsetMean { tick: Cell::new(0), sum: Cell::new(0.0), mean: Cell::new(0.0), count: Cell::new(0) },
 };

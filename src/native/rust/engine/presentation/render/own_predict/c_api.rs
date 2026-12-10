@@ -1,8 +1,8 @@
-//! What the C unit sees of own predict while its kept C parts (c_kept.h) and its neighbours still read it
-//! (tools/dev/rust_shell.py): the state, the fitted models' functions and the feel rules; the other parts stay C
-//! for now (c_kept.h; c_shared.h keeps the histogram edges and the open swaps' X4 words). Neighbour constants:
-//! pilot_predict's two noise floors and predictor kinds, the pilot slots.
-use core::ffi::{c_char, c_int, c_uint};
+//! What the C unit sees of own predict while its neighbours and tests still read it (tools/dev/rust_shell.py): the
+//! state, the fitted models' functions, the feel rules, the bank reads and slot 10's swaps (c_shared.h keeps the
+//! histogram edges and the open swaps' X4 words). Neighbour constants: pilot_predict's two noise floors and
+//! predictor kinds, the pilot slots, a slot store's size.
+use core::ffi::{c_char, c_int, c_uint, c_void};
 
 use x4::c::*;
 use x4::{Address, CText};
@@ -25,10 +25,14 @@ use super::types::{
     SPEED_SUSPEND, STALE_MOTION, STATES, TAU_MAX_MS, TELEPORT, TELEPORT_STEPS, TOLD_ANGLE, TOLD_RATE,
     TRUST_LEAD, TRUST_POSITION, UNEXPLAINED,
 };
+use super::types::{
+    BANK_AUTOPILOT, BANK_FLIGHT, BANK_LINEAR, BANK_ROT, BANK_THROTTLE, BLOCK_BYTES, BLOCK_MIN,
+};
 use super::{
-    axes_compute, channels_find, command_compute, corrections_compute, frames_compute, held_compute,
-    horizons_set, lua_export, paths_compute, poses_compute, predictions_arm, predictions_verify,
-    rates_compute, records_find, rules_set, slots_compute, squares_compute, steps_compute, sums_compute,
+    axes_compute, banks_read, blocks_install, blocks_restore, blocks_verify, channels_find, command_compute,
+    corrections_compute, displays_compute, frames_compute, held_compute, horizons_set, lua_export,
+    models_rescale, paths_compute, poses_compute, predictions_arm, predictions_verify, rates_compute,
+    records_find, rows_write, rules_set, slots_compute, squares_compute, steps_compute, sums_compute,
 };
 
 /// pilot_predict's linear noise floor, m/s (PREDICT_LINEAR_NOISE; compared with C at start).
@@ -38,6 +42,8 @@ pub const ANGULAR_NOISE: f64 = 1e-3;
 
 /// players/input's PILOT_SLOTS: how many pilot slots there are (compared with C at start).
 pub const PILOT_SLOTS: usize = 8;
+/// virtual_players' VPL_BLOCK_MAX: the bytes of a slot's store (compared with C at start).
+pub const STORE_MAX: u32 = 0x600;
 /// pilot_predict's PREDICT_KINDS: the predictors scored (model, dead reckoning, none, display).
 pub const PREDICT_KINDS: usize = 4;
 
@@ -148,20 +154,36 @@ pub fn throttle_path_call(
     path(slot, tick, h, out.as_mut_ptr())
 }
 
-/// The published pose block of `object` (reads.h's opred_view): its parent and first 16 floats.
-pub fn view(object: Address, parent: &mut Address, pose: &mut [f32; 16]) -> bool {
-    let mut block = Address::NULL;
-    view_c(object, parent, &mut block, pose.as_mut_ptr()) != 0
-}
-
 /// A pose from a pose block's floats (predict_pose_from_bank).
 pub fn pose_from_bank(bank: &[f32; 16], out: &mut Pose) -> bool {
     pose_from_bank_c(bank.as_ptr(), out) != 0
 }
 
-/// The slot's processed channels and flight control (reads.h's opred_controls).
-pub fn controls(slot: c_uint, u: &mut [f64; OPRED_CHANNELS], flight: &mut c_uint) -> bool {
-    controls_c(slot, u.as_mut_ptr(), flight) != 0
+/// Copies `out.len()` bytes of slot `slot`'s store from `at` (C's memcpy from pslots[slot].store + at).
+pub fn store_copy(slot: c_uint, at: u32, out: &mut [u8]) {
+    store_read(slot, at, out.as_mut_ptr(), out.len() as c_uint);
+}
+
+/// The word C's opred_open_at holds for slot `i` (NULL: none open).
+pub fn open_at(i: c_uint) -> Address {
+    Address::new(open_at_c(i) as usize)
+}
+
+/// Sets C's opred_open_at for slot `i`.
+pub fn open_at_set(i: c_uint, at: Address) {
+    open_at_set_c(i, at.as_c().cast::<c_void>());
+}
+
+/// opred_bank_read's C arguments: `out` of `size` bytes (C writes there: NULL with a size faults as C's would).
+fn bank_read_c(slot: c_uint, address: c_uint, out: *mut c_void, size: c_uint) -> c_int {
+    assert!(!out.is_null() || size == 0, "opred_bank_read out");
+    flag(banks_read::read(slot, address, slice_mut(out.cast::<u8>(), size as usize)))
+}
+
+/// opred_display_pose's C arguments: `out` is 12 floats.
+fn display_pose_c(slot: c_uint, offset: f64, out: *mut f32) -> c_int {
+    let out = slice_mut(out.cast::<[f32; 12]>(), 1).first_mut().expect("opred_display_pose out");
+    flag(displays_compute::pose(slot, offset, out))
 }
 
 /// render_display's clearance near large objects: 1 clear, 0 near, -1 unknown (rdisp_clear_of).
@@ -277,6 +299,16 @@ fn model_mut<'a, T>(at: *mut T, name: &str) -> &'a mut T {
     slice_mut(at, 1).first_mut().expect(name)
 }
 
+/// The OWN_PREDICT row into C's buffer (opred_row: status_begin .. status_end).
+pub fn row_into(out: *mut c_char, capacity: usize) -> c_int {
+    row(out, capacity, rows_write::row)
+}
+
+/// OWN_PREDICT_STATUS into C's buffer (opred_status: status_begin .. status_end).
+pub fn status_into(out: *mut c_char, capacity: usize) -> c_int {
+    row(out, capacity, rows_write::status)
+}
+
 /// opred_rls_gain's C arguments: P (n x n), x (n), k (n) as slices, then the gain.
 fn rls_gain_c(p: *mut f64, n: c_uint, x: *const f64, k: *mut f64) -> c_int {
     let n = n as usize;
@@ -327,6 +359,10 @@ x4::c_api! {
         opred_follow_table: u64 = STATE.follow.table;
         opred_follow_cached: u64 = STATE.follow.cached;
         opred_follow_replaced: u64 = STATE.follow.replaced;
+        opred_hud_exact: u64 = STATE.hud.exact;
+        opred_hud_provisional: u64 = STATE.hud.provisional;
+        opred_hud_stale: u64 = STATE.hud.stale;
+        opred_hud_refused: u64 = STATE.hud.refused;
         opred_run_from: u64 = STATE.run_from;
         opred_stop_rule: c_int = STATE.stop_rule;
         opred_turns_rule: c_int = STATE.turns_rule;
@@ -453,6 +489,22 @@ x4::c_api! {
         fn opred_rate_use(r: *const RateModel) -> c_int = flag(rates_compute::usable(model(r, "opred_rate_use r")));
         fn opred_rate_step(r: *const RateModel, v: f64, dv: *mut f64, u: *const f64) -> f64 =
             rates_compute::step(model(r, "opred_rate_step r"), v, model_mut(dv, "opred_rate_step dv"), array(u, "u"));
+        fn opred_row(out: *mut c_char, capacity: usize) -> c_int = row_into(out, capacity);
+        fn opred_status(out: *mut c_char, capacity: usize) -> c_int = status_into(out, capacity);
+        fn opred_mean(s: *const Stat) -> f64 = rows_write::mean(model(s, "opred_mean s"));
+        fn opred_ready_mask(p: *const Slot) -> c_uint = rows_write::ready_mask(model(p, "opred_ready_mask p"));
+        fn opred_rate_switched(from_hz: c_uint, to_hz: c_uint) = models_rescale::rate_switched(from_hz, to_hz);
+        fn opred_store_offset(address: c_uint, size: c_uint) -> c_int = banks_read::store_offset(address, size);
+        fn opred_bank_read(slot: c_uint, address: c_uint, out: *mut c_void, size: c_uint) -> c_int =
+            bank_read_c(slot, address, out, size);
+        fn opred_autopilot(slot: c_uint) -> c_uint = banks_read::autopilot(slot);
+        fn opred_display_pose(slot: c_uint, offset: f64, out: *mut f32) -> c_int = display_pose_c(slot, offset, out);
+        fn opred_hud_offset() -> f64 = displays_compute::hud_offset();
+        fn opred_owns(object: *const c_void) -> c_int = flag(blocks_verify::owns(Address::new(object as usize)));
+        fn opred_present_enter_as(hud: c_int) -> c_int = flag(blocks_install::enter_as(hud != 0));
+        fn opred_present_enter() -> c_int = flag(blocks_install::enter_as(false));
+        fn opred_present_leave(entered: c_int) = blocks_restore::leave(entered != 0);
+        fn opred_check_live() -> c_int = flag(blocks_verify::live());
         fn opred_rate_learn(r: *mut RateModel, axis: c_uint, v2: f64, v1: f64, v0: f64, u2: *const f64,
                             u1: *const f64, u0: *const f64) =
             rates_compute::learn(model_mut(r, "opred_rate_learn r"), axis, &Ticks {
@@ -506,11 +558,7 @@ x4::c_api! {
         fn slot_object(index: c_uint) -> Address = "pilot_slots[index].object";
         fn slot_dead(index: c_uint) -> c_uint = "pilot_slots[index].dead";
         fn slot_resolved(index: c_uint) -> c_uint = "pilot_slots[index].resolved";
-        fn view_c(object: Address, parent: &mut Address, block: &mut Address, pose: *mut f32) -> c_int =
-            "opred_view(object, parent, NULL, block, pose)";
         fn pose_from_bank_c(bank: *const f32, out: &mut Pose) -> c_int = "predict_pose_from_bank(bank, out)";
-        fn controls_c(slot: c_uint, u: *mut f64, flight: &mut c_uint) -> c_int = "opred_controls(slot, u, flight)";
-        fn autopilot(slot: c_uint) -> c_uint = "opred_autopilot(slot)";
         fn clear_of_c(zone: Address, object: Address, at: *const f64, lead: f64) -> c_int =
             "rdisp_clear_of(zone, object, at, lead)";
         fn offset_apply(pose: &Pose, c: &Offset, out: &mut Pose) = "predict_offset_apply(pose, c, out)";
@@ -539,8 +587,6 @@ x4::c_api! {
         fn boot_phase() -> c_int = "boot_phase";
         fn arm_joined(kind: c_int, others: c_int, tau_ms: c_uint, cap: c_uint, why: &mut CText) -> c_int =
             "opred_arm_joined(kind, others, tau_ms, cap, why)";
-        fn row_into(out: *mut c_char, capacity: usize) -> c_int = "opred_row(out, capacity)";
-        fn status_into(out: *mut c_char, capacity: usize) -> c_int = "opred_status(out, capacity)";
         fn srow_done(name: CText, out: *mut c_char, capacity: usize, n: c_int) -> c_int =
             "srow_done(name, out, capacity, n)";
         fn hud_arm() -> c_int = "ophud_arm()";
@@ -550,6 +596,20 @@ x4::c_api! {
         fn hud_leave() = "ophud_leave()";
         fn hud_unbalanced_count() = "(void)++ophud_unbalanced";
         fn hud_status(out: *mut c_char, capacity: usize) -> c_int = "ophud_status(out, capacity)";
+        fn region_count() -> c_uint = "(unsigned)VPL_REGION_COUNT";
+        fn region_in_store(i: c_uint) -> c_int =
+            "vpl_regions[i].base == VPL_BASE_IMAGE && (PSLOT_CLASSES >> vpl_regions[i].cls & 1u)";
+        fn region_offset(i: c_uint) -> c_uint = "vpl_regions[i].offset";
+        fn region_size(i: c_uint) -> c_uint = "vpl_regions[i].size";
+        fn native_base() -> Address = "pnat_base";
+        fn slot_seated(slot: c_uint) -> c_int = "pslots[slot].seated != 0";
+        fn store_read(slot: c_uint, at: c_uint, out: *mut u8, size: c_uint) =
+            "(void)memcpy(out, pslots[slot].store + at, size)";
+        fn join_catching_up() -> c_int = "join_catching_up()";
+        fn ui_thread() -> u32 = "ui_thread";
+        fn open_at_c(i: c_uint) -> *mut c_void = "(void *)opred_open_at[i]";
+        fn open_at_set_c(i: c_uint, at: *mut c_void) = "(void)(opred_open_at[i] = at)";
+        fn block_at(i: c_uint) -> Address = "(unsigned char *)opred_blocks[i]";
     }
     constants {
         OPRED_OFF = MODE_OFF;
@@ -633,6 +693,14 @@ x4::c_api! {
         OPRED_RESETS = RESETS;
         OPRED_BUCKETS = BUCKETS;
         PILOT_SLOTS = PILOT_SLOTS;
+        VPL_BLOCK_MAX = STORE_MAX;
+        OPRED_BLOCK_BYTES = BLOCK_BYTES;
+        OPRED_BLOCK_MIN = BLOCK_MIN;
+        OPRED_BANK_ROT = BANK_ROT;
+        OPRED_BANK_THROTTLE = BANK_THROTTLE;
+        OPRED_BANK_LINEAR = BANK_LINEAR;
+        OPRED_BANK_FLIGHT = BANK_FLIGHT;
+        OPRED_BANK_AUTOPILOT = BANK_AUTOPILOT;
         PREDICT_KINDS = PREDICT_KINDS;
         PREDICT_LINEAR_NOISE = LINEAR_NOISE;
         PREDICT_ANGULAR_NOISE = ANGULAR_NOISE;
@@ -684,10 +752,5 @@ x4::c_api! {
                                  raw_valid: raw_valid, raw_flight: raw_flight, raw_autopilot: raw_autopilot,
                                  raw_sample: raw_sample, raw_u: raw_u, raw_v: raw_v, raw_lead: raw_lead,
                                  rate: rate, end_dv: end_dv, rate_mask: rate_mask };
-    }
-    c_includes {
-        // Kept C parts: the records, the rate paths, smoothing, steps, presenting, control and the rows (no core
-        // feature missing: they follow as Rust parts).
-        "presentation/render/own_predict/c_kept.h";
     }
 }

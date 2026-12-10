@@ -6,6 +6,7 @@
  * Limits: audited draws only (effects, glows); ships, zones, engines, highways, maps stay on the step's time.
  * History: docs/native/history/display_clock.md */
 
+#ifndef X4MP_RUST_DISPLAY_CLOCK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/render/lua/display_clock_lua.h).
  *   dclk_arm(on)                    gate.display_clock(0|1): UI thread, before the start
  *   dclk_frame_enter(), _leave()    presentation/render/render_rng.h: MoveWorker, around X4's slot 10 render
@@ -22,22 +23,7 @@
  *   native_gate_display_clock   true (default) | {slots}: those clients only; needs native_gate_render_fps.
  * No stop reason: a refusal at arming leaves X4's times as they are. */
 
-/* ---- Named draws and their sites ---- */
-
-#define DCLK_GLOW_VT 0x2b32718u /* XGfx::GlowRenderParam */
-#define DCLK_GLOW_SLOT 6u
-#define DCLK_GLOW_FN 0xf54980u
-enum {
-    DCLK_EFFECT,
-    DCLK_GLOW,
-    DCLK_SITES
-};
-/* int: the half of the render lists the main thread draws (slot 10 writes the other) */
-#define DCLK_LIST_INDEX 0x6b66280u
-#define DCLK_RENDER_DELTA 0x6adfb88u /* float g_RenderRealDelta */
-/* BeginThreadedRenderFrame's call of SyncThreadGameTime (after it set the render delta) */
-#define DCLK_SYNC_SITE 0xfa2404u
-#define DCLK_SYNC_FN 0x14b8e20u /* TimerBase::SyncThreadGameTime */
+#include "presentation/render/display_clock/types.h"
 
 /* ---- State ---- */
 
@@ -65,7 +51,6 @@ static uint64_t dclk_frames, dclk_moved, dclk_still, dclk_back, dclk_clamped, dc
         dclk_given[DCLK_SITES];
 static double (*dclk_offset_test)(void); /* tests */
 /* The glow draw's vtable slot: UI thread at arming. */
-typedef void *(*dclk_glow_fn)(void *self, void *out, double t);
 static dclk_glow_fn dclk_glow_original;
 static int dclk_glow_installed;
 
@@ -351,13 +336,9 @@ static int dclk_sites(int on) {
 }
 /* ---- The effect draw slot (shared with diagnostics/watches/fx_clock.h) ---- */
 
-#define FXC_EFFECT_VT 0x2c39778u /* U::EffectObject */
-#define FXC_DRAW_SLOT 693u /* U::EffectObject's draw */
-#define FXC_DRAW_FN 0xd79d40u
 /* X4's draw and the swapped entry. */
-typedef void (*fxc_draw_fn)(void *self, uint64_t a2, uint64_t a3, float a4, float a5, uint64_t a6);
 static fxc_draw_fn fxc_draw_original;
-static void **fxc_draw_slot;
+#include "presentation/render/display_clock/c_shared.h"
 /* The fx clock diagnostic's arming (UI thread); the counter reads it. */
 static int fxc_armed;
 /* The diagnostic's count of one effect draw, in diagnostics/watches/fx_clock.h. */
@@ -395,8 +376,6 @@ static int fxc_draw_use(unsigned who, int on) {
     fxc_draw_users = users;
     return 1;
 }
-#define FXC_DRAW_USER_FX 1u
-#define FXC_DRAW_USER_CLOCK 2u
 
 /* ---- Arming ---- */
 
@@ -480,3 +459,6 @@ static int dclk_status(char *out, size_t capacity) {
     status_int(&row, "sites", dclk_sites_installed);
     return status_end(&row);
 }
+#else
+#include "presentation/render/display_clock/rust.h"
+#endif

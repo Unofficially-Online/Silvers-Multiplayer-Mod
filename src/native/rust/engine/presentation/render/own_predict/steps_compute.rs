@@ -1,6 +1,6 @@
 //! The per-tick step of one slot (C's opred_slot_frame, slot 6): its sample, the models' learning and checks, the
 //! prediction of the next h steps (the models, or X4's own flight for the own ship flown by hand), the lead, its
-//! cap and the smoothing. The slot is borrowed only between the calls into kept C reads, render_display and the
+//! cap and the smoothing. The slot is borrowed only between the engine reads, the calls into render_display and the
 //! solver join.
 use core::ffi::{c_int, c_uint};
 
@@ -21,8 +21,8 @@ use super::types::{
     SPEED_SUSPEND, STALE_MOTION, TELEPORT, TELEPORT_STEPS, TRUST_LEAD, TRUST_POSITION,
 };
 use super::{
-    axes_compute, command_compute, held_compute, poses_compute, predictions_verify, rates_compute,
-    records_find, slots_compute, sums_compute,
+    axes_compute, banks_read, command_compute, held_compute, poses_compute, predictions_verify,
+    rates_compute, records_find, slots_compute, sums_compute, views_read,
 };
 
 /// Slot `i`'s record for the time of `body` (never across a call into X4, render_display or a join).
@@ -144,8 +144,9 @@ fn sample(index: c_uint, tick: u64) -> Option<Sample> {
         Sample { pose: Pose::ZERO, parent: Address::NULL, raw: [0.0; 16], stale: false, stopped: false };
     let mut sampled = false;
     if cause != RESET_DEAD {
-        sampled = c_api::view(object, &mut sample.parent, &mut sample.raw)
-            && c_api::pose_from_bank(&sample.raw, &mut sample.pose);
+        sampled =
+            views_read::read(object, &mut sample.raw).inspect(|view| sample.parent = view.parent).is_some()
+                && c_api::pose_from_bank(&sample.raw, &mut sample.pose);
         if !sampled {
             cause = RESET_READ;
         } else if cause < 0 && !own_parent.is_null() && sample.parent != own_parent {
@@ -219,8 +220,8 @@ fn record(index: c_uint, tick: u64, sample: &Sample) -> bool {
         p.samples += 1;
         (now.u, now.flight)
     });
-    let u_valid = c_api::controls(slot, &mut u, &mut flight);
-    let autopilot = c_api::autopilot(slot) == 1;
+    let u_valid = banks_read::controls(slot, &mut u, &mut flight);
+    let autopilot = banks_read::autopilot(slot) == 1;
     with_slot(i, |p| {
         let now = &mut p.ring[now_at];
         now.u = u;
@@ -460,7 +461,7 @@ fn predict(index: c_uint, tick: u64, sample: &Sample) {
         cont = Some(continued);
     }
     let display = with_slot(i, |p| finish(p, tick, &plan, &lead, cont.as_ref(), solver, pose));
-    let autopilot = c_api::autopilot(index + 1);
+    let autopilot = banks_read::autopilot(index + 1);
     with_slot(i, |p| store(p, tick, &plan, &lead, &display, autopilot, sample));
 }
 

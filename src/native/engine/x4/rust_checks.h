@@ -1382,6 +1382,14 @@ int64_t x4opred_const_OPRED_RING(void);
 int64_t x4opred_const_OPRED_RESETS(void);
 int64_t x4opred_const_OPRED_BUCKETS(void);
 int64_t x4opred_const_PILOT_SLOTS(void);
+int64_t x4opred_const_VPL_BLOCK_MAX(void);
+int64_t x4opred_const_OPRED_BLOCK_BYTES(void);
+int64_t x4opred_const_OPRED_BLOCK_MIN(void);
+int64_t x4opred_const_OPRED_BANK_ROT(void);
+int64_t x4opred_const_OPRED_BANK_THROTTLE(void);
+int64_t x4opred_const_OPRED_BANK_LINEAR(void);
+int64_t x4opred_const_OPRED_BANK_FLIGHT(void);
+int64_t x4opred_const_OPRED_BANK_AUTOPILOT(void);
 int64_t x4opred_const_PREDICT_KINDS(void);
 int64_t x4opred_const_PREDICT_LINEAR_NOISE(void);
 int64_t x4opred_const_PREDICT_ANGULAR_NOISE(void);
@@ -1617,6 +1625,21 @@ int64_t x4animl_const_VIEW_UI_SLOT6(void);
 int64_t x4animl_const_VIEW_UI_CAMERA(void);
 uint64_t x4animl_layout_animl_row(uint32_t index);
 uint64_t x4animl_layout_animw_row(uint32_t index);
+int64_t x4dclk_const_DCLK_GLOW_VT(void);
+int64_t x4dclk_const_DCLK_GLOW_SLOT(void);
+int64_t x4dclk_const_DCLK_GLOW_FN(void);
+int64_t x4dclk_const_DCLK_EFFECT(void);
+int64_t x4dclk_const_DCLK_GLOW(void);
+int64_t x4dclk_const_DCLK_SITES(void);
+int64_t x4dclk_const_DCLK_LIST_INDEX(void);
+int64_t x4dclk_const_DCLK_RENDER_DELTA(void);
+int64_t x4dclk_const_DCLK_SYNC_SITE(void);
+int64_t x4dclk_const_DCLK_SYNC_FN(void);
+int64_t x4dclk_const_FXC_EFFECT_VT(void);
+int64_t x4dclk_const_FXC_DRAW_SLOT(void);
+int64_t x4dclk_const_FXC_DRAW_FN(void);
+int64_t x4dclk_const_FXC_DRAW_USER_FX(void);
+int64_t x4dclk_const_FXC_DRAW_USER_CLOCK(void);
 int64_t x4uih_const_UIH_NATIVE(void);
 int64_t x4uih_const_UIH_STUB_ADD(void);
 int64_t x4uih_const_UIH_STUB_DROP(void);
@@ -2509,6 +2532,13 @@ int64_t x4udv_const_UDV_EXPORT_SET(void);
 uint64_t x4udv_layout_udv_string_t(uint32_t index);
 int64_t x4srow_const_SROW_NAMES(void);
 int64_t x4srow_const_SROW_NAME(void);
+int64_t x4leave_const_LEAVE_STOP_REASON(void);
+int64_t x4leave_const_LEAVE_COPIES(void);
+int64_t x4leave_const_LEAVE_CLIENT(void);
+int64_t x4leave_const_LEAVE_MODULE(void);
+int64_t x4leave_const_LEAVE_STATE(void);
+int64_t x4leave_const_LEAVE_QUIT_MODULE(void);
+int64_t x4leave_const_LEAVE_UNIVERSE(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -14701,6 +14731,46 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4opred_const_VPL_BLOCK_MAX() != X4_RUST_CONST_BITS(VPL_BLOCK_MAX)) {
+        printf("rust shells: presentation/render/own_predict: VPL_BLOCK_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BLOCK_BYTES() != X4_RUST_CONST_BITS(OPRED_BLOCK_BYTES)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BLOCK_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BLOCK_MIN() != X4_RUST_CONST_BITS(OPRED_BLOCK_MIN)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BLOCK_MIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BANK_ROT() != X4_RUST_CONST_BITS(OPRED_BANK_ROT)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BANK_ROT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BANK_THROTTLE() != X4_RUST_CONST_BITS(OPRED_BANK_THROTTLE)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BANK_THROTTLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BANK_LINEAR() != X4_RUST_CONST_BITS(OPRED_BANK_LINEAR)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BANK_LINEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BANK_FLIGHT() != X4_RUST_CONST_BITS(OPRED_BANK_FLIGHT)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BANK_FLIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4opred_const_OPRED_BANK_AUTOPILOT() != X4_RUST_CONST_BITS(OPRED_BANK_AUTOPILOT)) {
+        printf("rust shells: presentation/render/own_predict: OPRED_BANK_AUTOPILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4opred_const_PREDICT_KINDS() != X4_RUST_CONST_BITS(PREDICT_KINDS)) {
         printf("rust shells: presentation/render/own_predict: PREDICT_KINDS differs from C's\n");
         abort();
@@ -17243,6 +17313,81 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4animl_layout_animw_row(5u) != (uint64_t)(offsetof(animw_row, frames))) {
         printf("rust shells: presentation/render/anim_listeners: animw_row: offsetof(animw_row, frames) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_GLOW_VT() != X4_RUST_CONST_BITS(DCLK_GLOW_VT)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_GLOW_VT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_GLOW_SLOT() != X4_RUST_CONST_BITS(DCLK_GLOW_SLOT)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_GLOW_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_GLOW_FN() != X4_RUST_CONST_BITS(DCLK_GLOW_FN)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_GLOW_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_EFFECT() != X4_RUST_CONST_BITS(DCLK_EFFECT)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_EFFECT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_GLOW() != X4_RUST_CONST_BITS(DCLK_GLOW)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_GLOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_SITES() != X4_RUST_CONST_BITS(DCLK_SITES)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_LIST_INDEX() != X4_RUST_CONST_BITS(DCLK_LIST_INDEX)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_LIST_INDEX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_RENDER_DELTA() != X4_RUST_CONST_BITS(DCLK_RENDER_DELTA)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_RENDER_DELTA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_SYNC_SITE() != X4_RUST_CONST_BITS(DCLK_SYNC_SITE)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_SYNC_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_DCLK_SYNC_FN() != X4_RUST_CONST_BITS(DCLK_SYNC_FN)) {
+        printf("rust shells: presentation/render/display_clock: DCLK_SYNC_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_FXC_EFFECT_VT() != X4_RUST_CONST_BITS(FXC_EFFECT_VT)) {
+        printf("rust shells: presentation/render/display_clock: FXC_EFFECT_VT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_FXC_DRAW_SLOT() != X4_RUST_CONST_BITS(FXC_DRAW_SLOT)) {
+        printf("rust shells: presentation/render/display_clock: FXC_DRAW_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_FXC_DRAW_FN() != X4_RUST_CONST_BITS(FXC_DRAW_FN)) {
+        printf("rust shells: presentation/render/display_clock: FXC_DRAW_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_FXC_DRAW_USER_FX() != X4_RUST_CONST_BITS(FXC_DRAW_USER_FX)) {
+        printf("rust shells: presentation/render/display_clock: FXC_DRAW_USER_FX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dclk_const_FXC_DRAW_USER_CLOCK() != X4_RUST_CONST_BITS(FXC_DRAW_USER_CLOCK)) {
+        printf("rust shells: presentation/render/display_clock: FXC_DRAW_USER_CLOCK differs from C's\n");
         abort();
     }
     ++checked;
@@ -23368,6 +23513,41 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4srow_const_SROW_NAME() != X4_RUST_CONST_BITS(SROW_NAME)) {
         printf("rust shells: diagnostics/status_row: SROW_NAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_STOP_REASON() != X4_RUST_CONST_BITS(LEAVE_STOP_REASON)) {
+        printf("rust shells: session/leave: LEAVE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_COPIES() != X4_RUST_CONST_BITS(LEAVE_COPIES)) {
+        printf("rust shells: session/leave: LEAVE_COPIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_CLIENT() != X4_RUST_CONST_BITS(LEAVE_CLIENT)) {
+        printf("rust shells: session/leave: LEAVE_CLIENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_MODULE() != X4_RUST_CONST_BITS(LEAVE_MODULE)) {
+        printf("rust shells: session/leave: LEAVE_MODULE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_STATE() != X4_RUST_CONST_BITS(LEAVE_STATE)) {
+        printf("rust shells: session/leave: LEAVE_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_QUIT_MODULE() != X4_RUST_CONST_BITS(LEAVE_QUIT_MODULE)) {
+        printf("rust shells: session/leave: LEAVE_QUIT_MODULE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4leave_const_LEAVE_UNIVERSE() != X4_RUST_CONST_BITS(LEAVE_UNIVERSE)) {
+        printf("rust shells: session/leave: LEAVE_UNIVERSE differs from C's\n");
         abort();
     }
     ++checked;

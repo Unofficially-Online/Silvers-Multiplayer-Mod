@@ -211,6 +211,11 @@ const FILE_SHARE_READ: u32 = 0x01;
 const FILE_SHARE_DELETE: u32 = 0x04;
 const CREATE_ALWAYS: u32 = 2;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+const GENERIC_READ: u32 = 0x8000_0000;
+const OPEN_EXISTING: u32 = 3;
+const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+const MOVEFILE_REPLACE_EXISTING: u32 = 0x01;
+const MOVEFILE_WRITE_THROUGH: u32 = 0x08;
 
 unsafe extern "system" {
     fn IsProcessorFeaturePresent(feature: u32) -> i32;
@@ -243,6 +248,16 @@ unsafe extern "system" {
         overlapped: *mut c_void,
     ) -> i32;
     fn CloseHandle(handle: *mut c_void) -> i32;
+    fn ReadFile(
+        file: *mut c_void,
+        data: *mut u8,
+        length: u32,
+        done: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
+    fn GetFileSizeEx(file: *mut c_void, size: *mut i64) -> i32;
+    fn FlushFileBuffers(file: *mut c_void) -> i32;
+    fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
 }
 
 /// The CPU has a 16-byte compare-exchange (C's `IsProcessorFeaturePresent(PF_COMPARE_EXCHANGE128)`).
@@ -324,7 +339,7 @@ pub fn utf8_to_utf16(text: &[u8], wide: &mut [u16]) -> Option<usize> {
     Some(n + 1)
 }
 
-/// A file opened for writing by `File::create`; closed when dropped (C's CloseHandle).
+/// A file opened by `File::create`, `create_private` or `open_read`; closed when dropped (C's CloseHandle).
 pub struct File(*mut c_void);
 
 impl File {
@@ -332,6 +347,30 @@ impl File {
     /// FILE_ATTRIBUTE_NORMAL, NULL)`: the file made new or emptied; None when it failed or `path` (UTF-16) has no
     /// terminating 0.
     pub fn create(path: &[u16]) -> Option<File> {
+        File::open_with(
+            path,
+            GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_DELETE,
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+        )
+    }
+
+    /// C's `CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)`: the file made
+    /// new or emptied and shared with nobody while open; None when it failed or `path` has no terminating 0.
+    pub fn create_private(path: &[u16]) -> Option<File> {
+        File::open_with(path, GENERIC_WRITE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL)
+    }
+
+    /// C's `CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+    /// [| FILE_FLAG_SEQUENTIAL_SCAN when sequential], NULL)`: None when it failed or `path` has no terminating 0.
+    pub fn open_read(path: &[u16], sequential: bool) -> Option<File> {
+        let scan = if sequential { FILE_FLAG_SEQUENTIAL_SCAN } else { 0 };
+        File::open_with(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | scan)
+    }
+
+    /// CreateFileW with the given access, share mode, disposition and attributes (no security, no template).
+    fn open_with(path: &[u16], access: u32, share: u32, disposition: u32, attributes: u32) -> Option<File> {
         if !path.contains(&0) {
             return None;
         }
@@ -339,11 +378,11 @@ impl File {
         let file = unsafe {
             CreateFileW(
                 path.as_ptr(),
-                GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_DELETE,
+                access,
+                share,
                 core::ptr::null_mut(),
-                CREATE_ALWAYS,
-                FILE_ATTRIBUTE_NORMAL,
+                disposition,
+                attributes,
                 core::ptr::null_mut(),
             )
         };
@@ -361,6 +400,52 @@ impl File {
         // SAFETY: an open handle and a live buffer of `length` bytes.
         let ok = unsafe { WriteFile(self.0, data.as_ptr(), length, &mut done, core::ptr::null_mut()) };
         ok != 0 && done == length
+    }
+
+    /// C's `WriteFile(file, data, length, &put, NULL)`: Some(put), the bytes written (possibly fewer than asked),
+    /// None when WriteFile failed. More than 4 GiB - 1 bytes: only the first 4 GiB - 1 are offered.
+    pub fn write_some(&mut self, data: &[u8]) -> Option<u32> {
+        let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        let mut put = 0u32;
+        // SAFETY: an open handle and a live buffer of at least `length` bytes.
+        let ok = unsafe { WriteFile(self.0, data.as_ptr(), length, &mut put, core::ptr::null_mut()) };
+        (ok != 0).then_some(put)
+    }
+
+    /// C's `ReadFile(file, buffer, length, &got, NULL)`: Some(got), the bytes read into `buffer` (0 at the end of
+    /// the file), None when ReadFile failed. A buffer over 4 GiB - 1 bytes: only the first 4 GiB - 1 are offered.
+    pub fn read_some(&mut self, buffer: &mut [u8]) -> Option<u32> {
+        let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        let mut got = 0u32;
+        // SAFETY: an open handle and a live, writable buffer of at least `length` bytes.
+        let ok = unsafe { ReadFile(self.0, buffer.as_mut_ptr(), length, &mut got, core::ptr::null_mut()) };
+        (ok != 0).then_some(got)
+    }
+
+    /// C's `GetFileSizeEx(file, &size)`: Some(size.QuadPart), None when the call failed.
+    pub fn size(&self) -> Option<i64> {
+        let mut size = 0i64;
+        // SAFETY: an open handle and an out-parameter on the stack (LARGE_INTEGER = i64).
+        let ok = unsafe { GetFileSizeEx(self.0, &mut size) };
+        (ok != 0).then_some(size)
+    }
+
+    /// C's `FlushFileBuffers(file)`: true when the file's buffers reached the disk.
+    pub fn flush(&mut self) -> bool {
+        // SAFETY: an open handle.
+        unsafe { FlushFileBuffers(self.0) != 0 }
+    }
+}
+
+/// C's `MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`: true when `from` replaced
+/// `to`; false when it failed or a path (UTF-16) has no terminating 0. Close the file at `from` first.
+pub fn move_file_replacing(from: &[u16], to: &[u16]) -> bool {
+    if !from.contains(&0) || !to.contains(&0) {
+        return false;
+    }
+    // SAFETY: two NUL-terminated wide paths that live for the call.
+    unsafe {
+        MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0
     }
 }
 

@@ -24,3 +24,6 @@ pin get_elapsed_time_start  0x13a28d0  len=0x40  status=proposed  -- the Anark s
 
 class player_controller
 pin make_cockpit_head_start  0xd895a0  len=0x40  in=make_cockpit_head  status=proposed  -- the cockpit head maker's first 0x40 bytes: its entry (5 bytes moved to a trampoline) and the camera's chain test before the allocation
+
+class effect_object
+slot draw  693  status=proposed  -- the effect's draw (vtable +0x15a8): U::EffectObject's vtable 0x2c39778 holds the draw 0xd79d40 there; the display clock and fx_clock swap that entry

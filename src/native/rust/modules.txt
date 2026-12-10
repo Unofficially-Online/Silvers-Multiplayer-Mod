@@ -84,6 +84,7 @@ presentation/ui/hud_weapons c
 presentation/ui/input_feedback c
 presentation/ui/ship_sound c
 presentation/render/anim_listeners c
+presentation/render/display_clock c
 presentation/ui/replay/ui_holds c
 presentation/ui/ship_open c
 players/missions/ui_missions c
@@ -137,3 +138,4 @@ determinism/scripts/radar/radar_walk c
 diagnostics/watches/step_watch c
 session/userdata c
 diagnostics/status_row c
+session/leave c

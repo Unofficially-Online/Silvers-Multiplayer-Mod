@@ -89,6 +89,14 @@ uint64_t *x4opred_state_opred_follow_cached(void);
 #define opred_follow_cached (*x4opred_state_opred_follow_cached())
 uint64_t *x4opred_state_opred_follow_replaced(void);
 #define opred_follow_replaced (*x4opred_state_opred_follow_replaced())
+uint64_t *x4opred_state_opred_hud_exact(void);
+#define opred_hud_exact (*x4opred_state_opred_hud_exact())
+uint64_t *x4opred_state_opred_hud_provisional(void);
+#define opred_hud_provisional (*x4opred_state_opred_hud_provisional())
+uint64_t *x4opred_state_opred_hud_stale(void);
+#define opred_hud_stale (*x4opred_state_opred_hud_stale())
+uint64_t *x4opred_state_opred_hud_refused(void);
+#define opred_hud_refused (*x4opred_state_opred_hud_refused())
 uint64_t *x4opred_state_opred_run_from(void);
 #define opred_run_from (*x4opred_state_opred_run_from())
 int *x4opred_state_opred_stop_rule(void);
@@ -278,11 +286,67 @@ double x4opred_opred_rate_step(const opred_rate *r, double v, double *dv, const 
 static inline double opred_rate_step(const opred_rate *r, double v, double *dv, const double *u) {
     return x4opred_opred_rate_step(r, v, dv, u);
 }
+int x4opred_opred_row(char *out, size_t capacity);
+static inline int opred_row(char *out, size_t capacity) {
+    return x4opred_opred_row(out, capacity);
+}
+int x4opred_opred_status(char *out, size_t capacity);
+static inline int opred_status(char *out, size_t capacity) {
+    return x4opred_opred_status(out, capacity);
+}
+double x4opred_opred_mean(const opred_stat *s);
+static inline double opred_mean(const opred_stat *s) {
+    return x4opred_opred_mean(s);
+}
+unsigned x4opred_opred_ready_mask(const opred_slot *p);
+static inline unsigned opred_ready_mask(const opred_slot *p) {
+    return x4opred_opred_ready_mask(p);
+}
+void x4opred_opred_rate_switched(unsigned from_hz, unsigned to_hz);
+static inline void opred_rate_switched(unsigned from_hz, unsigned to_hz) {
+    x4opred_opred_rate_switched(from_hz, to_hz);
+}
+int x4opred_opred_store_offset(unsigned address, unsigned size);
+static inline int opred_store_offset(unsigned address, unsigned size) {
+    return x4opred_opred_store_offset(address, size);
+}
+int x4opred_opred_bank_read(unsigned slot, unsigned address, void *out, unsigned size);
+static inline int opred_bank_read(unsigned slot, unsigned address, void *out, unsigned size) {
+    return x4opred_opred_bank_read(slot, address, out, size);
+}
+unsigned x4opred_opred_autopilot(unsigned slot);
+static inline unsigned opred_autopilot(unsigned slot) {
+    return x4opred_opred_autopilot(slot);
+}
+int x4opred_opred_display_pose(unsigned slot, double offset, float *out);
+static inline int opred_display_pose(unsigned slot, double offset, float *out) {
+    return x4opred_opred_display_pose(slot, offset, out);
+}
+double x4opred_opred_hud_offset(void);
+static inline double opred_hud_offset(void) {
+    return x4opred_opred_hud_offset();
+}
+int x4opred_opred_owns(const void *object);
+static inline int opred_owns(const void *object) {
+    return x4opred_opred_owns(object);
+}
+int x4opred_opred_present_enter_as(int hud);
+static inline int opred_present_enter_as(int hud) {
+    return x4opred_opred_present_enter_as(hud);
+}
+int x4opred_opred_present_enter(void);
+static inline int opred_present_enter(void) {
+    return x4opred_opred_present_enter();
+}
+void x4opred_opred_present_leave(int entered);
+static inline void opred_present_leave(int entered) {
+    x4opred_opred_present_leave(entered);
+}
+int x4opred_opred_check_live(void);
+static inline int opred_check_live(void) {
+    return x4opred_opred_check_live();
+}
 void x4opred_opred_rate_learn(opred_rate *r, unsigned axis, double v2, double v1, double v0, const double *u2, const double *u1, const double *u0);
 static inline void opred_rate_learn(opred_rate *r, unsigned axis, double v2, double v1, double v0, const double *u2, const double *u1, const double *u0) {
     x4opred_opred_rate_learn(r, axis, v2, v1, v0, u2, u1, u0);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "presentation/render/own_predict/c_kept.h"

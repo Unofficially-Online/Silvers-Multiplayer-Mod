@@ -3,6 +3,7 @@
 
 // Modules (one line each, sorted).
 pub mod anim_listeners;
+pub mod display_clock;
 pub mod escort_present;
 pub mod head_own;
 pub mod own_predict;

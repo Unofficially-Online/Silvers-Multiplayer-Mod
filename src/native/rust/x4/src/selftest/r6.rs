@@ -114,3 +114,50 @@ pub extern "C" fn x4_test_lock_initialize(section: *mut c_void) -> c_int {
     }
     c_int::from(entered)
 }
+
+/// The return address the rbx entry's caller (the C test's helper) leaves; set by the test before the call.
+static RBX_CALLER_RETURN: AtomicUsize = AtomicUsize::new(0);
+
+/// The test's helper's return label, so the body's stack walk can look for it.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_rbx_expect(caller_return: usize) {
+    RBX_CALLER_RETURN.store(caller_return, Ordering::Relaxed);
+    WALKED.store(0, Ordering::Relaxed);
+}
+
+/// The body behind `x4_test_rbx_entry2`: four register and two stack arguments, the caller's rbx in and out.
+extern "C" fn rbx_body2(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, rbx: &mut usize) -> u64 {
+    let mut frames = [core::ptr::null_mut::<c_void>(); 8];
+    let found = crate::os::capture_rtl(0, &mut frames);
+    let wanted = RBX_CALLER_RETURN.load(Ordering::Relaxed);
+    let walked = frames[..found].iter().any(|&frame| frame as usize == wanted);
+    WALKED.store(u32::from(walked), Ordering::Relaxed);
+    let old = *rbx as u64;
+    *rbx ^= 0x5a5a;
+    a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 1000 * old
+}
+crate::rbx_entry!(x4_test_rbx_entry2, rbx_body2, 2);
+
+/// The body behind `x4_test_rbx_entry0`: four register arguments, the caller's rbx in and out.
+extern "C" fn rbx_body0(a: u64, b: u64, c: u64, d: u64, rbx: &mut usize) -> u64 {
+    let old = *rbx as u64;
+    *rbx += 2;
+    a + 2 * b + 3 * c + 4 * d + 1000 * old
+}
+crate::rbx_entry!(x4_test_rbx_entry0, rbx_body0, 0);
+
+/// The body behind `x4_test_rbx_entry3`: four register and three stack arguments, the caller's rbx in and out.
+extern "C" fn rbx_body3(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, rbx: &mut usize) -> u64 {
+    let old = *rbx as u64;
+    *rbx = 7;
+    a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 1000 * old
+}
+crate::rbx_entry!(x4_test_rbx_entry3, rbx_body3, 3);
+
+/// The body behind `x4_test_rbx_entry1`: four register and one stack argument, the caller's rbx in and out.
+extern "C" fn rbx_body1(a: u64, b: u64, c: u64, d: u64, e: u64, rbx: &mut usize) -> u64 {
+    let old = *rbx as u64;
+    *rbx = 9;
+    a + 2 * b + 3 * c + 4 * d + 5 * e + 1000 * old
+}
+crate::rbx_entry!(x4_test_rbx_entry1, rbx_body1, 1);
