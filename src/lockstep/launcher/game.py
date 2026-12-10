@@ -9,6 +9,7 @@ the installation are not linked. Removal unlinks; it never follows a junction.
 """
 import gzip
 import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -38,15 +39,149 @@ def library_paths(vdf_text):
     return [Path(m.replace('\\\\', '\\')) for m in re.findall(r'"path"\s+"([^"]+)"', vdf_text)]
 
 
-def find_install(steam=None):
-    steam = Path(steam) if steam else steam_root()
-    libraries = library_paths((steam / 'steamapps/libraryfolders.vdf').read_text(encoding='utf-8', errors='replace'))
+# The X4 folder a player chose (the status window's "Choose the X4 folder", when Steam's libraries have no X4): kept in
+# the launcher's own settings file, <kit>\repo\.local\launcher-settings.json (an installed X4 Online: under
+# %LOCALAPPDATA%\X4 Online; .local is kept across updates). Steam's library stays the first choice.
+LOCAL = Path(__file__).resolve().parents[3] / '.local'
+SETTINGS_NAME = 'launcher-settings.json'
+CHOICE_NAME = 'game-choice.json'   # .local\x4ls (beside the window's file): the folder just chosen, not checked yet
+
+
+class NotFound(SystemExit):
+    """No X4 for X4 Online: in no Steam library this PC's Steam knows and no folder chosen (kind 'none'), or the chosen
+    folder has no X4.exe any more (kind 'gone'). A SystemExit, so every caller that stops on a missing X4 still does."""
+
+    def __init__(self, kind, folder=None):
+        self.kind, self.folder = kind, folder
+        if kind == 'gone':
+            text = f'X4: Foundations is no longer in the folder chosen for X4 Online ({folder})'
+        else:
+            text = ("X4 Online could not find X4: Foundations on this PC: it is in no Steam library of this PC's Steam, "
+                    'and no X4 folder was chosen')
+        super().__init__(text)
+
+
+def settings_path(local=None):
+    return Path(local or LOCAL) / SETTINGS_NAME
+
+
+def read_settings(local=None):
+    try:
+        data = json.loads(settings_path(local).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_settings(data, local=None):
+    path = settings_path(local)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.new')
+    tmp.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+    os.replace(tmp, path)
+
+
+def chosen_folder(local=None):
+    """The X4 folder the player chose, or None."""
+    folder = read_settings(local).get('game')
+    return Path(folder) if isinstance(folder, str) and folder.strip() else None
+
+
+def steam_install(steam=None):
+    """X4 in one of the Steam libraries this PC's Steam knows, or None (no Steam, no X4 there)."""
+    try:
+        steam = Path(steam) if steam else steam_root()
+        libraries = library_paths((steam / 'steamapps/libraryfolders.vdf').read_text(encoding='utf-8', errors='replace'))
+    except (OSError, ImportError):
+        return None
     for library in [steam, *libraries]:
         if (library / f'steamapps/appmanifest_{APP_ID}.acf').is_file():
             game = library / 'steamapps/common/X4 Foundations'
             if (game / 'X4.exe').is_file():
                 return game
-    raise SystemExit('X4 Foundations not found in any Steam library; pass --game')
+    return None
+
+
+def locate(steam=None, local=None):
+    """(X4's folder, 'steam' or 'chosen'): Steam's libraries first, then the folder the player chose. NotFound else."""
+    found = steam_install(steam)
+    if found is not None:
+        return found, 'steam'
+    chosen = chosen_folder(local)
+    if chosen is None:
+        raise NotFound('none')
+    if not (chosen / 'X4.exe').is_file():
+        raise NotFound('gone', chosen)
+    return chosen, 'chosen'
+
+
+def find_install(steam=None, local=None):
+    return locate(steam, local)[0]
+
+
+def known_folders(steam=None, local=None):
+    """Every X4 folder X4 Online may have put something into (its menu extension; its game views on that folder's
+    drive), for the removal: Steam's X4 and the folder the player chose, both when both are there, and the chosen one
+    also when X4.exe is gone from it (what X4 Online put there is still taken out)."""
+    out = []
+    for folder in (steam_install(steam), chosen_folder(local)):
+        if folder is not None and folder.is_dir() and folder not in out:
+            out.append(folder)
+    return out
+
+
+def supported_text(builds=BUILDS):
+    """The X4 builds X4 Online plays, in words a player reads (the gate refuses every other build)."""
+    names = []
+    for i, b in enumerate(builds):
+        label = f"X4: Foundations {b['name']}" if re.fullmatch(r'\d+\.\d+', str(b['name'])) else 'its later update'
+        names.append(f"{label} (X4 build {b['number']}, Steam build {b['steam']})")
+    listed = names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+    return f'X4 Online works with {listed}. Other versions of X4 are refused, to keep every player\'s game the same.'
+
+
+def check_folder(folder):
+    """A folder the player chose: (X4's folder, None) when it holds an X4.exe of a build X4 Online plays, else
+    (None, why in plain words). The folder that holds X4.exe, or one above it (a Steam library, steamapps\\common)."""
+    folder = Path(folder)
+    candidates = [folder, folder / 'X4 Foundations', folder / 'common' / 'X4 Foundations',
+                  folder / 'steamapps' / 'common' / 'X4 Foundations']
+    game = next((c for c in candidates if (c / 'X4.exe').is_file()), None)
+    if game is None:
+        return None, (f'There is no X4.exe in {folder}. Choose the folder that holds X4.exe: it is usually called '
+                      '"X4 Foundations".')
+    try:
+        build = exe_build(game / 'X4.exe')
+    except OSError as error:
+        return None, f'X4 Online could not read X4.exe in {game} ({error.strerror or error}).'
+    if build is None:
+        return None, f'The X4 in {game} is a version X4 Online does not support. ' + supported_text()
+    return game, None
+
+
+def take_choice(local=None):
+    """The folder the player chose in the status window (.local\\x4ls\\game-choice.json, written by the window), checked
+    and, when good, kept in the launcher's settings. (None, None) when there was no choice; (folder, None) kept;
+    (None, why) refused (the choice is gone either way: a refused one is asked for again)."""
+    path = Path(local or LOCAL) / 'x4ls' / CHOICE_NAME
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None, None
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    folder = data.get('folder') if isinstance(data, dict) else None
+    if not isinstance(folder, str) or not folder.strip():
+        return None, None
+    game, why = check_folder(folder)
+    if game is None:
+        return None, why
+    settings = read_settings(local)
+    settings['game'] = str(game)
+    write_settings(settings, local)
+    return game, None
 
 
 def exe_build(exe):

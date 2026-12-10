@@ -350,20 +350,41 @@ def digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
+SAVE_ID = re.compile(r'\[0x[0-9a-f]{1,16}\]')
+
+
+def _is_ship(element):
+    return (element.get('class') or '').startswith('ship_') or element.get('class') == 'spacesuit'
+
+
 def snapshot_header(path):
-    """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector."""
-    info, player, stack = {}, None, []
+    """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector.
+
+    X4's own player on foot outside any ship (walking on a station: the owner's desync save of 9 Dec, player 1 in a
+    station corridor, its corvette docked there): its ship is the one it last controlled (the player component's
+    lastcontrolled), wherever that ship is; 'aboard' False then and 'room' the room it stands in. The session starts with
+    player 1 walking where it stood (the gate's pfoot_walking_start needs a room only) and that ship as slot 1's."""
+    info, player, stack, wanted = {}, None, [], None
     with gzip.open(path, 'rb') as source:
         for event, element in ET.iterparse(source, events=('start', 'end')):
             if event == 'start':
                 stack.append(element)
                 if element.tag == 'game' and len(stack) == 3 and stack[1].tag == 'info':
                     info = {k: element.get(k) for k in ('start', 'seed', 'version', 'build', 'time')}
-                if element.tag == 'component' and element.get('class') == 'player':
+                if element.tag == 'component' and element.get('class') == 'player' and player is None and wanted is None:
                     components = [s for s in stack if s.tag == 'component']
-                    ship = next((s for s in reversed(components) if (s.get('class') or '').startswith('ship_') or s.get('class') == 'spacesuit'), None)
+                    ship = next((s for s in reversed(components) if _is_ship(s)), None)
                     sector = next((s for s in reversed(components) if s.get('class') == 'sector'), None)
-                    if ship is None or not re.fullmatch(r'\[0x[0-9a-f]{1,16}\]', ship.get('id', '')):
+                    if ship is None:
+                        last = element.get('lastcontrolled') or ''
+                        room = next((s for s in reversed(components[:-1]) if s.get('class') == 'room'), None)
+                        if not SAVE_ID.fullmatch(last) or room is None or not SAVE_ID.fullmatch(room.get('id', '')):
+                            raise ValueError('snapshot player is not inside a ship')
+                        wanted = {'id': last, 'room': f'{int(room.get("id")[3:-1], 16):016x}'}
+                        if info.get('start'):
+                            break   # the ship is looked up in a second pass (it may be before the player in the file)
+                        continue
+                    if not SAVE_ID.fullmatch(ship.get('id', '')):
                         raise ValueError('snapshot player is not inside a ship')
                     player = {'ship': f'{int(ship.get("id")[3:-1], 16):016x}', 'macro': ship.get('macro'),
                               'sector': sector.get('macro') if sector is not None else None}
@@ -373,9 +394,33 @@ def snapshot_header(path):
             if stack:
                 stack[-1].remove(element)
             element.clear()
+    if wanted is not None:
+        player = _last_controlled(path, wanted)
     if not info.get('start') or player is None:
         raise ValueError('snapshot header or player ship missing')
     return {**info, 'player': player}
+
+
+def _last_controlled(path, wanted):
+    """The ship X4's player on foot last controlled (snapshot_header): its id, macro and sector, aboard False."""
+    stack = []
+    with gzip.open(path, 'rb') as source:
+        for event, element in ET.iterparse(source, events=('start', 'end')):
+            if event == 'start':
+                stack.append(element)
+                if element.tag == 'component' and element.get('id') == wanted['id']:
+                    if not _is_ship(element):
+                        raise ValueError(f"snapshot player is on foot and its last controlled object {wanted['id']} is not a ship")
+                    sector = next((s for s in reversed(stack) if s.tag == 'component' and s.get('class') == 'sector'), None)
+                    return {'ship': f'{int(wanted["id"][3:-1], 16):016x}', 'macro': element.get('macro'),
+                            'sector': sector.get('macro') if sector is not None else None, 'aboard': False,
+                            'room': wanted['room']}
+                continue
+            stack.pop()
+            if stack:
+                stack[-1].remove(element)
+            element.clear()
+    raise ValueError(f"snapshot player is on foot and its last controlled ship {wanted['id']} is not in the save")
 
 
 def snapshot_lines(path, fixture=True):

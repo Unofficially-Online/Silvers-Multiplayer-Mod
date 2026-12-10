@@ -77,7 +77,7 @@ static void test_anim_load(void) {
     memset(test_al_limits,0,sizeof(test_al_limits));test_al_limits[7]=0x100000;
     const uintptr_t table7=(uintptr_t)test_al_entry-0x321u*SORDER_ENTRY_SIZE;
     memcpy(test_al_manager+(SORDER_ENTRY_TABLE+7u)*24u,&table7,8);
-    test_al_loader_value=(sorder_loader){test_al_queue,test_al_manager,&test_al_lock,test_al_done,(const unsigned char *)test_al_limits};
+    test_al_loader_value=(sorder_loader){test_al_queue,test_al_manager,&test_al_lock,test_al_done,(const unsigned char *)test_al_limits,NULL};
     animld_loader_test=test_al_loader;animld_scope_test=test_al_scope;animld_capture_test=test_al_capture;test_al_scope_value=VIEW_UI_NONE;
     const unsigned saved_wait=animld_wait_ms;animld_wait_ms=1000;
     char text[400];

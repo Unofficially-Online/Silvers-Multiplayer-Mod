@@ -156,9 +156,12 @@ function M.verdict(view)
   if sync.diverged then
     return string.format('OUT OF SYNC  since step %s  (mismatches %d)', M.grouped(sync.first), sync.mismatches), 'text_error'
   end
-  if sync.mismatches > 0 then
-    return string.format('IN SYNC again  (mismatches %d, first at step %s)', sync.mismatches, M.grouped(sync.first)),
-      'text_warning'
+  -- Once a step differed the games stay apart, whatever the digests of a later step say (9 Dec: a continued game
+  -- differed at step 120, its digests were equal again at some steps, and the view said 'IN SYNC again' while the two
+  -- worlds stayed apart for good): never 'in sync' again.
+  if sync.mismatches > 0 or sync.first then
+    return string.format('OUT OF SYNC  since step %s  (mismatches %d; digests equal at this step)', M.grouped(sync.first),
+      sync.mismatches), 'text_error'
   end
   return 'IN SYNC  (every compared step equal)', 'text_positive'
 end

@@ -252,12 +252,15 @@ Standard width, one column.
   (`download`), Prepare the files (`overlay`), Start X4 with the game (`x4`); every player at the start: Load the game
   (`loading`). A step without a fraction sweeps the bar; `progress.text` (optional) replaces the step's name, for
   example "Uploading the game for the others (31 MB)".
-- `loading` counts down: "The game loads in 14 s" in the status line and the bar from `progress = {what = 'load',
-  done}` (the launcher has the seconds; X4's UI Lua has no wall clock). Each loading state also says them as
-  `load_in`; the page keeps the last loading line with X4's clock at its arrival and counts its seconds down itself.
+- `loading`: "Starting the game: you are player 2 of 3." in the status line, then for the last three seconds only
+  "3", "2", "1", then "Loading the game..." (9 Dec: no "The game loads in 28 s"; the launcher has the seconds, X4's UI
+  Lua has no wall clock). Each loading state says the seconds left as `load_in` (a fraction); the page keeps them with
+  X4's clock at their arrival and counts down itself (`load_count_text`; an older launcher's "The game loads in N s:"
+  loses its number the same way).
 - `session`: no buttons; the page runs the session as now and reads no state any more, so the status line goes on
-  counting the last loading line down to 0 (4 Dec: it stood still at its last second until the load); "Starting the
-  game..." when no loading state came before.
+  counting down from the last state with `load_in` (4 Dec: it stood still at its last second until the load). The
+  `session` state carries `load_in` too until the load: with a load second a few seconds ahead the `loading` states
+  may fall between two reads. "Starting the game..." until the count.
 - The button says what it does: Cancel while preparing or joining, Leave while loading (`CANCEL` both times, as now).
 
 ### Game view: hosting, waiting
@@ -461,8 +464,8 @@ Exceptions: the error notice (title and body from the lines), a `notice` the lau
 | preparing | Getting the game ready... (the current step is in the body) |
 | hosting | Waiting for players: 1 of 2 ready. / Every player is ready: the game loads in a moment. |
 | joining | Joining K7QX-3FNA... |
-| waiting | Joined Friday coop as player 2. The game loads when every player is ready. |
-| loading | The game loads in 14 s. |
+| waiting | Joined Friday coop as player 2. The game loads when every player is ready. (the slot list: "Player 3 · Dan", "This was Cleo's player.", free slots "Ben's player" / "New player" with Take) |
+| loading | Starting the game: you are player 2 of 3. (the last three seconds: 3, 2, 1) |
 | session | Starting the game... |
 | restart, error, nohelper | (the notice says it) |
 | choosing | A running game: choose where you start. You join as player 3. |
@@ -488,8 +491,8 @@ phase 2, each optional:
 - `game = {name, start, public, players_max, open = {slots}, address}` in hosting and waiting (built: the master's
   and the LAN host's hosting, a master join's waiting; the LAN address only for a LAN host).
 - `slot`: this PC's slot in waiting and loading too (the session has it already).
-- `load_in`: in loading, the seconds to the common load of the status line (the page's own countdown, also through
-  `session`).
+- `load_in`: in loading and session before the load, the seconds to the common load (the page's own countdown: no
+  number before the last three seconds).
 - `master = 'ok'|'down'|'none'`: whether the X4 Online server answers (idle and browsing).
 - `notice = {level = 'info'|'warning'|'error', text = '...'}`: a note the player must read in any phase (for example
   "No X4 Online server for this release: games on your network, by invite code or by address only.").
@@ -582,6 +585,14 @@ two behaviours of its own: Try again (the last HOST or join request sent again) 
   name, else the saved name>`. The rows of a menu without X4's frame: per game a button row (name, time of the newest
   save, the chosen save's line), a **Save** dropdown row (one text per option) when it has more than one save, and the
   note as a text row. Preview state `idle-saved-games` (two games named "X4 game" and a named game).
+- **More players for a saved game** (add-player, 9 Dec; under each saved game): a line of the save's players by slot
+  with who last played each ("Player 1: Ana (you) · Player 2: Ben · Player 3: new"), **Players** (the save's count up to
+  8), and with more players **New players start** (the game's own start or any Host form start), with two or more new
+  players a **Player K starts** dropdown each ("Same as above" by default), and **New players join**: "At the start, with
+  everyone" (the default) or "While the game runs". The latter follows the Host form's drop-in switch (`lobby.drop_in`):
+  greyed at "At the start" with the same tip while drop-in joins are off. Continue then adds `|players=N[|start=ID]
+  [|starts=K:ID,...][|open=K,...]`. The lobby's slot list names a new place's start and "joins while the game runs"
+  (`slot_info` rows' `start` and `open`).
 - **Save** (the in-session page, between Players and Connection, when the probe has `ticklog.save_status`): a name box
   and **Save game**, the status line under it ("Saving the game on every player's PC...", "Saved (name).", "The game
   could not be saved; try again in a moment."), and **Autosave** as a dropdown (Off, every 5/10/15/30/60 minutes) that

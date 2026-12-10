@@ -10,12 +10,15 @@
  * render-only frame, the frame that tears the world down: where=frame), in X4's main loop between two calls of the frame
  * function (where=loop), in the gate's own code (where=gate: its periodic or join save, its joins of X4's passes), or
  * waiting for the relay (not counted: waiting for the others is the relay's STALL, not this client's hang; with render
- * frames the wait is render-only frames, each its own short stretch). Each mark starts a new stretch. A stretch of the
+ * frames the wait is render-only frames, each its own short stretch), or, between two steps, waiting for X4's own
+ * mass-traffic / region pass to park before a render-only frame may run (where=pass, counted: a pass runs for ms;
+ * 10 Dec, a test client stopped at step 4915 and its log said nothing; that wait was counted as the relay's until then,
+ * so a pass that never parks would have left no line). Each mark starts a new stretch. A stretch of the
  * threshold or longer is a hang: STEP_HANG lines at 1, 2, 4, 8, 16 and 32 times the threshold (sample=1..6), then a
  * STEP_HANG_END line when the next stretch began (ended=frame|loop|gate), the gate waits (ended=wait) or stopped
  * (ended=stopped). Not counted: before the first admitted step and a hot joiner's boot (its load).
  *
- * A line: tick= (the step), ms= (so far), sample=, at= (UTC), where=frame|loop|gate, loading=, teardown= (X4's world
+ * A line: tick= (the step), ms= (so far), sample=, at= (UTC), where=frame|loop|gate|pass, loading=, teardown= (X4's world
  * teardown flag, lockstep_mass_traffic.h), held= (mass traffic / region passes held: bit 0 / bit 1), the process's
  * ws_mb= peak_mb= commit_mb= faults=+ (page faults since the base), the machine's avail_mb= load= (percent), io_read_kb=+
  * io_write_kb=+ io_other_kb=+ io_ops=+reads/+writes, cpu_ms=+kernel/+user (the process), main_cpu_ms=+ frame_cpu_ms=+
@@ -41,7 +44,8 @@
 #define SWATCH_FRAME 1   /* X4's frame function (the original) */
 #define SWATCH_LOOP 2    /* X4's main loop, between two of the gate's frames */
 #define SWATCH_GATE 3    /* the gate's own code, not its relay wait */
-static const char *const swatch_names[]={"wait","frame","loop","gate"};
+#define SWATCH_PASS 4    /* between two steps: waiting for X4's own traffic / region pass to park (it runs for ms) */
+static const char *const swatch_names[]={"wait","frame","loop","gate","pass"};
 /* The main thread's stretch: 0 while the gate waits for the relay, else the performance counter when it began. */
 static volatile LONG64 swatch_since;
 static volatile LONG swatch_where,swatch_loading;
@@ -52,7 +56,7 @@ static __attribute__((unused)) void swatch_mark(LONG where,unsigned char loading
 /* Around a blocking receive of the relay's (the main thread's waits for permits). */
 static __attribute__((unused)) void swatch_wait(void) {InterlockedExchange64(&swatch_since,0);}
 static __attribute__((unused)) void swatch_waited(void) {swatch_mark(SWATCH_GATE,(unsigned char)InterlockedCompareExchange(&swatch_loading,0,0));}
-static const char *swatch_name(LONG where) {return where>=0 && where<=SWATCH_GATE?swatch_names[where]:"?";}
+static const char *swatch_name(LONG where) {return where>=0 && where<=SWATCH_PASS?swatch_names[where]:"?";}
 typedef struct {uintptr_t base,end;char name[40];} swatch_module;
 typedef struct {DWORD id;HANDLE handle;unsigned char *teb;} swatch_thread;
 typedef struct {

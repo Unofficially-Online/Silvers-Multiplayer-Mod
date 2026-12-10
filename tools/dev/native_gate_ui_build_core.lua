@@ -129,7 +129,7 @@ K.LAYOUTS={
 -- on every client, and a list drawn from there would be player 1's).
 function K.viewed(p,fn,...)
  local opened=p.present and p.present(true) or false
- local results={pcall(fn,...)}
+ local results=X4LAN_UI_REPLAY_CORE.held(p.env or {},fn,...)   -- a frame of ours stays under it (X4's restricted functions)
  if opened then p.present(false) end
  if not results[1] then error(results[2],0) end
  return results[2]
@@ -436,7 +436,7 @@ function K.session(p)
   for id,global in ipairs(K.LUA) do
    if id~=3 and on(id) and env[global] then saved[global]=env[global];env[global]=capture(id,env[global]) end
   end
-  local results=pack(pcall(fn,...))
+  local results=X4LAN_UI_REPLAY_CORE.held(env,fn,...)   -- a frame of ours stays under it (X4's restricted functions)
   for global,f in pairs(saved) do env[global]=f end
   S.scope=nil
   gate.ui_build_flush()

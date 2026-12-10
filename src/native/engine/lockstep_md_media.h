@@ -444,6 +444,51 @@ static void mdv_connected(void) {
     }
     if(best) {memcpy(manager+0xa8,&best,8);InterlockedIncrement64(&mdv_refills);}
 }
+/* Each player's own call on the line (native_gate_speech_line_picture, a session default: gate.speech_line_picture(1)).
+ * X4's request to speak (0x561a10) asks whether the speaker is in the ONE notification cutscene +0xa8: yes, the line is
+ * the caller's on the line (comm, no delay); no, a comm line waits for the comm delay (state 2, the settings' +0x60f8
+ * seconds) and 0x560f40 plays comm_incoming_on, OnSpeakFinished comm_incoming_off. In a game of one +0xa8 is the
+ * newest picture its player's monitor took up. With +0xa8 the newest picture of any player (above), a call of player
+ * 1's that started after player 2's put every further line of player 2's call into the comm delay with the comm sound,
+ * and the other way round (playtest of 9 Dec: player 2's audio while player 1 had mission audio). So around X4's
+ * request (lockstep_speech_local.h spl_queue, on every client with the request's owner as noted there: canonical)
+ * +0xa8 holds the requesting player's own newest running picture - its own or everybody's (mdv_shares), none when
+ * no such picture runs - and is put back after it, unless something inside the request started another picture (then
+ * that one stays, as mdv_begin left it). A notification cutscene the UI started itself (none of ours) stays: X4's.
+ * Status line=on/swaps/kept (requests that found another value / the same). */
+static int mdv_line_on;                  /* the probe's switch (off in a bare config) */
+static volatile LONG64 mdv_line_swaps,mdv_line_kept;
+/* The value +0xa8 holds for a request of this owner (slot 1..N), now holding `now`. */
+static unsigned char *mdv_line_picture(unsigned char *manager,unsigned owner,unsigned char *now) {
+    unsigned char *best=NULL;unsigned seq=0;int rid=0,ours=0;
+    if(now && mdv_listed(manager,now) && read_local(now+8,&rid,4) && rid) {
+        for(unsigned i=0;i<MDV_MAX && !ours;i++) ours=mdv[i].used && mdv[i].cutscene==rid;
+        if(!ours) return now;   /* the UI's own: X4's */
+    }
+    for(unsigned i=0;i<MDV_MAX;i++) {
+        unsigned char *at=NULL;
+        if(!mdv[i].used || !mdv_shares(owner,mdv[i].owner) || mdv[i].seq<=seq || !mdv[i].cutscene ||
+           (at=mdv_find_listed(manager,NULL,mdv[i].cutscene))==NULL) continue;
+        best=at;seq=mdv[i].seq;
+    }
+    return best;
+}
+/* Before X4's request: 1 when +0xa8 was changed (put back by mdv_line_leave with the three values). */
+static int mdv_line_enter(unsigned owner,unsigned char **manager,unsigned char **was,unsigned char **set) {
+    unsigned char *m=NULL,*now=NULL;
+    if(!mdv_line_on || !mdv_armed || owner<1 || owner>PILOT_SLOTS || !read_local(X4B(mdv_base,MDV_MANAGER),&m,8) || !m ||
+       !read_local(m+0xa8,&now,8)) return 0;
+    unsigned char *const want=mdv_line_picture(m,owner,now);
+    if(want==now) {InterlockedIncrement64(&mdv_line_kept);return 0;}
+    memcpy(m+0xa8,&want,8);InterlockedIncrement64(&mdv_line_swaps);
+    *manager=m;*was=now;*set=want;return 1;
+}
+static void mdv_line_leave(unsigned char *manager,unsigned char *was,unsigned char *set) {
+    unsigned char *now=NULL;
+    if(manager && read_local(manager+0xa8,&now,8) && now==set) memcpy(manager+0xa8,&was,8);
+}
+/* gate.speech_line_picture(1|0): the rule above on or off; answers the state. */
+static int mdv_line_set(int on) {mdv_line_on=on!=0;return mdv_line_on;}
 /* gate.md_media_frame(): once per step, in the probe's frame, on every client. The notifications that are gone leave
  * the table, a timeout that is over removes its notification (its destructor stops the cutscene), and the UI's
  * displayed ID is not one of ours. Answers how many pictures the table holds. */
@@ -478,10 +523,10 @@ static int mdv_status(char *out,size_t capacity) {
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used) {++live;owned+=mdv[i].owner!=0;}
     for(unsigned i=0;i<MDV_UI;i++) hooks+=mdv_ui_installed[i]!=0;
     int n=snprintf(out,capacity,"armed=%d installed=%d/%d/%u live=%u/%u actions=%lld started=%lld replaced=%lld failed=%lld interactive=%lld full=%lld "
-        "timeouts=%lld gone=%lld ui=%lld/%lld/%lld/%lld/%lld/%lld why=%s conv=%d/%lld hidden=%lld connected=%lld",mdv_armed,mdv_site_installed,mdv_slot_installed,hooks,live,owned,
+        "timeouts=%lld gone=%lld ui=%lld/%lld/%lld/%lld/%lld/%lld why=%s conv=%d/%lld hidden=%lld connected=%lld line=%d/%lld/%lld",mdv_armed,mdv_site_installed,mdv_slot_installed,hooks,live,owned,
         (long long)mdv_actions,(long long)mdv_started,(long long)mdv_replaced,(long long)mdv_failed,(long long)mdv_interactive,(long long)mdv_full,
         (long long)mdv_timeouts,(long long)mdv_gone,(long long)mdv_ui_starts,(long long)mdv_ui_none,(long long)mdv_ui_stops,
         (long long)mdv_ui_releases,(long long)mdv_ui_hidden,(long long)mdv_ui_shown,mdv_why,mdv_conv_installed,(long long)mdv_conv_adds,
-        (long long)mdv_hidden_starts,(long long)mdv_refills);
+        (long long)mdv_hidden_starts,(long long)mdv_refills,mdv_line_on,(long long)mdv_line_swaps,(long long)mdv_line_kept);
     return n>0 && (size_t)n<capacity?n:0;
 }

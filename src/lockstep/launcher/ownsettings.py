@@ -92,12 +92,33 @@ SESSION_CONFIG = frozenset({
     # flight and combat options X4 reads in the replayed player control path (lockstep_pilot_stock.h pstk_settings_using
     # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
     'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
-    'emergencyeject', 'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'fpusecameraforward', 'orderqueue',
+    'emergencyeject', 'fpusecameraforward', 'orderqueue',
+    # sticky full throttle (config.xml only, no menu line): PlayerController::vfunc33 0xd97e80, the step of every slot's
+    # ship, reads it and then holds the throttle setpoint at full after a short full-throttle input (9 Dec sweep): a
+    # player's own value would run on every slot's ship on that PC alone. Never imported: X4's default (off) everywhere.
+    'stickyfullthrottle',
     # this file's version: X4 writes its own (it decides which of X4's config upgrades run, and those set effectdistance
     # and aimassist); the privacy notice flag: PRIVACY below decides it per player
     'configversion', PRIVACY_FLAG,
 })
-FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}   # profile.config_xml: a menu keeps the ship flying
+# config.xml elements that were the session's before and are each player's own now (9 Dec): X4 reads them on the player's
+# own PC only, where the input becomes what is recorded, or in the UI (X4 9.00, the config loader 0x121df00):
+# - togglemouselook (0x38f52d6): only the mouse look state's handler 0x122d740 (state 0x51, a local id: the look
+#   camera's input+0x9059 and options+0x348) and the options menu;
+# - gamepadmode (input+0x8fd4, set by 0xdd270): X4's device layer (0xdac60, 0xdad90, 0xdb3b0, 0xde3c0, 0xdfbb0,
+#   0xdfc30: how a pad's input becomes ranges and states, before the dispatch that records them), the HUD's
+#   initialisation and GameClient's controller-mode change 0x122dbb0 (UI callbacks), the options menu;
+# - improvedcontrollermode (input+0x8fd8): the map and construction behaviours' controller cursor (0xe02a80, 0xe075c0,
+#   ...), the radar and map mouse position, the options menu.
+# None is in the stock pilot's settings fingerprint or held (lockstep_pilot_stock.h pstk_options / pstk_input_fields).
+# A start whose STAMP took them out (its 'session_config' names them, or it is older than that list) left in the
+# multiplayer config X4's default or a change the player was told would not be kept: not carried over as his (below).
+FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedcontrollermode'})
+# profile.config_xml: a menu keeps the ship flying; the target's name is not read aloud (speaktargetname, X4's default on:
+# U::Player 0x705b80 queues that line on the player's computer only when THIS PC's input steers by mouse (input +0x9053)
+# or the player stands, so the line, the computer's busy state and the MD instances its end makes were on one PC only:
+# rid split of game 3673526268f130db at 16095, 9 Dec; the gate answers the option off as well, lockstep_speech_local.h).
+FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false', 'speaktargetname': 'false'}
 # The launcher base's window settings (profile.config_xml: a test client's windowed 1280x720, no antialiasing, no vsync,
 # the mouse not confined). A player's import leaves them out: a setting the own config.xml lacks then has X4's default,
 # as in the player's own X4. Live 3 Dec 2026 (0.25.2): a player's own config said fullscreen and no resolution (X4's
@@ -107,15 +128,39 @@ FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false'}
 BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 'antialiasing', 'vsync', 'confinemouse'})
 
 # inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). Yaw into roll and
-# the three roll inversions enter the stock control path's settings fingerprint (probes of 1 Dec, docs/LAUNCHER.md "Own
-# settings"): they shape how a replayed input turns the ship on every client. Adaptive joystick steering (input+0x9129) does
-# not, but chooses which of two axes the simulation reads (d88151, d881b0).
-# The inverted sideways mouse (input+0x905b) and the throttle axis' mode (+0x8e20) are in it too; the probes left them out.
-# The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not, nor does
-# adaptive mouse steering (each player's own since 6 Dec): X4 reads it (input+0x912a) only where the mouse becomes yaw or
-# roll (d88a10 and the axes it alone reads), which runs for the record on the player's own PC; the others replay the result.
-SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle',
-                            'invert_steering_roll', 'invert_mouse_roll', 'invert_direct_mouse_steering_roll'})
+# the inverted mouse roll (input+0x905c) enter the stock control path's settings fingerprint (probes of 1 Dec,
+# docs/LAUNCHER.md "Own settings"): d95180 mixes the yaw into the roll and flips it by the mouse inversions on every client.
+# The inverted sideways mouse (input+0x905b) is in it too; the probes left it out. The throttle axis' mode
+# (bidirectionalthrottle, +0x8e20) was until 9 Dec: X4's case 4 of d87f70 turns a one-way lever's value into (v+1)/2 on
+# every PC that replays it. Since then the capturing PC records what its own switch makes of the value and every PC
+# replays it two-way (lockstep_pilot_stock.h pstk_throttle_record, pstk_throttle_two_way): each player's own.
+# The stick's and direct mouse steering's roll inversions do not (each player's own since 9 Dec): they are members of X4's
+# set of inverted ranges (input+0x6340: STEERING_ROLL 3, DIRECT_MOUSE_STEERING_ROLL 0x1f), which X4 reads on the player's
+# own PC only, before anything is recorded: its device layer (1253910) flips a joystick, pad or mouse axis bound to the
+# range before the dispatch, so the record holds the flipped value; a pad's steering axis becomes roll in d87d00, which
+# pstk_axis_dispatch does with the same set before its record; direct mouse steering's roll (d87f70 cases 0x1f, 0x20) is
+# local and reaches the ship through d88a10, whose results are recorded. The replayed roll (d87f70 case 3) reads no set,
+# and the set is in no fingerprint. Keys roll without it. Its script property is asked by the flight school alone.
+# The other inverted axes (yaw, pitch, throttle, strafe, on foot), the sensitivities and the dead zone do not, nor do the two
+# adaptive steering switches, each player's own: adaptive mouse steering since 6 Dec (X4 reads input+0x912a only where the
+# mouse becomes yaw or roll, d88a10 and the axes it alone reads, which runs for the record on the player's own PC; the
+# others replay the result), adaptive joystick steering since 9 Dec (X4 reads input+0x9129 only in its range handler's
+# cases for a pad's STEERING_PRIMARY / SECONDARY, d88151 / d881b0, which pick yaw or roll; since 6 Dec those two ranges are
+# never replayed: the player's own PC makes the same choice with its own switch and records the yaw or roll axis it gave,
+# lockstep_pilot_stock.h pstk_axis_dispatch, and every PC replays that axis, whose case reads no switch).
+SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_roll'})
+# Params that were the session's before and are each player's own now (adaptive joystick steering, the stick's and direct
+# mouse steering's roll inversions, 9 Dec). A start whose STAMP took them out (its 'session_params' names them, or it is
+# older than that list) left a value in the multiplayer file that was X4's default or one the player was told would not
+# be kept: not a change made in multiplayer (no override), and the own profile's value comes over.
+# Until 9 Dec the two roll inversions were taken out, and X4's loader (0x1250770) reads a missing line as NOT inverted while
+# X4's own input profiles say inverted (all 13 for direct mouse steering, 11 for the stick: the two VKB ones say not), so
+# for nearly every player a stick, pad or direct mouse roll went the other way in every multiplayer game than in his
+# single player.
+# bidirectionalthrottle the same way: a missing line is two-way, and six of X4's own HOTAS and stick profiles say one-way: a
+# one-way lever at rest asked for full reverse in multiplayer, its middle for a stop.
+FORMER_SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'invert_steering_roll', 'invert_direct_mouse_steering_roll',
+                                   'bidirectionalthrottle'})
 
 
 last_held = []   # the enforced settings the player changed in the last multiplayer game (apply()), for the page's notice
@@ -127,13 +172,10 @@ HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interv
               'gamespeed': 'Game speed', 'nosound': 'Sound off', 'speaktargetname': 'Speak target name', 'autoroll': 'Auto roll',
               'stopshipinmenu': 'Stop ship in menus', 'aimassist': 'Aim assist', 'collisionassist': 'Collision avoidance',
               'toggleboost2': 'Toggle boost', 'forceshootatcursor': 'Shoot at the cursor', 'emergencyeject': 'Emergency eject',
-              'togglemouselook': 'Toggle mouse look', 'gamepadmode': 'Gamepad mode', 'improvedcontrollermode': 'Controller mode',
               'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue',
               # SESSION_PARAMS (inputmap.xml)
-              'stick_steering_adaptive': 'Adaptive joystick steering',
-              'invert_mouse_yaw': 'Invert mouse yaw', 'bidirectionalthrottle': 'Bidirectional throttle',
-              'yaw_into_roll': 'Yaw into roll', 'invert_steering_roll': 'Invert roll',
-              'invert_mouse_roll': 'Invert mouse roll', 'invert_direct_mouse_steering_roll': 'Invert direct mouse steering roll'}
+              'invert_mouse_yaw': 'Invert mouse yaw',
+              'yaw_into_roll': 'Yaw into roll', 'invert_mouse_roll': 'Invert mouse roll'}
 # Session settings X4 writes into a config by itself (its upgrade of a config without configversion sets effectdistance
 # and aimassist; the notice flag): found in the multiplayer config without the import having written them, they are
 # X4's, not the player's change.
@@ -288,6 +330,13 @@ def config_elements(data):
     return [(child.tag, child) for child in root if isinstance(child.tag, str)]
 
 
+def session_config_then(stamp):
+    """The config.xml elements the start that wrote stamp kept the session's: its 'session_config', or for a STAMP from
+    before 9 Dec (none: nothing kept then, or 0.25.2's) SESSION_CONFIG with FORMER_SESSION_CONFIG."""
+    then = (stamp or {}).get('session_config') if isinstance(stamp, dict) else None
+    return frozenset(then) if isinstance(then, list) else SESSION_CONFIG | FORMER_SESSION_CONFIG
+
+
 def merge_config(base_text, own_data, kept_data=None, player=False, stamp=None):
     """config.xml text: the launcher's base (profile.config_xml), then the previous multiplayer config's elements that the
     own profile does not have (kept_data: a setting made only in multiplayer stays), then every own element (the own
@@ -302,12 +351,14 @@ def merge_config(base_text, own_data, kept_data=None, player=False, stamp=None):
     stamp = stamp if isinstance(stamp, dict) else {}
     wrote = stamp.get('wrote') if isinstance(stamp.get('wrote'), dict) else {}
     from_game = set(stamp.get('carried') or ()) if 'carried' in stamp else None   # None: 0.25.2's stamp, without it
+    was_session = session_config_then(stamp) if player else SESSION_CONFIG
     if player:
         base = [(tag, el) for tag, el in base if tag not in BASE_WINDOW]
     kept = []
     if kept_data:
         try:
             kept = [(tag, el) for tag, el in config_elements(kept_data) if tag not in SESSION_CONFIG and tag not in mine
+                    and tag not in was_session
                     and not (player and tag in BASE_WINDOW and from_game is not None and tag not in from_game
                              and tag in wrote)
                     and not (player and tag in BASE_WINDOW and from_game is None
@@ -428,6 +479,9 @@ def multiplayer_changes(state, kept_config, kept_maps):
             if tag not in wrote and tag not in config:
                 continue        # X4 filled in a setting the import did not write: X4's own default, not a change
             config[tag] = {'value': value, 'own': own_then.get(tag)}
+    # the session's params at the last start (a STAMP from before 9 Dec does not say: they were FORMER_SESSION_PARAMS too)
+    was_session = stamp.get('session_params')
+    was_session = set(was_session) if isinstance(was_session, list) else SESSION_PARAMS | FORMER_SESSION_PARAMS
     for name, entry in (stamp.get('inputmaps') or {}).items():
         data = kept_maps.get(name) if name in kept_maps else None
         if not isinstance(entry, dict) or data is None:
@@ -442,6 +496,8 @@ def multiplayer_changes(state, kept_config, kept_maps):
         for p, value in found.items():
             if p in SESSION_PARAMS or same_value(value, wrote_params.get(p)):
                 continue
+            if p in was_session and p not in wrote_params:
+                continue        # the session's then (taken out): not the player's change; the own value comes over now
             params.setdefault(name, {})[p] = {'value': value, 'own': own_params.get(p)}
         if bindings_digest(data) != entry.get('bindings'):
             bindings[name] = entry.get('own_bindings')
@@ -502,8 +558,8 @@ def inputmap_for(name, sources, kept, kept_maps, bindings, params, bind_record, 
         dropped.append(name)
     entries = dict(params or {})
     if keep and legacy:     # that file's params were the override too: against the own file's values now
-        for p, value in map_params(mp).items():
-            if p not in SESSION_PARAMS and not same_value(value, own_params.get(p)):
+        for p, value in map_params(mp).items():   # 0.25.2 took FORMER_SESSION_PARAMS out as well: none was a change
+            if p not in SESSION_PARAMS and p not in FORMER_SESSION_PARAMS and not same_value(value, own_params.get(p)):
                 entries.setdefault(p, {'value': value, 'own': own_params.get(p)})
     holds = {p: o for p, o in entries.items() if same_value(own_params.get(p), o.get('own'))}
     dropped.extend(f'{name} {p}' for p in sorted(set(entries) - set(holds)))
@@ -553,7 +609,8 @@ def apply(folder, own, kept=None, extra=(), build=None):
     previous = kept.pop(PRIVACY_KEY, None)
     state = kept.pop(STATE_KEY, None) or {}
     sources = settings_files(own)
-    notes, record = [], {'written': None, 'own': source_key(own), 'files': {}}
+    notes, record = [], {'written': None, 'own': source_key(own), 'files': {}, 'session_params': sorted(SESSION_PARAMS),
+                         'session_config': sorted(SESSION_CONFIG)}
     # what the last multiplayer game changed (and what it held), the multiplayer copies of changed inputmap files
     kept_maps = {name: data for name, data in kept.items() if name != CONFIG}
     for name, data in (state.get('maps') or {}).items():

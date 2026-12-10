@@ -37,7 +37,7 @@
  * (t_first). A render-only frame starting at t is presented by the FrameTick after it, at about
  * t + max(frame interval, measured frame period). So s = (t + max(interval, estimate) - t_first) / T,
  * T = 1/native_gate_tick_hz, clamped to 0..1 (1 = the next step's presentation). The step frame is s 0.
- * (That is native_gate_render_clock = 'gap', the default; 'steady' runs one display clock for every frame instead, and
+ * (That is native_gate_render_clock = 'gap'; the gate's own 'best' draws it until a steady clock proves better; 'steady' runs one display clock for every frame instead, and
  * RENDER_DISPLAY counts the judder either way: see the display clock below.)
  *   extrapolate  a render-only frame draws pose(N) advanced by s along the motion N-1 -> N (no delay;
  *                the step frame itself is the simulation's; overshoot on a change, gone at the next step);
@@ -361,6 +361,13 @@ static void fpred_frame(double s_cam,double s_time);
 static int fpred_leads(void);
 static int fpred_pose(rdisp_xf *out);
 static int fpred_armed;
+static double fpred_shift;   /* lockstep_foot_predict.h: the eye clock's offset this frame (lockstep_walk_smooth.h) */
+/* The walking view's own clock (lockstep_walk_smooth.h, native_gate_walk_smooth): the frame's eye clock (slot 10, before the
+ * step's sample), its offset from the scene's drawn time, the picture's eye after the own walk's frame, the present's score. */
+static int wsm_armed;
+static void wsm_clock(uint64_t n,double s,int64_t at,int64_t unit);
+static double wsm_shift(void);
+static void wsm_item_pose(void);
 /* This client's own player walks (outside every scope: the gate's own state of the slot). */
 static int rdisp_walk_own(void) {
     const unsigned own=pstk_capture_slot?pstk_capture_slot:1u;
@@ -474,17 +481,26 @@ static void rdisp_insert(unsigned gen,unsigned index) {
 #define RDISP_FAR_ZONE_M 300000.0
 #define RDISP_FAR_ZONES 256u
 #define RDISP_FAR_WALK 8192u
-/* OFF unless asked (native_gate_render_wide = true) since 5 Dec: on the rc3 base, rooms --apart with this stage on and the
- * frame cap at 240 had the runtime-ID word of the two clients apart in five short bursts (ticks 12,289 to 12,461, both runs
- * of that configuration; two people of the room player 1 stood in spoke their lines in the opposite order), clean with the
- * stage off and with the cap at 60. The cause was not this stage (6 Dec: lockstep_character_play.h, "What a body draws for
- * its looks"; docs/PIPELINING.md); off until its gain is measured again. */
-static int rdisp_wide_on=0;
+/* rdisp_wide_on: 0 off (the camera zone's own children only), 1 the sector's other zones and the children of the camera's
+ * chain (native_gate_render_wide = true), 2 the other zones only ('far': the gate's own since 9 Dec).
+ * Off from 5 Dec: on the rc3 base, rooms --apart with this stage on and the frame cap at 240 had the runtime-ID word of the two
+ * clients apart in five short bursts (ticks 12,289 to 12,461; two people of the room player 1 stood in spoke their lines in
+ * the opposite order), clean with the stage off and with the cap at 60. The cause was not this stage (6 Dec:
+ * lockstep_character_play.h, "What a body draws for its looks": a person's drawing writes a distance under 8 m that its
+ * idle-animation draw reads; docs/PIPELINING.md). 'far' (9 Dec): a hand-test fight at 20 steps a second (the bars stuttered)
+ * had every ship of another zone drawn at its step pose: standing still for the two or three pictures of a step and then
+ * jumping a whole step (a fighter at 250 m/s 1 km off crossing the view: 12.5 m, about 17 px at 1370 px/rad; 3 km off,
+ * about 6 px), against 3 to 7 px of whole-scene judder from the clock. The other zones hold ships and stations, no one
+ * within 8 m of the camera, so 'far' leaves out the part that moves people near it (the camera chain's children: the
+ * people of the own room, the own turrets) and keeps the other zones' ships and bullets moving between the steps.
+ * Cost: the step's walk of the sector's zones (sample_us) and per drawn far ship one block swap a frame (as the camera
+ * zone's items: well under a microsecond each). */
+static int rdisp_wide_on=2;
 static struct {unsigned char *zone;rdisp_xf xf;} rdisp_far_list[RDISP_FAR_ZONES];   /* rdisp_far_count, rdisp_far_items: above, with the reset */
 static double rdisp_far_eye[3];             /* the camera in the sector at the step */
 static uint64_t rdisp_far_samples,rdisp_far_zones_max,rdisp_far_items_max,rdisp_far_walked,rdisp_far_capped,rdisp_far_beyond,rdisp_far_no_sector,rdisp_far_shots;
 static int rdisp_wide_arm(int on,int started) {
-    if(on!=0 && on!=1) return 0;
+    if(on!=0 && on!=1 && on!=2) return 0;
     if(started) return rdisp_wide_on==on;
     rdisp_wide_on=on;return 1;
 }
@@ -615,7 +631,7 @@ static int rdisp_sample_items(unsigned bank) {
     rdisp_near_items=0;
     if(rdisp_wide_on) {
         const unsigned zone_n=n;
-        rdisp_sample_near(bank,next,&n,zi);
+        if(rdisp_wide_on==1) rdisp_sample_near(bank,next,&n,zi);   /* 'far' (2): the other zones only */
         rdisp_near_items=n-zone_n;if(rdisp_near_items>rdisp_near_items_max) rdisp_near_items_max=rdisp_near_items;
         const unsigned own=n;
         rdisp_sample_far(bank,next,&n,zi);
@@ -662,7 +678,7 @@ static double rdisp_time_offset(void) {
     return s<0?0:s>1?1:s;
 }
 /* ---- the display clock (native_gate_render_clock) and its judder ----
- * 'gap' (the probe's value when absent): s as above, anchored at each step's presentation: the step frame 0, the first
+ * 'gap' (the gate's own until 9 Dec, now 'best' below, which draws it until the other clock proves better): s as above, anchored at each step's presentation: the step frame 0, the first
  * render-only frame of its gap about 0.5, a second one 1.0 (clamped). With the step cadence following the permits (24 Nov,
  * player 2's log: 0/1/2/3/4+ render-only frames in 11/76/12/0.3/0.2 % of the gaps, 99 % of them late) the drawn time then
  * advances by 0, 0.5 or 1 step between two presented frames: everything moving relative to the camera judders by up to half
@@ -677,11 +693,11 @@ static double rdisp_time_offset(void) {
  * with 'gap' and 0.17-0.21 with 'steady'; the rest comes from the step frames starting whenever their permit arrives
  * (presentation intervals of 8 to 17 ms), which only a step frame waiting for the frame cadence removes (rms 0.03-0.09
  * in that model). So 'steady' is the A/B, not the default, until a live run's judder rows say which is better. */
-enum {RDISP_CLOCK_GAP,RDISP_CLOCK_STEADY,RDISP_CLOCK_SMOOTH,RDISP_CLOCK_AUTO};
-static const char *const rdisp_clock_names[4]={"gap","steady","smooth","auto"};
+enum {RDISP_CLOCK_GAP,RDISP_CLOCK_STEADY,RDISP_CLOCK_SMOOTH,RDISP_CLOCK_AUTO,RDISP_CLOCK_BEST};
+static const char *const rdisp_clock_names[5]={"gap","steady","smooth","auto","best"};
 #define RDISP_CLOCK_TARGET 0.5
 #define RDISP_CLOCK_GAIN 0.02
-static int rdisp_clock_mode,rdisp_clock_valid,rdisp_judder_valid;
+static int rdisp_clock_mode=RDISP_CLOCK_BEST,rdisp_clock_valid,rdisp_judder_valid;   /* 'best': the gate's own since 9 Dec */
 static int64_t rdisp_clock_base,rdisp_judder_last_p;
 static uint64_t rdisp_clock_n,rdisp_clock_resets,rdisp_judder_last_n,rdisp_judder_n,rdisp_judder_stalls,rdisp_judder_skips;
 static double rdisp_judder_last_d,rdisp_judder_sum2,rdisp_judder_max;
@@ -766,6 +782,43 @@ static int rdisp_auto_is_behind(uint64_t window_mean_us,unsigned hz) {
     if(was!=rdisp_auto_behind) ++rdisp_auto_switches;
     return rdisp_auto_behind;
 }
+/* 'best' (9 Dec, the gate's own since then; native_gate_render_clock = 'gap' draws as before): gap and a calibrated steady
+ * clock are both worked out for every picture, the one whose drawn time has followed the real presents more evenly is drawn.
+ * Why. In a fight the dynamic rate holds the tick (20 a second) while the MoveWorker needs 20 to 48 ms of each 50 ms step, so a
+ * step's picture is presented 27 to 55 ms after its FrameTick, and 'gap' draws it at s = 0 whenever it comes: the drawn time
+ * jumps by what the busy time varies (the owner's fight, 9 Dec, RENDER_PACE windows of ticks 8900 to 14420: judder 0.055 to
+ * 0.18 steps rms, drawn speed p10/p90 about 0.67/1.27). The steady clock places every picture, the step's included, by its
+ * estimated present (rdisp_present_smooth: the end of the step's work is known in its own slot 10) plus that kind's measured
+ * lateness (RENDER_PACE late_us), at the tick, slewed towards the middle of the step (rdisp_steady). The replay model
+ * (tools/dev/render_clock_replay.py, fitted to those windows: gap 0.111 rms, 0.71/1.35) draws 0.050 rms and 0.82/1.25 with it,
+ * and 0.05 to 0.12 against gap's 0.08 to 0.16 over every variation tried. But estimates can be worse than the model's (3 Dec:
+ * 'smooth' on estimates lost to gap in a paced solo battle), so neither is trusted: the presents do not depend on what is drawn,
+ * so on the main thread each present is scored for both clocks (rbest_note: the drawn advance against the real interval, a
+ * moving mean square over about RBEST_WEIGHT^-1 pictures), and the other clock is taken when its score is under RBEST_MARGIN
+ * of the drawn one's after at least RBEST_DWELL pictures. Starts on gap; a switch to steady continues from gap's drawn time
+ * (rdisp_best_rebase), a switch back draws gap's at once. Status RENDER_PACE best=pick/switches/frames gap/frames steady/rms
+ * gap x1000/rms steady x1000. Cost: one pace peek and the steady clock's few operations in slot 10 (under a microsecond a
+ * frame); the score's in the present's accounting, under its lock. */
+#define RBEST_WEIGHT (1.0/256.0)
+#define RBEST_MARGIN 0.8
+#define RBEST_DWELL 600u
+static volatile LONG rdisp_best_pick,rdisp_best_rebase;   /* the main thread writes, slot 10 reads (pick 0: gap, 1: steady) */
+static uint64_t rdisp_best_frames[2];                     /* slot 10 */
+static double rbest_ms[2],rbest_last_d[2];                /* the main thread, under rpace_lock */
+static int64_t rbest_last_p;
+static int rbest_have;
+static uint64_t rbest_since,rbest_switches,rbest_n;
+/* Slot 10: this picture's offset under 'best'; alt gets both clocks' drawn times (N + s) for the score. */
+static double rdisp_best(int64_t present,uint64_t n,int64_t step,double gap,double alt[2]) {
+    if(InterlockedExchange(&rdisp_best_rebase,0) && step>0) {   /* steady continues from the picture gap would draw */
+        rdisp_clock_base=present-(int64_t)(((double)n+gap)*(double)step);rdisp_clock_n=n;rdisp_clock_valid=1;
+    }
+    const double steady=rdisp_steady(present,n,step);
+    alt[0]=(double)n+gap;alt[1]=(double)n+steady;
+    const int pick=InterlockedCompareExchange(&rdisp_best_pick,0,0)!=0;
+    ++rdisp_best_frames[pick];
+    return pick?steady:gap;
+}
 /* While anchored: the smooth clock takes the drawn time as its own (no clamp, no pull), so it continues from it. */
 static void rdisp_smooth_follow(int64_t present,uint64_t n,double s) {
     rdisp_smooth_d=(double)n+s;rdisp_clock_n=n;rdisp_clock_valid=1;
@@ -798,7 +851,9 @@ static void rdisp_judder_note(int64_t present,uint64_t n,double s,int64_t step) 
 #define RPACE_BINS 128u                 /* 1/32 step a bin, 0..4 steps; the last bin holds the rest */
 #define RPACE_GAP_MS 250u
 enum {RPACE_KIND_STEP,RPACE_KIND_RENDER,RPACE_KIND_MID,RPACE_KINDS};
-typedef struct {double d;int64_t est;int kind;} rpace_item;
+typedef struct {double d;int64_t est;int kind,has_alt;double alt[2];uint64_t tick;wsm_item eye;} rpace_item;   /* alt: 'best''s two clocks (has_alt); eye: lockstep_walk_smooth.h */
+static void wsm_item_open(wsm_item *eye,int kind);
+static void wsm_present(const wsm_item *eye,double d,uint64_t tick,int64_t now,int64_t step);
 static volatile LONG64 rpace_late[RPACE_KINDS];    /* counter units; written by the main thread, read on the MoveWorker */
 static uint64_t rpace_late_n[RPACE_KINDS];
 static int64_t rpace_late_of(int kind) {return kind>=0 && kind<RPACE_KINDS?InterlockedCompareExchange64(&rpace_late[kind],0,0):0;}
@@ -811,13 +866,38 @@ static int64_t rpace_last_p;
 static int rpace_have_last;
 static uint64_t rpace_dropped,rpace_unpaired,rpace_gaps,rpace_overflow;
 static rpace_stat rpace_all,rpace_win;
-/* Slot 10 (MoveWorker): the drawn time of the frame being built, its kind and the presentation estimated for it (0: none). */
-static void rpace_drawn(double d,int kind,int64_t est) {
+/* The main thread, at a present that shows a 'best' picture (under rpace_lock): both clocks scored, the pick switched. */
+static void rbest_note(int64_t now,const double alt[2],int64_t step) {
+    if(step>0 && rbest_have && now>rbest_last_p && (now-rbest_last_p)*1000<=(int64_t)RPACE_GAP_MS*rf_freq()) {
+        const double i=(double)(now-rbest_last_p)/(double)step;double j[2];int ok=1;
+        for(unsigned c=0;c<2;c++) {const double a=alt[c]-rbest_last_d[c];if(!(a>=-0.5 && a<=4.0)) ok=0;j[c]=a-i;}
+        if(ok) {
+            for(unsigned c=0;c<2;c++) rbest_ms[c]+=RBEST_WEIGHT*(j[c]*j[c]-rbest_ms[c]);
+            ++rbest_n;++rbest_since;
+            const int pick=InterlockedCompareExchange(&rdisp_best_pick,0,0)!=0,other=!pick;
+            if(rbest_since>=RBEST_DWELL && rbest_ms[other]<RBEST_MARGIN*rbest_ms[pick]) {
+                if(other) InterlockedExchange(&rdisp_best_rebase,1);
+                InterlockedExchange(&rdisp_best_pick,other);rbest_since=0;++rbest_switches;
+            }
+        }
+    }
+    rbest_have=step>0;rbest_last_d[0]=alt[0];rbest_last_d[1]=alt[1];rbest_last_p=now;
+}
+static void rbest_reset(void) {
+    InterlockedExchange(&rdisp_best_pick,0);InterlockedExchange(&rdisp_best_rebase,0);rdisp_best_frames[0]=rdisp_best_frames[1]=0;
+    rbest_ms[0]=rbest_ms[1]=rbest_last_d[0]=rbest_last_d[1]=0;rbest_last_p=0;rbest_have=0;rbest_since=rbest_switches=rbest_n=0;
+}
+/* Slot 10 (MoveWorker): the drawn time of the frame being built, its kind, the presentation estimated for it (0: none) and,
+ * under 'best', both clocks' drawn times (alt, else NULL). */
+static void rpace_drawn_alt(double d,int kind,int64_t est,const double *alt) {
     AcquireSRWLockExclusive(&rpace_lock);
     if(rpace_count==RPACE_QUEUE) {rpace_head=(rpace_head+1)%RPACE_QUEUE;--rpace_count;++rpace_overflow;}
     rpace_item *it=&rpace_queue[(rpace_head+rpace_count)%RPACE_QUEUE];it->d=d;it->est=est;it->kind=kind;++rpace_count;
+    it->has_alt=alt!=NULL;it->alt[0]=alt?alt[0]:0.0;it->alt[1]=alt?alt[1]:0.0;
+    it->tick=stats.issued;wsm_item_open(&it->eye,kind);
     ReleaseSRWLockExclusive(&rpace_lock);
 }
+__attribute__((unused)) static void rpace_drawn(double d,int kind,int64_t est) {rpace_drawn_alt(d,kind,est,NULL);}
 static unsigned rpace_bin(double x) {if(!(x>0)) return 0;double b=x*32.0;return b>=(double)RPACE_BINS?RPACE_BINS:(unsigned)b;}
 static void rpace_add(rpace_stat *s,double a,double i) {
     ++s->n;s->sum_a+=a;s->sum_a2+=a*a;s->sum_i+=i;s->sum_j2+=(a-i)*(a-i);if(a<0.05) ++s->stalls;
@@ -828,11 +908,11 @@ static void rpace_present(int mid,int64_t now) {
     const int64_t step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0;
     if(step<=0) return;
     AcquireSRWLockExclusive(&rpace_lock);
-    int found=0;double d=0;
+    int found=0;double d=0;rpace_item shown;memset(&shown,0,sizeof(shown));
     while(rpace_count) {
         const rpace_item it=rpace_queue[rpace_head];rpace_head=(rpace_head+1)%RPACE_QUEUE;--rpace_count;
         if((it.kind==RPACE_KIND_MID)==(mid!=0)) {
-            d=it.d;found=1;
+            d=it.d;found=1;shown=it;
             /* the calibration: how late this kind's real present came against the estimate (a tenth of a second at most) */
             const int64_t late=it.est?now-it.est:INT64_MAX;
             if(late!=INT64_MAX && late<rf_freq()/10 && late>-rf_freq()/10) {
@@ -851,6 +931,8 @@ static void rpace_present(int mid,int64_t now) {
             else {rpace_add(&rpace_all,a,i);rpace_add(&rpace_win,a,i);}
         }
         rpace_have_last=1;rpace_last_d=d;rpace_last_p=now;
+        if(shown.has_alt) rbest_note(now,shown.alt,step);
+        wsm_present(&shown.eye,shown.d,shown.tick,now,step);
     }
     ReleaseSRWLockExclusive(&rpace_lock);
 }
@@ -881,34 +963,48 @@ static int rpace_status(char *out,size_t capacity) {
     n=k?n+k:0;
     k=n?rpace_stat_text(&rpace_win,"w_",out+n,capacity-(size_t)n):0;
     n=k?n+k:0;
+    if(n && rdisp_clock_mode==RDISP_CLOCK_BEST) {   /* pick/switches/frames gap/frames steady/rms gap x1000/rms steady x1000 */
+        k=snprintf(out+n,capacity-(size_t)n," best=%ld/%llu/%llu/%llu/%.0f/%.0f",(long)InterlockedCompareExchange(&rdisp_best_pick,0,0),
+            (unsigned long long)rbest_switches,(unsigned long long)rdisp_best_frames[0],(unsigned long long)rdisp_best_frames[1],
+            1000.0*sqrt(rbest_ms[0]>0?rbest_ms[0]:0),1000.0*sqrt(rbest_ms[1]>0?rbest_ms[1]:0));
+        n=k>0 && (size_t)k<capacity-(size_t)n?n+k:0;
+    }
     memset(&rpace_win,0,sizeof(rpace_win));
     ReleaseSRWLockExclusive(&rpace_lock);
     return n;
 }
-/* gate.render_clock(mode): 'gap', 'steady' or 'smooth', before the start; afterwards the same value only. */
+/* gate.render_clock(mode): 'gap', 'steady', 'smooth', 'auto' or 'best', before the start; afterwards the same value only. */
 static int rdisp_clock_of(const char *text,size_t length) {
     if(text && length==3 && !memcmp(text,"gap",3)) return RDISP_CLOCK_GAP;
     if(text && length==6 && !memcmp(text,"steady",6)) return RDISP_CLOCK_STEADY;
     if(text && length==6 && !memcmp(text,"smooth",6)) return RDISP_CLOCK_SMOOTH;
     if(text && length==4 && !memcmp(text,"auto",4)) return RDISP_CLOCK_AUTO;
+    if(text && length==4 && !memcmp(text,"best",4)) return RDISP_CLOCK_BEST;
     return -1;
 }
 static int rdisp_clock_arm(int mode,int started) {
-    if(mode!=RDISP_CLOCK_GAP && mode!=RDISP_CLOCK_STEADY && mode!=RDISP_CLOCK_SMOOTH && mode!=RDISP_CLOCK_AUTO) return 0;
+    if(mode!=RDISP_CLOCK_GAP && mode!=RDISP_CLOCK_STEADY && mode!=RDISP_CLOCK_SMOOTH && mode!=RDISP_CLOCK_AUTO && mode!=RDISP_CLOCK_BEST) return 0;
     if(started) return rdisp_clock_mode==mode;
-    rdisp_clock_mode=mode;rdisp_clock_valid=0;return 1;
+    rdisp_clock_mode=mode;rdisp_clock_valid=0;
+    AcquireSRWLockExclusive(&rpace_lock);rbest_reset();ReleaseSRWLockExclusive(&rpace_lock);
+    return 1;
 }
 __attribute__((unused)) static double rdisp_display_offset(void) { /* the hook interface */return rdisp_window || rdisp_open?rdisp_s_world:0.0;}
 /* Slot 10 entry (MoveWorker, before predict_present_enter): the offset, and in a step frame the step's sample. */
 static void rdisp_sample(void) {
-    rdisp_window=0;rdisp_override_count=0;rdisp_s_time=rdisp_s_world=rdisp_s_camera=0;
+    rdisp_window=0;rdisp_override_count=0;rdisp_s_time=rdisp_s_world=rdisp_s_camera=0;fpred_shift=0;
     if(!stats.active || !rf_fps) return;
     rdisp_render_frame=InterlockedCompareExchange(&rf_frame_open,0,0)!=0;
     {
         const int64_t present=rdisp_present_at(),step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0;
         const int kind=InterlockedCompareExchange(&rmid_open,0,0)?RPACE_KIND_MID:rdisp_render_frame?RPACE_KIND_RENDER:RPACE_KIND_STEP;
-        int64_t estimate=present;
+        int64_t estimate=present;double alt[2];int have_alt=0;
         if(rdisp_clock_mode==RDISP_CLOCK_STEADY) rdisp_s_time=rdisp_steady(present,stats.issued,step);
+        else if(rdisp_clock_mode==RDISP_CLOCK_BEST) {   /* gap's offset and the calibrated steady clock's; the main thread's pick */
+            const double gap=!rdisp_render_frame?0.0:kind==RPACE_KIND_MID?rmid_s:rdisp_time_offset();
+            estimate=rdisp_present_smooth();
+            rdisp_s_time=rdisp_best(estimate+rpace_late_of(kind),stats.issued,step,gap,alt);have_alt=1;
+        }
         else if(rdisp_clock_mode==RDISP_CLOCK_SMOOTH) {   /* at the presentation the kind's real presents come at (RENDER_PACE) */
             estimate=rdisp_present_smooth();
             rdisp_s_time=rdisp_smooth(estimate+rpace_late_of(kind),stats.issued,step,InterlockedCompareExchange64(&rmid_period,0,0));
@@ -924,8 +1020,14 @@ static void rdisp_sample(void) {
             }
         }
         else if(rdisp_render_frame) rdisp_s_time=kind==RPACE_KIND_MID?rmid_s:rdisp_time_offset();
+        if(wsm_armed) {   /* the walking view's own clock, at the presentation 'best' estimates for this picture */
+            const int64_t at=(rdisp_clock_mode==RDISP_CLOCK_BEST || rdisp_clock_mode==RDISP_CLOCK_SMOOTH || rdisp_clock_mode==RDISP_CLOCK_AUTO?
+                estimate:rdisp_present_smooth())+rpace_late_of(kind);
+            wsm_clock(stats.issued,rdisp_s_time,at,rdisp_unit(step));
+            fpred_shift=wsm_shift();
+        }
         rdisp_judder_note(present,stats.issued,rdisp_s_time,step);
-        rpace_drawn((double)stats.issued+rdisp_s_time,kind,estimate);
+        rpace_drawn_alt((double)stats.issued+rdisp_s_time,kind,estimate,have_alt?alt:NULL);
     }
     rdisp_s_world=rdisp_motion_mode==RDISP_INTERPOLATE?rdisp_s_time-1.0:rdisp_s_time;
     rdisp_s_camera=rdisp_camera_mode==RDISP_INTERPOLATE?rdisp_s_time-1.0:rdisp_s_time;
@@ -1137,7 +1239,7 @@ static int rdisp_enter(void) {
     if(rdisp_open) {++rdisp_nested;rdisp_fail("nested");return 0;}
     /* What this call draws: extrapolate leaves the step frame as simulated; interpolate draws it one step back. The own walk's
      * prediction draws the step frame too while it leads (lockstep_foot_predict.h). */
-    if(fpred_armed) fpred_frame(rdisp_s_camera,rdisp_s_time);
+    if(fpred_armed) {fpred_frame(rdisp_s_camera+fpred_shift,rdisp_s_time+fpred_shift);wsm_item_pose();}
     int items=rdisp_motion_mode && rdisp_items_valid && (rdisp_s_world!=0 || rahead_count);
     int camera=rdisp_camera_mode && (rdisp_s_camera!=0 || fpred_leads());
     if(!items && !camera && !rdisp_override_count) return 0;

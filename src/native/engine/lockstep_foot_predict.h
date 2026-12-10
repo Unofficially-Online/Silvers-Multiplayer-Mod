@@ -92,6 +92,10 @@
  * whose capture holds it to the first frame whose shown camera moved FPRED_LAT_M (disp) and to the first step whose
  * simulated camera did (sim), in ms and ticks. native_gate_foot_predict_rows: one FOOT_PREDICT_ROW per step.
  * 'observe' computes and measures without drawing (the A/B); native_gate_foot_predict = false turns it off.
+ * With native_gate_walk_smooth (lockstep_walk_smooth.h, 10 Dec) the path is drawn at the walking view's own clock: stage 2
+ * passes s + fpred_shift (the eye clock's offset from the scene's drawn time) to the step's prediction and to every frame, and
+ * a lift's vertical takes it off again (it stays with the floor, on the scene's clock); and the mouse since the step is also
+ * drawn when the counters explain the record at a steady scale (fpred_raw_k: the sign rule first, else that scale).
  * Not covered: the crouch's eye height and a jump's rise (they come at the delay, drawn as before), the interaction pick
  * (X4 picks with the simulated camera), the other players' figures (lockstep_render_foot.h). */
 #define FPRED_TAU_MS 120.0          /* the correction's decay */
@@ -178,6 +182,13 @@ static uint64_t fpred_samples,fpred_steps,fpred_predictions,fpred_short,fpred_re
 static uint64_t fpred_walls_met;
 static double fpred_corr_m_sum,fpred_corr_m_max,fpred_corr_rad_sum,fpred_corr_rad_max,fpred_err_m_sum,fpred_err_m_max,fpred_err_rad_sum,fpred_err_rad_max;
 static int fpred_frame_valid,fpred_last_valid;static rdisp_xf fpred_frame_pose;static double fpred_last_pos[3];
+/* The walking view's own clock (lockstep_walk_smooth.h): this frame's offset of the eye's drawn time from the scene's (0: the
+ * scene's; stage 2 adds it to s before calling in, and a lift's vertical takes it off again); the frame's shown camera and
+ * whether the mouse since the step turned it; the correction set at the last step (its size); the mouse counters' scale. */
+static double fpred_shift;
+static rdisp_xf fpred_last_shown;static int fpred_live_now;
+static double fpred_step_cp_m,fpred_step_cr_rad;static uint64_t fpred_step_n;
+
 /* the key-to-motion latency */
 static int fpred_lat_open,fpred_lat_disp_done,fpred_lat_sim_done;static uint64_t fpred_lat_tick,fpred_lat_n[2],fpred_lat_timeouts;
 static int64_t fpred_lat_t0;static double fpred_lat_ref[2][3],fpred_lat_ms[2],fpred_lat_ticks[2];
@@ -676,6 +687,14 @@ static int fpred_raw[2],fpred_raw_ok;static uint64_t fpred_raw_tick,fpred_live_f
 static float fpred_sens[2];
 static double fpred_raw_yes[2],fpred_raw_against[2],fpred_raw_none[2];
 static int (*fpred_raw_test)(int counts[2],float sens[2]);   /* tests: in place of X4's input object */
+/* The record against the counters, least squares through 0 per axis (lockstep_walk_smooth.h, 'on' only): a steady scale is
+ * taken where the sign rule refuses (the owner's game of 10 Dec: the record held less than 0.8 of the counters at every
+ * judged step, so the turn since the step was never drawn). */
+#define FPRED_SCALE_MIN 0.2
+#define FPRED_SCALE_MAX 1.0
+#define FPRED_SCALE_N 8.0
+#define FPRED_SCALE_UNEXPLAINED 0.2
+static int fpred_raw_scale_on;static fpred_fit fpred_raw_fit[2];
 static int fpred_raw_read(int c[2],float sens[2]) {
     if(fpred_raw_test) return fpred_raw_test(c,sens);
     unsigned char *const input=pfoot_input(),look=0,seen=0;
@@ -688,6 +707,14 @@ static int fpred_raw_sign(unsigned axis) {
     const double yes=fpred_raw_yes[axis],against=fpred_raw_against[axis],none=fpred_raw_none[axis];
     return yes>=3 && yes>4*(against+none)?1:against>=3 && against>4*(yes+none)?-1:0;
 }
+/* The scale of an axis's counters in its next record: 0 unless taken (above). */
+static double fpred_raw_scale(unsigned axis) {
+    const fpred_fit *f=&fpred_raw_fit[axis];const double k=fpred_fit_gain(f);
+    return fpred_raw_scale_on && f->n>=FPRED_SCALE_N && fpred_fit_unexplained(f)<=FPRED_SCALE_UNEXPLAINED && fabs(k)>=FPRED_SCALE_MIN &&
+        fabs(k)<=FPRED_SCALE_MAX?k:0.0;
+}
+/* What the counters are worth in the next record: the sign rule's 1 or -1, else the scale, else 0 (not drawn). */
+static double fpred_raw_k(unsigned axis) {const int sign=fpred_raw_sign(axis);return sign?(double)sign:fpred_raw_scale(axis);}
 /* Step n, its record captured: the counters as the last frame before it saw them, against that record. */
 static void fpred_raw_judge(unsigned slot,uint64_t n) {
     pstk_record r;fpred_bank bank;fpred_in in;
@@ -696,6 +723,7 @@ static void fpred_raw_judge(unsigned slot,uint64_t n) {
     for(unsigned axis=0;axis<2;axis++) {
         if(abs(fpred_raw[axis])<FPRED_RAW_MIN) continue;
         const double want=(double)fpred_raw[axis]*(double)fpred_sens[axis],got=in.mouse[axis];
+        fpred_fit_add(&fpred_raw_fit[axis],want,got);
         fpred_raw_yes[axis]*=0.97;fpred_raw_against[axis]*=0.97;fpred_raw_none[axis]*=0.97;
         *(fabs(got)<0.8*fabs(want)?&fpred_raw_none[axis]:got*want>0?&fpred_raw_yes[axis]:&fpred_raw_against[axis])+=1.0;
     }
@@ -727,7 +755,7 @@ static void fpred_shown_at(const fpred_slot *p,double q,rdisp_xf *out) {
 static void fpred_eval(const fpred_slot *p,double s_cam,double s_time,rdisp_xf *out) {
     const double q=p->lead+s_cam,dt=gate_tick_dt();
     fpred_shown_at(p,q,out);
-    if(p->path_model_p && q>0 && p->path_n) for(unsigned i=0;i<3;i++) out->t[i]+=p->path_up[i]*p->path_v_un*dt*s_cam;   /* a lift, a jump: at s */
+    if(p->path_model_p && q>0 && p->path_n) for(unsigned i=0;i<3;i++) out->t[i]+=p->path_up[i]*p->path_v_un*dt*(s_cam-fpred_shift);   /* a lift, a jump: at the scene's s */
     /* A part the model does not draw (not ready, or held back by the guard), whatever the lead of the other part: the place as
      * stage 2's own camera has it, the step's pose on along its last motion by s. */
     if(!p->path_model_p || !p->path_model_a) {
@@ -804,7 +832,7 @@ static void fpred_predict(fpred_slot *p,unsigned slot,uint64_t n,double s_cam,do
     }
     /* The new path: per part the model's while ready, else the last step's motion (at most one step on). */
     rdisp_xf dr;if(p->have_motion) rdisp_advance(&p->pose,p->dp,p->w,1.0,&dr);else dr=p->pose;
-    p->live=p->ready_a && got && fpred_raw_ok && fpred_raw_sign(0)!=0;
+    p->live=p->ready_a && got && fpred_raw_ok && fpred_raw_k(0)!=0;
     p->path_model_p=p->ready_p && !p->guard;p->path_model_a=p->ready_a;p->path_n=got;p->h=h;p->path_motion=p->have_motion;p->path_v_un=p->v_un;
     memcpy(p->path_dp,p->dp,sizeof(p->dp));memcpy(p->path_w,p->w,sizeof(p->w));memcpy(p->path_up,u,sizeof(p->path_up));
     for(unsigned k=0;k<=got;k++) {
@@ -855,6 +883,7 @@ static void fpred_predict(fpred_slot *p,unsigned slot,uint64_t n,double s_cam,do
         }
     } else if(had) for(unsigned i=0;i<3;i++) {p->cp[i]=cp_was[i]*f_was;p->cr[i]=cr_was[i]*f_was;}   /* at lead 0: the rest decays */
     p->path_valid=1;p->path_tick=n;p->path_epoch=p->epoch;
+    fpred_step_cp_m=sqrt(fpred_dot(p->cp,p->cp));fpred_step_cr_rad=sqrt(fpred_dot(p->cr,p->cr));++fpred_step_n;
     fpred_row_add(p,n,got,corr_m,corr_rad,p->err_p.model,p->err_a.model);
 }
 /* A movement key pressed while standing: its record is the newest pending one (captured in this tick). */
@@ -931,7 +960,7 @@ static void fpred_sample(unsigned char *anchor,unsigned char *room,const rdisp_x
     p->have=1;p->tick=n;p->anchor=anchor;p->room=room;p->pose=*m2;memcpy(p->up,u,sizeof(u));p->small=fpred_small_place();
     if(met) fpred_wall_step(p,n);
     ++fpred_steps;fpred_raw_judge(slot,n);
-    fpred_predict(p,slot,n,rdisp_s_camera,rdisp_s_time);
+    fpred_predict(p,slot,n,rdisp_s_camera+fpred_shift,rdisp_s_time+fpred_shift);
     fpred_latency_step(p,slot,n);
 }
 /* Every frame of the step (rdisp_enter, before stage 2 decides what it draws): the shown own camera, kept for
@@ -943,24 +972,24 @@ static void fpred_frame(double s_cam,double s_time) {
     if(slot<1 || slot>PILOT_SLOTS) return;
     const fpred_slot *p=&fpred_slots[slot];
     if(!p->path_valid || p->path_tick!=stats.issued) {fpred_last_valid=0;return;}
-    rdisp_xf x;fpred_eval(p,s_cam,s_time,&x);++fpred_frames;
+    rdisp_xf x;fpred_eval(p,s_cam,s_time,&x);++fpred_frames;fpred_live_now=0;
     {int c[2]={0,0};float sens[2]={0,0};fpred_raw_ok=fpred_raw_read(c,sens);fpred_raw_tick=stats.issued;memcpy(fpred_raw,c,sizeof(c));memcpy(fpred_sens,sens,sizeof(sens));}
     if(p->live && fpred_raw_ok && p->path_n && p->lead>=(double)p->path_n && (fpred_raw[0] || fpred_raw[1])) {   /* the mouse since the step */
-        const double dpsi=p->gain[0]*(double)fpred_sens[0]*(double)(fpred_raw_sign(0)*fpred_raw[0]),
-            dtheta=p->gain[1]*(double)fpred_sens[1]*(double)(fpred_raw_sign(1)*fpred_raw[1]);
+        const double dpsi=p->gain[0]*(double)fpred_sens[0]*(fpred_raw_k(0)*(double)fpred_raw[0]),
+            dtheta=p->gain[1]*(double)fpred_sens[1]*(fpred_raw_k(1)*(double)fpred_raw[1]);
         fpred_turn_rows(&x,p->path_up,dpsi);
         const double theta=fpred_pitch(&x,p->path_up),limit=fpred_pitch_limit(p);double next=theta+dtheta;
         if(next>limit) next=limit;
         if(next<-limit) next=-limit;
         if(dtheta!=0 && (fabs(theta)<=limit || fabs(next)<fabs(theta))) fpred_pitch_by(&x,p->path_up,next-theta);
-        predict_orthonormalize(x.r);++fpred_live_frames;
+        predict_orthonormalize(x.r);++fpred_live_frames;fpred_live_now=1;
     }
     if(fpred_lat_open && !fpred_lat_disp_done && fpred_distance(x.t,fpred_lat_ref[0])>FPRED_LAT_M) {
         fpred_lat_disp_done=1;++fpred_lat_n[0];fpred_lat_ms[0]+=(double)(rf_qpc()-fpred_lat_t0)*1000.0/(double)rf_freq();
         fpred_lat_ticks[0]+=(double)(stats.issued-fpred_lat_tick);
         if(fpred_lat_sim_done) fpred_lat_open=0;
     }
-    memcpy(fpred_last_pos,x.t,sizeof(fpred_last_pos));fpred_last_valid=1;
+    memcpy(fpred_last_pos,x.t,sizeof(fpred_last_pos));fpred_last_shown=x;fpred_last_valid=1;
     if(fpred_mode==FPRED_PRESENT && !fpred_idle(p)) {fpred_frame_pose=x;fpred_frame_valid=1;}
 }
 /* Stage 2 draws the own walking camera from this frame's prediction (rdisp_enter, rdisp_cam_apply). */
@@ -998,6 +1027,7 @@ static int fpred_arm(int mode,int started) {
     fpred_frame_valid=fpred_last_valid=fpred_lat_open=0;fpred_lat_timeouts=0;
     fpred_raw_ok=0;fpred_raw_tick=fpred_live_frames=0;memset(fpred_raw,0,sizeof(fpred_raw));memset(fpred_sens,0,sizeof(fpred_sens));
     memset(fpred_raw_yes,0,sizeof(fpred_raw_yes));memset(fpred_raw_against,0,sizeof(fpred_raw_against));memset(fpred_raw_none,0,sizeof(fpred_raw_none));
+    memset(fpred_raw_fit,0,sizeof(fpred_raw_fit));fpred_shift=0;fpred_live_now=0;fpred_step_cp_m=fpred_step_cr_rad=0;fpred_step_n=0;
     memset(fpred_lat_n,0,sizeof(fpred_lat_n));memset(fpred_lat_ms,0,sizeof(fpred_lat_ms));memset(fpred_lat_ticks,0,sizeof(fpred_lat_ticks));
     return 1;
 }

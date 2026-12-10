@@ -83,7 +83,11 @@ def config_xml(width, height, fast=False, borderless=False):
     # stopshipinmenu: the session's (it enters the replayed control path's settings fingerprint, so every client holds
     # one value) is off, X4's own default being on: a menu does not stop a player's ship or end its travel mode (0.24
     # report, 1 Dec: a player who plays with it off saw the map end its travel drive). ownsettings.FORCED the same.
+    # speaktargetname: off (X4's default is on). The ship computer's reading of a new target's name is a spoken line,
+    # simulation state, and X4 queues it only on a PC whose own input steers by mouse (input +0x9053): on the other PCs
+    # it is not there (game 3673526268f130db split at 16095). ownsettings.FORCED the same.
     return ('<?xml version="1.0"?><root><autosave>false</autosave><uisafemode>false</uisafemode><stopshipinmenu>false</stopshipinmenu>'
+            '<speaktargetname>false</speaktargetname>'
             f'<fullscreen>false</fullscreen><borderless>{"true" if borderless else "false"}</borderless><res_width>{width}</res_width>'
             f'<res_height>{height}</res_height><antialiasing>0</antialiasing><vsync>false</vsync><confinemouse>false</confinemouse>{extra}</root>\n')
 
@@ -196,6 +200,13 @@ def remove_tree(path):
         shutil.rmtree(path, onerror=_writable_again)
 
 
+# X4's own UI memory of a profile: which help windows were shown and dismissed (the map's "default behaviour / priority
+# orders" help among them), menu layouts, map filters, "don't show again" ticks. UI only (no game state, nothing the
+# session sets). A player's multiplayer profile keeps it from one prepare() to the next (it was wiped with the profile,
+# so every new prepare, e.g. after each X4 Online install, showed those windows again, 9 Dec); a profile without one
+# takes the player's own once (read only), as config.xml and the inputmaps.
+UI_MEMORY = ('uidata.xml',)
+
 FIND_OWN = 'find'   # prepare(own=FIND_OWN): the player's own profile (ownsettings.own_profile), for the real profiles only
 last_note = ''      # what the last prepare() imported (ownsettings.apply's note), for the caller's log
 
@@ -211,11 +222,15 @@ def own_source(own, root=None):
     return Path(own) if Path(own).is_dir() else None
 
 
+speech_lines = 0   # prepare(): the spoken line lengths written into the last profile (speechlengths.py)
+
+
 def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=(),
-            own=None):
+            own=None, game=None):
     """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings().
     own: a player path's own X4 profile (FIND_OWN: found, or a folder) whose window, graphics, sound and control settings
-    are copied in (ownsettings.py); last_note says what came over."""
+    are copied in (ownsettings.py); last_note says what came over. game: the game folder X4 runs from (a view): the table of
+    spoken line lengths from its English text goes into the profile (speechlengths.py; speech_lines: its lines, 0 none)."""
     global last_note
     from . import ownsettings
     path = profile_dir(profile, root)
@@ -223,6 +238,7 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
         refuse_in_use(profile)   # the real profiles only: a test's own folder has no X4 on it
     source = own_source(own, root)
     kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
+    ui_memory = kept_ui_memory(path, source) if own is not None else {}
     if path.exists():
         remove_tree(path)
     (path / 'save').mkdir(parents=True)
@@ -234,9 +250,32 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     elif own is not None:
         last_note = 'own settings: none (no own X4 profile found, or X4LS_OWN_SETTINGS=0)'
     (path / 'content.xml').write_text(content_xml(extension_ids))
+    for name, data in ui_memory.items():
+        (path / name).write_bytes(data)
     if snapshot:
         shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)
+    global speech_lines
+    speech_lines = 0
+    if game is not None:
+        from . import speechlengths
+        speech_lines = speechlengths.write(path, game)
     return path
+
+
+def kept_ui_memory(path, source):
+    """{name: bytes} of UI_MEMORY for a player's profile about to be made again: the profile's own (what its X4 wrote),
+    else the player's own profile's (source, only read), else nothing."""
+    out = {}
+    for name in UI_MEMORY:
+        for folder in (path, source):
+            if folder is None:
+                continue
+            try:
+                out[name] = (Path(folder) / name).read_bytes()
+                break
+            except OSError:
+                continue
+    return out
 
 
 def stage(profile, snapshot, root=None):

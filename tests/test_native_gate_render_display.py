@@ -176,7 +176,7 @@ class RenderSmoothProbeTests(unittest.TestCase):
         self.assertEqual(self.order()[3], 'shots:motion')
         self.assertFalse(any(step.startswith('radar:') for step in self.order()))
 
-    def test_the_clock_is_armed_before_the_stages_and_gap_is_the_default(self):
+    def test_the_clock_is_armed_before_the_stages_and_best_is_the_gates_own(self):
         self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='steady';X4LAN_CONFIG.native_gate_render_radar=true")
         self.assertEqual(self.order()[:5], ['rate:30', 'render:60', 'motion:interpolate', 'clock:steady', 'radar:rotate'])
         self.assertTrue(any(line.endswith('RENDER_CLOCK_ARMED mode=steady') for line in self.logs()))
@@ -185,13 +185,18 @@ class RenderSmoothProbeTests(unittest.TestCase):
             self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='%s'" % mode)
             self.assertEqual(self.order()[:4], ['rate:30', 'render:60', 'motion:interpolate', 'clock:' + mode], mode)
             self.assertIn('boot', self.order())
-        for gap in ("X4LAN_CONFIG.native_gate_render_clock='gap'", ''):
+        # absent: the gate's own ('best' since 9 Dec, lockstep_render_display.h), not asked; 'gap' asked like any other
+        self.setUp()
+        self.start(self.MOTION)
+        self.assertFalse(any(step.startswith('clock:') for step in self.order()))
+        self.assertIn('boot', self.order())
+        for mode in ('gap', 'best'):
             self.setUp()
-            self.start(self.MOTION+gap)
-            self.assertFalse(any(step.startswith('clock:') for step in self.order()), gap)
-            self.assertIn('boot', self.order())
+            self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='%s'" % mode)
+            self.assertEqual(self.order()[:4], ['rate:30', 'render:60', 'motion:interpolate', 'clock:' + mode], mode)
+            self.assertTrue(any(line.endswith('RENDER_CLOCK_ARMED mode=' + mode) for line in self.logs()), mode)
         # test only: one client's own clock (slot 1 here)
-        for test, want in (("X4LAN_CONFIG.native_gate_render_clock_test={1,'gap'}", None), ("X4LAN_CONFIG.native_gate_render_clock_test={1,'auto'}", 'clock:auto'),
+        for test, want in (("X4LAN_CONFIG.native_gate_render_clock_test={1,'gap'}", 'clock:gap'), ("X4LAN_CONFIG.native_gate_render_clock_test={1,'auto'}", 'clock:auto'),
                            ("X4LAN_CONFIG.native_gate_render_clock='gap';X4LAN_CONFIG.native_gate_render_clock_test={1,'steady'}", 'clock:steady')):
             self.setUp()
             self.start(self.MOTION+test)
@@ -265,11 +270,13 @@ class RenderSmoothOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in found], [['native_gate_render_motion']])
         found = self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_shots = true\n")
         self.assertEqual([f['bits'] for f in found], [['native_gate_bullet_rng']])
-        for value in ("'gap'", "'steady'", "'smooth'", "'auto'"):
+        for value in ("'gap'", "'steady'", "'smooth'", "'auto'", "'best'"):
             self.assertEqual(self.failures(self.BASE+f'X4LAN_CONFIG.native_gate_render_clock = {value}\n'), [], value)
         self.assertEqual(len(self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_clock = 'jitter'\n")), 1)
         without = self.BASE.replace('X4LAN_CONFIG.native_gate_render_fps = 60\n', '')
         found = self.failures(without+"X4LAN_CONFIG.native_gate_render_clock = 'steady'\n")
+        self.assertEqual([f['bits'] for f in found], [['native_gate_render_fps']])
+        found = self.failures(without+"X4LAN_CONFIG.native_gate_render_clock = 'gap'\n")   # asked of the gate now: needs the frames
         self.assertEqual([f['bits'] for f in found], [['native_gate_render_fps']])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
@@ -295,7 +302,9 @@ class RenderSmoothOptionTests(unittest.TestCase):
         self.assertIn('"steady"', display)
         self.assertIn('"smooth"', display)
         self.assertIn('"auto"', display)
-        self.assertIn("(clock=='steady' or clock=='smooth' or clock=='auto') and cfg.native_gate_render_fps", probe.SOURCE)
+        self.assertIn('"best"', display)
+        self.assertIn('static int rdisp_clock_mode=RDISP_CLOCK_BEST,', display)   # the gate's own since 9 Dec
+        self.assertIn("(clock=='gap' or clock=='steady' or clock=='smooth' or clock=='auto' or clock=='best') and cfg.native_gate_render_fps", probe.SOURCE)
 
 
 if __name__ == '__main__':

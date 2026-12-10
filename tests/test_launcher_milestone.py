@@ -196,13 +196,15 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(saves.overlay_context(root / 'missing'), {})
 
 
-def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot2_suit=False, left='[0x3ce11]'):
+def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot2_suit=False, left='[0x3ce11]', p1_last=None):
     """A session save in X4's line shape: slot 1's scout with X4's player (named), slot 2's fighter with its player. flying:
     slot 1's ship on the ship computer's autopilot at speed, slot 2's in travel mode with boost (as rk8's c3-t18000 had it).
     slot2_suit: slot 2's player out in its spacesuit [0x1968fd] beside its fighter, which drifts empty (as the cadet
-    milestone of 3 Dec 2026 had players 2 and 3 at the satellites); left: the player object's lastcontrolled (None: none)."""
+    milestone of 3 Dec 2026 had players 2 and 3 at the satellites); left: the player object's lastcontrolled (None: none).
+    p1_last: with p1_in_ship False, X4's player walks in a room of a station (the owner's desync save of 9 Dec) and
+    last controlled this ship."""
     p1 = ('<component class="player" macro="character_player_discover_macro" connection="room" name="{1021,402}" owner="player" '
-          'id="[0x69539]">\n<inventory>\n<ware ware="weapon_gen_spacesuit_repairlaser_01_mk1"/>\n</inventory>\n'
+          + (f'lastcontrolled="{p1_last}" ' if p1_last else '') + 'id="[0x69539]">\n<inventory>\n<ware ware="weapon_gen_spacesuit_repairlaser_01_mk1"/>\n</inventory>\n'
           + ('<autopilot nextchecktime="66.47" target="[0x5]"/>\n' if flying else '') + '</component>\n')
     flight1 = ['<velocity>', '<linear x="-226.2" z="-2190.2"/>', '<angular rz="0.57"/>', '</velocity>', '<acceleration>', '<linear z="5"/>',
                '</acceleration>', '<position>', '<read space="[0x4]">', '<offset>', '</offset>', '<velocity>', '<linear z="-2190.2"/>',
@@ -266,7 +268,11 @@ def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot
                   '<component class="engine" macro="engine_gen_spacesuit_01_mk1_macro" connection="spacesuit" id="[0x1968ff]">',
                   '</component>', '</connection>', '</connections>', '</component>']
     if not p1_in_ship:
-        lines += ['<component class="station" macro="station_macro" owner="argon" id="[0x77]">'] + p1.splitlines() + ['</component>']
+        room = (['<connections>', '<connection connection="space">',
+                 '<component class="room" macro="room_ter_corridor_01_macro" connection="space" id="[0x78]">', '<connections>',
+                 '<connection connection="room">'] if p1_last else [])
+        lines += (['<component class="station" macro="station_macro" owner="argon" id="[0x77]">'] + room + p1.splitlines()
+                  + (['</connection>', '</connections>', '</component>', '</connection>', '</connections>'] if p1_last else []) + ['</component>'])
     lines += ['</connection>', '</connections>', '</component>'] * 4 + ['</universe>', '<md>',
               '<script id="312" name="X4LAN_PlayerIdentity">', '<cue id="7" name="State" state="complete">', '<vars>',
               '<value name="$ordinal" type="largefloat" value="38"/>', '</vars>', '</cue>', '</script>',
@@ -437,7 +443,7 @@ class ContinueTests(unittest.TestCase):
         text = save_text(2).replace('<md>\n', '<refs type="list">\n<ref id="40"/>\n</refs>\n<md>\n' + '\n'.join(story) + '\n')
         logs = []
         # no game data of this PC (game_data_root finds X4 through the Windows registry): the same on every machine
-        with mock.patch.object(milestone, 'game_data_root', lambda log=None: None):
+        with mock.patch.object(milestone, 'game_data_root', lambda *args, **kw: None):
             result, calls = self.prepare(self.milestone(text), log=logs.append)
         self.assertEqual(result['outcome'], 'ready')
         with gzip.open(self.root / 'new/session-save.xml.gz', 'rt') as f:
@@ -749,8 +755,22 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [new], said)
         self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2 made again with the step watch') for line in said), said)
 
+    def test_player1_walking_on_a_station_continues(self):
+        """The owner's desync save of 9 Dec: player 1 walked in a station's corridor, its ship docked there. The session
+        starts with X4's player where it stood; slot 1's ship is the one it last controlled (lastcontrolled)."""
+        said = []
+        self.prepare(self.milestone(save_text(2, p1_in_ship=False, p1_last='[0x69534]')), log=said.append)
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((session['player_ship'], session['player_macro'], session['player_sector']),
+                         ('0000000000069534', 'ship_arg_s_scout_01_a_macro', 'cluster_23_sector001_macro'))
+        self.assertTrue(any('slot 1 walks where it stood (room 0000000000000078)' in line for line in said), said)
+        with gzip.open(self.root / 'new' / milestone.SESSION_SAVE, 'rt', encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('<component class="room" macro="room_ter_corridor_01_macro" connection="space" id="[0x78]">', text)
+        self.assertIn('id="[0x69539]"', text)   # X4's own player stays in the room: never moved into its ship
+
     def test_what_cannot_continue_is_refused(self):
-        with self.assertRaisesRegex(SystemExit, 'not in a ship'):
+        with self.assertRaisesRegex(SystemExit, 'has no ship there'):
             self.prepare(self.milestone(save_text(2, p1_in_ship=False)))
         self.setUp()
         with self.assertRaisesRegex(SystemExit, 'belongs to argon'):
@@ -766,9 +786,16 @@ class ContinueTests(unittest.TestCase):
         (self.root / f'milestones/{NAME}.json').unlink()
         with self.assertRaisesRegex(SystemExit, 'no sidecar'):
             self.prepare(path)
-        self.setUp()
-        with self.assertRaisesRegex(SystemExit, 'open slots'):
-            self.prepare(self.milestone(recipe=dict(RECIPE, open=[2])))
+        self.setUp()   # a save of a session with open slots continues (tests/test_launcher_add_player.py: a slot never joined)
+        result, calls = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2])))
+        self.assertEqual(result['outcome'], 'ready')
+        self.assertNotIn('--open', calls[0])            # every slot loads together; slot 2 had joined (its row names its player)
+        self.setUp()   # ...and one whose open slot 2 never joined: its ship kept, its story begun in this session (fresh)
+        result, _ = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2]), slots={
+            '1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
+            '2': {'player': None, 'ship': '000000000003ce11', 'walking': False, 'inventory': None, 'research': []}}))
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((result['outcome'], session['continue']['fresh'], session['hulls']['2']), ('ready', [2], '000000000003ce11'))
         self.setUp()
         with self.assertRaisesRegex(SystemExit, 'another slot'):
             self.prepare(self.milestone(slots={'2': {'player': None, 'ship': '0000000000069534', 'walking': False, 'inventory': [], 'research': []}}))
@@ -803,8 +830,11 @@ class HostTests(unittest.TestCase):
             self.assertEqual((len(made), again.overlay), (1, files.overlay))
             flying = netkit.milestone_session(kit, save, 2, prepare=prepare, keep_flight=True)   # x4ls host --keep-flight: its own
             self.assertTrue(flying.overlay.parent.name.startswith('continue-f-') and made[-1].keep_flight and len(made) == 2)
-            with self.assertRaisesRegex(SystemExit, 'of 2 players, not 3'):
-                netkit.milestone_session(kit, save, 3, prepare=prepare)
+            with self.assertRaisesRegex(SystemExit, 'by 2 to 8 players, not 1'):
+                netkit.milestone_session(kit, save, 1, prepare=prepare)
+            more = netkit.milestone_session(kit, save, 3, prepare=prepare)   # a new player (add-player, 9 Dec): its own session
+            self.assertEqual((made[-1].players, made[-1].new_start, len(made)), (3, None, 3))
+            self.assertTrue(more.overlay.parent.name.endswith(f'-{netkit.CONTINUE_COPIES}-p3-own'))
             with self.assertRaisesRegex(SystemExit, 'drop-in'):
                 netkit.milestone_session(kit, save, 2, open_slots=(3,), prepare=prepare)
 

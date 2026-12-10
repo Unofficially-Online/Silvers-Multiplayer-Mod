@@ -31,7 +31,10 @@
      and the far players neither see nor hear it, as a scene player k starts is player k's.
      The check is an instantiating cue checked every second, as the stock success check is: each check that passes is an
      instance of its own (a cue that reset itself was checked again at once, in the same update, without end: the
-     first form hung both clients at the load of a save with a pending prelude, 7 Dec).
+     first form hung both clients at the load of a save with a pending prelude, 7 Dec). A player within reach is one of
+     its conditions (9 Dec): before, every pending world step made an instance every second whether anyone was near or
+     not, and every instance takes a shared runtime ID, which a session has only so many of (about 1 % of a busy
+     session's IDs went here, the hand tests of 9 Dec). The actions still pick the lowest such player.
      Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
 <diff>
  <add sel="/mdscript/cues/library[@name='ApproachObject_Handler']/cues">
@@ -44,6 +47,16 @@
                         or ApproachObject_Handler.name == 'Prelude_Boron_Approach_TradeGate_Ref' or ApproachObject_Handler.name == 'Prelude_Scavenger_Approach_Gate_Ref'
                         or ApproachObject_Handler.name == 'Prelude_Approach_Vegas_Ref'"/>
     <check_value value="$ApproachObject == global.$X4LAN_Players.{1}" comment="the world's step: player 1's object since the game's start"/>
+    <check_any comment="a player within reach (the actions pick the lowest): no instance while nobody is (each instance takes a shared runtime ID, ids-1 9 Dec)">
+     <check_value value="@global.$X4LAN_Players.{1}.exists and @global.$X4LAN_Players.{1}.sector.exists and global.$X4LAN_Players.{1}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{1}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{1}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 2 and @global.$X4LAN_Players.{2}.exists and @global.$X4LAN_Players.{2}.sector.exists and global.$X4LAN_Players.{2}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{2}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{2}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 3 and @global.$X4LAN_Players.{3}.exists and @global.$X4LAN_Players.{3}.sector.exists and global.$X4LAN_Players.{3}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{3}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{3}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 4 and @global.$X4LAN_Players.{4}.exists and @global.$X4LAN_Players.{4}.sector.exists and global.$X4LAN_Players.{4}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{4}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{4}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 5 and @global.$X4LAN_Players.{5}.exists and @global.$X4LAN_Players.{5}.sector.exists and global.$X4LAN_Players.{5}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{5}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{5}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 6 and @global.$X4LAN_Players.{6}.exists and @global.$X4LAN_Players.{6}.sector.exists and global.$X4LAN_Players.{6}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{6}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{6}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 7 and @global.$X4LAN_Players.{7}.exists and @global.$X4LAN_Players.{7}.sector.exists and global.$X4LAN_Players.{7}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{7}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{7}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+     <check_value value="global.$X4LAN_Players.count ge 8 and @global.$X4LAN_Players.{8}.exists and @global.$X4LAN_Players.{8}.sector.exists and global.$X4LAN_Players.{8}.sector == $ApproachTarget.sector and (if $ApproachOffset then global.$X4LAN_Players.{8}.distanceto.[$ApproachTarget, $ApproachOffset] else global.$X4LAN_Players.{8}.distanceto.{$ApproachTarget}) le $ApproachDistance"/>
+    </check_any>
    </conditions>
    <actions>
     <set_value name="$X4LAN_Slot" exact="0"/>

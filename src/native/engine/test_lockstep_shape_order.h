@@ -57,6 +57,13 @@ static uint8_t test_so_queue(void *manager,const uint64_t *key,uint32_t flags) {
     test_so_thread=CreateThread(NULL,0,test_so_loader,NULL,0,NULL);assert(test_so_thread);return 1;
 }
 static void test_so_join(void) {WaitForSingleObject(test_so_thread,1000);CloseHandle(test_so_thread);test_so_thread=NULL;}
+/* X4's direct load (0x14ba980): on the caller's thread, the file in the cache when it returns (test_so_direct_files). */
+static uint32_t test_so_direct_request[4];static unsigned test_so_direct_calls,test_so_direct_files=1;static DWORD test_so_direct_thread;
+static void test_so_direct(void *manager,const uint32_t *request) {
+    assert(manager==test_so_manager && !test_so_sync_lock.OwningThread);   /* no lock of the queued load held */
+    memcpy(test_so_direct_request,request,sizeof(test_so_direct_request));++test_so_direct_calls;test_so_direct_thread=GetCurrentThreadId();
+    if(test_so_direct_files) test_so_insert();
+}
 static uint64_t test_so_request(void *cache,void *desc,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7) {
     assert(cache==test_so_cache && desc==test_so_desc && r8==(void*)8 && r9==(void*)9 && a5==5 && a6==6 && a7==7);++test_so_request_calls;
     void *root=NULL;memcpy(&root,test_so_cache+0x38,8);return root?0x5ab:0; /* built in place when cached */
@@ -130,7 +137,7 @@ static void test_shape_order(void) {
     memset(test_so_entry,0,sizeof(test_so_entry));memset(test_so_limits,0,sizeof(test_so_limits));test_so_limits[7]=test_so_limits[8]=0x100000;
     uintptr_t table7=(uintptr_t)test_so_entry[0]-0x12345u*SORDER_ENTRY_SIZE,table8=(uintptr_t)test_so_entry[1]-0x54321u*SORDER_ENTRY_SIZE;
     memcpy(test_so_manager+(SORDER_ENTRY_TABLE+7u)*24u,&table7,8);memcpy(test_so_manager+(SORDER_ENTRY_TABLE+8u)*24u,&table8,8);
-    sorder_loader loader={test_so_queue,test_so_manager,&test_so_sync_lock,test_so_done,(const unsigned char *)test_so_limits};
+    sorder_loader loader={test_so_queue,test_so_manager,&test_so_sync_lock,test_so_done,(const unsigned char *)test_so_limits,NULL};
     assert(sorder_entry(&loader,0x0000000700012345ULL)==test_so_entry[0] && sorder_entry(&loader,0x0000000800054321ULL)==test_so_entry[1]);
     assert(!sorder_entry(&loader,0x0000000000012345ULL) && !sorder_entry(&loader,0x0000001000012345ULL) && !sorder_entry(&loader,0x0000000700100000ULL));
     uint32_t low=0x12345;memcpy(test_so_node+0x20,&low,4);test_so_node[0x24]=7;
@@ -217,6 +224,34 @@ static void test_shape_order(void) {
     char keep_status[1536];assert(sorder_status(keep_status,sizeof(keep_status)) && strstr(keep_status," keep=1 files=") && strstr(keep_status," held=2 held_full=0"));
     memset(test_so_node+0x28,0,8);sorder_keep_on=0;test_so_queue_key=key;memcpy(test_so_desc+0x28,&key,8);low=0x12345;memcpy(test_so_node+0x20,&low,4);
     memset(sorder_seen,0,sizeof(sorder_seen));sorder_files=sorder_first_loads=sorder_repeat_loads=sorder_held=sorder_held_full=0;
+    /* Direct (shape_order's loader, 9 Dec jb1/apy: the host's 189 queued loads at tick 2 waited 117-236 ms each behind the
+     * loader thread's background assets): X4's own direct load runs on this thread with {key, 0x21, 3}; nothing is
+     * queued and no semaphore is waited for, so a loader thread that would never get to the key (the queued load: a
+     * sync_timeout stop) does not matter. A direct load that leaves no file is counted as unloaded. */
+    assert(!sorder_direct_target());   /* the zero image: GetAssetIntern's call is not there, the queued load stays */
+    /* The A/B switch: X4LAN_SHAPE_DIRECT=0 in the environment, read once: the queued load; unset: direct. */
+    sorder_direct_env=0;assert(SetEnvironmentVariableA("X4LAN_SHAPE_DIRECT","0") && !sorder_direct_allowed() && !sorder_direct_allowed());
+    assert(SetEnvironmentVariableA("X4LAN_SHAPE_DIRECT",NULL));assert(!sorder_direct_allowed());   /* read once */
+    sorder_direct_env=0;assert(sorder_direct_allowed());sorder_direct_env=0;
+    sorder_loader direct_loader=loader;direct_loader.direct=test_so_direct;
+    test_so_loader_delay=UINT32_MAX;memset(test_so_cache+0x38,0,8);
+    const unsigned queued0=test_so_queue_calls;const uint64_t loads0=sorder_loads,unloaded0=sorder_unloaded;
+    assert(sorder_request_with(test_so_request,&direct_loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20)==0x5ab);
+    assert(test_so_direct_calls==1 && test_so_queue_calls==queued0 && sorder_loads==loads0+1 && sorder_direct==1 && !sorder_failures);
+    assert(test_so_direct_thread==GetCurrentThreadId() && test_so_direct_request[0]==(uint32_t)key && test_so_direct_request[1]==(uint32_t)(key>>32) &&
+           test_so_direct_request[2]==SORDER_SYNC_FLAGS && test_so_direct_request[3]==SORDER_DIRECT_QUEUE);
+    assert(sorder_request_with(test_so_request,&direct_loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20)==0x5ab);
+    assert(test_so_direct_calls==1);   /* cached now: no second load */
+    test_so_direct_files=0;memset(test_so_cache+0x38,0,8);
+    assert(sorder_request_with(test_so_request,&direct_loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20)==0);
+    assert(test_so_direct_calls==2 && sorder_unloaded==unloaded0+1 && sorder_loads==loads0+1 && sorder_direct==2 && !sorder_failures);
+    test_so_direct_files=1;
+    void *resident_direct=(void*)0x77;memcpy(test_so_entry[0],&resident_direct,8);   /* resident: no load either way */
+    sorder_request_with(test_so_request,&direct_loader,test_so_cache,test_so_desc,0x28,0x30,(void*)8,(void*)9,5,6,7,20);
+    assert(test_so_direct_calls==2);memset(test_so_entry[0],0,8);
+    char direct_status[1536];assert(sorder_status(direct_status,sizeof(direct_status)) && strstr(direct_status," held_full=0 direct=2"));
+    test_so_loader_delay=5;sorder_direct=0;
+    memset(sorder_seen,0,sizeof(sorder_seen));sorder_files=sorder_first_loads=sorder_repeat_loads=sorder_held=sorder_held_full=0;
     CloseHandle(test_so_done);DeleteCriticalSection(&test_so_sync_lock);VirtualFree(test_so_manager,0,MEM_RELEASE);test_so_manager=NULL;
     /* Every mode: the apply's NotifyShapeChanged always asks for new mass properties (live frames only). */
     sorder_notify_with(test_so_notify,(void*)0x1d0,(void*)0x8,(void*)0x40,0xab00,1);
@@ -287,6 +322,18 @@ static void test_shape_order_native_image(const char *path) {
     assert(!memcmp(X4P(0x14bad57),"\x48\x8d\x1d",3) && X4REL(0x14bad5eu,*(int32_t*)(X4P(0x14bad5a)))==SORDER_SYNC_LOCK);
     assert(!memcmp(X4P(0x14bad6d),"\x83\xcf\x20",3) && X4P(0x14bad7b)[0]==0xe8 && X4REL(0x14bad80u,*(int32_t*)(X4P(0x14bad7c)))==SORDER_QUEUE);
     assert(!memcmp(X4P(0x14bad85),"\x48\x8b\x0d",3) && X4REL(0x14bad8cu,*(int32_t*)(X4P(0x14bad88)))==SORDER_SYNC_DONE);
+    /* The direct load: for a 0x10 request GetAssetIntern calls 0x14ba980(manager rcx=rbp, rdx -> {key, flags edi, 3}) on
+     * the caller's thread (test dil,0x10 at 0x14bad28); sorder_direct_target finds it through that call. */
+    assert(!memcmp(X4P(0x14bad28),"\x40\xf6\xc7\x10\x74\x29",6));
+    assert(!memcmp(X4P(0x14bad2e),"\x48\x8b\x44\x24\x68\x48\x89\x44\x24\x28\x89\x7c\x24\x30\xc7\x44\x24\x34\x03\x00\x00\x00\x48\x8d\x54\x24\x28\x48\x8b\xcd",30));
+    assert(X4P(SORDER_DIRECT_CALL)[0]==0xe8 && X4REL(SORDER_DIRECT_CALL+5u,*(int32_t*)(X4P(SORDER_DIRECT_CALL+1)))==SORDER_DIRECT);
+    assert(sorder_direct_target()==(sorder_direct_fn)(void *)(X4P(SORDER_DIRECT)) && sorder_shape_loader().direct==sorder_direct_target());
+    assert(!sorder_native_loader().direct);   /* character_play and anim_load: the queued load */
+    sorder_direct_env=2;assert(!sorder_shape_loader().direct);sorder_direct_env=0;   /* X4LAN_SHAPE_DIRECT=0: queued */
+    /* The loader thread: under the manager's second lock (+0x50) it takes ONE entry, queue 3 first, and loads it with the
+     * same 0x14ba980 (0x14dc8b9), then releases the semaphore for a 0x20 entry: one background asset between two keys. */
+    assert(X4P(0x14dc8c0)[0]==0xe8 && X4REL(0x14dc8c5u,*(int32_t*)(X4P(0x14dc8c1)))==SORDER_DIRECT);
+    X4P(SORDER_DIRECT_CALL+1)[0]^=1;assert(!sorder_direct_target());X4P(SORDER_DIRECT_CALL+1)[0]^=1;
     /* The loader releases the semaphore after a 0x20 file; the semaphore is CreateSemaphoreW(0, 0, 1, 0), the lock set up at startup. */
     assert(!memcmp(X4P(0x14dc8c5),"\x40\xf6\xc6\x20",4) && X4REL(0x14dc8d9u,*(int32_t*)(X4P(0x14dc8d5)))==SORDER_SYNC_DONE);
     assert(!memcmp(X4P(0x933c4),"\x45\x33\xc9\x33\xd2\x33\xc9\x45\x8d\x41\x01\xff\x15",13) && X4REL(0x933e3u,*(int32_t*)(X4P(0x933df)))==SORDER_SYNC_DONE);

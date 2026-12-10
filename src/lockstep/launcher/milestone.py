@@ -152,6 +152,11 @@ class ContinueOptions:
     session: Path | None = None      # a save without a sidecar: the session.json of the session that saved it
     keep_flight: bool = False        # keep the ships' saved flight (travel, speed, autopilot); default: every one at rest
     gamedata: Path | None = None     # this PC's unpacked game data for the story copies (default: game_data_root)
+    game: Path | None = None         # this PC's X4 folder as the start found it (the lobby's, the helper's): its game data
+    players: int | None = None       # more players than the save has: slots N+1..players join as new players (late_slots)
+    new_start: str | dict | None = None   # the new players' start, or {slot: start} (default: the game's own start)
+    open: tuple = ()                 # new players' slots joined while the game runs (hot join; the others load together)
+    catalog: object = None           # the stock starts for the new players (default: start_catalog, this PC's game data)
 
 
 def sha256(path):
@@ -657,14 +662,29 @@ def suit_home(k, saved, first, components, taken):
     return None
 
 
-def continue_session(sidecar, first, save, header, removed, components, places=None):
-    """session.json of the continued session (native_gate_session_start.session_of checks it)."""
+def never_joined(sidecar, opened):
+    """The slots of the session that saved that were open for a hot join (`opened`, its recipe's) and never joined: their
+    SAVE_SLOT row names their ship (the session's, or a new player's made at its tick 12) and no player object of their own."""
+    rows = sidecar.get('slots') or {}
+    return sorted(k for k in opened if (rows.get(str(k)) or {}).get('ship') and not (rows.get(str(k)) or {}).get('player'))
+
+
+def continue_session(sidecar, first, save, header, removed, components, places=None, opened=()):
+    """session.json of the continued session (native_gate_session_start.session_of checks it). opened: the slots the
+    session that saved had open for a hot join; one never joined keeps its ship and gets its start's story in this
+    session (the continue block's 'fresh')."""
     _, milestones, _, _ = tools()
     out = copy.deepcopy(first)
     slots_state, hulls = {}, {}
     keys = sorted(out.get('slots') or {}, key=int)
+    still_late = []   # a new player whose hull the save does not have yet (saved before the session made it): new again
+    fresh = [k for k in never_joined(sidecar, opened) if str(k) in out.get('slots', {})]
     for key in keys:
         k = int(key)
+        if out['slots'][key].get('late') and not ((sidecar.get('slots') or {}).get(key) or {}).get('ship'):
+            still_late.append(k)
+            hulls[key] = late_hull(k)
+            continue
         ship, state = slot_state(k, sidecar, removed, out['mode'], [int(j) for j in keys])
         if not ship:
             raise ContinueError(f'slot {k}: the milestone names no ship for it (no SAVE_SLOT row and no saved player object)')
@@ -687,6 +707,8 @@ def continue_session(sidecar, first, save, header, removed, components, places=N
         hulls[key] = ship
         slot = out['slots'][key]
         slot.update({'sector': got['sector'], 'ship': (components[home] if home else got)['macro'], 'kit': None})
+        if k in fresh:   # its start's kit is given at a handover (the probe's join_money, kit_inventory): it never had one
+            slot['kit'] = (first['slots'][key] or {}).get('kit')
         slots_state[key] = state
     block = {'format': milestones.CONTINUE_FORMAT, 'name': sidecar['name'], 'kind': sidecar.get('kind', 'milestone'),
              'story': sidecar.get('story'), 'milestone': sidecar.get('milestone'), 'slot': sidecar.get('slot'),
@@ -695,6 +717,14 @@ def continue_session(sidecar, first, save, header, removed, components, places=N
              'slots': {k: {**{part: v[part] for part in ('inventory', 'blueprints', 'research', 'active', 'post', 'foot') if v.get(part) is not None},
                            **({'suit': v['home']} if 'suit' in v else {})}
                        for k, v in slots_state.items()}}
+    for key in keys:   # a new player of the session before (its 'late' slot) is an ordinary slot of this save now
+        if int(key) not in still_late:
+            out['slots'][key].pop('late', None)
+            out['slots'][key].pop('hull', None)
+    if still_late:
+        block['late'] = still_late
+    if fresh:   # never joined: no story of its own begun yet (it begins at its handover, as a new player's)
+        block['fresh'] = fresh
     milestones.check_continue(block)
     out.update({'snapshot': {'path': str(Path(save).resolve()), 'sha256': sha256(save), 'bytes': Path(save).stat().st_size},
                 'seed': header.get('seed'), 'build': header.get('build'), 'player_ship': header['player']['ship'],
@@ -703,18 +733,193 @@ def continue_session(sidecar, first, save, header, removed, components, places=N
     return out, slots_state
 
 
-def game_data_root(log=print):
-    """This PC's unpacked game data for the story copies: the launcher's cache as the clients left it (they unpack their
-    view's catalogs into it, extension.plot_copies), else unpacked now from the installed game. None: neither."""
+# New players of a continued game (add-player, 9 Dec: a third player joins a game saved by two). A save of N players is
+# continued by N+k (at most 8): slots N+1..N+k are LATE slots. The save has no ship for them, so every PC makes each one's
+# hull at the same early tick of the session (the generated MD of native_gate_session_start.late_hulls_md: the start's own
+# ship and loadout at the start's place, a fixed seed, no safe-position search, as the capture makes a fresh game's hulls)
+# and the gate seats the slot in it at the take (gate.pilot_slot_made: the respawn's form of a ship without a saved ID).
+# Until then the session names the hull by a placeholder saved ID that no save holds (late_hull). The first save of that
+# session records the late slot like every other (its SAVE_SLOT row names the hull), so the next continue is an ordinary one.
+LATE_HULL_BASE = 0x7f4c415445000000   # 'LATE' in the high bytes, the slot in the low one; X4's saved IDs lie far below
+PLAYERS_MAX = 8
+# A new player in coop joins the company as it is: its start's money and inventory only. Its standings, research, blueprints
+# and map knowledge are the company's (the save's), which the start's would overwrite or add to.
+COOP_LATE_OMIT = ('reputation', 'research', 'blueprints', 'known')
+
+
+def late_hull(k):
+    """The placeholder saved ID of late slot k's hull (16 hex digits)."""
+    return f'{LATE_HULL_BASE + int(k):016x}'
+
+
+def is_late_hull(saved):
+    try:
+        value = int(str(saved), 16)
+    except ValueError:
+        return False
+    return LATE_HULL_BASE < value <= LATE_HULL_BASE + PLAYERS_MAX
+
+
+def pool_factions(save):
+    """The pool factions (x4lan_player<k>) a save has: {k}."""
+    found = set()
+    pattern = re.compile(rb'<faction id="x4lan_player([1-8])"')
+    with gz_lines(save) as source:
+        for line in source:
+            if b'x4lan_player' in line:
+                found.update(int(m.group(1)) for m in pattern.finditer(line))
+    return found
+
+
+def open_refusal(saved_players, players, opened):
+    """Why `opened` cannot be joined while the continued game runs (None: it can): only new players' slots
+    (saved_players+1..players) are; the save's own players load together (a missing one stays parked)."""
+    if not opened:
+        return None
+    new = set(range(saved_players + 1, (players or saved_players) + 1))
+    if not new:
+        return '--open: only new players (--players more than the save has) can join while the game runs'
+    if not set(opened) <= new:
+        return f"--open: slots {', '.join(map(str, sorted(new)))} are the new players'; the save's own players load together"
+    return None
+
+
+def late_refusal(saved_players, players, mode='coop', pools=None):
+    """Why a save of saved_players cannot be continued by `players` (None: it can). pools: the save's pool factions
+    (factions mode only)."""
+    if type(players) is not int or players < saved_players:
+        return f'this game has {saved_players} players: it can be continued by {saved_players} to {PLAYERS_MAX} players, not {players}'
+    if players > PLAYERS_MAX:
+        return f'a game holds at most {PLAYERS_MAX} players'
+    if mode == 'factions' and players > saved_players:
+        missing = [k for k in range(saved_players + 1, players + 1) if k not in (pools or set())]
+        if missing:
+            return (f"this save has no company for player {missing[0]} (x4lan_player{missing[0]}): a factions game made before "
+                    'such companies were in every save cannot take new players')
+    return None
+
+
+def start_catalog(log=print, root=None, install=None):
+    """The stock starts of this PC's game (the new players' starts are read from them): root, its unpacked game data, else
+    game_data_root (install: the X4 folder the start found)."""
+    from . import game
+    _, _, _, session_start = tools()
+    why = []
+    root = Path(root) if root else game_data_root(log, install, why=why)
+    if root is None:
+        raise no_game_data(why[0] if why else (NO_X4_TEXT, NO_X4_HELP))
+    return session_start.gamestarts.Catalog(root, root, tuple(game.extra_folders()))
+
+
+def late_slots(first, players, start, catalog):
+    """{slot: session slot} of late slots first['players']+1..players: the start's own ship, place, loadout and kit as in a
+    fresh game of that start (session_start.build_spec, ship-only form), offset along x by the slot as if every slot 2..N
+    took that start (no hull lands on a place an earlier slot's start hull had); in coop without the parts the company
+    keeps (COOP_LATE_OMIT). A start with a story of the stock shape gives each its own copy (GS_<start>_P<k>), begun at
+    the session's start. Each entry carries 'late': True. start: one start for every new player, or {slot: start} (each
+    new player its own; a slot not named: the game's own start), e.g. a different one per open slot, which a joiner then
+    picks by its start (x4ls join --start)."""
+    _, _, _, session_start = tools()
+    n, mode = int(first['players']), first['mode']
+    new = list(range(n + 1, players + 1))
+    if isinstance(start, dict):
+        if set(start) - set(new):
+            raise ContinueError(f"--new-start names slot(s) {', '.join(map(str, sorted(set(start) - set(new))))}: the new players "
+                                f"are {', '.join(map(str, new))}")
+        starts = {k: start.get(k) or first['base_start'] for k in new}
+    else:
+        starts = {k: start or first['base_start'] for k in new}
+    keys = list(range(2, players + 1))
+    omit = {k: ['world'] + (list(COOP_LATE_OMIT) if mode == 'coop' else []) for k in keys}
+    specs = {}
+    for one in sorted(set(starts.values())):   # each start's slots as if every slot took it (each hull apart as before)
+        try:
+            story = keys if session_start.gamestarts.template(catalog, one, world=True).get('story') else ()
+            specs[one] = session_start.build_spec(catalog, first['base_start'], players, mode, {k: one for k in keys}, omit, story=story)
+        except (session_start.SessionError, session_start.gamestarts.CatalogError) as error:
+            raise ContinueError(f'new players cannot start with {one}: {error}') from None
+    out = {}
+    for k in new:
+        v = specs[starts[k]]['slots'][str(k)]
+        if v['hull'].get('near'):
+            raise ContinueError(f'new players cannot start with {starts[k]}: it begins docked or on foot, and its ship would need a '
+                                "safe place found at random (choose a start in a ship in open space)")
+        out[str(k)] = {'gamestart': v['gamestart'], 'class': v['class'], 'sector': v['hull']['sector'], 'ship': v['hull']['macro'],
+                       'world_omitted': v.get('world_omitted', []), 'story': v.get('story'), 'plots': v.get('plots') or [],
+                       'kit': v['kit'], 'hull': v['hull'], 'late': True}
+    return out
+
+
+def add_late(session, players, start, catalog, pools=None, log=print):
+    """The continued session with its late slots (changed in place): players, slots, placeholder hulls, the continue block's
+    'late' list. Refused as late_refusal says."""
+    n = int(session['players'])
+    why = late_refusal(n, players, session['mode'], pools)
+    if why:
+        raise ContinueError(why)
+    if players == n:
+        return session
+    added = late_slots(session, players, start, catalog)
+    session['players'] = players
+    for key, slot in added.items():
+        session['slots'][key] = slot
+        session['hulls'][key] = late_hull(key)
+    session['continue']['late'] = sorted(int(k) for k in added)
+    for key, slot in sorted(added.items(), key=lambda kv: int(kv[0])):
+        hull = slot['hull']
+        log(f"slot {key}: a new player: {slot['gamestart']} in {hull['macro']} at {hull['zone'] or hull['sector']} "
+            f"({hull['x']}, {hull['y']}, {hull['z']}), money {slot['kit']['money']}"
+            + (f", own story {', '.join(e['copy'] for e in slot['plots'])}" if slot['plots'] else ''))
+    return session
+
+
+NO_X4_TEXT = "the new players' start is read from X4's own files, and X4 Online cannot find X4 on this PC"
+NO_X4_HELP = ('Start X4 Online from its icon: it finds X4, or asks for its folder ("Choose the X4 folder"). '
+              'Then continue the game again.')
+UNREADABLE_TEXT = "the new players' start is read from X4's own files, and they could not be read"
+UNREADABLE_HELP = ("Let Steam check X4's files (X4 in the Steam library: Properties, Installed Files, Verify), then "
+                   'continue the game again; or continue it without new players.')
+
+
+def game_data_root(log=print, install=None, cache=None, why=None):
+    """This PC's unpacked game data (the new players' starts, the story copies, the scripts of the repoint): the tree the
+    launcher unpacked for this PC's X4 (gamedata.unpack: <cache>/<key of the X4's catalogs>, the same tree the host
+    starts and the clients' story copies use; when it is in place only the catalogs' sizes and times are read, nothing
+    is unpacked again), unpacked once when there is none yet. install: the X4 folder the start found (the lobby's or the
+    helper's, passed down); without it the launcher's finder (game.find_install: Steam's libraries, then the folder the
+    player chose). With no X4 found or its files unreadable: the tree unpacked before in the cache (the fullest,
+    gamedata.current). A cache folder that is one tree itself (X4LS_GAMEDATA naming a tree, the flat layout of 0.25.2)
+    is taken as it is. None: no game data at all; why (a list) then gets (reason, what the player can do)."""
     from . import game, gamedata
-    cache = gamedata.default_cache()
+    cache = Path(cache) if cache else gamedata.default_cache()
     if (cache / gamedata.STAMP).is_file():
         return cache
+    problem, error = (NO_X4_TEXT, NO_X4_HELP), None
     try:
-        return gamedata.unpack(game.find_install(), cache, log=log)
-    except (SystemExit, OSError, ValueError) as error:
-        log(f'story copies: no game data on this PC ({error})')
-        return None
+        install = Path(install) if install else game.find_install()
+    except SystemExit as missing:
+        install, error = None, missing
+    if install is not None:
+        try:
+            return gamedata.unpack(install, cache, log=log)
+        except (SystemExit, OSError, ValueError) as unreadable:
+            problem, error = (f'{UNREADABLE_TEXT} ({install})', UNREADABLE_HELP), unreadable
+    tree = gamedata.current(cache)
+    if (tree / gamedata.STAMP).is_file():
+        log(f'game data: the tree unpacked before, {tree.name} ({error})')
+        return tree
+    log(f'story copies: no game data on this PC ({error})')
+    if why is not None:
+        why.append(problem)
+    return None
+
+
+def no_game_data(problem):
+    """The continue's refusal when this PC's game data cannot be read: the reason, and what the player can do (help)."""
+    text, help_text = problem
+    error = ContinueError(text)
+    error.help = help_text
+    return error
 
 
 def watch_copies(session, root, log=print):
@@ -751,11 +956,12 @@ def watch_copies(session, root, log=print):
     return changed, kept
 
 
-def step_definitions(sidecar, first, log=print, overlay=None):
+def step_definitions(sidecar, first, log=print, overlay=None, gamedata=None):
     """definition(script) for the repoint's lost listeners (native_gate_player_refs.defined_waiting): the scripts' md from
     this PC's unpacked game data, the first session's overlay (OVERLAY, else the sidecar's) and our own scripts (tools/dev,
     which the overlays ship), a slot's story copy read as its stock script. Asked only when a repointed step is not one
-    of md.LIB_Generic's; the game data then is found (or unpacked) once."""
+    of md.LIB_Generic's; the game data then is found (or unpacked) once (gamedata: the continue's own lookup, a function
+    giving the folder or None; default game_data_root)."""
     refs = tools_refs()
     aliases = {e['copy']: e['script'] for slot in (first.get('slots') or {}).values() for e in slot.get('plots') or []
                if isinstance(e, dict) and e.get('copy') and e.get('script')}
@@ -764,7 +970,7 @@ def step_definitions(sidecar, first, log=print, overlay=None):
     def definition(script):
         if 'find' not in state:
             folders = []
-            root = game_data_root(log)
+            root = gamedata() if gamedata is not None else game_data_root(log)
             if root is not None:
                 root = Path(root)
                 folders += [m for m in sorted(root.glob('*/md')) + sorted(root.glob('*/*/md')) if m.is_dir()]
@@ -777,7 +983,7 @@ def step_definitions(sidecar, first, log=print, overlay=None):
     return definition
 
 
-def player_refs(save, sidecar, first, keep, out, log=print, overlay=None):
+def player_refs(save, sidecar, first, keep, out, log=print, overlay=None, gamedata=None):
     """The continue's repoint of what scripts keep of the players (tools/dev/native_gate_player_refs.py): every reference
     of the save that is not its holder's own current player object, one row each in OUT/player-refs.txt; returns
     {'keep': X4's own player object (16 hex digits) as the scan found it or None, 'edits': one_player's edits, 'block':
@@ -805,7 +1011,7 @@ def player_refs(save, sidecar, first, keep, out, log=print, overlay=None):
     removed = {o for o in s.players if o != wanted}
     findings, counts = refs.judge(s, objects, removed, scripts, wanted)
     try:
-        p = refs.plan(s, findings, objects, wanted, step_definitions(sidecar, first, log, overlay))
+        p = refs.plan(s, findings, objects, wanted, step_definitions(sidecar, first, log, overlay, gamedata))
     except refs.RefsError as error:
         log(f'player references: NOT repointed ({error}); {len(findings)} finding(s) stay')
         p = None
@@ -874,15 +1080,33 @@ def prepare(o, log=print):
         raise ContinueError('no play recipe of the first session (the sidecar holds none: give --overlay with its play overlay)')
     if recipe['players'] != first.get('players') or recipe['mode'] != first.get('mode'):
         raise ContinueError(f"the recipe is for {recipe['players']} players in {recipe['mode']} mode, the session {first.get('players')} in {first.get('mode')}")
-    if recipe.get('open'):
-        raise ContinueError('a session with open slots cannot be continued yet (its milestones are not saved: x4ls play --open)')
+    # A session with open slots (hot join) continues with every slot loading together; a slot never joined keeps its ship
+    # and begins its story when it joins (continue_session 'fresh'). Open again only this continue's new players' (o.open).
+    opened_before = sorted(int(k) for k in recipe.get('open') or ())
     keep = o.keep_player or ((sidecar.get('slots') or {}).get('1') or {}).get('player')
+    late, pools = o.players is not None and o.players != first['players'], None
+    if late or o.new_start:   # more players than the save has: refused here, before anything is made, as late_refusal says
+        pools = pool_factions(save) if first['mode'] == 'factions' else None
+        why = late_refusal(int(first['players']), first['players'] if o.players is None else o.players, first['mode'], pools)
+        if why:
+            raise ContinueError(why)
+    why = open_refusal(int(first['players']), o.players, o.open)
+    if why:
+        raise ContinueError(why)
     out.mkdir(parents=True)
     prepared = out / SESSION_SAVE
     log(f"continue: {sidecar['name']} ({sidecar.get('title') or '-'}), tick {sidecar['tick']}, {save.stat().st_size / 1e6:.1f} MB")
     rest = None if o.keep_flight else [((sidecar.get('slots') or {}).get(str(k)) or {}).get('ship') for k in range(1, first['players'] + 1)]
     flight = {}
-    refs = player_refs(save, sidecar, first, keep, out, log, o.overlay)
+    data = {}
+
+    def game_data():   # this PC's unpacked game data: looked up once in a continue, and only when something needs it
+        if 'root' not in data:
+            why = []
+            data['root'] = Path(o.gamedata) if o.gamedata else game_data_root(log, o.game, why=why)
+            data['why'] = why[0] if why else (NO_X4_TEXT, NO_X4_HELP)
+        return data['root']
+    refs = player_refs(save, sidecar, first, keep, out, log, o.overlay, game_data)
     try:
         kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'])
     except ContinueError:
@@ -899,8 +1123,8 @@ def prepare(o, log=print):
     try:
         header = scenarios.snapshot_header(prepared)
     except ValueError as error:
-        raise ContinueError(f"{save}: X4's own player is not in a ship there ({error}); a save made while player 1 walked cannot "
-                            'start a session') from None
+        raise ContinueError(f"{save}: X4's own player has no ship there ({error}): neither aboard one nor one it last "
+                            'controlled') from None
     if header['start'] != first['base_start']:
         raise ContinueError(f"{save}: a save of {header['start']}, the session's base start is {first['base_start']}")
     ships = [s for s in (((sidecar.get('slots') or {}).get(str(k)) or {}).get('ship') for k in range(2, first['players'] + 1)) if s]
@@ -909,14 +1133,27 @@ def prepare(o, log=print):
     places = places_of(save, sidecar, first['players'])   # of the save: the copy's figures are ended (figures_off)
     ships += [v['room'] for v in places.values()]
     components = session_start.components(prepared, sorted(set(ships)))
-    session, states = continue_session(sidecar, first, prepared, header, removed, components, places)
+    session, states = continue_session(sidecar, first, prepared, header, removed, components, places, opened_before)
     session['continue']['missions'] = refs['missions']
     if refs['block'] is not None:
         session['continue']['refs'] = refs['block']
+    if late:
+        catalog = o.catalog
+        if catalog is None:
+            if game_data() is None:
+                raise no_game_data(data['why'])
+            catalog = start_catalog(log, game_data())
+        add_late(session, o.players, o.new_start, catalog, pools, log)
+        recipe = dict(recipe, players=o.players)
+    recipe = dict(recipe, open=sorted(int(k) for k in o.open), join_mode=recipe.get('join_mode') or 'report')
+    for k in session['continue'].get('fresh') or ():
+        log(f'slot {k}: never joined in the session that saved: its ship is kept and its story begins when it joins')
+    if o.open:
+        log(f"slot(s) {', '.join(map(str, sorted(o.open)))}: open, joined while the game runs (x4ls join --slot K)")
     milestones.check_continue(session['continue'])
     if any(not (isinstance(e, dict) and e.get('watch') == session_start.plot_copies.WATCH)
            for slot in (session.get('slots') or {}).values() for e in slot.get('plots') or []):
-        watch_copies(session, o.gamedata or (lambda: game_data_root(log)), log)
+        watch_copies(session, game_data, log)
     (out / SESSION_JSON).write_text(json.dumps(session, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     (out / 'continued-from.json').write_text(json.dumps({'milestone': str(save.resolve()), 'sidecar': str(sidecar_of(save).resolve()),
                                                          'name': sidecar['name'], 'sha256': sidecar['sha256'], 'kept_player': kept,
@@ -942,8 +1179,10 @@ def prepare(o, log=print):
         sys.stdout.write(result.stdout[-3000:])
         sys.stderr.write(result.stderr[-3000:])
         raise ContinueError(f'the play overlay was refused ({result.returncode})')
-    run = f'python tools/x4ls.py play --clients {recipe["players"]} --overlay "{out / "overlay"}" --snapshot "{prepared}"'
-    log(f"continued session {out}: from {sidecar['name']}; slot 1 flies {session['player_macro']} in {session['player_sector']}; "
-        f'play it with:\n  {run}')
+    run = f'python tools/x4ls.py play --clients {recipe["players"]} --overlay "{out / "overlay"}" --snapshot "{prepared}"' +         (f' --open {",".join(map(str, recipe["open"]))}' if recipe['open'] else '')
+    where = (f"slot 1 walks where it stood (room {header['player'].get('room')}), its ship {session['player_macro']} in "
+             f"{session['player_sector']}" if header['player'].get('aboard') is False else
+             f"slot 1 flies {session['player_macro']} in {session['player_sector']}")
+    log(f"continued session {out}: from {sidecar['name']}; {where}; play it with:\n  {run}")
     return {'outcome': 'ready', 'session': str(out / SESSION_JSON), 'save': str(prepared), 'overlay': str(out / 'overlay'), 'run': run,
             'milestone': sidecar['name']}

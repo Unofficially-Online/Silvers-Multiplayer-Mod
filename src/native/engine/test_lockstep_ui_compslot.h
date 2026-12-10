@@ -36,6 +36,113 @@ static unsigned char test_uics_teleport(uint64_t ship,unsigned char allow,unsign
 }
 static int test_uics_seated_answer;
 static int test_uics_seated(void) {return test_uics_seated_answer;}
+/* Parts (header, parts): players 1, 3 and 8 (PILOT_SLOTS) with an entry of one part each (or none), X4's toggle as the state
+ * machine it is (2 -> 3, 4 -> 1, the player it was given), the dock test's answer. */
+static unsigned char test_uics_players[PILOT_SLOTS+1][16],test_uics_entries[PILOT_SLOTS+1][0x68];
+static int test_uics_has_entry[PILOT_SLOTS+1],test_uics_docked_answer=1;
+static unsigned test_uics_toggles;static unsigned char *test_uics_toggled_by;
+static unsigned char *test_uics_part_player(unsigned k) {return k>=1 && k<=PILOT_SLOTS && (k==1 || k==3 || k==PILOT_SLOTS)?test_uics_players[k]:NULL;}
+static unsigned char *test_uics_part_entry(void *player,void *component,void *record) {
+    (void)component;(void)record;
+    for(unsigned k=1;k<=PILOT_SLOTS;k++) if(player==test_uics_players[k]) return test_uics_has_entry[k]?test_uics_entries[k]:NULL;
+    return NULL;
+}
+static void test_uics_part_toggle(void *player,void *component,void *record) {
+    unsigned char *entry=test_uics_part_entry(player,component,record);int state=0;
+    (void)component;(void)record;++test_uics_toggles;test_uics_toggled_by=player;
+    if(!entry) return;
+    memcpy(&state,entry+UICS_ENTRY_STATE,4);state=state==2?3:state==4?1:state;memcpy(entry+UICS_ENTRY_STATE,&state,4);
+}
+static int test_uics_docked(unsigned char *component,unsigned char *record) {(void)component;(void)record;return test_uics_docked_answer;}
+static unsigned test_uics_toggle_scope;   /* the scope the last toggle ran in (its events' MD player) */
+static unsigned char test_uics_record[16];
+static unsigned char *test_uics_part_record(unsigned char *component,const char *name) {(void)component;return name && !strcmp(name,"conn_lift")?test_uics_record:NULL;}
+static void test_uics_part_toggle_scoped(void *player,void *component,void *record) {test_uics_toggle_scope=pstk_scope_slot;test_uics_part_toggle(player,component,record);}
+static int test_uics_state(unsigned k) {int s=0;memcpy(&s,test_uics_entries[k]+UICS_ENTRY_STATE,4);return s;}
+static void test_uics_states(int p1,int p3,int p8) {
+    uics_entry_rest(test_uics_entries[1],p1);uics_entry_rest(test_uics_entries[3],p3);uics_entry_rest(test_uics_entries[PILOT_SLOTS],p8);
+}
+static void test_ui_compslot_parts(void) {
+    unsigned char component[16],record[16];unsigned char *const p1=test_uics_players[1],*const p3=test_uics_players[3],*const p8=test_uics_players[PILOT_SLOTS];
+    const int was_on=uics_parts_on;
+    /* the classes: every slot may use them, only with the switch */
+    uics_parts_on=0;assert(!uics_verdict(1,UICS_CLASS_TRIGGER) && !uics_verdict(3,UICS_CLASS_DOOR) && !uics_verdict(PILOT_SLOTS,UICS_CLASS_TRIGGER));
+    uics_parts_on=1;
+    for(unsigned k=1;k<=PILOT_SLOTS;k+=k==1?2:PILOT_SLOTS-3) assert(uics_verdict(k,UICS_CLASS_TRIGGER) && uics_verdict(k,UICS_CLASS_DOOR));
+    assert(uics_is_part(UICS_CLASS_TRIGGER) && uics_is_part(UICS_CLASS_DOOR) && !uics_is_part(UICS_CLASS_AIRLOCK) && !uics_is_bomb(UICS_CLASS_TRIGGER));
+    {   unsigned char data[UIREP_REF+6+8];const char *why="-";const int armed=uics_armed;
+        memset(data,0,sizeof(data));for(unsigned i=0;i<4;i++) data[UIREP_REF+1+i]=(unsigned char)(UICS_CLASS_TRIGGER>>(8*i));
+        data[UIREP_REF+5]=8;memcpy(data+UIREP_REF+6,"conn_lift",8);uics_armed=1;
+        assert(uics_event_ok(1,UICS_OP,data,sizeof(data),&why) && uics_event_ok(3,UICS_OP,data,sizeof(data),&why) && uics_event_ok(PILOT_SLOTS,UICS_OP,data,sizeof(data),&why));
+        uics_parts_on=0;why="-";assert(!uics_event_ok(3,UICS_OP,data,sizeof(data),&why) && !strcmp(why,"ui_compslot_class"));uics_parts_on=1;
+        uics_armed=armed;
+    }
+    uics_entry_test=test_uics_part_entry;uics_toggle_test=test_uics_part_toggle;uics_docked_test=test_uics_docked;uics_slot_player_test=test_uics_part_player;
+    for(unsigned k=0;k<=PILOT_SLOTS;k++) test_uics_has_entry[k]=k==1 || k==3 || k==PILOT_SLOTS;
+    assert(uics_slot_player(1)==p1 && uics_slot_player(3)==p3 && uics_slot_player(PILOT_SLOTS)==p8 && !uics_slot_player(2));
+    /* player 1 near the lift: its entry is the record (X4 ends it); slot 3 presses, then slot 8 while it moves */
+    test_uics_states(2,4,4);test_uics_toggles=0;   /* slot 3's own entry out of step with the part */
+    assert(!uics_part_press(p3,p1,component,record) && test_uics_toggles==1 && test_uics_toggled_by==p3);   /* its events: slot 3's */
+    assert(test_uics_state(1)==3 && test_uics_state(3)==4 && test_uics_state(PILOT_SLOTS)==4);   /* moving up; the others at rest up */
+    assert(!strcmp(uics_part_press(p8,p1,component,record),"moving") && test_uics_toggles==1);   /* refused while it moves, as X4 */
+    uics_entry_set(test_uics_entries[1],UICS_ENTRY_STATE,4);   /* X4's end of the animation (player 1's entry) */
+    assert(!uics_part_press(p8,p1,component,record) && test_uics_toggled_by==p8 && test_uics_toggles==2);   /* slot 8: down again */
+    assert(test_uics_state(1)==1 && test_uics_state(PILOT_SLOTS)==2 && test_uics_state(3)==2);
+    uics_entry_set(test_uics_entries[1],UICS_ENTRY_STATE,2);
+    /* slot 1 presses: X4's own entry, left moving for X4 to end; the slots' at rest */
+    assert(!uics_part_press(p1,p1,component,record) && test_uics_toggled_by==p1 && test_uics_state(1)==3 && test_uics_state(3)==4 && test_uics_state(PILOT_SLOTS)==4);
+    /* player 1 far away (no entry): slot 3's own entry is the record, at rest at once; slot 8 then sends it back */
+    test_uics_has_entry[1]=0;test_uics_states(0,2,2);
+    assert(!uics_part_press(p3,p1,component,record) && test_uics_toggled_by==p3 && test_uics_state(3)==4 && test_uics_state(PILOT_SLOTS)==4);
+    assert(!uics_part_press(p8,p1,component,record) && test_uics_toggled_by==p8 && test_uics_state(PILOT_SLOTS)==2 && test_uics_state(3)==2);
+    /* a presser without an entry there while player 1 has one: the toggle as player 1 */
+    test_uics_has_entry[1]=1;test_uics_has_entry[3]=0;test_uics_states(4,0,4);
+    {const LONG64 p1s=uics_part_p1;assert(!uics_part_press(p3,p1,component,record) && test_uics_toggled_by==p1 && uics_part_p1==p1s+1 && test_uics_state(1)==1);}
+    /* nobody's entry: nothing; a require_docked lift of a ship not docked: nothing */
+    test_uics_has_entry[1]=test_uics_has_entry[3]=0;test_uics_toggles=0;
+    assert(!strcmp(uics_part_press(p3,p1,component,record),"no_entry") && !test_uics_toggles);
+    test_uics_has_entry[1]=test_uics_has_entry[3]=1;test_uics_states(2,2,2);test_uics_docked_answer=0;
+    assert(!strcmp(uics_part_press(PILOT_SLOTS==8?p8:p3,p1,component,record),"undocked") && !test_uics_toggles && test_uics_state(1)==2);
+    test_uics_docked_answer=1;
+    /* The apply (uics_part_run): slot k's press runs inside slot k's scope only, so X4's toggle posts the PlatformTrigger events
+     * on slot k's player while it is X4's universe player (MD's event_player_*_platform_trigger: its missions, its story
+     * copies); outside it or while it sits, nothing on any client; slot 1's canonical (no scope). */
+    {   const unsigned scope=pstk_scope_slot;const int farmed=pfslot_armed;unsigned char fpc[PILOT_SLOTS+1][16];
+        const int walking3=pfslots[3].walking,walking8=pfslots[PILOT_SLOTS].walking;unsigned char *const fpc3=pfslots[3].fpc,*const fpc8=pfslots[PILOT_SLOTS].fpc;
+        uics_part_record_test=test_uics_part_record;uics_toggle_test=test_uics_part_toggle_scoped;pfslot_armed=1;
+        test_uics_has_entry[1]=test_uics_has_entry[3]=test_uics_has_entry[PILOT_SLOTS]=1;
+        for(unsigned k=3;k<=PILOT_SLOTS;k+=PILOT_SLOTS-3) {
+            unsigned char *const pk=k==3?p3:p8;test_uics_states(4,4,4);test_uics_toggles=0;
+            pfslots[k].walking=1;pfslots[k].fpc=fpc[k];
+            pstk_scope_slot=0;assert(!strcmp(uics_part_run(k,component,"conn_lift"),"scope") && !test_uics_toggles);   /* outside its scope */
+            pstk_scope_slot=k==3?PILOT_SLOTS:3;assert(!strcmp(uics_part_run(k,component,"conn_lift"),"scope") && !test_uics_toggles);
+            pstk_scope_slot=k;pfslots[k].walking=0;assert(!strcmp(uics_part_run(k,component,"conn_lift"),"scope") && !test_uics_toggles);   /* sits */
+            pfslots[k].walking=1;
+            test_uics_toggles=0;test_uics_states(4,4,4);
+            assert(!uics_part_run(k,component,"conn_lift") && test_uics_toggles==1 && test_uics_toggled_by==pk && test_uics_toggle_scope==k);
+            assert(!strcmp(uics_part_run(k,component,"other"),"record"));   /* a connection the template does not have */
+            uics_entry_set(test_uics_entries[1],UICS_ENTRY_STATE,2);
+        }
+        pstk_scope_slot=0;test_uics_states(4,4,4);test_uics_toggles=0;
+        assert(!uics_part_run(1,component,"conn_lift") && test_uics_toggled_by==p1 && test_uics_toggle_scope==0);
+        pfslots[3].walking=walking3;pfslots[PILOT_SLOTS].walking=walking8;pfslots[3].fpc=fpc3;pfslots[PILOT_SLOTS].fpc=fpc8;
+        pfslot_armed=farmed;pstk_scope_slot=scope;uics_part_record_test=NULL;uics_toggle_test=test_uics_part_toggle;
+    }
+    {char out[640];assert(uics_status(out,sizeof(out))>0 && strstr(out," parts=1:"));}
+    /* the record of a connection by its name: X4's hash in the template's records, which are in its order */
+    {   static unsigned char records[3*UICS_RECORD_SIZE],template_[UICS_TEMPLATE_RECORDS+16],ship[UICS_TEMPLATE+8];
+        const char *names[3]={"Connection07","con_seat","Connection01"};uint64_t hashes[3];
+        for(unsigned i=0;i<3;i++) {uint64_t h=0x811c9dc5u;for(const char *c=names[i];*c;c++) h=h*0x1000193u^(uint64_t)(unsigned char)*c;hashes[i]=h;}
+        for(unsigned i=0;i<3;i++) for(unsigned j=i+1;j<3;j++) if(hashes[j]<hashes[i]) {uint64_t h=hashes[i];hashes[i]=hashes[j];hashes[j]=h;const char *s=names[i];names[i]=names[j];names[j]=s;}
+        for(unsigned i=0;i<3;i++) memcpy(records+i*UICS_RECORD_SIZE+UICS_RECORD_HASH,&hashes[i],8);
+        unsigned char *begin=records,*end=records+sizeof(records),*tp=template_;
+        memcpy(template_+UICS_TEMPLATE_RECORDS,&begin,8);memcpy(template_+UICS_TEMPLATE_RECORDS+8,&end,8);memcpy(ship+UICS_TEMPLATE,&tp,8);
+        for(unsigned i=0;i<3;i++) assert(uics_part_record(ship,names[i])==records+i*UICS_RECORD_SIZE);
+        assert(!uics_part_record(ship,"Connection08") && !uics_part_record(ship,"") && !uics_part_record(NULL,"Connection07"));
+    }
+    uics_entry_test=NULL;uics_toggle_test=NULL;uics_docked_test=NULL;uics_slot_player_test=NULL;uics_parts_on=was_on;
+    puts("ui compslot parts: a lift's press for slots 1, 3 and 8 on the record player 1's entry keeps (or the presser's own), refused while moving and undocked PASS");
+}
 static void test_ui_compslot_goto(void) {
     static unsigned char p1[0x10],fpc[2][0x10];
     unsigned char *const was_p1=pslot_p1;
@@ -413,6 +520,7 @@ static void test_ui_compslot(void) {
     }
     test_ui_compslot_goto();
     test_ui_compslot_scan();
+    test_ui_compslot_parts();
     {char out[512];assert(uics_status(out,sizeof(out)) && strstr(out," goto=") && strstr(out," compslot=") && strstr(out," last=") && strstr(out," seat=") && strstr(out," instant=") && strstr(out," terminal=") && strstr(out," hack=") && strstr(out," bombs="));}
     uics_perform_test[0]=uics_perform_test[1]=NULL;uics_export_test=NULL;uics_seen=uics_expected=0;uics_ran=0;
     InterlockedExchange64(&uics_passed,passed);pnat_base=saved_base;

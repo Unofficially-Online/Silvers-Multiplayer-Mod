@@ -211,6 +211,11 @@ static void test_ui_guard(void) {
      assert(!uirep_section_ok(2,s,sizeof(s),&c16,&why) && !strcmp(why,"ui_inventory"));
      mpp_armed=1;assert(uirep_section_ok(2,s,sizeof(s),&c16,&why));
      s[6]=UIINV_KINDS;assert(uirep_section_ok(2,s,sizeof(s),&c16,&why));
+     /* the player alert (12) and pilot assignment (13) kinds of the clients of slots 1, 2, 3 and 8 */
+     {static const unsigned alert_slots[]={1,2,3,8};assert(UIINV_KINDS==13u);
+      for(unsigned i=0;i<4;i++) for(unsigned char kind=12;kind<=13;kind++) {s[6]=kind;assert(uirep_section_ok(alert_slots[i],s,sizeof(s),&c16,&why));}
+      mpp_armed=0;s[6]=12;assert(!uirep_section_ok(3,s,sizeof(s),&c16,&why) && !strcmp(why,"ui_inventory"));
+      assert(!uirep_section_ok(8,s,sizeof(s),&c16,&why));assert(uirep_section_ok(1,s,sizeof(s),&c16,&why));mpp_armed=1;}
      s[6]=UIINV_KINDS+1;assert(!uirep_section_ok(1,s,sizeof(s),&c16,&why));s[6]=0;assert(!uirep_section_ok(1,s,sizeof(s),&c16,&why));s[6]=1;
      {unsigned char one[]={UIREP_VERSION,1,0,1,UIINV_OP_CLICK,1,1};assert(!uirep_section_ok(1,one,sizeof(one),&c16,&why) && !strcmp(why,"ui_inventory"));}
      uirep_families=UIREP_FAMILY_EVENTS;assert(!uirep_section_ok(1,s,sizeof(s),&c16,&why) && !strcmp(why,"ui_inventory"));

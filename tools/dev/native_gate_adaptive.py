@@ -30,6 +30,30 @@ FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/lockstep_wire.h
 PING_EXPIRY = 5.0        # seconds an unanswered ping is remembered
 HELD_MAX_US = 10**9      # largest hold a pong may name
 HEX = frozenset('0123456789abcdef')
+# The delay rule (delay_policy). A pong that waited unread longer than HELD_CAP_MS (a save, a load: the client did not read its
+# socket) counts at its lower end plus half of this: the stop is no part of the connection (9 Dec: a desync save stopped both
+# clients 2.75 s at step 257; its pongs made a 370 ms path of a 100 ms one and the delay 9 steps for 13 s).
+HELD_CAP_MS = 100.0
+STILL_S = 0.5            # no delay change while the steps stand still this long: the round trips of a stop say nothing
+DELAY_PACE_LOSS = 0.04   # one step less than the p90 path needs, when the median path still allows the rate within this share
+# The common load: a slot that has not reached the first step (tick 0) this long after the first client did is dropped
+# from tick 0, as a stand-in, and the others play on (the stall drop's 15 s would drop a PC that loads slowly: 9 Dec a
+# friend's PC reached tick 0 33 s after the host's). Before, the first step had no drop at all: a joiner that left or
+# crashed during its load (it never reports, so its NGLEAVE never counts) held every other player at tick 0 for good
+# (row 79, 9 Dec). The host's Remove (kick) drops such a slot at once. It must end well before a waiting client's own
+# wait for its first step does (the launcher's native_gate_arm_timeout_ms, 300 s): at 240 s against 240 s the host's
+# gate stopped with "relay timeout" one second after this drop (live, 9 Dec); a test holds the two 60 s apart.
+LOAD_DROP_S = 200.0
+# Busy is not gone (9 Dec jb1: the host's X4 held its main loop 22.7 s at step 2 reading 3.1 GB of a cold game folder, the
+# 15 s stall drop dropped the HOST and the game ended). A client's pongs come from its main thread (lockstep_adaptive.h
+# adapt_datagram), so a hung step and a crashed game are the same silence here. Its launcher knows the difference (its X4
+# process lives, its gate has not stopped, its crash note names no crash) and says so every ALIVE_EVERY_S (session.Alive):
+#   NGALIVE|5|<token>|<slot>|1   from the IP address of the slot's reports (another port: the launcher's own socket)
+# With busy_drop_ms (relay --stall-busy-ms) a slot whose launcher said so within ALIVE_QUIET_S is dropped only after that
+# bound; one whose launcher went quiet (its X4 exited or crashed) after the stall drop's bound as before. With grace_ms
+# (relay --stall-grace-ms) a stall that begins within that time after the plan (the first steps after a load touch a lot
+# of data) gets the busy bound too for a slot that never said NGALIVE (a launcher of an older release, a blocked port).
+ALIVE_QUIET_S = 10.0     # five of the launcher's beats missed: its X4 is gone (or its PC: the old silence)
 
 
 def percentile(values, fraction):
@@ -133,7 +157,9 @@ class RoundTrips:
     A client answers a ping when it next reads its socket: at once while it waits for a permit, else
     after the frame it is running. Its pong names how long the ping can have been waiting (held: the
     time since it last found the socket empty, 0 when it was blocked in a receive), so the network round
-    trip lies in [measured-held, measured]. Samples keep both ends; 'mid' is the middle of the range.
+    trip lies in [measured-held, measured]. Samples keep both ends; 'mid' is the middle of the range; 'net' is the middle
+    too, except for a pong held longer than HELD_CAP_MS (a stop of the client, not of the connection): its lower end plus
+    half of that cap.
     """
     WHICH = {'lower': 1, 'upper': 2}
 
@@ -151,6 +177,8 @@ class RoundTrips:
         rows = [sample for sample in self.samples[slot] if since is None or sample[0] >= since]
         if which == 'mid':
             return [(low+high)/2 for _, low, high in rows]
+        if which == 'net':
+            return [low+min(high-low, HELD_CAP_MS)/2 for _, low, high in rows]
         return [row[self.WHICH[which]] for row in rows]
 
     def summary(self, slot, since=None):
@@ -171,7 +199,7 @@ class AdaptiveBarrier(Barrier):
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
                  pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False,
-                 stand_in=()):
+                 stand_in=(), delay_pace_loss=None, busy_drop_ms=0.0, grace_ms=0.0):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -185,7 +213,8 @@ class AdaptiveBarrier(Barrier):
         if decrease and not changes:
             raise ValueError('adaptive decreases need adaptive changes')
         for name, value in (('margin', margin_ms), ('measure', measure_seconds), ('ping', measure_ping_ms), ('ping', session_ping_ms),
-                            ('interval', interval_seconds), ('stall report', stall_report_ms), ('stall drop', stall_drop_ms)):
+                            ('interval', interval_seconds), ('stall report', stall_report_ms), ('stall drop', stall_drop_ms),
+                            ('stall busy', busy_drop_ms), ('stall grace', grace_ms)):
             if not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
                 raise ValueError(f'adaptive {name} must be a finite non-negative number')
         if min(measure_ping_ms, session_ping_ms) < 1 or interval_seconds <= 0 or measure_seconds <= 0:
@@ -222,6 +251,12 @@ class AdaptiveBarrier(Barrier):
         # said it can (NGDELAY, as NGEARLY), a change of the lag is a change of the pilot delay (delay_policy).
         self.delay, self.delay_on = bool(delay), set()
         self.delay_at, self.delay_runs, self.delay_hz, self.delay_from = 0.0, 0, None, None
+        # The short delay (relay --adaptive-delay-pace-loss, on by default in the relay's options; None here: off): one step less
+        # than the p90 path needs when the median path still lets the steps run at the rate within this share of it.
+        if delay_pace_loss is not None and (not isinstance(delay_pace_loss, (int, float)) or not 0 <= delay_pace_loss < 0.2):
+            raise ValueError('the delay pace loss must be 0 <= loss < 0.2')
+        self.delay_pace_loss = delay_pace_loss
+        self.delay_trip, self.delay_typical, self.delay_short = None, 0.0, False   # the newest look's (delay_steps)
         # Hysteresis for raises: k goes up only after raise_settle policy intervals in a row wanted it (one ping
         # wobble is no reason; lowering already waits `settle` intervals and is off with pilot records).
         if type(raise_settle) is not int or not 1 <= raise_settle <= 30:
@@ -229,6 +264,10 @@ class AdaptiveBarrier(Barrier):
         self.raise_settle, self.raise_runs = raise_settle, 0
         self.interval, self.settle = float(interval_seconds), settle
         self.stall_report, self.stall_drop = stall_report_ms/1000.0, stall_drop_ms/1000.0
+        # Busy is not gone (ALIVE_QUIET_S): the long bound for a slot whose launcher says its X4 lives, and the first steps' grace.
+        self.busy_drop, self.grace = busy_drop_ms/1000.0, grace_ms/1000.0
+        self.alive_at = {}                    # slot -> when its launcher last said NGALIVE
+        self.busy, self.busy_seen = [], set()  # the waits kept past the stall drop's bound (BUSY notices)
         self.schedule = Schedule()
         self.rtt = RoundTrips(self.slots)
         self.pings = {}                       # nonce -> (slot, sent)
@@ -299,6 +338,8 @@ class AdaptiveBarrier(Barrier):
                 return []
             if f[0] == 'NGPONG':
                 return self.pong(f, address, now)
+            if f[0] == 'NGALIVE':
+                return self.alive(f, address, now)
             if f[0] == 'NGEARLY':
                 # NGEARLY|5|<token>|<slot>|1: as NGFWDON.
                 if len(f) == 5 and f[1] == '5' and f[4] == '1' and canonical(f[3]) and int(f[3]) in self.slots and self.peers.get(int(f[3])) == address:
@@ -401,6 +442,17 @@ class AdaptiveBarrier(Barrier):
             return []
         self.pongs += 1
         self.rtt.add(slot, now, (now-sent[1])*1000.0, held)
+        return []
+
+    def alive(self, f, address, now):
+        """NGALIVE|5|token|slot|1: the slot's launcher says its X4 lives and its gate has not stopped (ALIVE_QUIET_S). From
+        the IP address of the slot's reports only (the launcher's own socket: another port); never answered."""
+        if len(f) != 5 or f[1] != '5' or f[4] != '1' or not canonical(f[3]):
+            return []
+        slot = int(f[3])
+        peer = self.peers.get(slot)
+        if slot in self.slots and slot not in self.dropped and peer is not None and peer[0] == address[0]:
+            self.alive_at[slot] = now
         return []
 
     def packet(self, kind, slot, tick):
@@ -531,9 +583,9 @@ class AdaptiveBarrier(Barrier):
                 self.failed = self.failed or f'adaptive_unmeasured_slot_{s}'
         return not self.failed
 
-    def round_trip(self, since=None, which='mid'):
-        """The slowest client's p90 round trip (ms) over the samples since then; None without samples."""
-        values = [percentile(v, .9) for v in (self.rtt.values(s, since, which) for s in self.active()) if v]
+    def round_trip(self, since=None, which='mid', fraction=.9):
+        """The slowest client's p90 (fraction) round trip (ms) over the samples since then; None without samples."""
+        values = [percentile(v, fraction) for v in (self.rtt.values(s, since, which) for s in self.active()) if v]
         return max(values) if values else None
 
     def wanted_k(self, rtt):
@@ -551,10 +603,10 @@ class AdaptiveBarrier(Barrier):
         covered = (k+1)*1000.0/self.target_hz-self.margin_ms-self.frame_ms
         return upper > covered-self.frame_ms/2
 
-    def pair_trip(self, since=None):
+    def pair_trip(self, since=None, which='mid', fraction=.9):
         """Forwarding: the slowest pair's path, one client's proposal to the relay and on to the other (ms): half of each
-        one's p90 round trip; None without two measured clients."""
-        p90 = {s: percentile(v, .9) for s in self.active() for v in (self.rtt.values(s, since),) if v}
+        one's p90 (fraction) round trip; None without two measured clients."""
+        p90 = {s: percentile(v, fraction) for s in self.active() for v in (self.rtt.values(s, since, which),) if v}
         pairs = [(p90[i]+p90[j])/2 for i in p90 for j in p90 if i < j]
         return max(pairs) if pairs else None
 
@@ -648,9 +700,10 @@ class AdaptiveBarrier(Barrier):
 
     def delay_policy(self, now):
         """The delay follows the step rate: the fewest steps that cover the round trips (forwarding: the slowest pair's path) at the
-        newest announced rate; at once after a rate change, for a changed connection after three looks (one a second) in a
-        row. One entry in flight, known to every client before the first tick it changes: LEAD steps past the newest permit, more
-        than a client runs ahead on forwarded copies."""
+        newest announced rate (delay_steps); at once after a rate change (a raise only as far as the rate change explains it),
+        for a changed connection after three looks (one a second) in a row; never while the steps stand still. One entry in
+        flight, known to every client before the first tick it changes: LEAD steps past the newest permit, more than a client
+        runs ahead on forwarded copies."""
         if self.failed or self.done or self.plan_at is None or self.released < _start_steps():
             return
         if self.delay_from is None:           # the round trips while the game loaded say nothing (dr3, 6 Dec: 483 ms for 200)
@@ -658,24 +711,33 @@ class AdaptiveBarrier(Barrier):
         if now-self.delay_from < 3:
             return
         hz = self.rate.entries[-1][2] if self.rate and self.rate.entries else self.tick_hz
-        fresh = hz != self.delay_hz
-        if not fresh and now < self.delay_at:
+        fresh, due = hz != self.delay_hz, now >= self.delay_at
+        if not fresh and not due:
             return
         self.delay_at = now+1.0
         start, lag, _ = self.schedule.entries[-1]
         if start > self.released or any(self.epochs[s] < len(self.schedule) for s in self.active()):
             return
-        since = max(now-10, self.delay_from)
-        trip = self.pair_trip(since) if self.forward_window() else self.round_trip(since)
-        if trip is None:
+        if now-self.released_at.get(self.released, now) > STILL_S:
+            return                            # the steps stand still (a save, a load): decided once they run again
+        k = self.delay_steps(now, hz, lag-1)
+        if k is None:
             return
-        current, steps = lag-1, hz*(trip+self.margin_ms)/1000.0
-        # About a tenth of a step apart: no change back and forth on a connection that lies between two windows.
-        k = max(math.ceil(steps-0.05), min(current, math.ceil(steps+0.1)))
-        k = max(self.kmin, min(self.kmax, k))
+        current = lag-1
         if k == current:
             self.delay_hz, self.delay_runs = hz, 0
             return
+        if fresh and self.delay_hz and k > current:
+            # At once only what the rate change itself explains (the same milliseconds in more steps); a raise beyond it is a
+            # changed connection and waits for the three looks (9 Dec: a stop's rate change raised 4 -> 9 steps at once).
+            explained = max(current, math.ceil(current*hz/self.delay_hz-0.05))
+            if explained < k:
+                if explained > current:
+                    k = explained
+                else:
+                    fresh, self.delay_hz = False, hz
+                    if not due:               # a look counts once a second, not at every rate change
+                        return
         self.delay_runs += 1
         if not fresh and self.delay_runs < 3:
             return
@@ -685,9 +747,34 @@ class AdaptiveBarrier(Barrier):
             return
         self.schedule.add(new_start, k+1, k+1, self.kmax)
         self.announced.append({'epoch': len(self.schedule), 'at': round(now, 6), 'released': self.released, 'permitted': self.next_permit-1,
-                               'start': new_start, 'lag': k+1, 'k': k, 'pilot': k+1, 'rtt_ms': round(trip, 3), 'hz': hz})
+                               'start': new_start, 'lag': k+1, 'k': k, 'pilot': k+1, 'rtt_ms': round(self.delay_trip, 3), 'hz': hz})
         self.notices.append(f'NATIVE_GATE DELAY epoch={len(self.schedule)} from={new_start} steps={lag}->{k+1} hz={hz} '
-                            f'ms={1000*(k+1)/hz:.0f} path_ms={trip:.1f} released={self.released} permitted={self.next_permit-1}')
+                            f'ms={1000*(k+1)/hz:.0f} path_ms={self.delay_trip:.1f} released={self.released} permitted={self.next_permit-1}'
+                            + (f' median_ms={self.delay_typical:.1f} short={int(self.delay_short)}' if self.delay_pace_loss is not None else ''))
+
+    def delay_steps(self, now, hz, current):
+        """The window k the delay rule wants at rate hz (the delay is k+1 steps), or None without samples. k*step covers the p90
+        path plus the margin (forwarding: the slowest pair's path, half of each one's round trip: each side needs the other's
+        proposal of step c before it starts c+k+1, and the two sides' waits add up to the round trip). With the short delay
+        (delay_pace_loss) one step less when the median path still lets the steps run at the rate within that share: a later
+        input costs a short wait, never a desync (9 Dec game: 3 steps instead of 4 at 20-22 Hz, about 40 ms less, pace -4 %)."""
+        since = max(now-10, self.delay_from)
+        far = self.forward_window()
+        trip = self.pair_trip(since, 'net') if far else self.round_trip(since, 'net')
+        self.delay_trip, self.delay_typical, self.delay_short = trip, 0.0, False
+        if trip is None:
+            return None
+        steps = hz*(trip+self.margin_ms)/1000.0
+        # About a tenth of a step apart: no change back and forth on a connection that lies between two windows.
+        k = max(math.ceil(steps-0.05), min(current, math.ceil(steps+0.1)))
+        if self.delay_pace_loss is not None:
+            typical = self.pair_trip(since, 'net', .5) if far else self.round_trip(since, 'net', .5)
+            self.delay_typical = typical or 0.0
+            # A short delay already held stays until the loss is half a share more (no change back and forth).
+            loss = self.delay_pace_loss+(self.delay_pace_loss/2 if current == k-1 else 0.0)
+            if typical and k-1 >= self.kmin and 1000.0*(k-1)/typical >= hz*(1-loss):
+                k, self.delay_short = k-1, True
+        return max(self.kmin, min(self.kmax, k))
 
     # ---- stalls -----------------------------------------------------------------------------------
     def stalled(self, now):
@@ -710,12 +797,32 @@ class AdaptiveBarrier(Barrier):
                 at = self.wall_at()   # UTC (native_gate_relay.Barrier.wall)
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
-        gone = [s for s in missing if waited >= self.stall_drop or s in self.left] if self.stall_drop else []   # (left: NGLEAVE, no wait)
-        if gone and tick > 0 and self.schedule.entries:
+        loading = tick == 0 and not self.schedule.entries   # the common load: the plan comes once every slot is at tick 0
+        gone, why = [], {}
+        for s in (missing if self.stall_drop else ()):
+            if loading:
+                if waited >= max(self.stall_drop, LOAD_DROP_S):
+                    gone.append(s)
+                    why[s] = 'load'
+            elif s in self.left:   # NGLEAVE: no wait
+                gone.append(s)
+            elif waited >= self.stall_drop:
+                bound, why[s] = self.drop_bound(s, now-waited, now)
+                if waited >= bound:
+                    gone.append(s)
+                elif (s, tick) not in self.busy_seen:   # busy, not gone: waited for, said once
+                    self.busy_seen.add((s, tick))
+                    at = self.wall_at()
+                    self.busy.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited), 'why': why[s], 'at': at})
+                    self.notices.append(f'NATIVE_GATE BUSY slot={s} tick={tick} waited_ms={1000*waited:.0f} why={why[s]} '
+                                        f'drop_after_s={bound:g} at={at}')
+        if gone and (loading or (tick > 0 and self.schedule.entries)):
             for s in gone:
                 self.dropped[s] = tick
                 self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
-                                    f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
+                                    f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}'
+                                    + (f' why={why[s]}' if why.get(s) else ''))
+            self.load_measure(now)
             if self.host_slot in gone:   # the host: with --end-with-host the others get their time to save, then the session ends
                 self.host_left_note(tick, now, self.active())
             if not self.active():
@@ -723,6 +830,22 @@ class AdaptiveBarrier(Barrier):
                 return []
             out += self.advance(now)
         return out
+
+    def drop_bound(self, slot, since, now):
+        """(seconds the others wait for slot, why) at a stall that began at `since`, after the stall drop's bound:
+        'busy' its launcher said within ALIVE_QUIET_S that its X4 lives (a long step, a save, a cold disk: the busy bound);
+        'silent' it had said so and went quiet (its X4 exited or crashed: the stall drop's bound); 'grace' it never said so
+        and the stall began within the grace after the plan (the busy bound); None otherwise (the stall drop's bound, as
+        before). The host's slot is no different: its bound is never shorter than a joiner's."""
+        if not self.busy_drop:
+            return self.stall_drop, None
+        longer = max(self.stall_drop, self.busy_drop)
+        heard = self.alive_at.get(slot)
+        if heard is not None:
+            return (longer, 'busy') if now-heard < ALIVE_QUIET_S else (self.stall_drop, 'silent')
+        if self.grace and self.plan_at is not None and since < self.plan_at+self.grace:
+            return longer, 'grace'
+        return self.stall_drop, None
 
     # ---- periodic ---------------------------------------------------------------------------------
     def poll(self, now):
@@ -754,9 +877,10 @@ class AdaptiveBarrier(Barrier):
         """The host removes a player (relay --control-file 'kick K'; playtest 7 Dec item 17): slot K is dropped from the
         first tick it has not reported (its rows before it still count, as for a stall drop), the others go on without a
         wait, and it hears that the host removed it (an NGSYNC ending in SYNC_KICKED, which its page reads) and NGDROP.
-        Never the host (its slot: --host-slot, 1 unless a continued game is hosted by another of its players), never before
-        the plan, never one already dropped (a stand-in too)."""
-        if slot == self.host_slot or slot not in self.slots or slot in self.dropped or self.failed or self.done or not self.schedule.entries:
+        Never the host (its slot: --host-slot, 1 unless a continued game is hosted by another of its players), never one
+        already dropped (a stand-in too). During the common load too (before the plan; row 79, 9 Dec): a joiner that has
+        not reached tick 0 is dropped from it, as a stand-in, and the others no longer wait for it."""
+        if slot == self.host_slot or slot not in self.slots or slot in self.dropped or self.failed or self.done:
             return []
         reported = [t for t, rows in self.states.items() if slot in rows]
         tick = max(self.released+1, max(reported)+1 if reported else 0)
@@ -765,11 +889,18 @@ class AdaptiveBarrier(Barrier):
         self.notices.append(f'NATIVE_GATE KICK slot={slot} tick={tick} at={self.wall_at()}')
         self.notices.append(f'NATIVE_GATE DROP slot={slot} tick={tick} waited_ms=0 '
                             f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}')
+        self.load_measure(now)
         out = []
         if slot in self.peers:
             out += [(self.peers[slot], self.sync_text(slot)+SYNC_KICKED),
                     (self.peers[slot], f'NGDROP|5|{self.token}|{slot}|{tick}'.encode('ascii'))]
         return out+self.advance(now)
+
+    def load_measure(self, now):
+        """After a drop during the common load: every slot still in the session is at tick 0, so the round trips are
+        measured from now (receive() starts that clock only when a report completes tick 0)."""
+        if self.measure_from is None and not self.schedule.entries and self.states.get(0) and self.complete(0):
+            self.measure_from = now
 
     def stop_all(self):
         """Once after a failure: every client still in the session gets the stop for its newest report."""
@@ -801,6 +932,7 @@ class AdaptiveBarrier(Barrier):
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
+                **({'busy': self.busy, 'alive': sorted(self.alive_at)} if self.busy_drop else {}),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': gaps,
                 'forward': self.forward_window() if self.forward else None, 'forward_window': self.fwd_total if self.forward else None,

@@ -55,7 +55,8 @@ def add_lobby_options(parser):
 def add_parsers(sub):
     host = sub.add_parser('host', help='host a netplay game: x4ls lobby with Host chosen (the master server, else the LAN)')
     host.add_argument('--players', type=int, help='the players who load the game together: 2..8 (1..7 with --drop-in); default 2, '
-                                                 "with --milestone the milestone's")
+                                                 "with --milestone the milestone's; with --continue more than the save "
+                                                 "has: the others are new players")
     host.add_argument('--session', type=Path, metavar='SESSION_JSON', dest='milestone_session',
                       help="with --milestone, a save without a sidecar (an older build's): that session's session.json")
     host.add_argument('--overlay-recipe', type=Path, metavar='DIR', dest='milestone_overlay',
@@ -73,6 +74,12 @@ def add_parsers(sub):
     host.add_argument('--slot', type=int, default=0, metavar='K', dest='continue_slot',
                       help="with --continue: this PC plays player K of that game (default: its own player in it, as the "
                            "save records it or its chat name says; else player 1). Slot 1 is then a joiner's like any other")
+    host.add_argument('--new-start', default='', metavar='GAMESTART|K=GAMESTART[,...]', dest='continue_new_start',
+                      help="with --continue and --players above the save's count: the new players' start, or each one's "
+                           "(K=GAMESTART; default: the game's own start)")
+    host.add_argument('--open', default='', metavar='K[,K...]', dest='continue_open',
+                      help="with --continue and --players above the save's count: these new players join while the game "
+                           "runs (it plays on the X4 Online server's relay); the others load with everyone")
     host.add_argument('--start-after', type=int, default=0, metavar='S',
                       help="with --continue: start the game S seconds after hosting with the players who are there and ready "
                            "(the host alone too: every missing player stays parked); default: when every player is there")
@@ -146,8 +153,28 @@ def host_request(args):
         slot = getattr(args, 'continue_slot', 0) or 0
         if slot and not 1 <= slot <= 8:
             raise SystemExit('--slot K: a player 1..8 of the saved game')
+        players = getattr(args, 'players', None) or 0   # more than the save has: new players (add-player, 9 Dec)
+        new_start = getattr(args, 'continue_new_start', '') or ''
+        opened = getattr(args, 'continue_open', '') or ''
+        if players and not netplay.PLAYERS_MIN <= players <= netplay.PLAYERS_MAX:
+            raise SystemExit(f'--players with --continue: {netplay.PLAYERS_MIN}..{netplay.PLAYERS_MAX} (at least the saved count)')
+        starts = ''
+        if '=' in new_start:   # each new player's own start (add-player 3): CONTINUE's starts=K:GAMESTART,...
+            starts = new_start.replace('=', ':').replace(' ', '')
+            new_start = ''
+            if not (players and netplay.CONTINUE_KEYS['starts'].fullmatch(f'starts={starts}')
+                    and netplay.continue_starts(starts) is not None):
+                raise SystemExit('--new-start K=GAMESTART[,K=GAMESTART]: new players 2..8, each once, with --players')
+        if new_start and not (players and netplay.CONTINUE_KEYS['start'].fullmatch(f'start={new_start}')):
+            raise SystemExit('--new-start: a gamestart id, with --players above the saved count')
+        opened = opened.replace(' ', '')
+        if opened and not (players and netplay.CONTINUE_KEYS['open'].fullmatch(f'open={opened}')
+                           and netplay.continue_open(opened) is not None):
+            raise SystemExit('--open K[,K]: new players 2..8, each once, with --players above the saved count')
         return (f"CONTINUE|{'1' if args.public else '0'}|{args.continue_save}|{netplay.clean_name(args.name)}"
-                + (f'|slot={slot}' if slot else ''))
+                + (f'|slot={slot}' if slot else '') + (f'|players={players}' if players else '')
+                + (f'|start={new_start}' if new_start else '') + (f'|starts={starts}' if starts else '')
+                + (f'|open={opened}' if opened else ''))
     extra = getattr(args, 'drop_in', 0) or 0
     if getattr(args, 'players', None) is None:
         args.players = (netkit.milestone_players(args.milestone, getattr(args, 'milestone_session', None))

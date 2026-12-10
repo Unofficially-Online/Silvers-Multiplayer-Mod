@@ -535,7 +535,9 @@ static void test_nav_octree_snapshot(void) {
     LONG view=1;memcpy(test_ns_view+0x314,&view,4);
     test_ns_make(&test_ns_waiting,&test_ns_a,0);test_ns_waiting_done=0;
     HANDLE builder=CreateThread(NULL,0,test_ns_builder_thread,NULL,0,NULL);assert(builder);
-    Sleep(80);assert(!test_ns_waiting_done && noct_snap_waits>=1 && InterlockedCompareExchange(&noct_builder_view,0,0)==1);
+    {const ULONGLONG until=GetTickCount64()+60000;   /* by the clock: a loaded PC may not run the builder within 80 ms */
+     while(!(noct_snap_waits>=1 && InterlockedCompareExchange(&noct_builder_view,0,0)==1) && GetTickCount64()<until) Sleep(1);}
+    Sleep(20);assert(!test_ns_waiting_done && noct_snap_waits>=1 && InterlockedCompareExchange(&noct_builder_view,0,0)==1);
     /* The join collects A at tick 22's state, with the builder thread's view; the main thread's view comes back after. */
     view=0;memcpy(test_ns_view+0x314,&view,4);test_ns_a.live=11;
     assert(noct_join_with(NULL,NULL,22,1000) && noct_snap_captured==1 && test_ns_seen_view==1 && noct_main_view==0);

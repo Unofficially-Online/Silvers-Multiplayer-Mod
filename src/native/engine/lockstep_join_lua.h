@@ -52,11 +52,13 @@ static int lua_traffic_active_state(lua_State *L) {
     static char out[65536];const int n=accept_ui()?tp_active_state(out,sizeof(out)):0;
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
-/* gate.traffic_quiet_at(T): a present client's quiet traffic window for the join saving after T (lockstep_mass_traffic.h). */
+/* gate.traffic_quiet_at(T): a present client's quiet traffic window for the join saving after T (lockstep_mass_traffic.h); every
+ * session client calls it at the SAVE_AT, so it also opens the recycling hold of the join (rrc_join_signal). */
 static int lua_traffic_quiet_at(lua_State *L) {
     const double t=p_lua_tonumber(L,1);
     const int ok=accept_ui() && isfinite(t) && floor(t)==t && t>0 && mt_quiet_at((uint64_t)t,stats.issued);
     if(ok) areaj_window_at((uint64_t)t,stats.issued);   /* the hot join's save holds no area job in flight (lockstep_area_jobs.h) */
+    if(accept_ui() && isfinite(t) && floor(t)==t && t>0) rrc_join_signal(1,(uint64_t)t);   /* recycling: no round freezes after T until the handover */
     p_lua_pushnumber(L,ok);return 1;
 }
 /* gate.traffic_pass_status(): the traffic pass status in full (diagnostic; the region status holds a cut copy). */

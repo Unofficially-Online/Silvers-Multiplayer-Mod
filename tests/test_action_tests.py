@@ -5,11 +5,13 @@ Synthetic: the Lua runs under LuaJIT with a mocked world, the report reads made-
 with a scenario is shown by a live run of `action_tests.py run`, not here."""
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1187,6 +1189,8 @@ class ChainTests(unittest.TestCase):
         lua, g = self.client()
         # the chat's ops (perfchat's lines) are the chat file's, as in a session overlay
         lua.execute((Path(__file__).resolve().parents[1] / 'tools' / 'dev' / 'native_gate_chat.lua').read_text(encoding='utf-8'))
+        # ...and the inventory family's (alerts' and personnel's ops), as in a session overlay
+        lua.execute((Path(__file__).resolve().parents[1] / 'tools' / 'dev' / 'native_gate_ui_inventory_core.lua').read_text(encoding='utf-8'))
         for name, scenario in action_tests.SCENARIOS.items():
             s = argparse.ArgumentParser()
             scenario.options(s)
@@ -2322,6 +2326,129 @@ class ReportTests(unittest.TestCase):
 
 
 
+class AlertsReportTests(unittest.TestCase):
+    """The alerts and personnel scenarios' reports, from made-up rows."""
+    @staticmethod
+    def client(logbook_after, end='alerts=0 list= owners= logbook_alerts=2'):
+        def row(tick, text):
+            return [{'tick': tick, 'ok': True, 'text': text}]
+        return {'steps': {'seen': row(320, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=0'),
+                          'look_start': row(300, 'alerts=0 list= owners= logbook_alerts=0'),
+                          'look_fired': row(2400, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=%d' % logbook_after),
+                          'unmuted': row(2600, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=2'),
+                          'gone': row(3000, 'alerts=0 list= owners= logbook_alerts=2'), 'look_end': row(3200, end),
+                          'add': row(300, 'alert_add X4LAN_P2_Alert sector=1 sent=true')}, 'ops': {}}
+
+    def run_report(self, scenario, clients):
+        import contextlib
+        import io
+        check = action_tests.Checks()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            scenario.report(check, clients, SimpleNamespace())
+        return check.failed, out.getvalue()
+
+    def test_a_match_on_every_client_alike_passes(self):
+        failed, text = self.run_report(action_tests.Alerts, {1: self.client(2), 2: self.client(2)})
+        self.assertEqual(failed, 0, text)
+
+    def test_no_match_or_a_client_apart_fails(self):
+        failed, text = self.run_report(action_tests.Alerts, {1: self.client(0), 2: self.client(0)})
+        self.assertEqual(failed, 2, text)                                 # no logbook entry on either client
+        failed, text = self.run_report(action_tests.Alerts, {1: self.client(2), 2: self.client(3)})
+        self.assertEqual(failed, 1, text)                                 # the clients differ
+        self.assertIn('same', text)
+
+    def test_personnel(self):
+        def client(pilot):
+            return {'steps': {'no_captain': [{'tick': 200, 'ok': True, 'text': 'owner=player pilot=0 people=2/3'}],
+                              'captain': [{'tick': 400, 'ok': True, 'text': 'owner=player pilot=%d people=1/3' % pilot}] if pilot else [],
+                              'assign': [{'tick': 300, 'ok': True, 'text': 'pilot_assign seed=77 role=service answer=nil'}]}, 'ops': {}}
+        self.assertEqual(self.run_report(action_tests.Personnel, {1: client(9000), 2: client(9001)})[0], 0)
+        self.assertEqual(self.run_report(action_tests.Personnel, {1: client(9000), 2: client(0)})[0], 1)
+
+class SpeechLanguageTests(unittest.TestCase):
+    """speechlang (the 9 Dec sweep's language path): client 2 runs X4 in German, both players dock in two clusters; the
+    report compares every client's line ends and asks for table hits."""
+    def test_the_plan_and_the_language(self):
+        plan = action_tests.SpeechLanguage.plan(SimpleNamespace())
+        self.assertEqual(len(plan), 2)
+        warps = [f for f in plan[0] if f[1] == 'sector_warp']
+        self.assertEqual(sorted(w[2] for w in warps), [1, 2])
+        self.assertNotEqual(action_tests.DockFeed.PLACES[1][0], action_tests.DockFeed.PLACES[2][0])   # players apart
+        chains = [step for step in plan[1] if step[1] == 'chain']
+        self.assertEqual(chains[0][3][0][3], 'dock_station')
+        self.assertEqual(action_tests.SpeechLanguage.env, {'X4LS_CLIENT_LANGUAGE': '2:49'})
+        self.assertIn(action_tests.SpeechLanguage, action_tests.SCENARIOS.values())
+
+    def report(self, rows1, rows2):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
+            logs[0].write_text('\n'.join(rows1) + '\n', encoding='utf-8')
+            logs[1].write_text('\n'.join(rows2) + '\n', encoding='utf-8')
+            check, notes = action_tests.Checks(), []
+            check.note = lambda name, detail: notes.append((name, detail))
+            action_tests.SpeechLanguage.logs_report(check, logs, SimpleNamespace())
+            return check.failed
+
+    END = ('[X4LAN] NATIVE_GATE SPEECH_END tick=%d speaker=15e29e owner=1 scope=0 caller=0 interrupted=0 state=4 line=1/1 '
+           'clock=0 start=0 duration=%s')
+    STATUS = '[X4LAN] NATIVE_GATE SPEECH_LANGUAGE tick=600 installed=1 on=1 entries=150000 hits=%d misses=0 x4=0 why=-'
+
+    def test_equal_ends_pass(self):
+        rows = [self.END % (700, '3ff8000000000000'), self.STATUS % 3]
+        self.assertFalse(self.report(rows, rows))
+
+    def test_a_german_end_fails(self):
+        self.assertTrue(self.report([self.END % (700, '3ff8000000000000'), self.STATUS % 3],
+                                    [self.END % (712, '4000cccccccccccd'), self.STATUS % 3]))
+
+    def test_no_table_hits_fail(self):
+        rows = [self.END % (700, '3ff8000000000000'), self.STATUS % 0]
+        self.assertTrue(self.report(rows, rows))
+
+
+class TargetReadoutTests(unittest.TestCase):
+    """target_readout (the 16095 split of 9 Dec): player 2 alone steers by mouse and clicks three targets 10 steps apart;
+    the report compares every client's target name requests."""
+    def test_the_plan(self):
+        plan = action_tests.TargetReadout.plan(SimpleNamespace())
+        self.assertEqual(len(plan), 2)
+        one, two = plan[0][0][3], plan[1][0][3]
+        self.assertNotIn('steer', [s[0] for s in one])                     # player 1 leaves its mouse steering off
+        self.assertEqual(two[0], ('steer', 'op', 'steer_set', 1))
+        clicks = [s for s in two if s[0].startswith('target') and s[1] == 'op']
+        self.assertEqual([s[3] for s in clicks], list(action_tests.TargetReadout.TARGETS[2]))
+        gaps = [s for s in two if s[0].startswith('gap')]
+        self.assertTrue(all(s[2] == 10 for s in gaps))
+        self.assertIn(action_tests.TargetReadout, action_tests.SCENARIOS.values())
+
+    def report(self, rows1, rows2):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
+            logs[0].write_text('\n'.join(rows1) + '\n', encoding='utf-8')
+            logs[1].write_text('\n'.join(rows2) + '\n', encoding='utf-8')
+            check, notes = action_tests.Checks(), []
+            check.note = lambda name, detail: notes.append((name, detail))
+            action_tests.TargetReadout.logs_report(check, logs, SimpleNamespace())
+            return check.failed, notes
+
+    def test_one_clients_readouts_fail(self):
+        readout = ('[X4LAN] NATIVE_GATE SPEECH_REQUEST tick=16055 speaker=15e29e line=20102:1131 count=1 owner=2 scope=2 '
+                   'state=0/4 result=1 cue=-')
+        docking = ('[X4LAN] NATIVE_GATE SPEECH_REQUEST tick=16095 speaker=15e29e line=10002:555 count=1 owner=2 scope=2 '
+                   'state=0/4 result=1 cue=-')
+        failed, notes = self.report([docking], [readout, docking])
+        self.assertEqual(failed, 1)
+        self.assertIn('client 2: 1 target name requests', notes[1][1])
+        self.assertIn('no field (older gate)', notes[1][1])
+
+    def test_none_with_the_readout_off_pass(self):
+        status = '[X4LAN] NATIVE_GATE SPEECH_LOCAL tick=%d armed=1 muted=0 convs=0 readout=0/%d/%d'
+        failed, notes = self.report([status % (600, 0, 0)], [status % (600, 3, 3)])
+        self.assertEqual(failed, 0)
+        self.assertIn('readout=0/3/3', notes[1][1])
+
+
 class MapDragTests(unittest.TestCase):
     """mapdrag (native_gate_ui_frames' A/B): the map's client opens the map, the wheel steps by the map's own handlers come in
     pairs while it is open, then the information menu; the report reads that client's UI_FRAMES rows."""
@@ -2678,6 +2805,56 @@ class SuitRepairTests(unittest.TestCase):
                 self.assertEqual([m for m, ok, _ in check.results if not ok], failed, (bad, check.results))
 
 
+class SyncVerdictTests(unittest.TestCase):
+    """The rig's own verdicts: readings of clients in two languages (speechlang), and the 'in sync' row against the relay's."""
+    class Check:
+        def __init__(self):
+            self.results, self.notes = [], []
+
+        def __call__(self, mark, ok, text):
+            self.results.append((mark, ok, text))
+
+        def note(self, mark, text):
+            self.notes.append((mark, text))
+
+    def readings(self, language):
+        action_tests.set_players(2)
+        clients = {1: {'ops': {'target_look': [(300, True, 'id=7 name=Frachter speed=0')]}},
+                   2: {'ops': {'target_look': [(300, True, 'id=7 name=Freighter speed=0')]}}}
+        check = self.Check()
+        env = {k: v for k, v in os.environ.items() if k != 'X4LS_CLIENT_LANGUAGE'}
+        with mock.patch.dict(os.environ, dict(env, **({'X4LS_CLIENT_LANGUAGE': language} if language else {})), clear=True):
+            action_tests.watch_check(check, clients, [('target_look',)])
+        return check.results
+
+    def test_a_name_reading_is_each_clients_own_translation_only_with_two_languages(self):
+        self.assertEqual([(m, ok) for m, ok, _ in self.readings('2:49')], [('readings', True)])
+        self.assertEqual([(m, ok) for m, ok, _ in self.readings(None)], [('readings', False)])
+
+    def sync(self, tmp, relay_row, rid_apart=()):
+        logs = []
+        for k in (1, 2):
+            path = Path(tmp) / ('client%d.log' % k)
+            path.write_text(''.join('NATIVE_GATE DIGEST_PARTS tick=%d world=a records=b inputs=c rid=%s\n' % (
+                t, 'x%d' % k if t in rid_apart else 'r') for t in range(1800, 3601, 300)), encoding='latin1')
+            logs.append(path)
+        (Path(tmp) / 'relay.log').write_text('NATIVE_GATE tick=3600 failure=none%s\n' % relay_row, encoding='latin1')
+        check = self.Check()
+        action_tests.sync_check(check, logs, tmp, need_capture=True)
+        return [(m, ok, text) for m, ok, text in check.results if m == 'in sync']
+
+    def test_a_split_the_relay_saw_fails_in_sync_even_when_it_healed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (row,) = self.sync(tmp, '')
+            self.assertTrue(row[1], row)
+            (row,) = self.sync(tmp, ' first_mismatch=2100 mismatches=77', rid_apart=(2100, 2400))
+            self.assertFalse(row[1], row)
+            self.assertIn('77 mismatching steps from step 2100 (part rid)', row[2])
+            (row,) = self.sync(tmp, ' first_mismatch=2000 mismatches=3', rid_apart=(2400,))
+            self.assertFalse(row[1], row)
+            self.assertIn('from step 2000 (part rid (first logged at 2400))', row[2])
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -2709,6 +2886,198 @@ class OtherShipMenusReportTests(unittest.TestCase):
                   own_rows='rows=2 greyed=1 main/info:grey')}) if not ok]
         self.assertEqual(failed, ['unchanged', 'own'])
         self.assertIn(action_tests.OtherShipMenus, action_tests.SCENARIOS.values())
+
+
+class OnFootTalkTests(unittest.TestCase):
+    """Scenario onfoottalk and the core ops person_look / person_talk (9 Dec: player 1 could not talk to a story person
+    by a click). Synthetic: a walking player in a station's frame, a person 5 m ahead, the walk and look keys moving the
+    player and its view, a crosshair that names the person when the view is on its chest."""
+    WORLD = r'''
+      pcall(ffi.cdef,'typedef uint64_t UniverseID;')
+      ME={x=0,y=1.7,z=0,yaw=0,pitch=0};HELD={};INJECTED={};CLICKS={};ids={}
+      PERSON={id='1005',x=0,y=0,z=5}
+      local function luaid(d) local u=newproxy(true);ids[u]=d;return u end
+      NPC,FIG=luaid('1005'),luaid('2001')
+      gate={person_look=function(id) return 'npc=1 attention=11 body=1 flags=0x0 nobody_flag=0 anim=1 id='..tostring(id) end}
+      function gate.pilot_stock_inject(kind,id,value)
+        INJECTED[#INJECTED+1]=kind..':'..id..':'..tostring(value)
+        if kind=='state' then HELD[id]=value==1;if id==0x82 and value==1 then CLICKS[#CLICKS+1]='record' end
+        elseif id==0xd then ME.yaw=ME.yaw+value*0.016 elseif id==0xe then ME.pitch=ME.pitch+value*0.014 end
+        return 1
+      end
+      function gate.pilot_stock_local(kind,id,value) if id==0x82 and value==1 then CLICKS[#CLICKS+1]='local' end;return 1 end
+      tools={gate=gate,own_slot=1,foot_figures={[1]=2001ULL},C={},env={}}
+      tools.foot_frame=function(id) return 900ULL end
+      tools.foot_pose=function(k) return {x=ME.x,y=ME.y,z=ME.z} end
+      tools.foot_facing=function() return ME.yaw,{x=ME.x,y=ME.y,z=ME.z} end
+      tools.env.ConvertStringTo64Bit=function(d) return tonumber((tostring(d):gsub('ULL$','')))+0ULL end   -- X4's takes '2001ULL' too
+      tools.env.ConvertIDTo64Bit=function(u) return ids[u]..'ULL' end
+      tools.env.GetNPCs=function(station) return {FIG,NPC} end
+      tools.env.GetComponentData=function(u,key) return ids[u]=='1005' and 'Delilah' or 'Player 1' end
+      tools.env.GetActionInfo=function(id) return 'Talk',true end
+      tools.C.GetPositionalOffset=function(id,station)
+        if tostring(id)=='1005ULL' then return {x=PERSON.x,y=PERSON.y,z=PERSON.z} end
+        return {x=ME.x,y=0,z=ME.z-0.5}
+      end
+      tools.C.CanPlayerCommTarget=function(id) return true end
+      -- the view on the person's chest names it
+      function aimed()
+        local dx,dz=PERSON.x-ME.x,PERSON.z-ME.z
+        local flat=math.sqrt(dx*dx+dz*dz)
+        return math.abs(math.atan2(dx,dz)-ME.yaw)<0.1 and math.abs(ME.pitch-math.atan2(ME.y-(PERSON.y+1.0),flat))<0.03
+      end
+      tools.C.GetCurrentCrosshairMessage=function() return {messageID=aimed() and 77 or 0,obstructed=false} end
+      tools.C.GetMessageDetails3=function(id) return {componentID=1005ULL,messageType=nil,isMissionTarget=true} end
+      -- a tick of the world: the walk keys move the player along its heading, the turn keys turn it
+      function sim()
+        if HELD[26] then ME.x=ME.x+0.1*math.sin(ME.yaw);ME.z=ME.z+0.1*math.cos(ME.yaw) end
+        if HELD[29] then ME.yaw=ME.yaw+0.2333 end
+        if HELD[28] then ME.yaw=ME.yaw-0.2333 end
+      end
+      function run(plan,ticks)
+        local by=X4LAN_UI_REPLAY_CORE.script(plan,0,tools)
+        local rows={}
+        for t=0,ticks do
+          for _,e in ipairs(by[t] or {}) do
+            local ok,result=pcall(e.call)
+            if not (e.quiet and ok and result==nil) then rows[#rows+1]=t..' '..tostring(e.op)..' '..tostring(ok)..' '..tostring(result) end
+          end
+          sim()
+        end
+        return rows
+      end
+    '''
+
+    def client(self):
+        lua, g = uirep.client()
+        lua.execute('ffi=require("ffi")')
+        lua.execute(self.WORLD)
+        return lua, g
+
+    def test_the_nearest_person_is_walked_to_looked_at_and_clicked(self):
+        lua, g = self.client()
+        lua.execute("rows=run({{0,'person_look',8},{5,'person_talk',8,3000}},3000)")
+        rows = values(g.rows)
+        text = '\n'.join(rows)
+        # the read: the person, not the player's own figure, with X4's comm test and the gate's view; the crosshair on nothing
+        self.assertIn('0 person_look true persons people=2 near=1 | Delilah id=1005 d=5.0 at=0.0/0.0/5.0 comm=true npc=1 attention=11 body=1', text)
+        self.assertIn('| crosshair none', text)
+        self.assertNotIn('2001', ' '.join(r for r in rows if 'person_look' in r))
+        self.assertIn('talk_target people=2 near=1 | Delilah id=1005', text)
+        self.assertRegex(text, r'there after=\d+ distance=1\.\d')                       # the walk ends 1.2 m from the person or nearer
+        self.assertIn('talk_faces Delilah', text)
+        aimed = [r for r in rows if 'talk_aimed' in r]
+        self.assertEqual(len(aimed), 1, text[-2000:])
+        self.assertIn('id=77 name=Talk possible=true comp=1005 type=? mission=true obstructed=false', aimed[0])
+        self.assertIn('talk_click local', text)
+        result = [r for r in rows if 'talk_result' in r]
+        self.assertEqual(len(result), 1, text[-2000:])
+        self.assertIn('clicked=local at_click=id=77 name=Talk', result[0])
+        self.assertIn('after=Delilah id=1005', result[0])
+        self.assertEqual(values(g.CLICKS), ['local'])
+        # only walking inputs: forward, the turn keys, the two FP axes; every key let go
+        injected = values(g.INJECTED)
+        self.assertTrue(all(i.split(':')[1] in ('26', '28', '29', '13', '14') for i in injected), injected[:20])
+        self.assertTrue(all(not v for v in dict(g.HELD).values()))
+
+    def test_the_click_follows_the_person_the_crosshair_offers_a_talk_on(self):
+        # the crosshair names another person (1006) with X4's first-person talk offered: that one is clicked, and the
+        # result row follows it, not the person picked first
+        lua, g = self.client()
+        lua.execute("tools.C.GetMessageDetails3=function(id) return {componentID=1006ULL,messageType='firstperson',isMissionTarget=false} end")
+        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
+        text = '\n'.join(values(g.rows))
+        self.assertIn('talk_aimed', text)
+        self.assertIn('id=77 name=Talk possible=true comp=1006 type=firstperson', text)
+        result = [r for r in values(g.rows) if 'talk_result' in r]
+        self.assertEqual(len(result), 1, text[-2000:])
+        self.assertIn('comp=1006', result[0])
+        self.assertIn('after=-', result[0])            # 1006 is not among the people read near: not the first pick's row
+        self.assertEqual(values(g.CLICKS), ['local'])
+        # another component without a first-person talk is not taken: the sweep ends, named
+        lua, g = self.client()
+        lua.execute("tools.C.GetMessageDetails3=function(id) return {componentID=1006ULL,messageType=nil,isMissionTarget=false} end")
+        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
+        text = '\n'.join(values(g.rows))
+        self.assertIn('talk_failed swept=60', text)
+        self.assertEqual(values(g.CLICKS), [])
+
+    def test_aim_only_ends_without_a_click_and_a_person_out_of_sight_fails_named(self):
+        lua, g = self.client()
+        lua.execute("rows=run({{0,'person_talk',8,3000,'aim'}},3000)")
+        text = '\n'.join(values(g.rows))
+        self.assertIn('talk_aimed', text)
+        self.assertNotIn('talk_click', text)
+        self.assertEqual(values(g.CLICKS), [])
+        # nothing ever names the person (no pick body: X4's crosshair passes through it): the sweep ends, named
+        lua, g = self.client()
+        lua.execute("tools.C.GetCurrentCrosshairMessage=function() return {messageID=0,obstructed=false} end")
+        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
+        text = '\n'.join(values(g.rows))
+        self.assertIn('talk_failed swept=60 seen=0 (the crosshair never named 1005) Delilah id=1005', text)
+        self.assertEqual(values(g.CLICKS), [])
+        # nobody near: the op waits and says so
+        lua, g = self.client()
+        lua.execute("PERSON.x=30;PERSON.z=30")
+        lua.execute("rows=run({{0,'person_look',8},{1,'person_talk',8,400}},402)")
+        text = '\n'.join(values(g.rows))
+        self.assertIn('persons people=2 near=0 | nearest from=0.0/1.7/0.0 Delilah id=1005 d=42.4 ', text)   # who is where when nobody is near
+        self.assertIn(' | crosshair none', text)
+        self.assertIn('talk waits: nobody near (people=2)', text)
+        self.assertIn('talk_failed out_of_time phase=pick', text)
+
+    def test_the_report_reads_the_talk_and_the_judge(self):
+        def row(tick, op, result):
+            return '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=%s ok=true result=%s scope=0' % (tick, op, result)
+        a = SimpleNamespace(players='1', aim_only=False, metres=10.0, apart=True, room='Security', station=action_tests.OnFootTalk.STATION)
+        steps = [('dock', 'docked after=3'), ('out', 'docked=false room=x'),
+                 ('walk', 'there after=400 d=0.31 at=1.00/0.00/2.00 yaw=0.10 legs=1'), ('arrive', 'room_changed from=436868 to=1536776'),
+                 ('room', 'room=office'),
+                 ('near', 'persons people=3 near=1 | Delilah id=1005 d=2.0 comm=true npc=1 attention=11 body=1'),
+                 ('talk', 'talk_target people=3 near=1 | Delilah id=1005'), ('talk', 'talk_aimed down=12 id=77 name=Talk comp=1005'),
+                 ('talk', 'talk_result clicked=local at_click=id=77 after=-'), ('talked', 'owner=1 since=100 manager=2.0')]
+        with tempfile.TemporaryDirectory() as tmp:
+            clients = {}
+            for k in action_tests.PLAYERS:
+                lines = ['[X4LAN] NATIVE_GATE HEAD_OWN tick=900 installed=1 on=1 mode=on head=1 own=%d why=- judge=1/%d/0 judge_why=-' % (k, 40 * k)]
+                if k == 1:
+                    lines += [row(100 + n, 'chain', 'step=%s n=%d at=%d ok=true %s' % (name, n + 1, 100 + n, text)) for n, (name, text) in enumerate(steps)]
+                    lines.append('[X4LAN] UI_TALK tick=140 person=1005 result=asked')
+                log = Path(tmp)/('c%d.log' % k)
+                log.write_text('\n'.join(lines))
+                clients[k] = action_tests.parse(log)
+            self.assertEqual(clients[2]['judge'], (1, 80, 0))
+            self.assertEqual(clients[1]['talks'], ['UI_TALK tick=140 person=1005 result=asked'])
+            check = action_tests.Checks()
+            import io
+            import contextlib
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                action_tests.OnFootTalk.report(check, clients, a)
+            self.assertEqual(check.failed, 0, out.getvalue())
+            for name in ('judge', 'docked', 'out', 'at_pad', 'travelled', 'near', 'aimed', 'clicked', 'talk', 'talked'):
+                self.assertRegex(out.getvalue(), r'(?m)^%s\s+ok ' % name)
+            # no person's PerformAction: the talk check fails and says why
+            clients[1]['talks'] = []
+            with contextlib.redirect_stdout(io.StringIO()) as out2:
+                check2 = action_tests.Checks()
+                action_tests.OnFootTalk.report(check2, clients, a)
+            self.assertEqual(check2.failed, 1)
+            self.assertIn('no UI_TALK row (no PerformAction for a person)', out2.getvalue())
+
+    def test_the_talker_walks_onto_the_pad_and_checks_the_room_changed(self):
+        # talk5g (9 Dec): the travel from the dock floor moved nobody; X4 carries only who stands on the source pad
+        a = SimpleNamespace(players='1', aim_only=False, metres=10.0, apart=True, room='Security', station=action_tests.OnFootTalk.STATION)
+        names = [s[0] for s in action_tests.OnFootTalk.chain(1, a)]
+        for before, after in (('out', 'guide'), ('guide', 'walk'), ('walk', 'at_pad'), ('mark', 'travel'), ('travel', 'arrive'), ('arrive', 'near')):
+            self.assertLess(names.index(before), names.index(after))
+        walk = dict((s[0], s) for s in action_tests.OnFootTalk.chain(1, a))
+        self.assertEqual(walk['walk'][2:4], ('^there', 'walk_trail'))
+        self.assertEqual(walk['arrive'][1:3], ('poll', '^room_changed'))
+        finds = [e for e in action_tests.OnFootTalk.plan(a)[0] if e[1] == 'transporter_find']
+        self.assertTrue(finds and all(e[2] == 1 for e in finds))
+        a.room = ''
+        self.assertNotIn('walk', [s[0] for s in action_tests.OnFootTalk.chain(1, a)])
 
 
 class CloseTests(unittest.TestCase):
@@ -2779,3 +3148,61 @@ class CloseTests(unittest.TestCase):
         stops = ['NATIVE_GATE STOP slot=1 completed=7000 reason=6 x', 'NATIVE_GATE STOP slot=1 completed=500 reason=3 x']
         kept = [x for x in stops if not any(re.search(p, x) for p in action_tests.Close.EXPECTED_STOPS)]
         self.assertEqual(kept, stops[1:])
+
+
+class BoardMissionReportTests(unittest.TestCase):
+    """Scenario boardmission (two-player game of 9 Dec: player 2's boarding mission became player 1's active mission):
+    each player's boarding mission is its own active mission on its own client, and on the other client neither listed
+    nor active; client 1's active mission stays as it was through player 2's boarding."""
+
+    @staticmethod
+    def clients(then1='n=1 active=100 ids=100', started2='n=2 active=250 ids=200,250'):
+        B = action_tests.BoardMission
+
+        def step(text):
+            return [{'tick': 0, 'n': 1, 'at': 0, 'ok': True, 'text': text}]
+        return {
+            1: {'steps': {'mine_before': step('n=1 active=100 ids=100'), 'mine_started': step('n=2 active=300 ids=100,300')},
+                'ops': {'mis_mine': [(100, True, 'n=1 active=100 ids=100'), (B.THEN, True, then1),
+                                     (B.LATE, True, 'n=2 active=300 ids=100,300')]}},
+            2: {'steps': {'mine_before': step('n=1 active=200 ids=200'), 'mine_started': step(started2)},
+                'ops': {'mis_mine': [(100, True, 'n=1 active=200 ids=200'), (B.THEN, True, 'n=2 active=250 ids=200,250'),
+                                     (B.LATE, True, 'n=2 active=250 ids=200,250')]}},
+        }
+
+    def results(self, clients):
+        out = []
+        action_tests.BoardMission.missions(lambda name, ok, detail: out.append((name, ok, detail)), clients, SimpleNamespace(elsewhere=None))
+        return out
+
+    def test_each_players_boarding_mission_is_its_own_alone(self):
+        out = self.results(self.clients())
+        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', True), ('other', True), ('other', True)], out)
+        self.assertIn("player 2's boarding mission 250 on client 1 at tick %d: not listed, not active (its active mission 100 as before)"
+                      % action_tests.BoardMission.THEN, out[3][2])
+
+    def test_the_fault_of_9_dec_fails_player_2s_mission_on_client_1(self):
+        out = self.results(self.clients(then1='n=2 active=250 ids=100,250'))   # listed and active on client 1
+        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', True), ('other', True), ('other', False)], out)
+        out = self.results(self.clients(then1='n=1 active=0 ids=100'))         # client 1's active mission moved
+        self.assertFalse(out[3][1], out)
+
+    def test_a_boarding_mission_that_did_not_become_its_players_active_one_fails(self):
+        out = self.results(self.clients(started2='n=2 active=200 ids=200,250'))
+        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', False), ('other', True)], out)   # player 1's alone checked on client 2
+
+    def test_the_plan_looks_before_and_after_each_boarding_and_between_them(self):
+        import argparse
+        s = argparse.ArgumentParser()
+        action_tests.BoardMission.options(s)
+        plans = action_tests.full_plan(action_tests.BoardMission, s.parse_args([]))
+        B = action_tests.BoardMission
+        for k, plan in zip((1, 2), plans):
+            looks = sorted(e[0] for e in plan if e[1] == 'mis_mine')
+            self.assertEqual(looks, [100, B.THEN, B.LATE])
+            chain = [e for e in plan if e[1] == 'chain'][0]
+            names = [step[0] for step in chain[3]]
+            self.assertLess(names.index('mine_before'), names.index('board'))
+            self.assertEqual(names[names.index('started') + 1:names.index('started') + 3], ['mine_wait', 'mine_started'])
+            first = chain[0]
+            self.assertTrue((B.THEN > first) if k == 2 else (B.THEN < first < B.LATE))   # THEN: player 2's has started, player 1's not

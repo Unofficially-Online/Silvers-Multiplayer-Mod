@@ -11,6 +11,10 @@
  *                restarts (a new walk every few steps) and its lag behind the player are not drawn, its legs are X4's;
  *                and a jump: while its player is in the air the figure is drawn as high above its floor as that player is
  *                above its own (below, "the jump");
+ *       carry    as follow, and the figure drawn at its player's own height: its feet RFOOT_EYE below its player's eye
+ *                (where a figure on the same floor has them), whatever floor the figure's own walk is on; so a
+ *                player that a ship's lift (a moving platform) carries up or down is seen going up or down with it
+ *                (below, "the lift"); its jump is in that height;
  *       observe  nothing drawn differently: the samples, the status and (with the rows) the trace;
  *       cycle    test only: observe, move and follow in turn, RFOOT_CYCLE_TICKS each (by the tick: the same on every client),
  *                so one run compares them under the same load and the same walk (rows m=).
@@ -64,6 +68,21 @@
  * own walking camera does not draw on past a landing (lockstep_render_display.h, "A landing"; rfoot_own_landing).
  * Status jump=floors/in-air samples/no floor yet/wild/frames drawn lifted/highest lift mm/own landings.
  *
+ * The lift ('carry', the session default since 9 Dec 2026; asked for: the lifts that some ships have must work for
+ * every player). A ship's lift (the Eclipse's Connection07, a platformcollision part) carries the
+ * player who stands on it: its FirstPersonController stands on the moving platform, its own camera goes down 2.2 m with
+ * it on its own client, and every client simulates that player's place the same (the census). The figure is X4's NPC
+ * walk: its walk is asked for its player's place on the floor of the room's paths, so it stood at the top while its
+ * player rode down, and reached the lower deck only later by walking round; 'follow' draws the figure's own height, and
+ * the jump's lift above treats more than RFOOT_LIFT_MAX over the floor as wild (a ride is not a jump: on the platform
+ * its player is on the ground, its floor goes down with it). 'carry' draws the figure's feet at its player's own eye
+ * height less RFOOT_EYE, the player's place converted into the figure's room as the follow's x and z, along its change
+ * between the steps (its vertical motion at the frame's offset, as the x and z): the rider's figure goes down and up with
+ * the platform on every client, at the height the rider's own client has the rider. Its jump is in that height. Display
+ * only (the published block of the figure for the frame, swapped as before); the figure's NPC, its walk, the simulation
+ * and the census are as they were. Status carry=<frames drawn at the player's height>/<largest difference from the
+ * figure's own height, mm>.
+ *
  * The trace (diagnostic; also in 'observe'). Per drawn frame, after the original (the swaps still in place, so what was
  * drawn): the tick, step or render-only frame, the time since the arm (us), the display offsets (world, camera); the camera's
  * pose in its zone (the view bank's entry of the zone: stage 2's writes included; translation and forward axis); for up to
@@ -83,7 +102,35 @@
  * Rows (gate.render_foot_row(cursor), ring RFOOT_ROWS, the probe drains them every tick as RENDER_FOOT_ROW).
  * Pins (the gate's first tick; 234 why=pins): rdisp's, the NPC draw entry and its body offset, BodyClass::Move's reads,
  * GetAssetIntern's table walk, the elapsed getter and the control lookup, the FPC's ground flag and vertical speed writes.
- * Status RENDER_FOOT. */
+ * Status RENDER_FOOT.
+ *
+ * The pivot (native_gate_foot_figure_pivot = 'on', the session default since 10 Dec 2026; 'off': the follow as before). The
+ * owner's hand test of 10 Dec (two players on foot on a lift ship): player 1 seemed to turn around an outside axis, in a
+ * ring, not around itself; and the figures face where they move, not where their player looks. The follow drew the
+ * figure RFOOT_BACK behind its player's place ALONG ITS PLAYER'S VIEW YAW (the script's aim keeps the simulation's figure
+ * there, out of its own player's crosshair) but with the figure's OWN turn (its NPC walk's, which faces its path): a
+ * player turning on the spot moved its figure round a circle of RFOOT_BACK about its eye while the figure kept facing
+ * its walk (take ds3, client 1, slot 2's figure: a turn on the spot of -1.347 -> 0.003 rad moved it by (-489, -389) mm =
+ * 0.5 m x the change of (sin, cos); 1.8 to 2.1 m of drawn travel in the turns on the spot with the player's place fixed).
+ * With the pivot the follow draws the figure AT its player's own place (the eye straight above its feet) and turned to its
+ * player's view yaw (the FirstPersonController's: every slot's is simulated on every client), a turn about the parent's up
+ * axis of the figure's own axes (rfoot_face: its tilt and handedness kept), so a turn on the spot turns the figure in place
+ * and a player that strafes or walks backwards is seen facing where it looks. Its time: ONE STEP BEHIND the newest
+ * simulated step, between the last two (place, heading, a jump's lift and a ride's height along their change, at the same
+ * time), at the walking view's clock when native_gate_walk_smooth draws the own eye at it (rdisp_s_time + fpred_shift - 1,
+ * held within -1..0, rfoot_pivot_time): the figure moves evenly with the viewer's own eye and is never drawn ahead of what
+ * the simulation has (the follow before drew it at the world's offset: with native_gate_render_motion 'extrapolate' up to
+ * a step past it, so a player that stopped at a wall was drawn into it for that step). With 'interpolate' that is the
+ * world's own offset. Display only: the simulation's figure, its walk and its place are as they were. Status
+ * pivot=on|off/frames turned/frames whose time was held at an end/largest turn put on a figure (mrad). No X4 reads of its
+ * own: nothing to pin.
+ * What the pivot does not change: the figure's LEGS are the NPC walk's animation (slot 8, in the simulation's body), and a
+ * figure whose player is in another room than the figure (not followed) is drawn where X4 has the NPC. The script's walk
+ * (the AvatarStep cue) aims 45 steps (1.5 s) ahead of a walking player, so the NPC walks on for up to a second and a half
+ * after its player stopped (the legs, and the whole body where it is not followed), and into walls where the 1.5 s lead
+ * points into one until the script places it again; a figure that the lift set PLACES at every step while its player
+ * stands (the carried branch, triggeranimation false) keeps the walk it had (take ds3: 289 steps of walking legs on a
+ * standing figure). Those are the script's to change (its walk's aim and its stops), not the draw's. */
 #define RFOOT_STOP_REASON 234u
 #define RFOOT_NPC_VTABLE 0x2b38a48u      /* U::NPC */
 #define RFOOT_NPC_BODY 0x4e0u            /* BodyClass inside a U::NPC (0x6bee87: lea r14,[r15+0x4e0]) */
@@ -110,17 +157,22 @@
 #define RFOOT_SNAP_M 2.0                 /* m per step */
 #define RFOOT_CYCLE_TICKS 150u          /* 'cycle': ticks of each mode in turn */
 #define RFOOT_BACK 0.5                   /* m: the figure stands this far behind its player (the script's $back) */
+#define RFOOT_EYE 1.65                   /* m: a walking player's place (its FPC pose) is its eye, this high over the feet of a
+                                          * figure standing on the same floor (measured 9 Dec on the Eclipse's deck: 1.62 to
+                                          * 1.69 m between the player's place and its figure's at rest; the script asks 1.5
+                                          * m, $drop, and X4's walk puts the figure's feet on the floor) */
 #define RFOOT_ROWS 16384u
 #define RFOOT_ROW_PEOPLE 3u
 #define RFOOT_ANIMS 4u
 #define RFOOT_CHAIN 12u
-enum {RFOOT_OFF,RFOOT_MOVE,RFOOT_OBSERVE,RFOOT_FOLLOW,RFOOT_CYCLE};
+enum {RFOOT_OFF,RFOOT_MOVE,RFOOT_OBSERVE,RFOOT_FOLLOW,RFOOT_CYCLE,RFOOT_CARRY};
 typedef struct {
     unsigned char *object,*block,*parent;uint64_t id,tick;
     float pose[16];double dp[3],w[3];
     unsigned char valid,motion,snap;
     unsigned char place_ok,place_motion;unsigned char *place_room;   /* its player's own place in the figure's room */
     double place[3],place_d[3];                                        /* x, z, heading at the step; the step's change */
+    double place_y,place_dy;                                           /* its eye's height there; the step's change (carry) */
     signed char ground;double lift,lift_d;                             /* its player's ground (-1 unknown); the jump's lift, its change */
 } rfoot_item;
 typedef struct {
@@ -156,6 +208,25 @@ static uint64_t rfoot_places,rfoot_place_other_room,rfoot_place_snaps,rfoot_foll
 static uint64_t rfoot_floors,rfoot_airborne,rfoot_no_floor,rfoot_lift_wild,rfoot_lifted,rfoot_landings;
 static int rfoot_own_ground=-1;static uint64_t rfoot_own_ground_tick;   /* this client's own player at the last walking sample */
 static double rfoot_disp_max,rfoot_lift_max;
+static uint64_t rfoot_carried;static double rfoot_carry_max;   /* 'carry': frames drawn at the player's height; the most it moved a figure */
+#define RFOOT_PART_FAR 30.0               /* m: a lift moves its rider less than this; a place further off is another frame's */
+static uint64_t rfoot_part_fixed,rfoot_part_tries,rfoot_part_far;static double rfoot_part_max;  /* 'ride' below: places taken, largest change */
+static int rfoot_pivot;                                   /* native_gate_foot_figure_pivot (above, "The pivot") */
+static double rfoot_tp=-1.0;                              /* ...its time in this frame (rfoot_pivot_time), set with rfoot_s */
+static uint64_t rfoot_pivot_frames,rfoot_pivot_held;static double rfoot_pivot_turn_max;
+/* The ride (9 Dec, the Envoy's inclined lift, takes d1..d6): a player on a lift's platform is linked by X4 to the platform
+ * PART, and so is its figure once placed there (64c916edb): both have a constant place on that node through the whole ride
+ * (rows: rider 0.99/1.68/-0.02, figure 0.49/0.03/0.02). The node's published block never moves (a bone-driven mesh: d6's
+ * rows put the figure at the platform's REST place from the moment it stepped on, 8 m under the top stop, for both
+ * rides), and no ancestor's does either (d4..d6: no frame where X4's transform and the published one differ within 30 m);
+ * only GetTransformRelativeTo of the RIDER carries the ride (the rig's gate.pilot_foot_place reads it). So the rider's
+ * place in the figure's frame is taken from there: its place in the node's parent frame by pftr_relative at the game
+ * time, times the inverse of the node's published block in that frame: the published chain above the figure then puts it
+ * where the rider really is. A place within 2 cm of the FPC's own is left alone (every room that does not move); one
+ * further than RFOOT_PART_FAR is not taken (counted far). Display only: the simulation's figure is not touched. */
+static void rfoot_ride_local(const rdisp_xf *real_in_frame,const rdisp_xf *node_in_frame_inv,rdisp_xf *out) {
+    rdisp_compose(real_in_frame,node_in_frame_inv,out);
+}
 static const struct {unsigned rva,size;const char *sha;} rfoot_pin_table[]={
     {0x6bec90u,0x40u,"81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82"},   /* U::NPC's draw entry */
     {0x6bee87u,0x7u,"1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af"},    /* ...its body: lea r14,[r15+0x4e0] */
@@ -179,6 +250,8 @@ static int rfoot_fail(const char *why) {
     rfoot_stage="failed";InterlockedIncrement64(&rfoot_failures);return 0;
 }
 static unsigned rfoot_own(void) {return pstk_capture_slot?pstk_capture_slot:1u;}
+/* 'follow' and 'carry' draw a walking player's figure at its player's place. */
+static int rfoot_follows(int mode) {return mode==RFOOT_FOLLOW || mode==RFOOT_CARRY;}
 /* The mode in effect at this tick ('cycle': observe, move, follow in turn). */
 static int rfoot_mode_now(void) {
     if(rfoot_mode!=RFOOT_CYCLE) return rfoot_mode;
@@ -250,6 +323,37 @@ static unsigned char *rfoot_player_room(unsigned slot) {
     return slot<=PILOT_SLOTS?pslot_at(&pslots[slot]):NULL;
 }
 static double rfoot_wrap(double a) {const double pi=3.14159265358979323846;while(a>pi) a-=2.0*pi;while(a<-pi) a+=2.0*pi;return a;}
+/* The pivot (above): a pose turned about its parent's up axis until its forward row's x/z angle (as rfoot_yaw) is
+ * `heading`; its place, its tilt and its handedness kept. The turn made (rad, 0..pi); none for a forward row along up. */
+static double rfoot_face(rdisp_xf *d,double heading) {
+    const double fx=d->r[6],fz=d->r[8];
+    if(!(hypot(fx,fz)>1e-6) || !isfinite(heading)) return 0.0;
+    const double turn=rfoot_wrap(heading-atan2(fx,fz)),c=cos(turn),sn=sin(turn);
+    for(unsigned i=0;i<3;i++) {const double x=d->r[3*i],z=d->r[3*i+2];d->r[3*i]=x*c+z*sn;d->r[3*i+2]=-x*sn+z*c;}
+    return fabs(turn);
+}
+/* The pivot's time (above): the scene's drawn time plus the eye clock's offset, one step behind the newest step, within -1..0;
+ * *held set when it had to be brought into that range. */
+static double rfoot_pivot_time(double s_time,double shift,int *held) {
+    double t=s_time+shift-1.0;*held=0;
+    if(!(t>=-1.0)) {t=-1.0;*held=1;}       /* a NaN too */
+    else if(t>0.0) {t=0.0;*held=1;}
+    return t;
+}
+/* The follow's place for a frame: x and z of its player's place at time `at` (the step's place along its change: the
+ * world's offset s without the pivot, rfoot_tp with it). Pivot 0 (as before): RFOOT_BACK behind that place along the
+ * player's heading at that time, with the figure's own turn. Pivot 1: AT that place, turned to that heading, `at` held
+ * within -1..0. A step without motion (the first, a placement) draws the step's place (time 0). *turn the turn put on
+ * it; the time used. */
+static double rfoot_follow_place(const rfoot_item *it,double at,int pivot,rdisp_xf *d,double *turn) {
+    double t=it->place_motion?at:0.0;
+    if(pivot && !(t>=-1.0)) t=-1.0;
+    if(pivot && t>0.0) t=0.0;
+    const double heading=it->place[2]+t*it->place_d[2],back=pivot?0.0:RFOOT_BACK;
+    d->t[0]=it->place[0]+t*it->place_d[0]-back*sin(heading);d->t[2]=it->place[1]+t*it->place_d[1]-back*cos(heading);
+    *turn=pivot?rfoot_face(d,heading):0.0;
+    return t;
+}
 /* The object's drawn place in the zone: the published blocks composed up its cached parents to the zone. */
 static int rfoot_in_zone(unsigned char *object,unsigned bank,unsigned char *zone,rdisp_xf *out) {
     rdisp_xf m,p;rdisp_identity(&m);unsigned char *at=object;
@@ -285,11 +389,32 @@ static int rfoot_own_landing(void) {
 /* This client's own player in the air (1), on the ground (0) or unknown (-1), as rfoot_own_landing read it at this step (the
  * own walk's prediction, lockstep_foot_predict.h: a jump's or a fall's vertical is not walked along the floor). */
 static int rfoot_own_air(void) {return rfoot_own_ground==0?1:rfoot_own_ground==1?0:-1;}
+/* The ride (above): the rider's place on the node `parent` taken from X4's own transform of the rider in the node's parent
+ * frame; 1 when taken (there rewritten). */
+static int rfoot_ride(unsigned slot,unsigned char *parent,unsigned bank,float there[16]) {
+    unsigned char *player=slot==1?pslot_p1:slot<=PILOT_SLOTS?pslots[slot].player:NULL,*frame=NULL;double now=0;int ok=0;
+    rdisp_xf node,node_inv,real,local,was;__attribute__((aligned(16))) float m[16];
+    if(!player || !parent || !pftr_relative || !pnat_fn.time || !pnat_fn.time(&now)) return 0;
+    if(!sample_read(rdisp_vc(parent,bank),&frame,8) || !frame || frame==parent || frame==rdisp_zone) return 0;
+    if(!rfoot_in_zone(parent,bank,frame,&node) || !rdisp_inverse(&node,&node_inv)) return 0;
+    ++rfoot_part_tries;
+    memset(m,0,sizeof(m));m[4]=m[9]=m[14]=1.0f;
+    __try {pftr_relative(player,m,now,frame,0);ok=1;}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {ok=0;}
+    if(!ok || !rdisp_finite(m)) return 0;
+    rdisp_xf_from(m,&real);rfoot_ride_local(&real,&node_inv,&local);rdisp_xf_from(there,&was);
+    const double off=hypot(hypot(local.t[0]-was.t[0],local.t[1]-was.t[1]),local.t[2]-was.t[2]);
+    if(off<=0.02) return 0;
+    if(off>RFOOT_PART_FAR) {++rfoot_part_far;return 0;}
+    rdisp_xf_to(&local,there);++rfoot_part_fixed;if(off>rfoot_part_max) rfoot_part_max=off;
+    return 1;
+}
 /* ---- the step's sample (step frame, slot 10 entry, after rshot_sample) ---- */
 static void rfoot_sample(void) {
     rfoot_window=0;
     if(!rfoot_armed || !InterlockedCompareExchange(&rfoot_active,0,0) || !stats.active) return;
     rfoot_window=1;rfoot_s=rdisp_window?rdisp_s_world:0.0;
+    {int held=0;rfoot_tp=rfoot_pivot_time(rdisp_window?rdisp_s_time:0.0,rdisp_window?fpred_shift:0.0,&held);if(held && rfoot_pivot) ++rfoot_pivot_held;}
     if(rfoot_mode==RFOOT_CYCLE) rdisp_walk_on=rfoot_mode_now()!=RFOOT_OBSERVE;
     if(InterlockedCompareExchange(&rf_frame_open,0,0)) return;     /* a render-only frame: the last step's sample */
     unsigned bank=2;
@@ -311,17 +436,19 @@ static void rfoot_sample(void) {
         /* its player's own place, in the figure's room only (the follow) */
         it->place_ok=it->place_motion=0;it->place_room=NULL;it->ground=-1;it->lift=it->lift_d=0;
         float place[16];
-        if((rfoot_mode==RFOOT_FOLLOW || rfoot_mode==RFOOT_CYCLE) && rfoot_player_place(k,place)) {
+        if((rfoot_follows(rfoot_mode) || rfoot_mode==RFOOT_CYCLE) && rfoot_player_place(k,place)) {
             unsigned char *room=rfoot_player_room(k);float there[16];   /* the player's place in the figure's room */
             const int same=room && room==it->parent,across=!same && room && rfoot_across(room,it->parent,bank,place,there);
-            if(same) memcpy(there,place,64);
+            if(same) {memcpy(there,place,64);rfoot_ride(k,it->parent,bank,there);}
             if(same || across) {
                 const int consecutive=was.valid && was.place_ok && was.place_room==room && was.tick+1==stats.issued;
                 if(across) ++rfoot_place_across;
                 it->place_ok=1;it->place_room=room;it->place[0]=there[0];it->place[1]=there[2];it->place[2]=rfoot_yaw(there);++rfoot_places;
+                it->place_y=there[1];it->place_dy=0;
                 if(consecutive) {
                     it->place_d[0]=it->place[0]-was.place[0];it->place_d[1]=it->place[1]-was.place[1];it->place_d[2]=rfoot_wrap(it->place[2]-was.place[2]);
-                    if(hypot(it->place_d[0],it->place_d[1])>RFOOT_SNAP_M || fabs(it->place_d[2])>RDISP_SNAP_ANGLE) ++rfoot_place_snaps;
+                    it->place_dy=it->place_y-was.place_y;
+                    if(hypot(it->place_d[0],it->place_d[1])>RFOOT_SNAP_M || fabs(it->place_d[2])>RDISP_SNAP_ANGLE || fabs(it->place_dy)>RFOOT_SNAP_M) ++rfoot_place_snaps;
                     else it->place_motion=1;
                 }
                 /* the jump (above): on the ground the floor, in the air the lift over it and its change since the step before */
@@ -348,7 +475,7 @@ static void rfoot_sample(void) {
 /* ---- slot 10's swaps (after rshot_enter, before the original) ---- */
 static int rfoot_enter(void) {
     const int window=rfoot_window;rfoot_window=0;rfoot_swap_count=0;memset(rfoot_drawn,0,sizeof(rfoot_drawn));memset(rfoot_drawn_lift,0,sizeof(rfoot_drawn_lift));
-    const int mode=rfoot_mode_now(),follow=mode==RFOOT_FOLLOW;
+    const int mode=rfoot_mode_now(),follow=rfoot_follows(mode),carry=mode==RFOOT_CARRY;
     if(!window || (mode!=RFOOT_MOVE && !follow) || !rfoot_armed || !InterlockedCompareExchange(&rfoot_active,0,0) || !stats.active || (rfoot_s==0 && !follow)) return 0;
     if(rfoot_open) {++rfoot_nested;rfoot_fail("nested");return 0;}
     const double s=rfoot_s;
@@ -363,13 +490,20 @@ static int rfoot_enter(void) {
         rdisp_xf b,d;rdisp_xf_from(it->pose,&b);
         if(it->motion) rdisp_advance(&b,it->dp,it->w,s,&d);else d=b;
         if(followed) {
-            /* where the script's walk aims it: RFOOT_BACK behind its player's place at this frame's time, its own height and turn */
-            const double t=it->place_motion?s:0.0,heading=it->place[2]+t*it->place_d[2];
-            d.t[0]=it->place[0]+t*it->place_d[0]-RFOOT_BACK*sin(heading);d.t[2]=it->place[1]+t*it->place_d[1]-RFOOT_BACK*cos(heading);
-            /* ...and a jump: as high above its floor as its player is above its own, the step's lift along its change */
-            double lift=it->lift+s*it->lift_d;
+            /* where the script's walk aims it: RFOOT_BACK behind its player's place at this frame's time, its own height and turn;
+             * with the pivot at its player's place, turned to its player's view yaw (above, "The pivot") */
+            double turn=0;const double t=rfoot_follow_place(it,rfoot_pivot?rfoot_tp:s,rfoot_pivot,&d,&turn);
+            if(rfoot_pivot) {++rfoot_pivot_frames;if(turn>rfoot_pivot_turn_max) rfoot_pivot_turn_max=turn;}
+            /* ...and a jump: as high above its floor as its player is above its own, the step's lift along its change (with
+             * the pivot at the pivot's time, as the place) */
+            double lift=it->lift+(rfoot_pivot?t:s)*it->lift_d;
             if(lift>RFOOT_LIFT_MAX) lift=RFOOT_LIFT_MAX;
-            if(lift>0) {d.t[1]+=lift;rfoot_drawn_lift[k]=(float)lift;++rfoot_lifted;if(lift>rfoot_lift_max) rfoot_lift_max=lift;}
+            if(carry) {
+                /* 'carry' (the lift, above): its feet RFOOT_EYE below its player's eye at this frame's time (a jump included) */
+                const double feet=it->place_y+t*it->place_dy-RFOOT_EYE,moved=fabs(feet-d.t[1]);
+                d.t[1]=feet;++rfoot_carried;if(moved>rfoot_carry_max) rfoot_carry_max=moved;
+                if(lift>0) {rfoot_drawn_lift[k]=(float)lift;++rfoot_lifted;if(lift>rfoot_lift_max) rfoot_lift_max=lift;}
+            } else if(lift>0) {d.t[1]+=lift;rfoot_drawn_lift[k]=(float)lift;++rfoot_lifted;if(lift>rfoot_lift_max) rfoot_lift_max=lift;}
         }
         memcpy(shown,it->pose,64);rdisp_xf_to(&d,shown);
         unsigned char *mine=rfoot_blocks[rfoot_swap_count];
@@ -441,10 +575,11 @@ static int rfoot_mode_of(const char *text,size_t length) {
     if(length==7 && !memcmp(text,"observe",7)) return RFOOT_OBSERVE;
     if(length==6 && !memcmp(text,"follow",6)) return RFOOT_FOLLOW;
     if(length==5 && !memcmp(text,"cycle",5)) return RFOOT_CYCLE;
+    if(length==5 && !memcmp(text,"carry",5)) return RFOOT_CARRY;
     return RFOOT_OFF;
 }
 static const char *rfoot_mode_name(int mode) {
-    return mode==RFOOT_MOVE?"move":mode==RFOOT_FOLLOW?"follow":mode==RFOOT_OBSERVE?"observe":mode==RFOOT_CYCLE?"cycle":"off";
+    return mode==RFOOT_MOVE?"move":mode==RFOOT_FOLLOW?"follow":mode==RFOOT_CARRY?"carry":mode==RFOOT_OBSERVE?"observe":mode==RFOOT_CYCLE?"cycle":"off";
 }
 /* gate.render_foot(mode): 'move' or 'follow' after gate.render_motion and gate.render_camera, 'observe' after the render RNG split; before
  * the start, afterwards the same value only. Reads no engine memory; the gate's first tick checks the pins (rfoot_check). */
@@ -455,13 +590,21 @@ static int rfoot_claims(uint64_t id) {
     return 0;
 }
 static int rfoot_arm(int mode,int started) {
-    if(mode!=RFOOT_MOVE && mode!=RFOOT_FOLLOW && mode!=RFOOT_OBSERVE && mode!=RFOOT_CYCLE) return 0;
+    if(mode!=RFOOT_MOVE && mode!=RFOOT_FOLLOW && mode!=RFOOT_CARRY && mode!=RFOOT_OBSERVE && mode!=RFOOT_CYCLE) return 0;
     if(started) return rfoot_armed && rfoot_mode==mode;
     if((mode!=RFOOT_OBSERVE && (!rdisp_motion_mode || !rdisp_camera_mode)) || rfoot_pins_checked<0) {rfoot_stage="refused";return 0;}
-    rfoot_mode=mode;rfoot_armed=1;rfoot_pending=1;rfoot_restored=1;rfoot_stage="pending";rfoot_why="-";rfoot_failures=0;
+    rfoot_mode=mode;rfoot_armed=1;rfoot_pending=1;rfoot_pivot=0;rfoot_restored=1;rfoot_stage="pending";rfoot_why="-";rfoot_failures=0;   /* the pivot: rfoot_pivot_arm after this */
     memset(rfoot_items,0,sizeof(rfoot_items));memset(rfoot_floor_room,0,sizeof(rfoot_floor_room));rdisp_walk_on=mode!=RFOOT_OBSERVE;
     if(mode!=RFOOT_OBSERVE) rdisp_claimed=rfoot_claims;
     InterlockedExchange(&rfoot_active,0);return 1;
+}
+/* gate.foot_figure_pivot(mode): 'on' after gate.render_foot in 'follow', 'carry' or 'cycle' (above, "The pivot"); before the
+ * start, afterwards the same value only. */
+static int rfoot_pivot_arm(int on,int started) {
+    if(!on) return 0;
+    if(started) return rfoot_pivot;
+    if(!rfoot_armed || (!rfoot_follows(rfoot_mode) && rfoot_mode!=RFOOT_CYCLE)) return 0;
+    rfoot_pivot=1;rfoot_pivot_frames=rfoot_pivot_held=0;rfoot_pivot_turn_max=0;return 1;
 }
 /* gate.render_foot_rows(): the per-frame trace, after gate.render_foot. */
 static int rfoot_rows_arm(int started) {
@@ -498,7 +641,7 @@ static int rfoot_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,
         "mode=%s armed=%d active=%ld stage=%s why=%s named=%u live=%u samples=%llu sampled=%llu dead=%llu not_npc=%llu no_block=%llu first=%llu "
         "moved=%llu still=%llu snaps=%llu reparented=%llu frames=%llu swapped=%llu restores=%llu stale=%llu disp_m=%.4g foreign=%llu nested=%llu "
-        "failures=%lld restored=%d rows=%llu/%lld anim=%llu/%llu walk=%d/%llu/%llu follow=%llu/%llu/%llu/%llu jump=%llu/%llu/%llu/%llu/%llu/%.0f/%llu across=%llu",
+        "failures=%lld restored=%d rows=%llu/%lld anim=%llu/%llu walk=%d/%llu/%llu follow=%llu/%llu/%llu/%llu jump=%llu/%llu/%llu/%llu/%llu/%.0f/%llu across=%llu carry=%llu/%.0f parts=%llu/%.0f/%llu/%llu pivot=%s/%llu/%llu/%.0f",
         rfoot_mode_name(rfoot_mode),rfoot_armed,rfoot_active,rfoot_stage,rfoot_why,named,live,(unsigned long long)rfoot_samples,
         (unsigned long long)rfoot_sampled,(unsigned long long)rfoot_dead,(unsigned long long)rfoot_not_npc,(unsigned long long)rfoot_no_block,
         (unsigned long long)rfoot_first,(unsigned long long)rfoot_moved,(unsigned long long)rfoot_still,(unsigned long long)rfoot_snaps,
@@ -508,7 +651,10 @@ static int rfoot_status(char *out,size_t capacity) {
         rdisp_walk_on,(unsigned long long)rdisp_walk_frames,(unsigned long long)rdisp_walk_steps,(unsigned long long)rfoot_places,
         (unsigned long long)rfoot_place_other_room,(unsigned long long)rfoot_place_snaps,(unsigned long long)rfoot_followed,
         (unsigned long long)rfoot_floors,(unsigned long long)rfoot_airborne,(unsigned long long)rfoot_no_floor,(unsigned long long)rfoot_lift_wild,
-        (unsigned long long)rfoot_lifted,rfoot_lift_max*1000.0,(unsigned long long)rfoot_landings,(unsigned long long)rfoot_place_across);
+        (unsigned long long)rfoot_lifted,rfoot_lift_max*1000.0,(unsigned long long)rfoot_landings,(unsigned long long)rfoot_place_across,
+        (unsigned long long)rfoot_carried,rfoot_carry_max*1000.0,(unsigned long long)rfoot_part_fixed,rfoot_part_max*1000.0,(unsigned long long)rfoot_part_tries,
+        (unsigned long long)rfoot_part_far,rfoot_pivot?"on":"off",(unsigned long long)rfoot_pivot_frames,(unsigned long long)rfoot_pivot_held,
+        rfoot_pivot_turn_max*1000.0);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* Row seq (or the oldest still kept) as text; *next = the cursor after it; 0 when there is none yet. Units: mm, mrad,

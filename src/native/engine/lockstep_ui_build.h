@@ -427,6 +427,9 @@ static int uibuild_inventory_claim(const uibuild_claim *c,uint64_t arg) {
 }
 /* Slot k's own scope around such a record (missions per player's; a test's stand-ins). */
 static int mpp_call_enter(unsigned k);static int mpp_call_leave(unsigned k);
+/* The mission slot k's call starts through a world event is slot k's (lockstep_mission_owners.h mpp_expect_push: the
+ * map's boarding, whose mission became player 1's active mission when player 2 started one, 9 Dec). */
+static uint64_t mpp_expect_push(unsigned k,const char *call);static void mpp_expect_cancel(uint64_t token);
 static int (*uibuild_own_enter)(unsigned k),(*uibuild_own_leave)(unsigned k);
 static volatile LONG64 uibuild_own_scopes;
 static int uibuild_slot_refusal(const uibuild_claim *c,unsigned slot,uint64_t arg,const char **why) {
@@ -901,12 +904,14 @@ static int uibuild_step(unsigned slot,uint64_t tick,char *what,size_t capacity,u
         if(!(uibuild_own_enter?uibuild_own_enter:mpp_call_enter)(slot)) {if(scoped) uitrade_scope_leave();*why="ui_build_inventory_scope";return -1;}
         InterlockedIncrement64(&uibuild_own_scopes);
     }
+    const uint64_t expected=plan?0:mpp_expect_push(slot,c->name);   /* before the call: its event may come inside it */
     __try {
         if(plan) result=uicons_apply(slot,a[0],&plan_skip,&plan_ran);   /* X4's commit path with the carried plan */
         else if(strchr(c->spec,'f')) {float v;memcpy(&v,&bits,4);((uibuild_float1_fn)entry)(a[0],v);}
         else result=((uibuild_call_fn)entry)(a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9],a[10],a[11]);
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(expected && (fault || !(result&0xffu))) mpp_expect_cancel(expected);   /* no operation was made */
     if(own && !(uibuild_own_leave?uibuild_own_leave:mpp_call_leave)(slot) && !fault) {*why="ui_build_inventory_scope";return -1;}
     if(scoped && !uitrade_scope_leave() && !fault) {*why="ui_trade_scope";return -1;}
     if(fault) {*why="ui_fault";return -1;}

@@ -527,6 +527,22 @@ static void test_join_golden(void) {
         join_tables fr;const char *fw;assert(join_package_parse(fb.data,fb.size,&fr,&fw) && fr.gate.flight[3]==2 && fr.gate.flight[11]==1 && !fr.gate.flight[0]);
         join_tables_free(&fr);free(fb.data);
     }
+    {   /* RRCS (recycling of the runtime IDs, optional): a package with the saver's state carries it byte for byte, one more section;
+         * without it the package is the golden one above */
+        static const unsigned char state[]="RRC1 and the saver's state, any length";
+        join_tables f=t;f.rrcs=NULL;f.nrrcs=0;assert(join_rrcs_pack(&f,state,sizeof(state)) && f.nrrcs==(8u+sizeof(state)+15u)/16u);
+        join_buf fb={0};assert(join_package_build(&f,&fb) && fb.size==b.size+48u+(size_t)f.nrrcs*16u);
+        join_tables fr;const char *fw;size_t n=0;assert(join_package_parse(fb.data,fb.size,&fr,&fw) && !strcmp(fw,"ok") && fr.nrrcs==f.nrrcs);
+        const unsigned char *back=join_rrcs_bytes(&fr,&n);assert(back && n==sizeof(state) && !memcmp(back,state,n));
+        fr.rrcs[f.nrrcs-1].b[15]^=1;assert(!join_rrcs_bytes(&fr,&n));fr.rrcs[f.nrrcs-1].b[15]^=1;   /* padding not zero */
+        uint64_t longer=sizeof(state)+16u;memcpy(fr.rrcs,&longer,8);assert(!join_rrcs_bytes(&fr,&n));   /* more than its records hold */
+        join_tables_free(&fr);
+        /* a record's byte changed (its section hash and the trailer resealed): the bytes differ, the shape check refuses the padding */
+        fb.data[fb.size-32-1]^=1;lockstep_sha256(fb.data+fb.size-32-(size_t)f.nrrcs*16u,(size_t)f.nrrcs*16u,fb.data+fb.size-32-(size_t)f.nrrcs*16u-32);
+        lockstep_sha256(fb.data,fb.size-32,fb.data+fb.size-32);
+        assert(!join_package_parse(fb.data,fb.size,&fr,&fw) && !strcmp(fw,"rrcs_shape"));join_tables_free(&fr);
+        free(fb.data);free(f.rrcs);
+    }
     join_tables r;const char *why;assert(join_package_parse(b.data,b.size,&r,&why) && !strcmp(why,"ok"));
     assert(r.nflight==2 && r.nspline==2 && !memcmp(r.flight,flight,sizeof(flight)) && !memcmp(r.spline,spline,sizeof(spline)));
     assert(r.nagent==2 && !memcmp(r.agent,agent,sizeof(agent)) && r.nroute==3 && !memcmp(r.route,route,sizeof(route)));

@@ -71,7 +71,7 @@ static void test_speech_local(void) {
      assert(!spl_muted && speak_mute_site()==SPEAK_MUTE_ORIGINAL);
      spl_owner_enter(1);assert(!spl_muted && spl_owner_depth==1);spl_owner_leave();   /* its own mission's line */
      stats.slot=2;assert(spl_frame()==1);
-     assert(spl_status((char[320]){0},320)>0);}
+     assert(spl_status((char[512]){0},512)>0);}
     /* The lazy site (the four SpeakNextLine calls hooked, spl_lazy): an owned frame changes the answer and not the site; a
      * line that starts takes the answer onto the site, the outermost frame's end after it and the probe's frame put the
      * step's answer back; a noted speaker's line outside every frame gets its owner's answer and the step's right after. */
@@ -100,7 +100,8 @@ static void test_speech_local(void) {
         memcpy(test_spl_entity+8,&id,8);memcpy(speaker+8,&id,8);memcpy(other+8,&id2,8);
         spl_option_original=test_spl_option;spl_speaker_original=test_spl_speaker;spl_player=test_spl_player_at;spl_next_original=test_spl_next;test_spl_next_seen=-1;
         spl_lines_noted=spl_lines_played=spl_lines_muted=0;memset(spl_speakers,0,sizeof(spl_speakers));
-        assert(stats.slot==2 && spl_muted==1);
+        assert(stats.slot==2 && spl_muted==1 && spl_readout_off==1);   /* the readout is off in a session by default */
+        spl_readout_off=0;   /* this block: the noting X4's readout gets when the readout is let through */
         test_spl_option_value=0;pstk_scope_slot=2;assert(!spl_option(NULL,"k",1) && !spl_speaker_owner(speaker) && !spl_lines_noted);   /* the option is off */
         test_spl_option_value=1;assert(spl_option(NULL,"k",1)==1 && spl_speaker_owner(speaker)==2 && !spl_speaker_owner(other) && spl_lines_noted==1);
         spl_next(speaker);assert(test_spl_next_seen==0 && spl_muted==1 && spl_lines_played==1);   /* its own slot's: voiced */
@@ -109,6 +110,29 @@ static void test_speech_local(void) {
         assert(spl_set(0));spl_next(speaker);assert(test_spl_next_seen==1 && !spl_muted && spl_lines_muted==1);   /* muted here, the step's answer back */
         test_spl_catching=1;pstk_scope_slot=2;(void)spl_option(NULL,"k",1);spl_next(speaker);assert(test_spl_next_seen==1 && spl_lines_muted==2);test_spl_catching=0;
         assert(spl_set(1));pstk_scope_slot=scope;spl_option_original=NULL;spl_speaker_original=NULL;spl_player=NULL;spl_next_original=NULL;memset(spl_speakers,0,sizeof(spl_speakers));
+        spl_readout_off=1;
+    }
+    /* The readout off (the default, 9 Dec rid split at 16095): while the session runs every client answers the target
+     * name option off, for every slot's selection (scope 0 = slot 1's, 2, 3, 8) on every client (this client slot 1, 2,
+     * 3 or 8), whatever X4's own answer (the player's menu), on any thread; nothing is noted; outside a session (not
+     * armed) X4's answer stands. */
+    {   const unsigned scope=pstk_scope_slot,own=stats.slot;static const unsigned slots[4]={1,2,3,8};
+        uint64_t id=0x5151;memcpy(test_spl_entity+8,&id,8);
+        spl_option_original=test_spl_option;spl_speaker_original=test_spl_speaker;spl_player=test_spl_player_at;
+        spl_lines_noted=0;spl_readout_asked=spl_readout_off_count=0;memset(spl_speakers,0,sizeof(spl_speakers));
+        assert(spl_armed && stats.active && spl_readout_off==1);
+        for(unsigned c=0;c<4;c++) for(unsigned s=0;s<4;s++) {
+            stats.slot=slots[c];pstk_scope_slot=slots[s]==1?0u:slots[s];
+            test_spl_option_value=1;assert(spl_option(NULL,"speaktargetname",1)==0);   /* the menu says on: off */
+            test_spl_option_value=0;assert(spl_option(NULL,"speaktargetname",1)==0);   /* the menu says off: off */
+        }
+        assert(spl_readout_asked==32 && spl_readout_off_count==16 && !spl_lines_noted && !spl_speaker_owner(test_spl_entity));
+        {char status[768];assert(spl_status(status,sizeof(status))>0 && strstr(status," readout=0/32/16"));}
+        spl_armed=0;test_spl_option_value=1;assert(spl_option(NULL,"speaktargetname",1)==1);   /* no session: X4's own answer */
+        test_spl_option_value=0;assert(spl_option(NULL,"speaktargetname",1)==0);
+        spl_armed=1;assert(spl_readout_asked==32);
+        stats.slot=own;pstk_scope_slot=scope;spl_option_original=NULL;spl_speaker_original=NULL;spl_player=NULL;
+        spl_readout_asked=spl_readout_off_count=0;test_spl_option_value=1;
     }
     /* A request to speak made in a player's own cue notes the speaker for that player: the lines its queue starts later, in
      * nobody's frame, are voiced on that player's client only. A request in nobody's frame leaves the note while the
@@ -176,7 +200,7 @@ static void test_speech_local(void) {
     {const uint16_t foreign=0xcccc;memcpy(X4P(SPEAK_MUTE_SITE),&foreign,2);*(unsigned char **)(ship2+0x70)=sector_a;speak_timer_failures=0;
      assert(spl_frame()==1 && speak_timer_failures==1 && !strcmp(speak_timer_stage,"mute_site") && speak_mute_site()==foreign);
      const uint16_t patched=SPEAK_MUTE_PATCHED;memcpy(X4P(SPEAK_MUTE_SITE),&patched,2);speak_timer_failures=0;*(unsigned char **)(ship2+0x70)=sector_b;}
-    char status[320];assert(spl_status(status,sizeof(status))>0 && strstr(status,"armed=1 muted=1 site=9090 "));
+    char status[512];assert(spl_status(status,sizeof(status))>0 && strstr(status,"armed=1 muted=1 site=9090 "));
     /* Stop puts the je back. */
     spl_restore();assert(!spl_armed && !spl_muted && speak_mute_site()==SPEAK_MUTE_ORIGINAL && !spl_frame());
     memset(X4P(SPEAK_MUTE_SITE),0,2);

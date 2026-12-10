@@ -78,7 +78,18 @@ OVERLAY_MANIFEST = 'x4lane-manifest.json'
 
 
 class KitError(SystemExit):
-    """A kit or a session file is not what it must be; the text says why (shown on the page)."""
+    """A kit or a session file is not what it must be; the text says why (shown on the page). help: what the player can
+    do, when the refusal has a way on (a line of its own on the page: failure_lines)."""
+    help = None
+
+
+LINE_MAX_CHARS = 160   # netplay.LINE_MAX_CHARS: the page's row
+
+
+def failure_lines(title, error):
+    """The page's lines for a refusal: the title, the reason and, when the refusal has one, what the player can do."""
+    help_text = getattr(error, 'help', None)
+    return (title, str(error)[:LINE_MAX_CHARS], *([str(help_text)[:LINE_MAX_CHARS]] if help_text else []))
 
 
 def sha256_file(path):
@@ -420,14 +431,20 @@ def count_restarts(text):
     return sum(1 for row in rows if RESTART_MARK in row or SESSION_ALONE_MARK in row)
 
 
-def milestone_key(kit, milestone, keep_flight=False):
+def milestone_key(kit, milestone, keep_flight=False, players=None, new_start=None, open_slots=()):
     """The folder name of a session continued from a milestone save: the save's and this kit's gate DLL's hashes, the
     form of the copy (r: the ships at rest, a session made before that is not taken again; f: their flight kept) and the
     form of its story copies (CONTINUE_COPIES: a session continued before 3 Dec has copies whose waiting steps keep the
-    taken-out player objects, milestone.watch_copies; it is made again, not taken)."""
+    taken-out player objects, milestone.watch_copies; it is made again, not taken). A save continued by more players
+    than it has (players: the session's count; new_start: the new players' start, or {slot: start} each one's; open_slots:
+    the new players who join while it runs) is kept under its own key."""
     dll = kit.gate_dll
+    if isinstance(new_start, dict):   # each new player's own start: a short hash of them (folder names stay short)
+        new_start = 's' + hashlib.sha256(json.dumps(sorted((int(k), v) for k, v in new_start.items())).encode()).hexdigest()[:10]
+    more = f'-p{int(players)}-{new_start or "own"}' if players else ''
+    more += f"-o{''.join(map(str, sorted(open_slots)))}" if players and open_slots else ''
     return (f"continue-{'f' if keep_flight else 'r'}-{sha256_file(milestone)[:16]}-{sha256_file(dll)[:8] if dll else 'nogate'}"
-            f"-{CONTINUE_COPIES}")
+            f"-{CONTINUE_COPIES}{more}")
 
 
 def milestone_players(milestone, session=None):
@@ -442,20 +459,29 @@ def milestone_players(milestone, session=None):
 
 
 def milestone_session(kit, milestone, players, open_slots=(), progress=None, log=print, prepare=None, session=None, overlay=None,
-                      keep_flight=False):
+                      keep_flight=False, new_start=None, game=None):
     """x4ls host --milestone FILE: the session to host made from a milestone save (x4ls continue: every player as saved;
     no X4 runs, the save is used as it is) and kept in the kit's sessions/ by the save's and the gate's hash, so a second
     game from it needs nothing new. Joiners download its three files as any hosted session's and build their overlay from
-    its recipe, the continued session's own block included (session.json 'continue', checked on their PC)."""
+    its recipe, the continued session's own block included (session.json 'continue', checked on their PC). game: this
+    PC's X4 folder as the start found it (the lobby's, the helper's): the new players' starts and the story copies are
+    read from its game data, unpacked once (milestone.game_data_root). A refusal's KitError keeps the continue's help
+    (what the player can do; failure_lines)."""
     from . import milestone as continuing
     if kit.gate_dll is None:
         raise KitError('this kit has no gate DLL (native/x4lan_gate_64.dll): it cannot make a session')
-    if open_slots:
-        raise KitError('a game continued from a milestone has no drop-in slots (its milestones are saved without them)')
     wanted = milestone_players(milestone, session)
-    if players != wanted:
-        raise KitError(f'the milestone is a game of {wanted} players, not {players}')
-    key = milestone_key(kit, milestone, keep_flight)
+    why = continuing.late_refusal(wanted, players)   # more players than the save has: new players (milestone.late_slots)
+    if why:
+        raise KitError(f'The game could not be continued: {why}.')
+    more = players > wanted
+    if new_start and not more:
+        raise KitError('a start for new players needs more players than the save has')
+    # Drop-in slots of a continued game: only new players' (add-player 3, 9 Dec); the save's own players load together.
+    open_slots = tuple(sorted(int(k) for k in open_slots or ()))
+    if open_slots and not set(open_slots) <= set(range(wanted + 1, players + 1)):
+        raise KitError('a continued game has drop-in places only for new players (its saved players load together)')
+    key = milestone_key(kit, milestone, keep_flight, players if more else None, new_start if more else None, open_slots)
     final = kit.sessions / key
     if (final / 'overlay' / RECIPE).is_file() and (final / SESSION_SAVE).is_file():
         files = session_of_overlay(final / 'overlay', final / SESSION_SAVE)
@@ -468,10 +494,16 @@ def milestone_session(kit, milestone, players, open_slots=(), progress=None, log
         progress(0.2)
     try:
         (prepare or continuing.prepare)(continuing.ContinueOptions(milestone=Path(milestone), gate_dll=kit.gate_dll, out=work,
-                                                                   session=session, overlay=overlay, keep_flight=keep_flight), log=log)
+                                                                   session=session, overlay=overlay, keep_flight=keep_flight,
+                                                                   players=players if more else None,
+                                                                   new_start=new_start if more else None,
+                                                                   open=open_slots,
+                                                                   game=Path(game) if game else None), log=log)
     except SystemExit as error:
         shutil.rmtree(work, ignore_errors=True)
-        raise KitError(f'The game could not be continued from {Path(milestone).name}: {error}') from None
+        refusal = KitError(f'The game could not be continued from {Path(milestone).name}: {error}')
+        refusal.help = getattr(error, 'help', None)
+        raise refusal from None
     if final.exists():
         shutil.rmtree(final)
     work.rename(final)
@@ -563,11 +595,13 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
 
 
 def kill_tree(proc):
-    """new-session ended with its children (its capture X4): taskkill /T on Windows, else the process alone."""
+    """new-session ended with its own children (its capture X4): proctree.kill on Windows (never taskkill /T, which
+    also ended unrelated programs whose dead parent had that PID), else the process alone."""
     if proc.poll() is not None:
         return
     if sys.platform == 'win32' and isinstance(getattr(proc, 'pid', None), int):
-        subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True, creationflags=NO_WINDOW)
+        from . import proctree
+        proctree.kill(proc.pid)
     if proc.poll() is None:
         try:
             proc.kill()
@@ -857,6 +891,32 @@ def joined_sessions(kit):
         return found
     dll_sha = sha256_file(kit.gate_dll)
     folders = [folder for folder in root.glob('joined-*') if JOINED_KEY.fullmatch(folder.name)]
+    for folder in sorted(folders, key=lambda path: path.stat().st_mtime, reverse=True):
+        overlay = folder / SHIPPED_FOLDER
+        if not (overlay / RECIPE).is_file() or not (overlay / OVERLAY_MANIFEST).is_file() or not (folder / SESSION_SAVE).is_file():
+            continue
+        try:
+            files = session_of_overlay(overlay, folder / SESSION_SAVE)
+        except KitError:
+            continue
+        if files.recipe.get('gate_dll_sha') == dll_sha:
+            found[folder.name] = files
+    return found
+
+
+CONTINUE_KEY = re.compile(r'continue-[rf]-[0-9a-f]{16}-(?:[0-9a-f]{8}|nogate)(?:-c\d+)?')
+
+
+def continued_sessions(kit):
+    """{folder name: SessionFiles} of the games this kit continued from a save (milestone_session's folders) whose
+    overlay was made with this kit's gate DLL, newest first: an X4 that waits with one takes a session of the same
+    kind in place (netlobby.LobbyBackend.kept_session)."""
+    found = {}
+    root = kit.sessions
+    if not root.is_dir() or kit.gate_dll is None:
+        return found
+    dll_sha = sha256_file(kit.gate_dll)
+    folders = [folder for folder in root.glob('continue-*') if CONTINUE_KEY.fullmatch(folder.name)]
     for folder in sorted(folders, key=lambda path: path.stat().st_mtime, reverse=True):
         overlay = folder / SHIPPED_FOLDER
         if not (overlay / RECIPE).is_file() or not (overlay / OVERLAY_MANIFEST).is_file() or not (folder / SESSION_SAVE).is_file():

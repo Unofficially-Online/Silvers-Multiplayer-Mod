@@ -269,7 +269,7 @@ class MasterClient:
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
                     direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True,
-                    host_slot=1, continues=None):
+                    host_slot=1, continues=None, host_name='', slot_names=None, new_slots=()):
         """{game_id, code, secret, host_ticket, slot} (and host_slot from a master since 7 Dec). gamestart: the session's start, for the public list (a master
         before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
         (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
@@ -280,7 +280,10 @@ class MasterClient:
         has the host in slot 1 (the launcher then plays player 1, as before).
         continues: {game_id, secret} of the game this one restarts after a desync (0.26.3): the master gives it that
         game's code if it can. A master that answers rejoin: 1 takes it and POST .../resync (resync()); an older master
-        ignores it and gives a new code."""
+        ignores it and gives a new code.
+        host_name, slot_names, new_slots (9 Dec, slot select): the host's chat name, a continued game's {slot: name of the
+        player who last played it} and its slots that are new players, for every player's lobby (an older master
+        ignores them: the joiners then see no names)."""
         body = {'name': name, 'public': bool(public), 'release': release, 'players_max': players_max,
                 'session_sha256': session_sha256, 'open_slots': list(open_slots), 'want': want, 'direct': direct,
                 'lan': lan}
@@ -298,6 +301,12 @@ class MasterClient:
             body['host_slot'] = int(host_slot)
         if continues:
             body['continues'] = {'game_id': continues['game_id'], 'secret': continues['secret']}
+        if host_name:
+            body['host_name'] = host_name
+        if slot_names:
+            body['slot_names'] = {str(slot): str(text) for slot, text in slot_names.items()}
+        if new_slots:
+            body['new_slots'] = sorted(int(slot) for slot in new_slots)
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -400,15 +409,24 @@ class MasterClient:
             raise MasterError('bad_code', 'That is not a join code (8 letters and digits, like K7QX-3FNA).', 0)
         return self._call('GET', f'/codes/{_segment(normalized)}')
 
-    def join(self, game_id, release, code=None, name_key=None):
+    def join(self, game_id, release, code=None, name_key=None, name=''):
         """{ticket, slot, files: {name: {size, sha256}}}; 409 incompatible / full / started. name_key: the key of this
-        player's chat name (savedgames.name_key): a continued game gives it the slot it had, when that one is free."""
+        player's chat name (savedgames.name_key): a continued game gives it the slot it had, when that one is free.
+        name: the chat name itself, shown in every player's lobby (9 Dec; an older master ignores it)."""
         body = {'release': release}
         if code is not None:
             body['code'] = normalize_code(code) or code
         if name_key:
             body['name_key'] = name_key
+        if name:
+            body['name'] = name
         return self._call('POST', f'/games/{_segment(game_id)}/join', body=body)
+
+    def take_slot(self, game_id, ticket, slot):
+        """{slot}: before the start this joiner moves to another free slot (9 Dec, slot select); 409 taken / started;
+        an older master answers 404 (no such call)."""
+        return self._call('POST', f'/games/{_segment(game_id)}/slot', body={'ticket': ticket, 'slot': int(slot)},
+                          auth=ticket)
 
     def lobby(self, game_id, ticket, since=0, wait=25):
         """The long poll: {stamp, state, players, start}. The server holds it at most 25 s; this waits that long plus
@@ -417,15 +435,22 @@ class MasterClient:
         return self._call('GET', f'/games/{_segment(game_id)}/lobby', auth=ticket, query=query,
                           timeout=wait + self.timeout)
 
-    def ready(self, game_id, ticket, pings=None):
+    def ready(self, game_id, ticket, pings=None, page=False):
+        """page: this player's X4 shows the Multiplayer page already (a master since 9 Dec then sets the load second a
+        few seconds after the start once every player said so; an older master ignores the field)."""
         body = {'ticket': ticket, 'ready': True}
         if pings:
             body['pings'] = dict(pings)   # {region: ms} to the relay sites (master/sites.py)
+        if page:
+            body['page'] = True
         return self._call('POST', f'/games/{_segment(game_id)}/ready', body=body, auth=ticket)
 
-    def start(self, game_id, secret, stand_in=()):
-        """stand_in: a continued game's slots nobody joined (the host's relay stands in for them; a direct game only)."""
+    def start(self, game_id, secret, stand_in=(), page=False):
+        """stand_in: a continued game's slots nobody joined (the host's relay stands in for them; a direct game only).
+        page: the host's X4 shows the Multiplayer page (as ready's page; an older master ignores it)."""
         body = {'secret': secret}
+        if page:
+            body['page'] = True
         if stand_in:
             body['stand_in'] = sorted(int(slot) for slot in stand_in)
         return self._call('POST', f'/games/{_segment(game_id)}/start', body=body, auth=secret)

@@ -740,6 +740,14 @@ Modules (define, owner):
                                 only for this client's own slot and a controller's end drops its own head; the entry
                                 of 0xd895a0 or 0xd89840 no longer jumps to the module. The arming refuses: mode, late,
                                 no_image, pins, page, protect, make_entry, drop_entry; status HEAD_OWN)
+  264 FPCS_STOP_REASON          lockstep_fpc_seat.h (native_gate_fpc_seat, a default: a walking player's controller is not
+                                seated by this client's own camera (X4's 0xd7d2e0 asked at 0xd813af and 0xd7ceb4); a
+                                site no longer calls the module. The arming refuses: mode, late, no_image, pins, page,
+                                protect, site; status FPC_SEAT)
+  265 TLOOK_STOP_REASON         lockstep_talk_look.h (native_gate_talk_look, a default: a talking player looks at the same
+                                point of its partner on every client (X4's slot 664 box calls at 0xd7ec31..0xd7ec4b of
+                                0xd7e7e0); the site no longer jumps to the module. The arming refuses: mode, late, no_image,
+                                pins, page, protect, unwind, site; status TALK_LOOK)
   232 TRATE_STOP_REASON         lockstep_tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
                                 step; a permit's rate entry this client cannot follow; why not_armed, entry_invalid,
                                 entry_copy, epoch, in_flight, entry_late, missed, join_rate, dt_word; status TICK_DYNAMIC,
@@ -765,6 +773,11 @@ tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_g
                                                                    the Lua multiplexer leaves it out of its receipt (the
                                                                    declared state), a client without it skips it
   0x48  hits      lockstep_hit_claims.h / lockstep_hit_native.h    hit claims v1
+  0x49  ids       lockstep_runtime_ids.h                           runtime ID recycling cells v1 (native_gate_runtime_ids_
+                  (native_gate_inputs_core.lua)                    recycle, default off): head 8 bytes (version, round u32,
+                                                                   first cell u16, cells u8), then 1..8 cells of 14 bytes
+                                                                   (count u16, key 48 bits, check 48 bits; little endian):
+                                                                   at most 120 bytes; packed late (K.PRIORITY), waits for room
   0x4a  join      lockstep_join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
                   (native_gate_join_core.lua)                      HANDOVER/ABORT in an absent slot's relay stand-in blob,
                                                                    SAVED/FAILED in a saving client's own blob

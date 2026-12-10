@@ -1053,6 +1053,22 @@ def names_folder(text, folder):
     return False
 
 
+def end_own(pid, launcher, tree=True):
+    """A client X4 of the launcher this tool started (its pid from the launcher's log) ended, with its own children
+    when tree: only while it still descends from that launcher (proctree: never taskkill /T, whose tree also held
+    unrelated programs whose dead parent had that PID; a reused pid is another program's, 9 Dec)."""
+    if str(ROOT / 'src') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher import proctree
+    table = proctree.snapshot()
+    if proctree.owned(table, pid, under=launcher) is not None:
+        return []
+    if not tree:
+        proctree.end(pid)
+        return [pid]
+    return proctree.kill(pid, under=launcher, table=table)
+
+
 def clear_stale_state(repo, log=print):
     """A launcher state file a killed run left in that checkout (x4ls play then refuses: 'a previous session is still
     recorded'): removed with its views when none of its processes runs any more; True when the checkout is free."""
@@ -1226,7 +1242,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                         log('%s: %s: closing its X4' % (name, why if isinstance(why, str) else 'done'))
                         closing = time.time()
                         for pid in lowered:
-                            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True, timeout=KILL_LIMIT)
+                            end_own(pid, host.pid, tree=False)
                 elif time.time() - closing > 240:
                     log('%s: the launcher did not end after its X4 were closed: stopping it' % name)
                     break
@@ -1235,7 +1251,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                 cpu.close()
             if host.poll() is None:          # its own clients first (their pids from its log), then the launcher
                 for pid in lowered:
-                    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True, timeout=KILL_LIMIT)
+                    end_own(pid, host.pid)
                 host.kill()
                 host.wait(timeout=60)
                 # the views and the state file the launcher had recorded for this checkout (its clients only)

@@ -270,6 +270,31 @@ class Views(unittest.TestCase):
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')
 
+    def test_continue_a_game_with_more_players(self):
+        """add-player (9 Dec): under each game a Players dropdown (the save's count up to 8); with more, the new players'
+        start and the note; Continue carries |players=N[|start=ID]."""
+        lua, g = self.start(extra=MODULES)
+        row = preview('idle-saved-games')
+        drawn = self.show(lua, g, state_of(row))
+        self.clean(g)
+
+        def players_dropdowns(drawn):
+            return [c for c in drawn.of_type('dropdown') if fake.lua_list(c.options)
+                    and str(fake.lua_list(c.options)[0].text).endswith('players (as saved)')]
+        found = players_dropdowns(drawn)
+        self.assertEqual(len(found), 3)
+        first = found[0]
+        self.assertEqual([o.id for o in fake.lua_list(first.options)], [str(k) for k in range(2, 9)])
+        self.assertNotIn('Anyone new joins with the same code.', ' | '.join(drawn.texts()))
+        first.handlers.onDropDownConfirmed(None, '4')
+        self.assertTrue(g.X4LAN_LOBBY.redraw_next)
+        drawn = self.show(lua, g, state_of(row, 2))
+        self.clean(g)
+        self.assertIn('New players start in their own ship at the chosen start. Anyone new joins with the same code.',
+                      drawn.texts())
+        [c for c in drawn.of_type('button') if str(c.label) == 'Continue'][0].handlers.onClick()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game|players=4')
+
     def test_continue_a_game_offers_every_save_of_a_game_and_continues_the_chosen_one(self):
         """The start view's Continue a game with each game's saves (preview idle-saved-games: tonight's "X4 game" above the
         one of 1 Dec, each with the time of its newest save): a dropdown per game, newest chosen; the chosen save's line
@@ -359,6 +384,59 @@ class Views(unittest.TestCase):
         self.assertEqual(self.requests(g)[-2:], ['STEAMPLAY|1', 'FIREWALL'])
         self.assertIn('This takes effect once Steam is closed.', drawn.texts())
         self.assertNotIn('Restart Steam', drawn.buttons())   # only in a Steam-started X4 (a pipe page)
+
+    def test_the_slot_list_names_each_slots_last_player_and_offers_take(self):
+        """9 Dec (slot select): a continued game's slots with the name of the player who last played each, who sits there
+        now, a new player's slot; a joiner takes a free one (SLOT|<k>); never the host's, a drop-in or on the host's page;
+        no Take without slot_choice (an older host or master). Synthetic: the widget fake."""
+        lua, g = self.start()
+        waiting = dict(preview('waiting'), slot=3, slot_choice=True,
+                       game={'name': 'Friday coop', 'players_max': 8, 'open': [7]},
+                       players=[{'slot': 1, 'ready': True, 'host': True, 'name': 'Ana'},
+                                {'slot': 3, 'ready': True, 'name': 'Dan'}],
+                       slot_info=[{'slot': 1, 'last': 'Ana', 'new': False}, {'slot': 2, 'last': 'Ben', 'new': False},
+                                  {'slot': 3, 'last': 'Cleo', 'new': False}, {'slot': 8, 'last': '', 'new': True}])
+        drawn = self.show(lua, g, state_of(waiting))
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('Player 1 · Ana', texts)
+        self.assertIn('Player 3 · Dan', texts)
+        self.assertIn("This was Cleo's player.", texts)                 # Dan sits in Cleo's slot: his own row says so
+        self.assertIn("Ben's player", texts)                            # a free slot: whose player it was
+        self.assertIn('New player', texts)
+        takes = [c for c in drawn.cells() if c.type == 'button' and str(c.label) == 'Take']
+        self.assertEqual(len(takes), 5)                                 # 2, 4, 5, 6, 8: not 1 (host), 3 (own), 7 (drop-in)
+        drawn.press('Take')                                             # (the fake presses the last: slot 8)
+        self.assertEqual(self.requests(g)[-1], 'SLOT|8')
+        native = g.X4LAN_LOBBY.native
+        self.assertIsNone(native.was_line(lua.table_from({'last': 'Dan', 'new': False}), 'Dan'))   # his own: no line
+        drawn = self.show(lua, g, state_of(dict(waiting, slot_choice=None)))   # an older host or master
+        self.assertNotIn('Take', drawn.buttons())
+        drawn = self.show(lua, g, state_of(dict(waiting, phase='hosting', host=True, slot=None)))   # the host's page
+        self.assertNotIn('Take', drawn.buttons())
+        self.assertIn("Ben's player", drawn.texts())
+
+    def test_the_slot_list_names_each_new_players_start_and_when_it_joins(self):
+        """add-player 3 (9 Dec): a continued game's new places show their start and whether they join while the game
+        runs, on a joiner's page whatever the server (its own copy of the session). Synthetic: the widget fake."""
+        lua, g = self.start()
+        waiting = dict(preview('waiting'), slot=2, slot_choice=True,
+                       game={'name': 'Friday coop', 'players_max': 4, 'open': [4]},
+                       host_starts=[{'id': 'x4ep1_gamestart_terran1', 'label': 'Terran Cadet'},
+                                    {'id': 'x4ep1_gamestart_discover', 'label': 'Discover', 'default': True}],
+                       players=[{'slot': 1, 'ready': True, 'host': True, 'name': 'Ana'}, {'slot': 2, 'ready': True, 'name': 'Ben'}],
+                       slot_info=[{'slot': 1, 'last': 'Ana', 'new': False}, {'slot': 2, 'last': 'Ben', 'new': False},
+                                  {'slot': 3, 'last': '', 'new': True, 'start': 'x4ep1_gamestart_discover'},
+                                  {'slot': 4, 'last': '', 'new': True, 'start': 'x4ep1_gamestart_terran1', 'open': True}])
+        drawn = self.show(lua, g, state_of(waiting))
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('New player · Discover', texts)
+        self.assertIn('New player · Terran Cadet · joins while the game runs', texts)
+        takes = [c for c in drawn.cells() if c.type == 'button' and str(c.label) == 'Take']
+        self.assertEqual(len(takes), 1)   # slot 3 (a new place of the common load); 4 joins while it runs
+        drawn.press('Take')
+        self.assertEqual(self.requests(g)[-1], 'SLOT|3')
 
     def test_the_host_removes_a_joined_player_before_the_start(self):
         """Item 17 (7 Dec): the host's Remove beside each joined player; the first press asks, the second sends KICK."""
@@ -487,7 +565,8 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
     def test_the_load_countdown_goes_on_after_session(self):
         """4 Dec 2026 (live): the page counted "The game loads in N s" while 'loading', but on 'session' it runs the session's
         files and reads no state any more, so the line drawn last stood still until the load. The status line counts the
-        last loading state's seconds (load_in) down by X4's clock, through 'session', to 0. Synthetic: the widget fake."""
+        last state's seconds (load_in) down by X4's clock, through 'session', to 0. 9 Dec: no
+        long number: the launcher's line until the last three seconds, then 3, 2, 1. Synthetic: the widget fake."""
         files = """
         files = {}
         do local inner = loadfile
@@ -497,19 +576,21 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         lua, g = self.start(extra=files)
         g.menu.submenuHandler('x4lan_lobby')
         state = './extensions/x4_lan_lab/lobby/state.lua'
+        shown = ('Starting the game', 'Loading the game', '3', '2', '1')
 
         def status(drawn):   # the status line under the title, as X4 shows it this frame
-            return next(t for t in drawn.texts() if t.startswith('The game loads'))
+            return next(t for t in drawn.texts() if t.startswith(shown))
 
         g.files[state] = launcher_lobby.state_text(
-            2, 'loading', ['The game loads in 12 s: you are player 2 of 3.'], load_in=12, slot=2, network={'mode': 'relay'})
+            2, 'loading', ['Starting the game: you are player 2 of 3.'], load_in=12, slot=2, network={'mode': 'relay'})
         for _ in range(25):   # a state read every 20 frames
             g.scripts.onUpdate()
         drawn = fake.Drawn(lua, g)
         self.clean(g)
-        self.assertEqual(status(drawn), 'The game loads in 12 s: you are player 2 of 3.')
+        self.assertEqual(status(drawn), 'Starting the game: you are player 2 of 3.')
         g.clock = 103.4
-        self.assertEqual(status(drawn), 'The game loads in 9 s: you are player 2 of 3.')   # the same draw, a later frame
+        self.assertEqual(status(drawn), 'Starting the game: you are player 2 of 3.')   # 8.6 s left: still no number
+        self.assertFalse([t for t in drawn.texts() if 'loads in' in t])
         g.files['./extensions/x4_lan_lab/ui/config.lua'] = ('X4LAN_CONFIG = {enabled = false, slot = "p2", '
                                                             'lobby = {files = {}, session = true}}')
         frames = len(fake.lua_list(g.frames))
@@ -518,10 +599,31 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
             g.scripts.onUpdate()
         self.assertTrue([t for t in self.logs(g) if t.startswith('[X4LAN] LOBBY SESSION ')], self.logs(g))
         self.assertEqual(len(fake.lua_list(g.frames)), frames)             # 'session' draws nothing new...
-        g.clock = 107.2
-        self.assertEqual(status(drawn), 'The game loads in 5 s: you are player 2 of 3.')   # ...and the line counts on
+        g.clock = 109.2
+        self.assertEqual(status(drawn), '3')                               # ...and the line counts on: 2.8 s left
+        g.clock = 110.2
+        self.assertEqual(status(drawn), '2')
+        g.clock = 111.2
+        self.assertEqual(status(drawn), '1')
         g.clock = 140
-        self.assertEqual(status(drawn), 'The game loads in 0 s: you are player 2 of 3.')
+        self.assertEqual(status(drawn), 'Loading the game...')
+        # a start a few seconds ahead: 'session' is the first state with load_in (the 'loading' ones fell between reads)
+        lua, g = self.start(extra=files)
+        g.menu.submenuHandler('x4lan_lobby')
+        g.files['./extensions/x4_lan_lab/ui/config.lua'] = ('X4LAN_CONFIG = {enabled = false, slot = "p2", '
+                                                            'lobby = {files = {}, session = true}}')
+        g.files[state] = launcher_lobby.state_text(2, 'session', ['You are player 2 of 3.'], slot=2, load_in=4.5)
+        for _ in range(25):
+            g.scripts.onUpdate()
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(g.X4LAN_LOBBY.native.load_countdown()(), 'Starting the game...')
+        g.clock = g.clock + 2
+        self.assertEqual(g.X4LAN_LOBBY.native.load_countdown()(), '3')
+        # an older launcher's line with its number: the number goes, the count stays 3, 2, 1
+        text = g.X4LAN_LOBBY.native.load_count_text
+        self.assertEqual(text('The game loads in 28 s: you are player 2 of 3.', 28, 0), 'Starting the game: you are player 2 of 3.')
+        self.assertEqual(text('The game loads in 28 s: you are player 2 of 3.', 28, 25.5), '3')
+        self.assertEqual(text('The game loads in 28 s: you are player 2 of 3.', 28, 27.5), '1')
         # an older launcher's loading state (no load_in): its line as it came; 'session' without a loading state before
         lua, g = self.start(extra=files)
         g.menu.submenuHandler('x4lan_lobby')
@@ -530,7 +632,6 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
             g.scripts.onUpdate()
         drawn = fake.Drawn(lua, g)
         g.clock = 105
-        self.assertEqual(status(drawn), 'The game loads in 12 s: you are player 2 of 3.')
         self.assertIsNone(g.X4LAN_LOBBY.native.load_countdown())
 
     def test_errors_say_what_happened_and_go_back_or_try_again(self):
@@ -554,6 +655,21 @@ function ReadText(page, line) if page == 1021 and line == 7 then return 'Der Kam
         # nothing asked before: no Try again
         lua, g = self.start()
         drawn = self.show(lua, g, state_of(preview('error')))
+        self.assertNotIn('Try again', drawn.buttons())
+
+    def test_try_again_sends_the_launchers_own_failed_join(self):
+        """Row 88 (9 Dec): the round after a Resync joins by itself (no request of the page); its failure had no Try again.
+        The state's retry names it; a retry of another kind is not offered."""
+        lua, g = self.start()
+        state = launcher_lobby.state_text(4, 'error', ["The host's game is open, but its save did not arrive within 10 "
+                                                       'minutes.', 'Cancel to go back.'], retry='JOINCODE|K7QX-3FNA')
+        drawn = self.show(lua, g, state.removeprefix('return '))
+        self.assertIn('Try again', drawn.buttons())
+        drawn.press('Try again')
+        self.assertEqual(self.requests(g), ['JOINCODE|K7QX-3FNA'])
+        lua, g = self.start()
+        state = launcher_lobby.state_text(4, 'error', ['Something failed.'], retry='CANCEL')
+        drawn = self.show(lua, g, state.removeprefix('return '))
         self.assertNotIn('Try again', drawn.buttons())
 
     def test_no_helper_and_try_again(self):
@@ -871,7 +987,8 @@ class SessionPage(unittest.TestCase):
             lua.execute("cfg = {slot = 'p%d', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}"
                         "; ticklog = {save_clock = function(tick) return tick end}; started = 0; rstate = %s"
                         "; cancelled = 0; X4LAN_RESYNC_UI = {state = function() return rstate end, start = function() started = started + 1 return true end,"
-                        " cancel = function() cancelled = cancelled + 1 return true end}"
+                        " cancel = function() cancelled = cancelled + 1 return true end,"
+                        " offer = function() offered = offered + 1 return true end}; offered = 0"
                         % (slot, state_lua))
             install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
             install()
@@ -881,9 +998,21 @@ class SessionPage(unittest.TestCase):
             return lua, g, drawn
         lua, g, drawn = page(1, '{flagged = true}')
         self.assertIn('Resync', drawn.texts())
-        self.assertIn('Out of sync: the host can resync the game.', drawn.texts())
+        self.assertIn('Out of sync: press Resync when you are ready (the game is saved and restarted for everyone, about 4 minutes).',
+                      drawn.texts())
         drawn.press('Resync')
         self.assertEqual(g.started, 1)
+        lua, g, drawn = page(3, '{flagged = true}')   # a player: told to ask the host, no button (9 Dec: host only)
+        self.assertIn('Out of sync: only the host can resync. Ask the host to resync when ready (about 4 minutes for everyone).',
+                      drawn.texts())
+        self.assertNotIn('Resync', drawn.buttons())
+        offer = "{flagged = true, running = true, phase = 'saving', offer = {label = 'autosave', tick = 1800}}"
+        lua, g, drawn = page(1, offer)   # X4 refuses the save: the host may restart from the last earlier save
+        self.assertIn("Or restart from the last save ('autosave', step 1800): play since then is lost.", drawn.texts())
+        drawn.press('Restart from that save')
+        self.assertEqual(g.offered, 1)
+        lua, g, drawn = page(2, offer)   # a player: no choice
+        self.assertNotIn('Restart from that save', drawn.buttons())
         lua, g, drawn = page(1, "{flagged = true, running = true, phase = 'loading', slot = 2}")
         self.assertIn('Resync: every game is paused while player 2 loads the world again...', drawn.texts())
         self.assertNotIn('Resync', drawn.buttons())     # while one runs: the host may cancel it instead

@@ -176,11 +176,15 @@ class Helper(unittest.TestCase):
         lines = '\n'.join([r'11|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --quiet',
                            r'12|"C:\Other\pythonw.exe" "C:\Other\helper.pyw"',
                            str(os.getpid()) + r'|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --remove',
-                           r'13|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --play --first'])
+                           r'13|"C:\K\python\pythonw.exe" "C:\K\helper.pyw" --play --first',
+                           # 9 Dec: Pythons that only name the helper among their arguments are not the helper
+                           r'14|"C:\Users\u\AppData\Local\Programs\Python\python.exe" idle.py -- "C:\K\helper.pyw" --stop',
+                           r'15|python.exe -c "import subprocess; subprocess.run([r\"C:\K\helper.pyw\"])"',
+                           r'16|C:\K\python\python.exe C:\K\helper.pyw --quiet'])
         original = subprocess.run
         subprocess.run = lambda *a, **k: type('R', (), {'stdout': lines})()
         try:
-            self.assertEqual(steamplay.helper_pids(Path('C:/K')), [11, 13])
+            self.assertEqual(steamplay.helper_pids(Path('C:/K')), [11, 13, 16])
         finally:
             subprocess.run = original
 

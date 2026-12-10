@@ -307,6 +307,15 @@ static void rmid_present_mark(int kind) {
     if(rmid_last_present) rmid_interval_note(rf_us(now-rmid_last_present));
     rmid_last_present=now;
     ReleaseSRWLockExclusive(&rmid_present_lock);
+    if(wsm_armed) {   /* even presenting (lockstep_walk_smooth.h): the step's picture after its FrameTick, the midstep's after its due time */
+        const int64_t step=gate_tick_hz?rf_freq()/(int64_t)gate_tick_hz:0,from=kind==RMID_PRESENT_STEP?rmid_step_start:kind==RMID_PRESENT_MID?rmid_present:0;
+        volatile LONG64 *lag=kind==RMID_PRESENT_STEP?&wsm_even_step_lag:&wsm_even_mid_lag;
+        if(step>0 && from>0 && now>=from && now-from<step) {
+            const int64_t was=InterlockedCompareExchange64(lag,0,0);
+            InterlockedExchange64(lag,was?was+(now-from-was)/8:now-from);
+        }
+        if(kind==RMID_PRESENT_STEP) InterlockedExchange64(&wsm_even_step_present,now);
+    }
     rpace_present(kind==RMID_PRESENT_MID,now);   /* lockstep_render_display.h: the drawn time this present shows */
 }
 /* Adaptive: one step's own busy time (us) from its period, the idle holds before the next FrameTick (the pace hold and the
@@ -512,6 +521,26 @@ static int rmid_due_plan(int64_t now) {
     int64_t due=rmid_step_start+(offset>interval?offset:interval),ready=now+(rmid_estimate?rmid_estimate:rf_freq()/500);
     if(due<ready) due=ready;
     if(due>next-interval/2) return 0;   /* too close to the next picture */
+    InterlockedExchange(&wsm_even_shift_us,0);
+    if(wsm_armed && wsm_mode!=WSM_OFF && offset==half) {   /* even presenting (lockstep_walk_smooth_clock.h wsm_mid_due): not in a short step's gap */
+        /* The anchor: the step's picture as presented (this step's FrameTick drew it), else the FrameTick's start plus that
+         * picture's measured lag. The hold: at most half a display refresh (the latency it adds), half a frame interval
+         * without a known refresh. */
+        const int64_t seen=InterlockedCompareExchange64(&wsm_even_step_present,0,0),lag_s=InterlockedCompareExchange64(&wsm_even_step_lag,0,0);
+        const int64_t anchor=seen>=rmid_step_start?seen:rmid_step_start+lag_s,lag_m=InterlockedCompareExchange64(&wsm_even_mid_lag,0,0);
+        const int64_t cap=rf_refresh>=RF_REFRESH_MIN?rf_freq()/(2*(int64_t)rf_refresh):interval/2;
+        int64_t shift=0;const int64_t held=wsm_mid_due(due,anchor,half,lag_m,cap,&shift);
+        ++wsm_even_plans;
+        if(shift>0) {
+            if(held>next-interval/2) ++wsm_even_capped;   /* too close to the next picture: as planned */
+            else {
+                const uint64_t us=rf_us(shift);
+                ++wsm_even_held;wsm_even_sum_us+=us;if(us>wsm_even_max_us) wsm_even_max_us=us;
+                InterlockedExchange(&wsm_even_shift_us,(LONG)us);
+                if(wsm_mode==WSM_ON) due=held;
+            }
+        }
+    }
     rmid_due=due;
     double s=(double)(due-anchor)/(double)rdisp_unit(step);   /* lockstep_render_display.h: the tick, or the steps' period below the tick rate */
     rmid_s=s<0?0:s>1?1:s;rmid_present=due;

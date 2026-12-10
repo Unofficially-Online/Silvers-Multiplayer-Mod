@@ -39,7 +39,7 @@
  * toggles (autoroll, aim assist, reduced speed) and the debug features.
  * Settings the stock path reads that are user options (autoroll, stop ship in
  * menus, aim assist, collision assist, boost toggle, force shooting at cursor,
- * throttle axis mode, invert flags, roll mix, hold/mix timings, wheel step, aim
+ * invert flags, roll mix, hold/mix timings, wheel step, aim
  * assist angle and range, the mouse response curve sampled through 14e0180)
  * form a fingerprint in the per-tick receipt: differing settings are a relay
  * desync at the first tick.
@@ -551,7 +551,8 @@ static int pstk_stage(unsigned slot,const unsigned char *bytes,unsigned length,u
  * sampled through its own evaluator (its points live on the heap). */
 static const unsigned pstk_options[]={0x2f4b9be,0x2f4b9bf,0x2f4b9c0,0x2f4b9c1,0x2f4b9c2,0x2f4b9c3,0x2f4b9c4,0x2f4b9c5,0x2f4b9c6,0x2f4b9c7,
     0x2f4b9cc,0x38f52d7,0x38f52d8};  /* ... boost toggle, force shooting at cursor (7e8e60) */
-static const unsigned pstk_input_fields[]={0x8e20,0x905b,0x905c,0x912c,0x912d,0x912e,0x912f};
+static const unsigned pstk_input_fields[]={0x905b,0x905c,0x912c,0x912d,0x912e,0x912f};   /* not the throttle axis' mode +0x8e20
+                                                     (9 Dec: each player's own, pstk_throttle_record) */
 static const struct {unsigned offset,size;} pstk_config_fields[]={{0x68,4},{0x6c,4},{0x80,8},{0x88,8},{0x90,4},{0x94,4},
     {0xc8,4},{0x294,4}};  /* ..., aim assist angle and range (7e8650) */
 static int pstk_settings_objects(unsigned char *base,unsigned char **input,unsigned char **config) {
@@ -567,7 +568,7 @@ static int pstk_settings_objects(unsigned char *base,unsigned char **input,unsig
 enum {PSTK_HELD=PSTK_COUNT(pstk_options)+PSTK_COUNT(pstk_input_fields)+PSTK_COUNT(pstk_config_fields)};
 static const char *const pstk_held_names[]={"Auto roll","Stop ship in menus","Aim assist","Aim assist","Aim assist","Aim assist","Aim assist",
     "Aim assist","Aim assist","Aim assist","Collision avoidance","Toggle boost","Shoot at the cursor",
-    "Throttle axis","Inverted steering","Inverted steering","Yaw into roll","Yaw into roll","Yaw into roll","Yaw into roll",
+    "Inverted steering","Inverted steering","Yaw into roll","Yaw into roll","Yaw into roll","Yaw into roll",
     "Control settings","Control settings","Control settings","Control settings","Control settings","Control settings","Aim assist","Aim assist"};
 _Static_assert(sizeof(pstk_held_names)/sizeof(*pstk_held_names)==PSTK_HELD,"a name per held setting");
 static unsigned char pstk_held_values[PSTK_HELD][8];
@@ -623,6 +624,30 @@ static uint64_t pstk_settings_using(unsigned char *base) {
 
 /* ---- live pieces: the pnat entries in stock mode (lockstep_pilot_native.h) ---- */
 static void pstk_async_fail(const char *why) {pnat_async_fail(why);}
+/* The throttle axis (range 4) is each player's own two-way or one-way lever (9 Dec). X4's case 4 of d87f70 flies with the
+ * axis' value as it is when bidirectionalthrottle is on (input+0x8e20, X4's default for a profile without the line) and
+ * with (v+1)/2 when it is off (a lever whose whole travel is forward: most of X4's own HOTAS profiles say off). Until
+ * 9 Dec the launcher took the line out, so every player had a two-way lever and a one-way lever's rest was full reverse
+ * thrust. Now the capturing PC turns the value into what its own switch makes of it (pstk_throttle_record, the same
+ * float operation as X4's), and every PC replays it with +0x8e20 held at two-way around the handlers (here and in the
+ * death path's release, pstk_walk), so no PC's own switch reaches the simulation and it is in no fingerprint. Not held
+ * either: the options menu's change acts on the player's next throttle move. */
+#define PSTK_THROTTLE_AXIS 4
+#define PSTK_THROTTLE_TWO_WAY 0x8e20u   /* the input object: bidirectionalthrottle */
+static volatile LONG64 pstk_throttle_one_way;   /* throttle axis values a one-way lever recorded */
+static uint32_t pstk_throttle_record(uint32_t value) {
+    unsigned char *input=NULL,two_way=1;float f;memcpy(&f,&value,4);
+    if(!pnat_base || !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input || !read_local(input+PSTK_THROTTLE_TWO_WAY,&two_way,1) ||
+       two_way || !isfinite(f)) return value;
+    f=(f+1.0f)*0.5f;memcpy(&value,&f,4);InterlockedIncrement64(&pstk_throttle_one_way);return value;
+}
+/* Around a replayed throttle axis: this PC's switch at two-way (was: its own value, put back after); NULL for another id. */
+static unsigned char *pstk_throttle_two_way(unsigned kind,int id,unsigned char *was) {
+    unsigned char *input=NULL;
+    if(kind!=PSTK_RANGE || id!=PSTK_THROTTLE_AXIS || !pnat_base || !read_local(X4B(pnat_base,PNAT_INPUT),&input,8) || !input ||
+       !read_local(input+PSTK_THROTTLE_TWO_WAY,was,1)) return NULL;
+    input[PSTK_THROTTLE_TWO_WAY]=1;return input;
+}
 /* Every handler of one id, in the stock order of 1255cd0/1255dd0/1255ee0. */
 static void pstk_call(void *handler,unsigned kind,int id,uint32_t value) {
     if(kind==PSTK_ACTION) ((void(*)(int))handler)(id);
@@ -632,7 +657,9 @@ static void pstk_call(void *handler,unsigned kind,int id,uint32_t value) {
 static void pstk_walk(unsigned char *header,unsigned kind,int id,uint32_t value) {
     pnat_node *upper=NULL,*n=pnat_first((pnat_node*)header,id,&upper);
     if(!n) return;
+    unsigned char was=1,*input=pstk_throttle_two_way(kind,id,&was);
     while(n!=upper) {pnat_node *next=pnat_next(n);pstk_call(n->handler,kind,id,value);n=next;}
+    if(input) input[PSTK_THROTTLE_TWO_WAY]=was;
 }
 /* A replayed id: every handler, except the camera's under a mouselook range of slot 1 walking; X4's walking state handler
  * with the session's clock as its real time (the run's double-tap, lockstep_pilot_foot.h). */
@@ -641,6 +668,7 @@ static void pstk_replay_walk(unsigned char *header,unsigned kind,int id,uint32_t
     if(pcov_key_replayed(kind,id)) {pcov_key_walk(header,kind,id,value);return;}   /* the cover and stance keys, per slot */
     pnat_node *upper=NULL,*n=pnat_first((pnat_node*)header,id,&upper);
     if(!n) return;
+    unsigned char was=1,*input=pstk_throttle_two_way(kind,id,&was);   /* the throttle axis: replayed two-way on every PC */
     while(n!=upper) {
         pnat_node *next=pnat_next(n);
         if(pfoot_replay_skips(kind,id,n->handler)) {}
@@ -649,6 +677,7 @@ static void pstk_replay_walk(unsigned char *header,unsigned kind,int id,uint32_t
         else pstk_call(n->handler,kind,id,value);
         n=next;
     }
+    if(input) input[PSTK_THROTTLE_TWO_WAY]=was;
 }
 /* Every handler a replayed id reaches must be a stock one (or the camera's, skipped above). */
 static int pstk_replay_handlers_ok(unsigned char *map,const pstk_event *x) {
@@ -831,6 +860,7 @@ static void pstk_dispatch(unsigned kind,unsigned char *map,int id,uint32_t value
         if(pfire_armed && pstk_is_fire(kind,id)) return;
         pnat_refuse(kind,id,shown);return;
     }
+    if(pstk_capturing && kind==PSTK_RANGE && id==PSTK_THROTTLE_AXIS) value=pstk_throttle_record(value);   /* a one-way lever's rest: 0 */
     if(pstk_capturing && pstk_engages(kind,value) && !pstk_focused()) {InterlockedIncrement64(&pstk_unfocused);return;}
     if(pstk_capturing) {itime_mark(ITIME_KEYS,stats.issued);pstk_record_event(kind,(unsigned)id,value);}
     else InterlockedIncrement64(&pstk_dropped);
@@ -1045,6 +1075,7 @@ static int pstk_inject(unsigned kind,unsigned id,uint32_t value) {
     if(kind==PSTK_ACTION && value) return 0;
     if(kind==PSTK_STATE && value>1) return 0;
     if(kind==PSTK_RANGE) {float f;memcpy(&f,&value,4);if(!isfinite(f)) return 0;}
+    if(kind==PSTK_RANGE && id==PSTK_THROTTLE_AXIS) value=pstk_throttle_record(value);   /* a scripted lever: this PC's own */
     if(!pstk_record_event(kind,id,value)) return 0;
     InterlockedIncrement64(&pstk_injected);return 1;
 }

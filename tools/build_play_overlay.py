@@ -157,6 +157,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
                                'native_gate_path_parallel=false',
                                'native_gate_path_keyed=false',    # in path_parallel's pass; of the simulation
+                               'native_gate_dock_path_group=false',  # in path_parallel's pass; of the simulation
                                # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
                                # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
                                'native_gate_gravidar_overlap=false',

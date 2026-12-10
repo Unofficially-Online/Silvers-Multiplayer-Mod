@@ -137,6 +137,71 @@ class PolicyTests(unittest.TestCase):
                 self.assertLess(r.slow_s-slow, 15, (seed, ms))
                 self.assertLessEqual(abs(r.hz-hz), 5, (seed, ms))
 
+    # Player 2's step work in the 9 Dec 15:23 game (relay RATE rows: step, busy ms), the time at about 21.5 steps a second.
+    GAME_0923 = ((146, 36.9), (242, 40.5), (391, 25.5), (815, 39.0), (1101, 29.3), (1195, 30.8), (1371, 42.3), (2115, 27.8),
+                 (2234, 41.2), (5645, 33.8), (5754, 31.5), (5892, 29.7), (6447, 35.2), (7772, 31.7), (8272, 39.2), (8401, 37.8),
+                 (8986, 27.4), (9073, 28.0), (9165, 28.1), (9564, 27.3))
+
+    def game_work(self, rows, hz=21.5):
+        return lambda t: next((ms for tick, ms in reversed(rows) if tick/hz <= t), rows[0][1])
+
+    def mean_rate(self, r, seconds, step=0.5):
+        total = 0.0
+        for _ in range(int(seconds/step)):
+            total += r.run(step)*step
+        return total/seconds
+
+    def test_the_floor_of_25_and_where_it_gives_way(self):
+        """9 Dec: no rate below 25 unless the session cannot make it. 38 ms of work: 25 a second (26 ms of a 40 ms step
+        left for nothing: no extra frame, the game at real time); 43 ms (23 a second at most): the floor gives way after
+        FLOOR_SLOW_S, and comes back when the work does."""
+        r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
+        r.run(60)
+        self.assertEqual(r.hz, 25)
+        self.assertLess(r.slow_s, 4.0)
+        old = Room(tick_rate.RatePolicy(20, 60, floor=None), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
+        old.run(60)
+        self.assertLess(old.hz, 25)                                   # the rule before: an extra frame a step below 25
+        r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 43.0 if 30 <= t < 120 else 30.0})
+        r.run(29.5)
+        self.assertGreaterEqual(r.hz, 27)
+        r.run(3)
+        self.assertEqual(r.hz, 25)                                    # held at the floor while it might be a passing load
+        r.run(19)
+        self.assertLessEqual(r.hz, 23)                                # it is not: below the floor, no lasting slow-down
+        slow = r.slow_s
+        r.run(62.5)
+        self.assertLess(r.slow_s-slow, 1.0)
+        r.run(70)                                                     # the work is back at 30 ms: up again, past the floor
+        self.assertGreaterEqual(r.hz, 26)
+
+    def test_back_up_within_seconds_after_a_drop(self):
+        """9 Dec (asked for: the rate back up faster): after the work falls from 45 to 20 ms, the rate is at what the PCs have
+        room for within five seconds, not in tenths over a minute."""
+        r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 45.0 if t < 30 else 20.0})
+        r.run(30)
+        self.assertLessEqual(r.hz, 23)
+        r.run(5)
+        self.assertGreaterEqual(r.hz, 38, r.changes)
+        n = len(r.changes)
+        r.run(300)
+        self.assertLessEqual(len(r.changes)-n, 4, r.changes[n:])
+
+    def test_the_9_dec_game_under_the_new_rules(self):
+        """Player 2's work of the 9 Dec 15:23 game against the rule before and now: the rate a step and how long the game ran
+        slower than real time. Before: 20 to 25 (the floor 20, slow steps up); now: 25 or more nearly all the time, short
+        stretches below it while the work stays above 39 ms (25 a second cannot fit it). Measured: before 23.1 a second, slower
+        than real time 8.5 s; now 23.8, 13 s (the floor gives way where this PC cannot make 25)."""
+        results = {}
+        for name, policy in (('before', tick_rate.RatePolicy(20, 60, floor=None, up_wait=5.0)), ('now', tick_rate.RatePolicy(20, 60))):
+            r = Room(policy, 30, {1: lambda t: 16.0, 2: self.game_work(self.GAME_0923)}, noise=0.05)
+            results[name] = (self.mean_rate(r, 470), r.slow_s, len(r.changes))
+        (before, before_slow, _), (now, now_slow, changes) = results['before'], results['now']
+        self.assertGreater(now, before, results)
+        self.assertGreater(now, 23.5, results)
+        self.assertLess(now_slow, 0.05*470, results)
+        self.assertLess(changes, 40, results)
+
     def test_a_hitch_moves_nothing(self):
         p = tick_rate.RatePolicy(20, 60)
         r = Room(p, 30, {1: lambda t: 24.0})
@@ -274,7 +339,7 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(any(c['hz'] > c['from'] for c in changes), changes)
         for c in changes:
             self.assertGreaterEqual(c['start'], c['permitted']+1+tick_rate.LEAD)
-            self.assertTrue(0.65*c['from'] <= c['hz'] <= 1.2*c['from'], c)
+            self.assertTrue(0.65*c['from'] <= c['hz'] and (c['hz'] <= 1.2*c['from'] or c['hz'] <= c['room_hz']), c)   # up: at most the room
         # Every client switched at the same steps, those of the schedule.
         expected = [(start, hz) for _, start, hz in barrier.rate.entries if start < 2600]
         for c in cs.values():
@@ -415,6 +480,48 @@ class SessionTests(unittest.TestCase):
                 b.receive(f'NGLOAD|1|{TOKEN}|{s}|{t}|60000|30|60000|30|0'.encode(), addr(s), float(t))
             b.rate_poll(float(t))
         self.assertTrue(b.rate.entries)
+
+    def run_steps(self, b, now, until, hz, loads_ms=20.0, stop=None):
+        """Releases at hz from now to until (stop = (start, end): none inside), every client's load twice a second, the
+        policy looked at every 20 ms. Returns the time reached."""
+        next_step, next_load = now, now
+        while now < until:
+            if now >= next_step:
+                if stop is None or not stop[0] <= now < stop[1]:
+                    b.released += 1
+                    b.released_at[b.released] = now
+                next_step += 1/hz
+            if now >= next_load:
+                for s in (1, 2):
+                    b.receive(f'NGLOAD|1|{TOKEN}|{s}|{b.released}|{int(loads_ms*1000)}|15|{int(loads_ms*1000)}|{b.rate_at(b.released)}|3000'.encode(),
+                              addr(s), now)
+                next_load += .5
+            b.rate_poll(now)
+            now = round(now+.02, 6)
+        return now
+
+    def stopped_barrier(self):
+        b = relay.Barrier(TOKEN, ticks=10**6, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=2, tick_hz=30)
+        b.enable_tick_dynamic(20, 30)
+        b.released, b.version = 200, 4
+        b.peers = {1: addr(1), 2: addr(2)}
+        b.released_at[200] = 0.0
+        return b
+
+    def test_a_stop_of_the_steps_is_no_slowness(self):
+        """9 Dec: a save stopped every client 1-3 s; the look during it measured 0 steps a second and took the rate down
+        'behind' to the floor (21->20, 22->20, 42->28->20 in one game) though every PC had room. A pause still running counts
+        as a pause, as one that ended always did. The steps at a rate they cannot make still take it down."""
+        for stop in ((5.0, 7.75), (5.0, 6.2), (5.0, 9.0)):
+            b = self.stopped_barrier()
+            self.run_steps(b, 0.0, 16.0, 30, stop=stop)
+            self.assertEqual(b.rate.entries, [], (stop, b.rate_policy.last))
+        b = self.stopped_barrier()
+        now = self.run_steps(b, 0.0, 4.0, 30)
+        self.run_steps(b, now, 24.0, 22)                 # the session makes 22 a second, the PCs have room: the connection
+        self.assertEqual((b.rate_changes[0]['why'], b.rate_changes[0]['hz']), ('behind', 25), b.rate_changes)   # the floor first
+        self.assertTrue(any(20 <= hz <= 23 for _, _, hz in b.rate.entries[1:]), b.rate.entries)   # then, behind for FLOOR_SLOW_S, below it
+        self.assertLessEqual(len(b.rate.entries), 4, b.rate.entries)  # no fast climb after 'behind': the loads say nothing there
 
     def test_a_join_save_is_never_the_step_before_a_pending_switch(self):
         import native_gate_join as join

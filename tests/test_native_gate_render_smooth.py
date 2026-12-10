@@ -93,8 +93,8 @@ class RenderPacingProbeTests(unittest.TestCase):
 
 
 class RenderFarProbeTests(unittest.TestCase):
-    """native_gate_render_wide (stage 3 beyond the camera's zone): absent the gate is not asked (its own: off since 5 Dec); a boolean
-    reaches it before the boot, on top of stage 3; a refusal or an older gate never starts."""
+    """native_gate_render_wide (stage 3 beyond the camera's zone): absent the gate is not asked (its own: 'far' since 9 Dec, off from
+    5 Dec); true, false or 'far' reaches it before the boot, on top of stage 3; a refusal or an older gate never starts."""
     setUp = probe.SnapshotProbeTests.setUp
     start = RenderPacingProbeTests.start
     logs = RenderPacingProbeTests.logs
@@ -108,7 +108,7 @@ class RenderFarProbeTests(unittest.TestCase):
         self.assertFalse(any('RENDER_WIDE_ARMED' in line for line in self.logs()))
 
     def test_both_values_reach_the_gate_before_the_boot(self):
-        for value, call in (('true', 'far:1'), ('false', 'far:0')):
+        for value, call in (('true', 'far:1'), ('false', 'far:0'), ("'far'", 'far:2')):
             self.setUp()
             self.start(self.MOTION+'X4LAN_CONFIG.native_gate_render_wide='+value+self.FAR)
             self.assertEqual(self.lua.globals().loads, 1, value)
@@ -134,13 +134,16 @@ class RenderFarProbeTests(unittest.TestCase):
 
         def failures(text):
             return [f for f in options.check(text)[1] if 'render_wide' in f['rule']]
-        for line in ('native_gate_render_wide = true', 'native_gate_render_wide = false'):
+        for line in ('native_gate_render_wide = true', 'native_gate_render_wide = false', "native_gate_render_wide = 'far'"):
             self.assertEqual(failures(base+f'X4LAN_CONFIG.{line}\n'), [], line)
         self.assertEqual(len(failures(base+"X4LAN_CONFIG.native_gate_render_wide = 'near'\n")), 1)
         self.assertEqual(len(failures(RenderPacingOptionTests.BASE+'X4LAN_CONFIG.native_gate_render_wide = false\n')), 1)
         text = (ROOT / 'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_render_wide',", text)
-        self.assertNotIn("{'native_gate_render_wide',true", text)   # a tuning key, never a session key (the gate's own: off since 5 Dec)
+        self.assertNotIn("{'native_gate_render_wide',true", text)   # a tuning key, never a session key (the gate's own: 'far' since 9 Dec)
+        display = (ROOT / 'src/native/engine/lockstep_render_display.h').read_text(encoding='utf-8')
+        self.assertIn('static int rdisp_wide_on=2;', display)
+        self.assertIn('if(rdisp_wide_on==1) rdisp_sample_near(', display)
 
 
 class RenderSmoothRowTests(unittest.TestCase):

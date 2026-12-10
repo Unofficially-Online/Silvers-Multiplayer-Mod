@@ -276,6 +276,38 @@ static unsigned mpp_group_slot(const unsigned char *cue,uint64_t id) {
     if(k<2 || k>PILOT_SLOTS || mpp_script_denied(cue)) return 0;
     InterlockedIncrement64(&mpp_group_frames);return k;
 }
+/* Player 1's own deeds (a playtest report of 9 Dec, 0.26.4: player 1's pick-ups showed in player 2's ticker too).
+ * X4 tells "the player" of what its ship collected through events posted on the universe's player, deferred,
+ * with no event.object: CollectedWareEvent (a ware container, a lockbox's or a wreck's drop, inventory items, mined
+ * material: CollectableWares::vfunc1069 0x3ce170, Asteroid::vfunc539 0x36e2a0), CollectedAmmoEvent (mines, missiles,
+ * deployables: CollectableAmmo::vfunc1069 0x3cd040), CollectWareFailedEvent (no room: CollectableWares::vfunc1071
+ * 0x3cec00) and PlayerCraftedAmmoEvent (Player::vfunc919 0x72de80). md/notifications.xml answers them with a ticker
+ * line (DropCollected: the inventory item, ammo and materials notices, the rare item's sound;
+ * CollectDropFailed_NoCargoStorage: the no-cargo-space notice). Slot k's (k >= 2) are posted on P_k inside its scope
+ * (lockstep_pilot_collect.h, lockstep_pilot_death.h pvehk_did), delivered in its scope and forwarded: slot k's frame by
+ * the scope rule below, shown on client k alone. Player 1's are delivered outside every scope and name no player, so
+ * the frame was nobody's and its show_notification ran on every client: player 2 saw player 1's pick-ups in its own
+ * ticker (a 0.26.4 game's log: no MPP_NOTICE row for DropCollected at player 1's collections, while player 2's notices of
+ * the same session have theirs). Now a frame of a notice script nobody owns, outside every scope, while the event
+ * order delivers one of these four events whose source is player 1's object (lockstep_event_order.h
+ * event_order_now_source/_event), is slot 1's notice frame: shown on client 1 only, as player 2's are on client 2. The
+ * same on every client (the delivery order and the slot table are). Not inside a forward of slot k's event (its frame
+ * is slot k's). Part of native_gate_notices_per_player. Counted: deeds1= in the status. */
+#define MPP_DEEDS1 4u
+static const unsigned mpp_deed1_events[MPP_DEEDS1]={
+    0x2baa230u,   /* U::CollectedWareEvent::vftable */
+    0x2ba9d98u,   /* U::CollectedAmmoEvent::vftable (lockstep_pilot_death.h PVEHK_EVENT_AMMO) */
+    0x2baa2d8u,   /* U::CollectWareFailedEvent::vftable */
+    0x2baa348u};  /* U::PlayerCraftedAmmoEvent::vftable */
+static volatile LONG64 mpp_notice_deeds1;
+/* 1: the event order delivers player 1's own collect event now (outside a forward). */
+static int mpp_deed1_now(void) {
+    void *vt=NULL;
+    if(!pslot_p1 || !event_order_now_event || event_order_now_source!=(void *)pslot_p1 || pvehk_forward_slot) return 0;
+    if(!sample_read(event_order_now_event,&vt,8) || !vt) return 0;
+    for(unsigned i=0;i<MPP_DEEDS1;i++) if(vt==(void *)X4P(mpp_deed1_events[i])) return 1;
+    return 0;
+}
 static unsigned mpp_notice_slot(const unsigned char *cue) {
     const script_rng_frame *const f=script_rng_current;uint32_t kind=0;uint64_t id=0,param=0;uintptr_t vt=0;
     if(!f || f->source!=SR_CUE || !cue || !sample_read(cue,&vt,8) || vt!=(uintptr_t)(X4P(SCRIPT_RNG_CUE_VT))) return 0;
@@ -283,7 +315,8 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
     const int named=sample_read(cue+MPP_EVENT_OBJECT_KIND,&kind,4) && kind==MPP_VALUE_COMPONENT && sample_read(cue+MPP_EVENT_OBJECT,&id,8) && id;
     uint32_t param_kind=0;
     const int by_param=sample_read(cue+MPP_EVENT_PARAM_KIND,&param_kind,4) && param_kind==MPP_VALUE_COMPONENT && sample_read(cue+MPP_EVENT_PARAM,&param,8) && param;
-    if(!named && !by_param && (scope<2 || scope>PILOT_SLOTS)) return 0;
+    const int deed1=scope<2 && mpp_notices_on && mpp_deed1_now();   /* player 1's own collect event (above) */
+    if(!named && !by_param && !deed1 && (scope<2 || scope>PILOT_SLOTS)) return 0;
     if(!mpp_notices_on || !mpp_notice_script(cue)) return named && mpp_groups_on?mpp_group_slot(cue,id):0u;
     unsigned k=named?mpp_slot_by_id(id):0u;
     if(k==1 && pvehk_forward_slot>=2 && pstk_scope_slot==pvehk_forward_slot) {k=pvehk_forward_slot;InterlockedIncrement64(&mpp_notice_forwarded);}
@@ -291,6 +324,7 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
      * (param: the attacker; live 3 Dec its frame named no player's ship as its object), player 1's outside every scope */
     if(!k && by_param && (k=mpp_slot_by_id(param))!=0) InterlockedIncrement64(&mpp_notice_param);
     if(!k && scope>=2 && scope<=PILOT_SLOTS) {k=scope;InterlockedIncrement64(&mpp_notice_scoped);}
+    if(!k && deed1) {k=1u;InterlockedIncrement64(&mpp_notice_deeds1);}
     return k;
 }
 /* Rows: each notice frame (the tick, its slot, the open scope, the event's keyword, the cue's path), handed to the probe's
@@ -551,9 +585,64 @@ static const char *mpp_hook_why="-";
 /* A root instance was made: while slot k's own work is running in its scope (its offers' generation, or a frame of a cue
  * it owns further up the MD stack), the new instance is slot k's. That is how a generation's selection cue, the generic
  * mission it instantiates in a later frame and an accepted mission's helper cues follow their slot. */
+/* ---- the mission a replayed call starts through a world event is the caller's ----
+ * Some of the player's own UI calls make X4 post a world event, and a script nobody owns makes the mission from it: the
+ * map's boarding (CreateBoardingOperation, UI build family, run outside every slot scope in coop) posts the boarding
+ * operation's created event, md Boarding's static cue OperationCreated makes a root instance in its own frame (nobody's:
+ * no slot scope, no owned frame, no player's ship as the event's object), and when the operation starts that instance makes
+ * the "boarding operation" mission for faction.player, which X4 makes the active mission at once. Live (two-player game
+ * of 9 Dec, 0.26.5-pre1, the host's log): player 2 started a boarding; the instance was nobody's, so its mission was listed
+ * on both clients and, made in an unscoped frame, became slot 1's simulation active mission (a1= moved to it,
+ * active_refused 0): player 1's active mission was replaced by player 2's and player 1 had to set its own again.
+ * The rule: slot k's replayed call of such a kind (mpp_expect_push, before the call: the event may be delivered inside
+ * it) expects the next root instance that a frame of the named static cue makes; that instance is slot k's from its
+ * construction (mpp_created_root), so its frames run in slot k's scope and on slot k's active mission, as player 1's
+ * own run on player 1's: player k's mission is player k's active mission on client k alone and is listed for player k
+ * alone; nobody else's active mission moves. Slot 1 expects too (its mission is then player 1's, not everybody's). A call
+ * that made nothing drops what it expected (mpp_expect_cancel). The expectations are a FIFO in replay order, the same
+ * on every client (the calls and the frames are the simulation's). Boarding operations are made by the map's boarding
+ * alone in a normal game (the only script that makes one is the showcase script), so no other operation takes an
+ * expectation; one that nobody expected stays nobody's as before. Not in the join state: the event is delivered in the
+ * tick of the call. Status expect=pushed/claimed/dropped/pending. */
+#define MPP_EXPECT_MAX 8u
+static const char mpp_expect_cue[]="Boarding.OperationCreated";
+static struct {unsigned slot;uint64_t seq;} mpp_expect[MPP_EXPECT_MAX];
+static unsigned mpp_expect_count;
+static uint64_t mpp_expect_seq;
+static volatile LONG64 mpp_expect_pushed,mpp_expect_claimed,mpp_expect_dropped;
+/* Slot k's replayed call of this name is about to run: its token (0 = nothing expected: another call, not armed, full). */
+static uint64_t mpp_expect_push(unsigned k,const char *call) {
+    if(!mpp_armed || k<1 || k>PILOT_SLOTS || !call || strcmp(call,"CreateBoardingOperation")) return 0;
+    if(mpp_expect_count>=MPP_EXPECT_MAX) {InterlockedIncrement64(&mpp_expect_dropped);return 0;}
+    mpp_expect[mpp_expect_count].slot=k;mpp_expect[mpp_expect_count].seq=++mpp_expect_seq;++mpp_expect_count;
+    InterlockedIncrement64(&mpp_expect_pushed);return mpp_expect_seq;
+}
+/* ...and made nothing (it answered false, or faulted): its expectation goes if no frame took it. */
+static void mpp_expect_cancel(uint64_t token) {
+    for(unsigned i=0;token && i<mpp_expect_count;i++) if(mpp_expect[i].seq==token) {
+        memmove(mpp_expect+i,mpp_expect+i+1,(size_t)(mpp_expect_count-i-1)*sizeof(*mpp_expect));--mpp_expect_count;
+        InterlockedIncrement64(&mpp_expect_dropped);return;
+    }
+}
+/* The slot whose expectation the root instance made now answers (the oldest, taken), 0 none: the frame is the named
+ * static cue's (the script RNG's MD frame identity). */
+static unsigned mpp_expect_take(void) {
+    const script_rng_frame *const f=script_rng_current;
+    if(!mpp_expect_count || !f || f->id.kind!=SCRIPT_RNG_MD || strcmp(f->id.name,mpp_expect_cue)) return 0;
+    const unsigned k=mpp_expect[0].slot;
+    memmove(mpp_expect,mpp_expect+1,(size_t)(mpp_expect_count-1)*sizeof(*mpp_expect));--mpp_expect_count;
+    return k;
+}
 static void mpp_created_root(const unsigned char *made) {
     const unsigned scope=pstk_scope_slot;uint64_t id=0;
     if(!mpp_armed || !made || GetCurrentThreadId()!=ui_thread) return;
+    {   const unsigned expected=mpp_expect_take();   /* a replayed call's world event (above) */
+        if(expected) {
+            if(!mpp_slot_of(made) && read_local(made+MPP_CUE_ID,&id,8) && id && !mpp_owner_of(id) && mpp_claim_id(expected,id))
+                InterlockedIncrement64(&mpp_expect_claimed);
+            return;
+        }
+    }
     /* slot 1's own work: a frame of a cue slot 1 owns (a notice of its ship among them), outside every scope */
     const unsigned k=scope?scope:(mpp_notices_on || mpp_gen1_depth) && mpp_depth1?1u:0u;
     if(k<1 || k>PILOT_SLOTS || (k>=2 && !(mpp_generating==k || mpp_depth))) return;
@@ -1394,6 +1483,7 @@ static int mpp_arm(void) {
     mpp_active_open=0;mpp_active_pres=0;mpp_active_presented=0;
     mpp_a1_open=mpp_a1_known=mpp_a1_guidance=0;mpp_a1_put=mpp_a1_left=0;mpp_a1_frames=mpp_a1_swaps=mpp_a1_outside=mpp_a1_moved=0;mpp_active_refused=mpp_active_repaired=0;mpp_depth=0;mpp_depth1=0;mpp_generating=0;mpp_gen1_depth=0;
     mpp_gen1_frames=mpp_gen1_claims=0;
+    mpp_expect_count=0;mpp_expect_seq=0;mpp_expect_pushed=mpp_expect_claimed=mpp_expect_dropped=0;
     mpp_story_slot=0;mpp_story_key=0;mpp_story_missed=0;mpp_first_count=0;mpp_first_trees=0;mpp_first_tree_frames=0;mpp_switched=mpp_switch_refused=mpp_switch_back_fails=0;mpp_switch_rows_written=mpp_switch_rows_read=0;
     mpp_shown_count=mpp_shown_slot=mpp_shown_depth=mpp_tree_first=0;mpp_shown_frames=0;
     memset(mpp_first_scripts,0,sizeof(mpp_first_scripts));memset(mpp_first_not,0,sizeof(mpp_first_not));
@@ -1402,7 +1492,7 @@ static int mpp_arm(void) {
     mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=mpp_ai_aboard=0;
     mpp_ai_show_frames=mpp_ai_show1_frames=0;memset(mpp_ai_show_depth,0,sizeof(mpp_ai_show_depth));
     mpp_once_count=0;mpp_place_slot=0;mpp_place_cue=NULL;mpp_place_frames=mpp_place_claims=mpp_place_released=mpp_place_denials=0;
-    mpp_tree_slot=mpp_tree_roots=mpp_tree_top=0;mpp_place1_frames=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;mpp_notice_scoped=mpp_notice_param=0;
+    mpp_tree_slot=mpp_tree_roots=mpp_tree_top=0;mpp_place1_frames=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;mpp_notice_scoped=mpp_notice_param=mpp_notice_deeds1=0;
     memset(mpp_place_scripts_denied,0,sizeof(mpp_place_scripts_denied));memset(mpp_place_scripts_allowed,0,sizeof(mpp_place_scripts_allowed));
     mpp_armed=1;return 1;
 }
@@ -1435,6 +1525,9 @@ static int mpp_status(char *out,size_t cap) {
     if(n>0 && (size_t)n<cap) n+=pvehk_kinds_status(out+n,cap-(size_t)n);
     if(n>0 && (size_t)n<cap) n+=fnot_status(out+n,cap-(size_t)n);
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," groups=%d/%lld",mpp_groups_on,(long long)mpp_group_frames);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," deeds1=%lld",(long long)mpp_notice_deeds1);   /* player 1's own collect notices */
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," expect=%lld/%lld/%lld/%u",(long long)mpp_expect_pushed,
+                                         (long long)mpp_expect_claimed,(long long)mpp_expect_dropped,mpp_expect_count);
     return n;
 }
 #include "lockstep_mission_waypoint.h"   /* player.activemissionwaypoint from each player's simulation active mission */

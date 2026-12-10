@@ -107,7 +107,97 @@ static void test_pilot_room_attention(void) {
         if(n<=0 || !strstr(row," rat=1:9/5/4 rat_why=-")) {
             printf("pilot slots room attention status: %s\n",row);
         }
-        assert(n>0 && strstr(row," rat=1:9/5/4 rat_why=-"));}
+        assert(n>0 && strstr(row," rat=1:9/5/4 rat_why=-") && strstr(row," rat1=0:0"));}
+    /* Slot 1 (playtest row 74): X4's own player object stands in an office of a station (a room in a room of another
+     * object), as after the transporter ride; X4's compute answers 9 there (its player is the view point, slot 1's ship).
+     * The rule off: X4's answer. On: the office and the room above it inroom, the station's other room not; seated in its
+     * cockpit the cockpit inroom; inside a presentation scope (X4's player lent slot 3's room on client 3) the parent the
+     * scope saved is asked, not the lent one, so every client answers alike; the pass raises slot 1's room too; slots 2, 3
+     * and 8 keep their rooms. */
+    {   _Alignas(16) static unsigned char p1[0x200],office[0x200],wing[0x200],other[0x200],station[0x200],cockpit[0x200],ship1[0x200];
+        unsigned char *const saved_p1=pslot_p1,*const saved_parent=pres_parent_saved;
+        const int saved_first=prat_first;
+        const LONG saved_swapped=pres_parent_swapped;
+        memset(p1,0,sizeof(p1));
+        memset(office,0,sizeof(office));
+        memset(wing,0,sizeof(wing));
+        memset(other,0,sizeof(other));
+        memset(station,0,sizeof(station));
+        memset(cockpit,0,sizeof(cockpit));
+        memset(ship1,0,sizeof(ship1));
+        test_prat_pointer(office,X4P(prat_vtables[0]));   /* U::Room: the office (a dynamic interior) */
+        test_prat_pointer(wing,X4P(prat_vtables[0]));     /* the room it hangs in */
+        test_prat_pointer(other,X4P(prat_vtables[0]));    /* another room of the station */
+        test_prat_pointer(cockpit,X4P(prat_vtables[1]));  /* U::Cockpit of slot 1's ship */
+        test_prat_pointer(office+PRAT_PARENT,wing);
+        test_prat_pointer(wing+PRAT_PARENT,station);
+        test_prat_pointer(other+PRAT_PARENT,station);
+        test_prat_pointer(cockpit+PRAT_PARENT,ship1);
+        test_prat_pointer(ship1+PRAT_PARENT,station);     /* docked */
+        test_prat_pointer(p1+PRAT_PARENT,office);
+        test_prat_pointer(players[2]+PRAT_PARENT,inner);                                          /* P_8 back in its room */
+        pslot_p1=p1;
+        pres_parent_swapped=0;
+        pres_parent_saved=NULL;
+        test_prat_level=9;
+        prat_reset();
+        prat_first=0;                                                                              /* the switch off */
+        assert(prat_room_attention(office)==9 && !prat_holder(office) && prat_raised==0);
+        prat_first=1;
+        assert(prat_room_attention(office)==PRAT_INROOM && prat_holder(office)==1);
+        assert(prat_room_attention(wing)==PRAT_INROOM && prat_holder(wing)==1);
+        assert(prat_room_attention(other)==9 && !prat_holder(other));
+        assert(prat_room_attention(cockpit)==9);                                                  /* slot 1 is not in it */
+        assert(prat_raised==2 && prat_raised_first==2);
+        /* The slots 2..N rule beside it: their rooms as before. */
+        assert(prat_room_attention(rooms[0])==PRAT_INROOM && prat_holder(rooms[0])==2);
+        assert(prat_room_attention(rooms[1])==PRAT_INROOM && prat_holder(rooms[1])==3);
+        assert(prat_room_attention(inner)==PRAT_INROOM && prat_holder(inner)==PILOT_SLOTS);
+        assert(prat_raised==5 && prat_raised_first==2);
+        /* Seated in its cockpit (back from the office): the cockpit inroom, the office X4's answer again. */
+        test_prat_pointer(p1+PRAT_PARENT,cockpit);
+        assert(prat_room_attention(cockpit)==PRAT_INROOM && prat_holder(cockpit)==1 && prat_room_attention(office)==9);
+        /* A presentation scope on client 3 lends X4's player slot 3's control room: slot 1's own room is still asked. */
+        test_prat_pointer(p1+PRAT_PARENT,office);
+        pres_parent_saved=office;
+        pres_parent_swapped=1;
+        test_prat_pointer(p1+PRAT_PARENT,rooms[1]);
+        assert(prat_holder(office)==1 && prat_room_attention(office)==PRAT_INROOM);
+        assert(prat_holder(rooms[1])==3);                                                         /* slot 3's, not slot 1's */
+        pslots[3].seated=0;
+        assert(!prat_holder(rooms[1]) && prat_room_attention(rooms[1])==9);                        /* the lent room is not slot 1's */
+        pslots[3].seated=1;
+        test_prat_pointer(p1+PRAT_PARENT,office);
+        pres_parent_swapped=0;
+        pres_parent_saved=NULL;
+        /* The pass: slot 1's office below inroom, live, is recomputed by X4; at inroom left alone; with the switch off not. */
+        {   const int32_t low=9,high=PRAT_INROOM;
+            memcpy(office+PRAT_ATTENTION,&low,4);
+            office[PRAT_LIVE]=1;
+            memcpy(rooms[0]+PRAT_ATTENTION,&high,4);
+            memcpy(inner+PRAT_ATTENTION,&high,4);
+            prat_installed=1;
+            test_prat_set_calls=0;
+            test_prat_set_last=NULL;
+            prat_pass();
+            assert(test_prat_set_calls==1 && test_prat_set_last==office);
+            memcpy(office+PRAT_ATTENTION,&high,4);
+            test_prat_set_calls=0;
+            prat_pass();
+            assert(!test_prat_set_calls);
+            memcpy(office+PRAT_ATTENTION,&low,4);
+            prat_first=0;
+            prat_pass();
+            assert(!test_prat_set_calls);
+            prat_first=1;}
+        {   char row[256];
+            int n=snprintf(row,sizeof(row),"x");
+            n=prat_status(row,sizeof(row),n);
+            assert(n>0 && strstr(row," rat1=1:4"));}
+        prat_first=saved_first;
+        pslot_p1=saved_p1;
+        pres_parent_saved=saved_parent;
+        pres_parent_swapped=saved_swapped;}
     prat_installed=0;
     {   void *entry=NULL;
         memcpy(&entry,X4P(prat_vtables[0])+8u*PRAT_SLOT,8);
@@ -138,7 +228,8 @@ static void test_pilot_room_attention(void) {
     pnat_base=saved_base;
     printf("pilot slots room attention: a seated slot's room and the rooms above it inroom for slots 2, 3 and 8, another room "
            "and an unseated player X4's answer, the pass (hooks out, below inroom, at inroom, not recomputed, no room), the "
-           "status, the hook refused on bytes not X4's PASS\n");
+           "status, slot 1's office and cockpit (switch off and on, inside a presentation scope, the pass), the hook refused "
+           "on bytes not X4's PASS\n");
 }
 /* The pinned native image: the room compute (its test of X4's player and its inroom answer), SetAttention (its recompute
  * of a component with +0xd1 through slot 703), the three entries; then the hooks in and out on a copy of those bytes. */

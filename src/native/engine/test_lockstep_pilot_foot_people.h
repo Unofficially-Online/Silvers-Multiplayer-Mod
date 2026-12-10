@@ -35,6 +35,34 @@ static void test_pilot_foot_people(void) {
     pfppl_installed=was;pfdoor_walker_of=walker;ui_thread=thread;stats.active=active;pfppl_cell=0;pfppl_changes=0;test_pfppl_walking=0;
     puts("pilot foot people: X4's test with a walking slot, every slot, none PASS");
 }
+/* pfppl_look (gate.person_look): a person against the own player, synthetic memory. */
+static void test_pilot_foot_people_look(void) {
+    static unsigned char npc[0x700],room[0x100],other[0x100],station[0x100],player[0x6b00],vtable[8];
+    static const int32_t none=-7;char row[320];
+    const uintptr_t vt=(uintptr_t)vtable;unsigned char *p;uint64_t id;int32_t v;uint32_t flags;
+    memset(npc,0,sizeof(npc));memset(room,0,sizeof(room));memset(other,0,sizeof(other));memset(station,0,sizeof(station));memset(player,0,sizeof(player));
+    assert(PFPPL_NPC_VTABLE==FFIG_NPC_VTABLE && PFPPL_POSITION_NONE==PEYE_POSITION_NONE);   /* the same X4 facts as the figure's and the eye's */
+    memcpy(npc,&vt,8);
+    id=0x22b677;memcpy(room+PFPPL_ID,&id,8);id=0x22b676;memcpy(other+PFPPL_ID,&id,8);id=0x40000;memcpy(station+PFPPL_ID,&id,8);
+    p=station;memcpy(room+PFPPL_PARENT,&p,8);memcpy(other+PFPPL_PARENT,&p,8);
+    p=room;memcpy(npc+PFPPL_PARENT,&p,8);memcpy(player+PFPPL_PARENT,&p,8);
+    v=11;memcpy(npc+PFPPL_ATTENTION,&v,4);p=npc+0x10;memcpy(npc+PFPPL_BODY,&p,8);memcpy(npc+PFPPL_ANIM,&p,8);
+    v=none;memcpy(player+PFPPL_POSITION,&v,4);
+    /* the talkable case: a body, attention 11, the player standing in the person's room */
+    assert(pfppl_look(npc,player,vt,&none,row,sizeof(row)) && strstr(row,"npc=1 attention=11 body=1 flags=0x0 nobody_flag=0 anim=1 parent=0x22b677 "
+        "player_parent=0x22b677 same_parent=1 in_player_tree=1 foot=1"));
+    /* no body, attention 9, the no-body flag; the player seated (a control position) in the corridor next door */
+    p=NULL;memcpy(npc+PFPPL_BODY,&p,8);v=9;memcpy(npc+PFPPL_ATTENTION,&v,4);flags=PFPPL_FLAG_NO_BODY|0x8;memcpy(npc+PFPPL_FLAGS,&flags,4);
+    p=other;memcpy(player+PFPPL_PARENT,&p,8);v=3;memcpy(player+PFPPL_POSITION,&v,4);
+    assert(pfppl_look(npc,player,vt,&none,row,sizeof(row)) && strstr(row,"attention=9 body=0 flags=0x208 nobody_flag=1 ") &&
+           strstr(row,"player_parent=0x22b676 same_parent=0 in_player_tree=0 foot=0"));
+    /* the person's parent above the player (a person on the station's root, the player in a room of it) */
+    p=station;memcpy(npc+PFPPL_PARENT,&p,8);assert(pfppl_look(npc,player,vt,&none,row,sizeof(row)) && strstr(row," parent=0x40000 ") && strstr(row," in_player_tree=1 "));
+    /* not an NPC, no own player, nothing at all */
+    assert(pfppl_look(npc,NULL,vt+8,NULL,row,sizeof(row)) && strstr(row,"npc=0 ") && strstr(row,"player_parent=0x0 same_parent=0 in_player_tree=0 foot=-1"));
+    assert(!pfppl_look(NULL,player,vt,&none,row,sizeof(row)) && !pfppl_look(npc,player,vt,&none,row,8));
+    puts("pilot foot people look: a person's body, attention, flags and parent against the own player's room and stance PASS");
+}
 /* The image: the test as studied, the five bytes inside one 16-byte block. */
 static void test_pilot_foot_people_native_image(const char *path) {
     unsigned char *mapped=test_pmath_map(path);

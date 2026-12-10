@@ -11,6 +11,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+NL = chr(10)
 
 
 def load(name, path):
@@ -134,6 +135,28 @@ STOCK_ALL = ('X4LAN_CONFIG.native_gate_pilot_slots = {\'000000000000a001\',\'000
              'X4LAN_CONFIG.native_gate_render_rng_split = true\n')
 
 
+class OwnPredictFeelTests(unittest.TestCase):
+    """The five rules reach gate.own_predict_feel before it arms, on unless false: the ramp rule (9 Dec) is the fifth."""
+    FEEL = '''
+  feel_calls={}
+  gate.own_predict_feel=function(a,b,c,d,e) feel_calls[#feel_calls+1]=a..b..c..d..tostring(e);return 1 end
+'''
+
+    def feel(self, **extra):
+        extra.setdefault('native_gate_render_rng_split', True)
+        clients = [stock.StockClient(slot, slots_all=True, prelude=PRELUDE+self.FEEL, native_gate_own_predict='present', **extra)
+                   for slot in (1, 2)]
+        stock.run(clients, 3)
+        for c in clients:
+            self.assertEqual(c.errors(), [])
+        return clients[0].values('feel_calls') + clients[1].values('feel_calls')
+
+    def test_the_ramp_rule_is_on_unless_false(self):
+        self.assertEqual(set(self.feel()), {'11111'})
+        self.assertEqual(set(self.feel(native_gate_own_predict_ramp=False)), {'11110'})
+        self.assertEqual(set(self.feel(native_gate_own_predict_smooth=False, native_gate_own_predict_ramp=True)), {'11101'})
+
+
 class OwnPredictOptionTests(unittest.TestCase):
     def test_valid_settings(self):
         for line in ("X4LAN_CONFIG.native_gate_own_predict = 'present'\n",
@@ -161,6 +184,7 @@ class OwnPredictOptionTests(unittest.TestCase):
                 "X4LAN_CONFIG.native_gate_own_predict = true\nX4LAN_CONFIG.native_gate_own_predict_horizon = 40\n",
             'native_gate_own_predict_rows must be a whole number 0..3600':
                 "X4LAN_CONFIG.native_gate_own_predict = true\nX4LAN_CONFIG.native_gate_own_predict_rows = 2.5\n",
+            'native_gate_own_predict_ramp needs native_gate_own_predict': 'X4LAN_CONFIG.native_gate_own_predict_ramp = false' + NL,
             'native_gate_own_predict_others must be true or false':
                 "X4LAN_CONFIG.native_gate_own_predict = true\nX4LAN_CONFIG.native_gate_own_predict_others = 1\n",
         }

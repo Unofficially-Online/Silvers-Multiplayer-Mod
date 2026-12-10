@@ -376,6 +376,20 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(g.ok)
         self.assertIn('why=ui_late', g.err)
 
+    def test_the_controller_flip_op_calls_the_gate(self):
+        lua, g = client()
+        lua.execute('''
+          flips={}
+          gate.pilot_ctl_flip=function(v) flips[#flips+1]=v==nil and 'none' or v;return v or 1 end
+          gate.ctl_setpoint_status=function() return 'mode=on restored=1' end
+          tools={gate=gate,C=C,env=env}
+          sc=X4LAN_UI_REPLAY_CORE.script({{0,'ctl_flip',0},{1,'ctl_flip',1},{2,'ctl_flip'}},40,tools)
+          S=new_session({script=sc,local_mark=function() end})
+          for t=40,43 do S.frame(t) end
+        ''')
+        self.assertEqual(values(g.flips), [0, 1, 'none'])
+        self.assertTrue(any('UI_REPLAY_SCRIPT tick=41 op=ctl_flip ok=true result=1 mode=on restored=1' in l for l in values(g.logs)))
+
     def test_frame_order_receipt_and_logs(self):
         lua, g = client()
         lua.execute('''
@@ -602,7 +616,7 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'body_look': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'room_mark': True, 'room_changed': True, 'walk_to': True, 'walk_route': True, 'walk_trail': True, 'part_press': True, 'obj_dist': True, 'body_look': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'itemtrader_sell': True, 'suit_launcher': True, 'suit_weapon': True, 'bombs_look': True, 'inv_total': True,
@@ -626,14 +640,16 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True, 'mode_look': True, 'hud_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
+                                                                  'own_look': True, 'mis_mine': True, 'mode_look': True, 'hud_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
                                                                   # this client's own flight input (the apsteer test)
                                                                   'steer_look': True, 'steer_set': True,
                                                                   # this client's own player's station and drops (action tests empire, magnet)
                                                                   'own_station': True, 'drops_look': True,
                                                                   # the map's orders page by its own handlers (action test orderpage)
                                                                   'map_orders': True, 'map_page': True, 'map_behaviour': True, 'map_param': True, 'map_context': True,
-                                                                  'map_context_pick': True, 'map_confirm': True, 'map_discard': True, 'map_delete_all': True})
+                                                                  'map_context_pick': True, 'map_confirm': True, 'map_discard': True, 'map_delete_all': True,
+                                                                  # the people near this client's own walking player and X4's comm test of them (on-foot talk)
+                                                                  'person_look': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
         """rk15 (25 Nov): client 2's ap_toggle ran in the probe's canonical frame, where ToggleAutoPilot reads slot 1's
@@ -711,6 +727,31 @@ class SessionTests(unittest.TestCase):
                                 'money=5000 missions=1 Acquire_Captain sectormacro=cluster_23_sector001_macro types=upkeep own=1 scope=1',
                                 'UI_REPLAY_SCRIPT tick=41 op=own_look ok=true result=ship=ship_par_s_fighter_01_a_macro sector=Trinity_Sanctum_VII '
                                 'money=5000 missions=1 Acquire_Captain sectormacro=cluster_47_sector001_macro types=upkeep own=0 scope=0'])
+
+    def test_mis_mine_reads_this_clients_own_missions_and_active_mission_in_its_scope(self):
+        """Scenario boardmission (two-player game of 9 Dec: player 2's boarding mission became player 1's active mission):
+        the look lists the IDs this client's mission menus list and the active mission its HUD shows, inside its
+        presentation scope (scope=1), as numbers whatever form the stock calls give them in."""
+        lua, g = client()
+        lua.execute('''
+          present=function(on) return true end
+          C.GetActiveMissionID=function() return 1949376ULL end
+          env.GetNumMissions=function() return 2 end
+          env.GetMissionDetails=function(i)
+            if i==1 then return 1452698,'Own Mission' end
+            return 'ID: 1949376','Boarding Operation'
+          end
+          tools={gate=gate,C=C,env=env,own_slot=2,missions=X4LAN_UI_REPLAY_CORE.mission_tools(C,env)}
+          S=new_session({script=X4LAN_UI_REPLAY_CORE.script({{0,'mis_mine'}},40,tools),present=present})
+          S.frame(40)
+          env.GetNumMissions=function() return 0 end
+          C.GetActiveMissionID=function() return 0ULL end
+          S2=new_session({script=X4LAN_UI_REPLAY_CORE.script({{0,'mis_mine'}},50,tools),present=present})
+          S2.frame(50)
+        ''')
+        rows = [line for line in values(g.logs) if 'UI_REPLAY_SCRIPT' in line]
+        self.assertEqual(rows, ['UI_REPLAY_SCRIPT tick=40 op=mis_mine ok=true result=n=2 active=1949376 ids=1452698,1949376 scope=1',
+                                'UI_REPLAY_SCRIPT tick=50 op=mis_mine ok=true result=n=0 active=0 ids=- scope=1'])
 
     def test_the_guidance_ops_set_and_end_it_where_the_maps_click_runs(self):
         """play39p-long: client 2's map set guidance on slot 1's ship (SetGuidance) inside its presentation scope; the ops do
@@ -1929,7 +1970,7 @@ class PlayerColoursTests(unittest.TestCase):
           ATTR[icon]['position.x']=-10 ATTR[icon]['position.y']=0
           ATTR[gone]['position.x']=1 ATTR[off]['position.x']=2
           PROJ={[1]={130,46,true,40,30},[2]={nil,nil,false},[3]={0,0,true,10,10},[4]={0,0,false}}
-          ICON={[2]={-4,0,true},[4]={0,0,false}}
+          ICON={[2]={-4,0,true},[4]={-960,30,false}}
           TS={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
             config={maxRectangleScreenSize=500,rectangleSizeCorrection=2,
               targetBracketElements={{element='ul',positionid='upperleft',xDir=-1,yDir=1},{element='lr',positionid='lowerright',xDir=1,yDir=-1}}},
@@ -1942,7 +1983,7 @@ class PlayerColoursTests(unittest.TestCase):
               {connected=true,posID=1,onScreen=true,targetSystem=box,rectangleNormalElement=rect,minRectangleSize=20,connectionName='x'},
               {connected=true,posID=2,onScreen=true,targetSystem=icon},                       -- an icon: GetUIElementScreenPosition
               {connected=false,posID=3,onScreen=true,targetSystem=gone,rectangleNormalElement=rect},   -- not connected: left alone
-              {connected=true,posID=4,onScreen=true,targetSystem=off,rectangleNormalElement=rect,minRectangleSize=20,connectionName=''}}}}  -- went off screen: the step's
+              {connected=true,posID=4,onScreen=true,targetSystem=off,rectangleNormalElement=rect,minRectangleSize=20,connectionName=''}}}}  -- went off screen: to the edge
           local f=assert(loadstring(CHUNK,'=x4lan_hud_boxes'))
           setfenv(f,TS) f()
           local r={TS.X4LAN_BOXES()} N,SUM,MAX,ELEMENT,EX,EY=r[1],r[2],r[3],r[10] and r[10].name,r[11],r[12]
@@ -1953,12 +1994,12 @@ class PlayerColoursTests(unittest.TestCase):
           KEPT={ATTR[gone]['position.x'],ATTR[off]['position.x']}
         """)
         self.assertEqual(lua.eval('TS.X4LAN_HBOX'), 1)                       # the gate's marker
-        self.assertEqual(lua.eval('N'), 2)
+        self.assertEqual(lua.eval('N'), 3)                                    # the box, the icon and the one that left the screen
         self.assertEqual(tuple(lua.eval('BOX')[i] for i in (1, 2)), (130, 46))   # the box on this frame's projection
         self.assertEqual(tuple(lua.eval('ICONP')[i] for i in (1, 2)), (-4, 0))
         self.assertEqual(tuple(lua.eval('UL')[i] for i in (1, 2)), (-21, 16))   # corners: this frame's size (40+2, 30+2)/2
         self.assertEqual(tuple(lua.eval('LR')[i] for i in (1, 2)), (21, -16))
-        self.assertEqual(tuple(lua.eval('KEPT')[i] for i in (1, 2)), (1, 2))
+        self.assertEqual(tuple(lua.eval('KEPT')[i] for i in (1, 2)), (1, -960))   # not connected: the step's; off screen: on the edge
         self.assertAlmostEqual(lua.eval("SUM"), (30 * 30 + 4 * 4) ** 0.5 + 6.0)
         self.assertAlmostEqual(lua.eval('MAX'), (30 * 30 + 4 * 4) ** 0.5)
         self.assertEqual((lua.eval('ELEMENT'), lua.eval('EX'), lua.eval('EY')), ('box', 130, 46))   # for the gate's measurement
@@ -2022,9 +2063,48 @@ class PlayerColoursTests(unittest.TestCase):
         self.assertEqual((at('NORMAL.ul'), at('MISSION.ul')), ('-23,18', '-23,18'))
         self.assertEqual(at('SOFT.ul'), '-27,22')                 # the target's bracket keeps its animation's distance
         self.assertEqual(at('EDGE'), '880,30')                    # off screen: along the edge
-        # it comes on screen between two steps: the step's own update changes its mode first
+        # it comes on screen between two steps: onto its projection in this frame (the step's own update changes its mode)
         lua.execute("ON[2]=true ATTR[EDGE]['position.x']=1 TS.X4LAN_BOXES()")
-        self.assertEqual(at('EDGE'), '1,30')
+        self.assertEqual(at('EDGE'), '880,30')
+
+    def test_the_boxes_chunk_lays_out_the_hull_bar_and_icons_with_this_frames_box(self):
+        lua, g = client()
+        lua.execute("""
+          ATTR={}SETS=0
+          local function el(x,y) local e={} ATTR[e]={['position.x']=x,['position.y']=y} return e end
+          -- the step's box: 40 x 30 (+2): corners at -21,16; its bar above the corner (16 + 3) as wide as the box (42 + 2: 0.44),
+          -- its icons from the corner
+          BOX,BAR,ICON,CROWN,EXTRA,HIDDEN=el(100,50),el(1,19),el(-19,24),el(-19,30),el(-9,24),el(-9,24)
+          ATTR[BAR]['scale.x']=0.44
+          NORMAL={ul=el(-21,16),lr=el(21,-16)}
+          SIZE={50,36}
+          TS={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
+            config={maxRectangleScreenSize=500,rectangleSizeCorrection=2,
+              targetBracketElements={{element='ul',positionid='upperleft',xDir=-1,yDir=1},{element='lr',positionid='lowerright',xDir=1,yDir=-1}}},
+            GetUIElementRectangleScreenPosition=function() return 200,100,0.5,true,SIZE[1],SIZE[2] end,
+            GetUIElementScreenPosition=function() return 200,100,0.5,true end,
+            getAttribute=function(e,k) return ATTR[e][k] end,
+            setAttribute=function(e,k,v) ATTR[e][k]=v SETS=SETS+1 end,
+            getElement=function(name,parent) return parent[name] end,
+            X4LAN_BOX_PRIVATE={reservationSize=16,useWorldSpacePositions=false,targetElements={
+              {connected=true,posID=1,onScreen=true,targetSystem=BOX,rectangleNormalElement=NORMAL,minRectangleSize=20,connectionName='x',
+               hullShieldElement=BAR,iconActive=true,mainTextureElement=ICON,commanderIconElement=CROWN,
+               additionalIcons={{active=true,modelElement=EXTRA},{active=false,modelElement=HIDDEN}}}}}}
+          local f=assert(loadstring(X4LAN_UI_REPLAY_CORE.hud_boxes_chunk(),'=x4lan_hud_boxes'))
+          setfenv(f,TS) f() N=TS.X4LAN_BOXES()
+          AT=function(e) return ATTR[e]['position.x']..','..ATTR[e]['position.y'] end
+        """)
+        at = lambda name: lua.eval(f'AT({name})')
+        self.assertEqual(lua.eval('N'), 1)
+        self.assertEqual(at('NORMAL.ul'), '-26,19')                        # this frame's box: 50 x 36 (+2)
+        self.assertEqual(at('BAR'), '1,22')                                # the bar: the corner's height, its centre kept
+        self.assertAlmostEqual(lua.eval("ATTR[BAR]['scale.x']"), 0.54)    # and the box's width (52 + 2)
+        self.assertEqual((at('ICON'), at('CROWN'), at('EXTRA')), ('-24,27', '-24,33', '-14,27'))   # the icons with the corner
+        self.assertEqual(at('HIDDEN'), '-9,24')                            # an additional icon that is not shown
+        # the next frame at the same size (a whole object's box always is): nothing but the element itself
+        lua.execute("SETS=0 TS.X4LAN_BOXES()")
+        self.assertEqual(lua.eval('SETS'), 6)                              # position x/y of the element and of two corners
+        self.assertEqual(at('BAR'), '1,22')
 
     def test_the_chunk_gives_the_target_system_an_entry_per_code(self):
         lua, g = client()

@@ -489,6 +489,31 @@ In the proof's quiet and wharf scenes the two clients differ by role, not by clo
 drew 7% more render-only frames, whose offsets clamp at the gap's end: stalls 8.6% against 1.7%), so a same-take A/B of
 two clients compares like with like only where neither waits for the other.
 
+**'best', the gate's own clock since 9 Dec.** In a fight the dynamic rate holds the tick at 20 a second while the MoveWorker
+needs 20 to 48 ms of each 50 ms step. So a step's picture is presented 27 to 55 ms after its FrameTick, and gap draws it at
+s = 0 whenever that is: the drawn time jumps by however much the busy time varies. In a fight on 9 Dec (RENDER_PACE windows
+of 240 ticks over the combat) gap's judder was 0.055 to 0.18 steps rms and the drawn speed p10/p90 about 0.67/1.27. The steady
+clock can place the step's picture by its estimated present, because the end of the step's work is known in that step's own
+slot 10. A replay model fitted to those windows (`tools/dev/render_clock_replay.py`) draws:
+
+| clock (model, 20 steps a second) | judder rms (steps) | speed p10/p50/p90 | whole-scene judder in a full-yaw turn |
+| --- | --- | --- | --- |
+| gap | 0.111 | 0.71/1.01/1.35 | 6.6 px |
+| gap with each kind's bias taken out | 0.107 | 0.77/1.00/1.37 | 6.4 px |
+| steady on the estimates | 0.075 | 0.73/1.05/1.47 | 4.5 px |
+| steady + each kind's measured lateness | 0.050 | 0.82/1.00/1.25 | 3.0 px |
+
+Over every variation tried (gate-work noise, late permits, present-time noise, busy spread 3 to 9 ms, 30 Hz) the last one
+draws 0.05 to 0.12 against gap's 0.08 to 0.16. But the 3 Dec measurement above says estimates can be worse than any model.
+So 'best' trusts neither clock. Both are worked out for every picture. A present's time does not depend on what was drawn, so
+each present scores both clocks on the real presents: the moving mean square of drawn advance minus real interval, over
+about 256 pictures. The other clock is drawn once its score is under 0.8 of the drawn one's for at least 600 pictures.
+
+'best' starts on gap. A switch to steady continues from gap's drawn time; a switch back draws gap's at once.
+
+`native_gate_render_clock = 'gap'` draws as before. RENDER_PACE `best=pick/switches/frames gap/frames steady/rms gap/rms
+steady` (x1000) is the live A/B in every session. Cost: one pace peek and a few operations in slot 10 (under a microsecond a
+frame); the score sits in the present's accounting.
 
 ## Frames and steps (4 Dec)
 
@@ -689,6 +714,15 @@ The "in sync" of a run says little about it; the greeting tests that ran on one 
 In gx1 one client alone drew a look right before a greeting time three times: both clients then drew the same time. In gx0
 they did not. The stage stays off (`native_gate_render_wide = true` asks for it) until its gain is measured again; the tables
 above that say "the defaults" were measured with it on.
+
+**'far', the gate's own since 9 Dec.** In a fight at 20 steps a second every ship in another zone was drawn at its step pose.
+It stood still for the two or three pictures of a step, then jumped a whole step (bullets there: 4% of the bullets noted in
+that fight). A fighter at 250 m/s crossing the view jumps 12.5 m a step: about 17 px at 1 km, 9 px at 2 km, 6 px at 3 km
+(1370 px/rad, a 1920-pixel view). The clock's judder of the whole scene in a hard turn is 3 to 7 px against that, so this is
+the largest single jerk wherever a fight spans zones. 'far' moves the other zones' ships and bullets within 30 km. It leaves
+out the camera chain's children: the people of the own room and the own turrets, the part that puts people near the camera,
+where the character code reads a distance their drawing writes. `native_gate_render_wide = true` is both parts, `false` the
+camera zone only. RENDER_WIDE `on=2`, `items=` (the far ships drawn), `walked=` (the zones looked at per step).
 
 **Where more pictures could come from (not built).** On a PC that holds the session back a step's period has two parts
 (the rc2 proof run of 4 Dec, 3 clients, the far-apart battle, 11.3 steps a second, per step): the MoveWorker's step, 44 ms,

@@ -33,13 +33,15 @@ static uint64_t test_uimis_export(unsigned k,uint64_t a,uint64_t b,uint64_t c) {
     assert(test_uimis_call_count<8);
     test_uimis_calls[test_uimis_call_count][0]=k;test_uimis_calls[test_uimis_call_count][1]=a;test_uimis_calls[test_uimis_call_count][2]=b;
     test_uimis_calls[test_uimis_call_count][3]=c;++test_uimis_call_count;
-    if(k==UIMIS_BRIEFING_START) assert(!strcmp((const char*)(uintptr_t)b,"x4lan_rt"));
+    if(k==UIMIS_BRIEFING_START) assert(!strcmp((const char*)(uintptr_t)b,"x4lan_rt") || !strcmp((const char*)(uintptr_t)b,uimis_hidden_texture));
     return k==UIMIS_ACTIVE?1:0;
 }
 static uint64_t test_uimis_abort(uint64_t a,uint64_t b,uint64_t c) {return test_uimis_export(UIMIS_ABORT,a,b,c);}
 static uint64_t test_uimis_active(uint64_t a,uint64_t b,uint64_t c) {return test_uimis_export(UIMIS_ACTIVE,a,b,c);}
 static uint64_t test_uimis_interact(uint64_t a,uint64_t b,uint64_t c) {return test_uimis_export(UIMIS_INTERACT,a,b,c);}
 static uint64_t test_uimis_start(uint64_t a,uint64_t b,uint64_t c) {return test_uimis_export(UIMIS_BRIEFING_START,a,b,c);}
+static unsigned test_uimis_own_slot=1;
+static unsigned test_uimis_own(void) {return test_uimis_own_slot;}
 static uint64_t test_uimis_stop(uint64_t a,uint64_t b,uint64_t c) {return test_uimis_export(UIMIS_BRIEFING_STOP,a,b,c);}
 /* A Lua stack as lua_tonumber answers it: argument 1 only. */
 typedef struct {double button;int none;} test_uimis_lua_t;
@@ -110,7 +112,9 @@ static void test_ui_missions(void) {
     /* Not ours: unmapped IDs, a long texture, another slot, a family off, the replay off. Each is the guard's refusal then. */
     {unsigned before=uirep_queue_count;
      test_uimis_frame(frame,0x9100,0,0);assert(!uimis_guard("AbortMission",0,frame,&ret) && uimis_unmapped>=1);
-     test_uimis_frame(frame,0x9002,(uint64_t)(uintptr_t)"a_render_target_name_longer_than_forty_eight_bytes_x",0);assert(!uimis_guard("StartBriefing",0,frame,&ret));
+     {char too_long[UIMIS_TEXTURE_MAX+2];memset(too_long,'t',UIMIS_TEXTURE_MAX+1);too_long[UIMIS_TEXTURE_MAX+1]=0;   /* 129 bytes */
+      test_uimis_frame(frame,0x9002,(uint64_t)(uintptr_t)too_long,0);assert(!uimis_guard("StartBriefing",0,frame,&ret));
+      test_uimis_frame(frame,0x9002,0,0);assert(!uimis_guard("StartBriefing",0,frame,&ret));}                    /* no texture */
      test_uimis_frame(frame,0x9001,0,0);
      pstk_capture_slot=2;assert(!uimis_guard("AbortMission",0,frame,&ret));pstk_capture_slot=1;
      uirep_families=UIREP_FAMILY_CONVERSATION;assert(!uimis_guard("AbortMission",0,frame,&ret));
@@ -121,6 +125,25 @@ static void test_ui_missions(void) {
      assert(uirep_queue_count==before);}
     {char text[1024];assert(uimis_rows_text(text,sizeof(text)) && !strncmp(text,"100:72:AbortMission:36865,100:72:SetActiveMission:0,100:72:StartBriefing:36866,",79) &&
                             strstr(text,"100:73:SelectDialogOption:0,100:73:CancelConversation:0") && !uimis_rows_text(text,sizeof(text)));}
+    /* The stock briefing menu's StartBriefing: its widget render target's texture name is a path of 98 bytes (9.00), longer
+     * than the old cap of 48 that refused every real briefing (a playtest of 9 Dec: an info line instead of the briefing).
+     * Captured for slot 1, and with missions per player for slots 2, 3 and 8; the cap and the event's room. */
+    {static const char path[]="ui\\x4lan\\presentations\\briefing_test\\x4lan_test_recovered\\a_briefing_widget_texture-rendertarget";
+     const unsigned length=(unsigned)sizeof(path)-1u;char text[512];
+     assert(length>48u && length<=UIMIS_TEXTURE_MAX && 1u+UIMIS_REF+2u+UIMIS_TEXTURE_MAX<=UIREP_EVENT_FIT);
+     static const unsigned slots[]={1,2,3,8};const int keep_mpp=mpp_armed;
+     for(unsigned i=0;i<4;i++) {
+         const unsigned at=uirep_queue_count;
+         pstk_capture_slot=slots[i];mpp_armed=slots[i]!=1;
+         test_uimis_frame(frame,0x9002,(uint64_t)(uintptr_t)path,0);assert(uimis_guard("StartBriefing",0,frame,&ret)==1 && ret==0);
+         assert(uirep_queue_count==at+1 && test_uimis_queued(at,&op,data)==1+UIMIS_REF+2+length && op==UIREP_OP_MISSION);
+         assert(data[0]==UIMIS_BRIEFING_START && data[13]==0 && data[14]==length && !memcmp(data+15,path,length));
+         const char *why="";assert(uimis_event_ok(slots[i],UIREP_OP_MISSION,data,1+UIMIS_REF+2+length,&why));
+     }
+     pstk_capture_slot=1;mpp_armed=0;
+     {const char *why="";unsigned char ev[1+UIMIS_REF+2+UIMIS_TEXTURE_MAX+1]={UIMIS_BRIEFING_START};ev[14]=UIMIS_TEXTURE_MAX+1;   /* longer: not an event */
+      assert(!uimis_event_ok(1,UIREP_OP_MISSION,ev,sizeof(ev),&why));}
+     mpp_armed=keep_mpp;assert(uimis_rows_text(text,sizeof(text)) && strstr(text,"100:72:StartBriefing:36866"));}
     /* The section: slot 1, the family, exact lengths. */
     {const char *why="";unsigned char abort_event[1+UIMIS_REF]={UIMIS_ABORT};
      assert(uimis_event_ok(1,UIREP_OP_MISSION,abort_event,sizeof(abort_event),&why));
@@ -172,6 +195,20 @@ static void test_ui_missions(void) {
      test_uimis_module_name(0,"GM_Find_Object");
      assert(uimis_run(2,ev,1+UIMIS_REF,what,sizeof(what))==-1 && !strcmp(what,"decode"));
      assert(uimis_run(1,ev,1+UIMIS_REF-1,what,sizeof(what))==-1);
+     /* Where a briefing's picture draws: the opener's own client with the texture its menu named, every other client a
+      * texture without the "-rendertarget" suffix (never rendered); the same call and event everywhere. Slots 1, 2, 3, 8. */
+     ev[0]=UIMIS_BRIEFING_START;assert(uimis_put_cue(ev+1,0x9002));ev[13]=0;ev[14]=8;memcpy(ev+15,"x4lan_rt",8);
+     {static const unsigned slots[]={1,2,3,8};char out[UIMIS_TEXTURE_MAX+1];
+      assert(!strstr(uimis_hidden_texture,"-rendertarget") && sizeof(uimis_hidden_texture)-1u<=UIMIS_TEXTURE_MAX);
+      for(unsigned i=0;i<4;i++) for(unsigned j=0;j<4;j++)
+          assert(uimis_briefing_texture(slots[i],slots[j],ev,out)==out && !strcmp(out,i==j?"x4lan_rt":uimis_hidden_texture));
+      const unsigned calls=test_uimis_call_count;
+      test_uimis_own_slot=2;mpp_local_slot_test=test_uimis_own;   /* client 2 applies player 1's briefing: hidden there */
+      assert(uimis_run(1,ev,sizeof(ev),what,sizeof(what))==1 && test_uimis_call_count==calls+1 && test_uimis_calls[calls][0]==UIMIS_BRIEFING_START);
+      assert(!strcmp((const char *)(uintptr_t)test_uimis_calls[calls][2],uimis_hidden_texture) && strstr(what,"x4lan\\briefing\\hidden"));
+      test_uimis_own_slot=1;   /* client 1, its own: the menu's texture */
+      assert(uimis_run(1,ev,sizeof(ev),what,sizeof(what))==1 && !strcmp((const char *)(uintptr_t)test_uimis_calls[calls+1][2],"x4lan_rt"));
+      mpp_local_slot_test=NULL;test_uimis_call_count=0;}
      InterlockedExchange(&uirep_replaying,0);}
     /* Receipt and rows: the offers, the conversation manager; the mission count only in the state row. */
     {static __attribute__((aligned(16))) unsigned char missions[0x400],conversations[0x400],list[0x5d0*3];
@@ -187,7 +224,7 @@ static void test_ui_missions(void) {
      assert(uimis_state_text(text,sizeof(text)) && !strcmp(text,"missions=3 offers=2 conversation=1.0"));
      b[1]=(uintptr_t)list+5;memcpy(missions+UIMIS_OFFERS,b,16);assert(uimis_state_text(text,sizeof(text)) && strstr(text,"offers=-1"));   /* not whole entries */
      uirep_families=UIREP_FAMILY_EVENTS|UIREP_FAMILY_MISSIONS|UIREP_FAMILY_CONVERSATION;
-     assert(uimis_status(text,sizeof(text)) && strstr(text,"ui_missions=armed") && strstr(text,"families=4800") && strstr(text,"captured=1/1/1/1/1"));}
+     assert(uimis_status(text,sizeof(text)) && strstr(text,"ui_missions=armed") && strstr(text,"families=4800") && strstr(text,"captured=1/1/1/5/1"));}
     /* The guard's real hook: an export named AbortMission and a Lua C function named SelectDialogOption on an executable
      * region. In a local phase slot 1's calls are captured (X4's function does not run), at the apply and outside the
      * local phases X4's function runs; slot 2's call is the guard's refusal with its row. */

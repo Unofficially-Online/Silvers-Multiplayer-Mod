@@ -48,7 +48,42 @@
  * (lockstep_ui_replay.h, uirep_target_sweep's note).
  * Not done: the mode's cockpit tint, overlay effect and sounds for players 2..N (md/modes.xml's actions on
  * player.entity). A hot join while a slot's mode is on: the activity is the player's own field and comes with the
- * world; the ship it was started in is taken from the slot the first time a frame meets the mode on without one. */
+ * world; the ship it was started in is taken from the slot the first time a frame meets the mode on without one.
+ *
+ * The scan on its own player's screen (switch native_gate_scan_mode_hud, a session default; display only: nothing the
+ * simulation, the wire, a save or a census reads changes). The game of 9 Dec (0.26.4): a ship scan seemed to do nothing
+ * for player 2, and player 1's scan was shown on player 2's screen. Player 2's scans ran and finished in the simulation
+ * (the session's rows: slot 2's target at 0.12, seven scans finished); what was wrong is where X4 shows a scan. The HUD (crosshair handling.lua) draws its scan bar from two things of X4's own player object (player 1's on every
+ * client):
+ *   the state     IsCurrentlyScanning 0xb091a0 (+0x8a668 set) and GetScanProgress 0xafeab0 (+0x8a678), asked by the
+ *                 crosshair when it starts and every frame of the bar. Client k's presentation scope gave that object slot
+ *                 k's activity, target and controls but not these: client 2 showed player 1's scan. Now the scope also
+ *                 gives it slot k's scan target and, while there is one, its progress (scm_present_enter/leave; the
+ *                 long-range charge shares the progress field, lockstep_scan_long.h presents it first, a deep scan wins).
+ *   the events    the bar starts, ends with its "done" sound, or ends with its "aborted" sound on the Lua events
+ *                 scanStarted / scanFinished / scanAborted, from UI listeners (XAnark::AnarkScan*EventInterface, made by
+ *                 NotifyOnScanStarted 0xb0f990 and its two siblings) registered on X4's own player's ID. The start, the
+ *                 finish and the abort post U::ScanStarted/Finished/AbortedEvent on the ship, on its control entity
+ *                 (GetControlEntity 0x44d680: player 1 for player 1's ship, P_k inside slot k's scope) and on the target.
+ *                 So player 1's scan reached every client's HUD and a slot k's none. Each event class hands itself to a
+ *                 listener through its vtable's slot +0x10 (0x9c39e0 / 0x9c3920 / 0x9c3860: the listener's typed handler at
+ *                 its vtable +0x618 / +0x610 / +0x608). The three slots are re-pointed: on a client of slot 2..N a HUD
+ *                 listener does not get player 1's scan events (kept=); at this client's own slot's frame (its replay of
+ *                 the tick, after the scan's step) a change of its player's scan target is that scan's edge: a new target
+ *                 is a start, no target after one is a finish when the step here finished it (else an abort), and the HUD
+ *                 listeners on X4's own player of that class (X4's lookup 0x999ae0, the source's vector of a type) get
+ *                 their own typed handler called, as X4's delivery calls it (it only queues the Lua event). Every other
+ *                 listener (MD's, the engine's) on every client, and everything on client 1, passes as it came.
+ *   the result    what a scan unlocks (a ship's pilot, cargo, crew in the menus and the target info) is the player's own
+ *                 discovered level of the object: the finish's Discover 0x72a5d0 raises it in the scanning player's
+ *                 tree (+0x13000), and the UI reads it of the universe's player (0x72a530(player, component), asked by
+ *                 the info level 0x525600, the info and trade actions and the HUD's unscanned-distance condition): on
+ *                 client k player 1's, so player k never saw what its own scan unlocked. 0x72a530's entry goes through
+ *                 here (its first instruction on a trampoline of an own near page): inside client k's presentation
+ *                 scope, on the frame thread, a question about X4's own player is answered with the higher of player
+ *                 1's level and slot k's (what the session knew stays known, as the faction's "known to" does in
+ *                 lockstep_faction_present.h, and slot k's own scans count). Everywhere else X4's answer as it was.
+ * Status hud=on/installed/kept/started:finished:aborted/presented/faults levels=installed/asks/raised. */
 #define SCM_ACTIVITY 0x6ab4u
 #define SCM_SCAN 3
 #define SCM_KEY_CASE 0xd86d53u
@@ -99,6 +134,7 @@ static int scm_mode_on(unsigned slot) {
     const unsigned char *player=scm_armed && slot>=1 && slot<=PILOT_SLOTS?uirep_slot_player(slot):NULL;int activity=0;
     return player && read_local(player+SCM_ACTIVITY,&activity,4) && activity==SCM_SCAN;
 }
+static const unsigned char *scm_finished_player;   /* the player whose scan the step below finished last (the HUD's edge) */
 /* One player's scan at its slot's replay of the tick: slot 1 canonical, slot k inside its scope. */
 static int scm_scan_step(unsigned char *player,double now) {
     unsigned char *target=NULL;float progress=0.0f;double grace=-1.0;int level=0;unsigned char alive=0;
@@ -114,12 +150,169 @@ static int scm_scan_step(unsigned char *player,double now) {
         const double none=-1.0;
         progress+=(float)(gate_step_dt()*SCM_RATE);   /* the step's game time (SETA: lockstep_seta.h) */
         memcpy(player+SCM_PROGRESS,&progress,4);memcpy(player+SCM_GRACE,&none,8);
-        if(progress>=1.0f) {scm_fn.finish(player,target,level);++scm_scan_finished;}
+        if(progress>=1.0f) {scm_fn.finish(player,target,level);++scm_scan_finished;scm_finished_player=player;}
         return 1;
     }
     if(grace<=-0.9999) {grace=now+SCM_GRACE_SECONDS;memcpy(player+SCM_GRACE,&grace,8);return 1;}
     if(now>grace) {scm_fn.abort(player);++scm_scan_aborted;}
     return 1;
+}
+/* ---- the scan on its own player's screen (header, native_gate_scan_mode_hud) ---- */
+enum {SCM_HUD_STARTED,SCM_HUD_FINISHED,SCM_HUD_ABORTED,SCM_HUD_KINDS};
+#define SCM_HUD_DISPATCH_SLOT 0x10u   /* an event class's vtable: the hand-over to one listener */
+#define SCM_HUD_DISPATCH_SIZE 0xbfu
+#define SCM_HUD_LISTENERS_MAX 256
+static const struct {unsigned event,dispatch,ui,handler,type;const char *sha;} scm_hud_kind[SCM_HUD_KINDS]={
+    /* U::ScanStartedEvent, its dispatch, XAnark::AnarkScanStartedEventInterface, the typed handler's slot (195), its type */
+    {0x2ba84a8u,0x9c39e0u,0x2bc57c8u,0x618u,0x19bu,"d89ba899892a1ac26bb5b001e610faa3337e1d74c8660ae9a25374ace8fd2d24"},
+    /* U::ScanFinishedEvent, ..., AnarkScanFinishedEventInterface (194) */
+    {0x2ba84e0u,0x9c3920u,0x2bc7b48u,0x610u,0x19au,"823aceea4ceb1c7b532f5e6e9e82f1c53c87bf63375d37afb509a58eb466a457"},
+    /* U::ScanAbortedEvent, ..., AnarkScanAbortedEventInterface (193) */
+    {0x2ba85f8u,0x9c3860u,0x2bc8d08u,0x608u,0x199u,"3b1ba2be0034dd869555a873a0f75c837ace15b29b4e1c8bf3f45aca8d509f6c"}};
+typedef void (*scm_hud_dispatch_fn)(void *event,void *listener,void *source,double time);
+typedef void (*scm_hud_handler_fn)(void *listener,void *source,double time,void *ship,void *target);
+typedef unsigned char *(*scm_hud_lookup_fn)(void *source,unsigned type,unsigned char create);
+static int scm_hud_wanted,scm_hud_on,scm_hud_installed;
+static const char *scm_hud_why="-";
+static scm_hud_dispatch_fn scm_hud_original[SCM_HUD_KINDS];   /* X4's three dispatch functions (tests set their own) */
+static scm_hud_lookup_fn scm_hud_lookup;                      /* X4's 0x999ae0 (tests set their own) */
+static volatile LONG64 scm_hud_kept,scm_hud_delivered[SCM_HUD_KINDS],scm_hud_presented,scm_hud_faults;
+static unsigned char *scm_hud_target;   /* this client's own slot's scan target at its last frame */
+static int scm_hud_is_ui(unsigned kind,void *listener) {
+    void *vtable=NULL;
+    return listener && pnat_base && read_local(listener,&vtable,8) && vtable==(void*)(X4B(pnat_base,scm_hud_kind[kind].ui));
+}
+/* The source as X4 hands it on: X4's own player, by object or by ID. */
+static int scm_hud_from_first(void *source) {
+    uint64_t id=0;
+    return pslot_p1 && source && (source==(void*)pslot_p1 || (read_local(pslot_p1+8,&id,8) && id && source==(void*)(uintptr_t)id));
+}
+static void scm_hud_dispatch(unsigned kind,void *event,void *listener,void *source,double time) {
+    if(scm_hud_on && pstk_capture_slot>=2 && scm_hud_is_ui(kind,listener) && scm_hud_from_first(source)) {
+        InterlockedIncrement64(&scm_hud_kept);return;   /* player 1's scan: not on this client's HUD */
+    }
+    scm_hud_original[kind](event,listener,source,time);
+}
+static void scm_hud_started(void *event,void *listener,void *source,double time) {scm_hud_dispatch(SCM_HUD_STARTED,event,listener,source,time);}
+static void scm_hud_finished(void *event,void *listener,void *source,double time) {scm_hud_dispatch(SCM_HUD_FINISHED,event,listener,source,time);}
+static void scm_hud_aborted(void *event,void *listener,void *source,double time) {scm_hud_dispatch(SCM_HUD_ABORTED,event,listener,source,time);}
+static const scm_hud_dispatch_fn scm_hud_mine[SCM_HUD_KINDS]={scm_hud_started,scm_hud_finished,scm_hud_aborted};
+/* The HUD listeners of one class on X4's own player get their typed handler called, as X4's delivery calls it. */
+static void scm_hud_deliver(unsigned kind,void *ship,void *target,double now) {
+    unsigned char *const first=pslot_p1,*entry=NULL;void **at=NULL,**end=NULL;
+    if(!scm_hud_on || !first || !scm_hud_lookup || kind>=SCM_HUD_KINDS) return;
+    __try {
+        entry=scm_hud_lookup(first,scm_hud_kind[kind].type,0);
+        if(entry && read_local(entry+8,&at,8) && read_local(entry+0x10,&end,8) && at && end>at && end-at<=SCM_HUD_LISTENERS_MAX)
+            for(;at<end;at++) {
+                void *const listener=*at;
+                if(!scm_hud_is_ui(kind,listener)) continue;
+                (*(scm_hud_handler_fn**)listener)[scm_hud_kind[kind].handler/8u](listener,first,now,ship,target);
+                InterlockedIncrement64(&scm_hud_delivered[kind]);
+            }
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {InterlockedIncrement64(&scm_hud_faults);}
+}
+/* This client's own slot k >= 2 at its frame, after the scan's step: an edge of its player's scan target. */
+static void scm_hud_edges(unsigned k,const unsigned char *player,void *ship,double now) {
+    unsigned char *target=NULL;
+    const int finished=player && scm_finished_player==player;
+    scm_finished_player=NULL;   /* the step's word is for this frame only */
+    if(!scm_hud_on || k<2 || k>PILOT_SLOTS || k!=pstk_capture_slot) return;
+    if(player) read_local(player+SCM_TARGET,&target,8);
+    if(target==scm_hud_target) return;
+    if(scm_hud_target && !target) scm_hud_deliver(finished?SCM_HUD_FINISHED:SCM_HUD_ABORTED,ship,NULL,now);
+    if(target) scm_hud_deliver(SCM_HUD_STARTED,ship,target,now);   /* a new scan (X4's start over a running one posts a start only) */
+    scm_hud_target=target;
+}
+/* What a scan unlocked (header, the result): 0x72a530's entry. */
+#define SCM_LEVEL_GET 0x72a530u          /* (player, component): the player's discovered level of it, -1 none, 6 ownerless */
+#define SCM_LEVEL_GET_SIZE 0x92u
+#define SCM_LEVEL_GET_SHA "7db443e3d9768a6a9916878acaa14819b28ec0893ab48fd3120ecc2bdc77a4a2"
+#define SCM_LEVEL_TRAMPOLINE 0x20u       /* on the own near page, after the stub at 0 */
+static const unsigned char scm_level_head[5]={0x48,0x89,0x5c,0x24,0x08};   /* mov [rsp+8],rbx */
+typedef int (*scm_level_fn)(void *player,void *component);
+static unsigned char *scm_level_page,scm_level_patched[5];
+static int scm_level_installed;
+static scm_level_fn scm_level_original;      /* tests: in place of the trampoline */
+static unsigned char *volatile scm_level_own;   /* inside client k's presentation scope: slot k's player */
+static volatile LONG64 scm_level_asks,scm_level_raised;
+static __attribute__((noinline)) int scm_level(unsigned char *player,void *component) {
+    const scm_level_fn original=scm_level_original?scm_level_original:(scm_level_fn)(void*)(scm_level_page+SCM_LEVEL_TRAMPOLINE);
+    int level=original(player,component);
+    unsigned char *const own=scm_level_own;
+    if(own && player && player==pslot_p1 && own!=player && GetCurrentThreadId()==ui_thread) {
+        const int mine=original(own,component);
+        InterlockedIncrement64(&scm_level_asks);
+        if(mine>level) {level=mine;InterlockedIncrement64(&scm_level_raised);}
+    }
+    return level;
+}
+static int scm_level_install(void) {
+    DWORD old,ignored;int32_t rel=0;
+    if(scm_level_installed) return 1;
+    if(!pnat_base || !hash_ok(X4B(pnat_base,SCM_LEVEL_GET),SCM_LEVEL_GET_SIZE,SCM_LEVEL_GET_SHA) ||
+       memcmp(X4B(pnat_base,SCM_LEVEL_GET),scm_level_head,sizeof(scm_level_head))) return 0;
+    if(!scm_level_page && !(scm_level_page=pslot_alloc_page())) return 0;
+    if(!VirtualProtect(scm_level_page,PVIEW_PAGE,PAGE_READWRITE,&old)) return 0;
+    pview_abs_jump(scm_level_page,(void*)scm_level);
+    memcpy(scm_level_page+SCM_LEVEL_TRAMPOLINE,scm_level_head,sizeof(scm_level_head));
+    pview_abs_jump(scm_level_page+SCM_LEVEL_TRAMPOLINE+sizeof(scm_level_head),X4B(pnat_base,SCM_LEVEL_GET)+sizeof(scm_level_head));
+    if(!VirtualProtect(scm_level_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) return 0;
+    FlushInstructionCache(GetCurrentProcess(),scm_level_page,PVIEW_PAGE);
+    rel=(int32_t)((intptr_t)scm_level_page-(intptr_t)(X4B(pnat_base,SCM_LEVEL_GET)+5));
+    scm_level_patched[0]=0xe9;memcpy(scm_level_patched+1,&rel,4);
+    if(!pview_cas(SCM_LEVEL_GET,scm_level_head,scm_level_patched,5)) return 0;
+    scm_level_installed=1;return 1;
+}
+static void scm_level_restore(void) {
+    if(scm_level_installed && pview_cas(SCM_LEVEL_GET,scm_level_patched,scm_level_head,5)) scm_level_installed=0;
+    scm_level_own=NULL;
+}
+/* Client k's presentation scope (lockstep_pilot_present.h, after the long-range charge): X4's own player object shows
+ * slot k's scan target, and its progress while there is one; every byte back at the exit (before the charge's). The
+ * discovered levels the UI asks for meanwhile are slot k's too (scm_level). */
+static unsigned char scm_present_saved_target[8],scm_present_saved_progress[4];
+static int scm_present_open;
+static void scm_present_enter(unsigned char *p1,unsigned k) {
+    unsigned char *target=NULL;
+    if(!scm_hud_on || scm_present_open || !p1 || k<2 || k>PILOT_SLOTS || !pslots[k].player || pslots[k].player==p1) return;
+    const unsigned char *own=pslots[k].player;
+    if(!read_local(own+SCM_TARGET,&target,8)) return;
+    memcpy(scm_present_saved_target,p1+SCM_TARGET,8);memcpy(scm_present_saved_progress,p1+SCM_PROGRESS,4);
+    scm_present_open=1;
+    memcpy(p1+SCM_TARGET,&target,8);
+    if(target) {memcpy(p1+SCM_PROGRESS,own+SCM_PROGRESS,4);InterlockedIncrement64(&scm_hud_presented);}
+    if(scm_level_installed) scm_level_own=(unsigned char *)own;
+}
+static void scm_present_leave(unsigned char *p1) {
+    if(!scm_present_open) return;
+    scm_present_open=0;scm_level_own=NULL;
+    memcpy(p1+SCM_TARGET,scm_present_saved_target,8);memcpy(p1+SCM_PROGRESS,scm_present_saved_progress,4);
+}
+static int scm_hud_uninstall(void) {
+    int ok=1;
+    for(unsigned i=0;i<SCM_HUD_KINDS && scm_hud_installed;i++)
+        if(!pnat_swap8(X4B(pnat_base,scm_hud_kind[i].event)+SCM_HUD_DISPATCH_SLOT,(void*)scm_hud_mine[i],(void*)scm_hud_original[i],1)) ok=0;
+    if(ok) scm_hud_installed=0;
+    scm_hud_on=0;scm_hud_target=NULL;
+    return ok;
+}
+/* The three dispatch slots, pinned (the functions and X4's lookup); else nothing is installed and the HUD stays X4's. */
+static int scm_hud_install(void) {
+    if(scm_hud_installed) return 1;
+    if(!pnat_base || !hash_ok(X4B(pnat_base,PVEHK_FWD_LOOKUP),PVEHK_FWD_LOOKUP_SIZE,PVEHK_FWD_LOOKUP_SHA)) {scm_hud_why="pins";return 0;}
+    for(unsigned i=0;i<SCM_HUD_KINDS;i++)
+        if(!hash_ok(X4B(pnat_base,scm_hud_kind[i].dispatch),SCM_HUD_DISPATCH_SIZE,scm_hud_kind[i].sha)) {scm_hud_why="pins";return 0;}
+    for(unsigned i=0;i<SCM_HUD_KINDS;i++) {
+        scm_hud_original[i]=(scm_hud_dispatch_fn)(void*)(X4B(pnat_base,scm_hud_kind[i].dispatch));
+        if(!pnat_swap8(X4B(pnat_base,scm_hud_kind[i].event)+SCM_HUD_DISPATCH_SLOT,(void*)scm_hud_original[i],(void*)scm_hud_mine[i],1)) {
+            while(i--) (void)pnat_swap8(X4B(pnat_base,scm_hud_kind[i].event)+SCM_HUD_DISPATCH_SLOT,(void*)scm_hud_mine[i],(void*)scm_hud_original[i],1);
+            scm_hud_why="slot";return 0;
+        }
+    }
+    scm_hud_lookup=(scm_hud_lookup_fn)(void*)(X4B(pnat_base,PVEHK_FWD_LOOKUP));
+    scm_hud_installed=1;scm_hud_why="-";return 1;
 }
 /* One slot's step at its replay of the tick, inside its scope (slots 2..N; player 1 has md/modes.xml for the mode and
  * its scan step in lockstep_pilot_native.h). */
@@ -127,6 +320,7 @@ static int scm_frame_slot(unsigned k,double now) {
     if(!scm_armed || k<2 || k>PILOT_SLOTS) return 1;
     pslot_slot *s=&pslots[k];int activity=0;
     if(s->player) scm_scan_step(s->player,now);
+    scm_hud_edges(k,s->player,s->ship,now);   /* this client's own slot: its scan's start, finish, abort to its HUD */
     if(!s->player || !read_local(s->player+SCM_ACTIVITY,&activity,4) || activity!=SCM_SCAN) {scm_ship[k]=0;return 1;}
     if(!scm_ship[k]) scm_ship[k]=s->runtime;   /* a joiner: the mode came with the world */
     if(!s->walking && s->runtime && s->runtime==scm_ship[k]) return 1;
@@ -201,9 +395,18 @@ static int scm_arm(void) {
     scm_starts=scm_stops=scm_unavailable=scm_left=0;
     scm_armed=1;scm_why="-";
     scm_scan_arm();
+    /* the scan on its own player's screen (header): with the deep scan only */
+    scm_hud_on=0;scm_hud_target=NULL;scm_finished_player=NULL;scm_hud_kept=scm_hud_presented=scm_hud_faults=0;
+    memset((void*)scm_hud_delivered,0,sizeof(scm_hud_delivered));
+    if(!scm_hud_wanted) scm_hud_why="off";
+    else if(!scm_scan_on) scm_hud_why="needs_scan";
+    else if(scm_hud_install()) {
+        scm_hud_on=1;scm_level_asks=scm_level_raised=0;
+        if(!scm_level_install()) scm_hud_why="levels";   /* the bar and its events still: the result stays player 1's */
+    }
     return 1;
 }
-static void scm_stop(void) {scm_scan_off();scm_armed=0;memset(scm_ship,0,sizeof(scm_ship));}
+static void scm_stop(void) {scm_level_restore();(void)scm_hud_uninstall();scm_scan_off();scm_armed=0;memset(scm_ship,0,sizeof(scm_ship));}
 static int scm_status(char *out,size_t capacity) {
     char slots[PILOT_SLOTS*96+2]="-";int k=0;   /* a slot's text stays below 96 bytes (a float's %.2f at most 42); the append never passes the end */
     for(unsigned i=0;i<PILOT_SLOTS && i<pilot_slot_count && (size_t)k+96<=sizeof(slots);i++) {
@@ -215,5 +418,9 @@ static int scm_status(char *out,size_t capacity) {
         scm_armed,slots,(unsigned long long)scm_starts,(unsigned long long)scm_stops,(unsigned long long)scm_left,
         (unsigned long long)scm_unavailable,scm_why,scm_scan_on,(unsigned long long)scm_scan_ticks,(unsigned long long)scm_scan_finished,
         (unsigned long long)scm_scan_aborted,(unsigned long long)scm_scan_lost,scm_scan_why);
+    if(n>0 && (size_t)n<capacity)
+        n+=snprintf(out+n,capacity-(size_t)n," hud=%d/%d/%lld/%lld:%lld:%lld/%lld/%lld hud_why=%s levels=%d/%lld/%lld",scm_hud_on,scm_hud_installed,(long long)scm_hud_kept,
+            (long long)scm_hud_delivered[SCM_HUD_STARTED],(long long)scm_hud_delivered[SCM_HUD_FINISHED],(long long)scm_hud_delivered[SCM_HUD_ABORTED],
+            (long long)scm_hud_presented,(long long)scm_hud_faults,scm_hud_why,scm_level_installed,(long long)scm_level_asks,(long long)scm_level_raised);
     return n>0 && (size_t)n<capacity?n:0;
 }

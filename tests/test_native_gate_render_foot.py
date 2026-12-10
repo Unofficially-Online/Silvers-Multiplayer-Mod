@@ -24,6 +24,7 @@ options = frames.options
 FOOT_MOCKS = display.SMOOTH_MOCKS + """
   gate.render_foot=function(mode) order[#order+1]='foot:'..mode;return foot_refused and 0 or 1 end
   gate.render_foot_rows=function() order[#order+1]='foot_rows';return 1 end
+  gate.foot_figure_pivot=function(mode) order[#order+1]='pivot:'..mode;return pivot_refused and 0 or 1 end
   gate.render_foot_figure=function(slot,id) order[#order+1]='figure:'..slot..':'..id;return 1 end
   gate.render_foot_status=function() return 'mode=move armed=1 active=1 stage=live why=- named=1 live=1 failures=0 restored=1' end
   foot_rows={}
@@ -80,6 +81,39 @@ class RenderFootProbeTests(unittest.TestCase):
             self.assertFalse(any(step.startswith(('foot:', 'foot_rows')) for step in self.order()), broken)
             self.assertTrue(any('ERROR' in line and 'native_gate_render_foot' in line for line in self.logs()), broken)
 
+    def test_the_pivot_is_armed_after_the_follow(self):
+        for value in ('true', "'on'"):
+            for foot in ("'carry'", "'follow'", "'cycle'"):
+                self.setUp()
+                self.start(STAGES+f'X4LAN_CONFIG.native_gate_render_foot={foot};X4LAN_CONFIG.native_gate_foot_figure_pivot={value}')
+                order = self.order()
+                self.assertEqual(self.lua.globals().loads, 1, (value, foot))
+                self.assertEqual(order[order.index('foot:'+foot.strip("'"))+1], 'pivot:on', (value, foot))
+                self.assertLess(order.index('pivot:on'), order.index('boot'))
+                self.assertTrue(any(line.endswith('FOOT_FIGURE_PIVOT_ARMED mode=on') for line in self.logs()))
+
+    def test_the_pivot_off(self):
+        for value in ('false', "'off'"):
+            self.setUp()
+            self.start(STAGES+f"X4LAN_CONFIG.native_gate_render_foot='carry';X4LAN_CONFIG.native_gate_foot_figure_pivot={value}")
+            self.assertEqual(self.lua.globals().loads, 1, value)
+            self.assertFalse(any(step.startswith('pivot:') for step in self.order()), value)
+            self.assertFalse(any('FOOT_FIGURE_PIVOT' in line for line in self.logs()), value)
+
+    def test_the_pivot_refused_or_wrong_never_starts_the_gate(self):
+        self.start(STAGES+"X4LAN_CONFIG.native_gate_render_foot='carry';X4LAN_CONFIG.native_gate_foot_figure_pivot='on';pivot_refused=true")
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertNotIn('boot', self.order())
+        self.assertTrue(any('REFUSED foot_figure_pivot' in line for line in self.logs()))
+        for broken in (STAGES+"X4LAN_CONFIG.native_gate_render_foot='carry';X4LAN_CONFIG.native_gate_foot_figure_pivot='sideways'",
+                       STAGES+"X4LAN_CONFIG.native_gate_render_foot='move';X4LAN_CONFIG.native_gate_foot_figure_pivot='on'",
+                       STAGES+"X4LAN_CONFIG.native_gate_foot_figure_pivot='on'"):
+            self.setUp()
+            self.start(broken)
+            self.assertEqual(self.lua.globals().boots, 0, broken)
+            self.assertFalse(any(step.startswith('pivot:') for step in self.order()), broken)
+            self.assertTrue(any('ERROR' in line and 'native_gate_foot_figure_pivot' in line for line in self.logs()), broken)
+
     def test_without_the_key_the_gate_never_hears_of_it(self):
         self.start(STAGES+"gate.render_foot=function() error('not configured') end")
         self.assertEqual(self.lua.globals().loads, 1)
@@ -120,7 +154,7 @@ class RenderFootOptionTests(unittest.TestCase):
 
     def test_values_and_prerequisites(self):
         stages = self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_camera = true\n"
-        for value in ('true', "'move'", "'follow'", "'cycle'", "'observe'", 'false'):
+        for value in ('true', "'move'", "'follow'", "'carry'", "'cycle'", "'observe'", 'false'):
             self.assertEqual(self.failures(stages+f'X4LAN_CONFIG.native_gate_render_foot = {value}\n'), [], value)
         for value in ("'sideways'", '1'):
             self.assertEqual(len(self.failures(stages+f'X4LAN_CONFIG.native_gate_render_foot = {value}\n')), 1, value)
@@ -130,10 +164,39 @@ class RenderFootOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(stages+'X4LAN_CONFIG.native_gate_render_foot_rows = true\n')), 1)
         self.assertEqual(self.failures(stages+'X4LAN_CONFIG.native_gate_render_foot = true\nX4LAN_CONFIG.native_gate_render_foot_rows = true\n'), [])
 
+    def pivot_failures(self, text):
+        return [f for f in options.check(text)[1] if 'foot_figure_pivot' in f['rule']]
+
+    def test_the_pivot_values_and_prerequisite(self):
+        stages = self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_camera = true\n"
+        for foot in ("'carry'", "'follow'", "'cycle'"):
+            for value in ('true', "'on'", 'false', "'off'"):
+                text = stages+f'X4LAN_CONFIG.native_gate_render_foot = {foot}\nX4LAN_CONFIG.native_gate_foot_figure_pivot = {value}\n'
+                self.assertEqual(self.pivot_failures(text), [], (foot, value))
+        self.assertEqual(len(self.pivot_failures(stages+"X4LAN_CONFIG.native_gate_render_foot = 'carry'\n"
+                                                 "X4LAN_CONFIG.native_gate_foot_figure_pivot = 'sideways'\n")), 1)
+        for foot in ('true', "'move'", "'observe'", None):
+            text = stages+(f'X4LAN_CONFIG.native_gate_render_foot = {foot}\n' if foot else '')+"X4LAN_CONFIG.native_gate_foot_figure_pivot = 'on'\n"
+            self.assertEqual([f['bits'] for f in self.pivot_failures(text)], [['native_gate_render_foot']], foot)
+        self.assertEqual(self.pivot_failures(stages+"X4LAN_CONFIG.native_gate_foot_figure_pivot = false\n"), [])
+
+    def test_the_pivot_is_wired_and_a_default_with_carry(self):
+        foot = (ROOT/'src/native/engine/lockstep_render_foot.h').read_text()
+        self.assertIn('static int rfoot_pivot_arm(int on,int started)', foot)
+        self.assertIn(' pivot=%s/%llu/%llu/%.0f', foot)
+        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
+        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
+        self.assertIn('lua_foot_figure_pivot(lua_State', lua)
+        self.assertIn('METHOD(foot_figure_pivot)', gate)
+        defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_foot_figure_pivot','on','native_gate_render_foot=carry',", defaults)
+        self.assertLess(defaults.index("{'native_gate_render_foot','carry'"), defaults.index("{'native_gate_foot_figure_pivot','on'"))
+        self.assertIn("foot_figure_pivot={'render_foot'}", probe.SOURCE)
+
     def test_the_rules_read_the_gate_and_probe_values(self):
         foot = (ROOT/'src/native/engine/lockstep_render_foot.h').read_text()
         self.assertIn('#define RFOOT_STOP_REASON 234u', foot)
-        for word in ('"move"', '"follow"', '"cycle"', '"observe"'):
+        for word in ('"move"', '"follow"', '"carry"', '"cycle"', '"observe"'):
             self.assertIn(word, foot)
         lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
         gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
@@ -141,12 +204,12 @@ class RenderFootOptionTests(unittest.TestCase):
             self.assertIn('lua_'+name+'(lua_State', lua)
             self.assertIn('METHOD('+name+')', gate)
         self.assertIn('rfoot_check()) {finish(RFOOT_STOP_REASON)', gate)
-        self.assertIn("((mode=='move' or mode=='follow' or mode=='cycle') and cfg.native_gate_render_motion and cfg.native_gate_render_camera)", probe.SOURCE)
+        self.assertIn("((mode=='move' or mode=='follow' or mode=='carry' or mode=='cycle') and cfg.native_gate_render_motion and cfg.native_gate_render_camera)", probe.SOURCE)
         self.assertIn("gate.render_foot_figure(k,figure)", probe.SOURCE)
         registry = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
         self.assertIn('234 RFOOT_STOP_REASON', registry)
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
-        self.assertIn("{'native_gate_render_foot','follow','native_gate_render_motion native_gate_render_camera'", defaults)
+        self.assertIn("{'native_gate_render_foot','carry','native_gate_render_motion native_gate_render_camera'", defaults)
         self.assertIn("[234]='render foot'", defaults)
 
 
@@ -392,6 +455,115 @@ class StrollPlanTests(unittest.TestCase):
         for k in (1, 2):
             self.assertEqual(max(x[0] for x in s[k]), s['last'][k])
             self.assertIn(s['up'][k][1], [x[0] for x in s[k] if x[1] == 'foot_where'])
+
+
+class FigureRetireTests(unittest.TestCase):
+    """The stand-in figures of earlier sessions come back with the save; each session start signals every slot again.
+    A newer signal for a figure's slot (or any, for a figure whose slot is no player's) retires it, on every client."""
+
+    def setUp(self):
+        import xml.etree.ElementTree as ET
+        doc = ET.parse(ROOT/'tools/dev/native_gate_ui_replay.xml')
+        self.avatar = next(c for c in doc.iter('cue') if c.get('name') == 'Avatar')
+        subs = self.avatar.find('cues')
+        self.retire = next(c for c in subs.findall('cue') if c.get('name') == 'AvatarRetire')
+
+    def test_it_hears_the_figures_signal_after_its_own(self):
+        signal = self.retire.find('conditions/event_object_signalled')
+        self.assertEqual((signal.get('object'), signal.get('param')), ('player.galaxy', "'x4lan_avatar'"))
+        check = self.retire.find('conditions/check_value').get('value')
+        self.assertIn('event.param2 == parent.$slot', check)            # its own slot's newer figure
+        self.assertIn('not (parent.$slot ge 1)', check)                # a figure for no player (slot 0 from older saves)
+        self.assertIn('player.age gt @parent.$born', check)            # never the signal that made it
+        born = [s for s in self.avatar.find('actions').findall('set_value') if s.get('name') == '$born']
+        self.assertEqual([s.get('exact') for s in born], ['player.age'])
+        self.assertIsNone(self.retire.get('instantiate'))                # one per figure
+
+    def test_it_takes_the_figure_out_and_ends(self):
+        actions = self.retire.find('actions')
+        self.assertEqual(actions.find('do_if/do_if/remove_actor_from_room').get('actor'), 'parent.$body')
+        self.assertEqual(actions.find('do_if/destroy_object').get('object'), 'parent.$body')
+        self.assertEqual(actions.find('cancel_cue').get('cue'), 'parent')
+
+    def test_slots_one_two_three_and_eight(self):
+        # the condition as MD evaluates it, for the slots of the session and a figure of an older save (slot 0)
+        def retires(own, signalled, born=1.0, now=2.0):
+            return ((signalled == own) or not (own >= 1)) and now > born
+        for k in (1, 2, 3, 8):
+            self.assertTrue(retires(k, k))                    # the next session's figure for the same slot
+            self.assertFalse(retires(k, k, born=2.0))         # its own signal
+            for other in (1, 2, 3, 8):
+                if other != k:
+                    self.assertFalse(retires(k, other))       # another slot's figure leaves it alone
+            self.assertTrue(retires(0, k))                    # a figure for nobody goes at any player's signal
+
+
+class FigureLiftTests(unittest.TestCase):
+    """A player that a lift carries is seen riding it (native_gate_foot_avatar_lift, a session default): X4's NPC walk keeps
+    the figure on the floor of the room's paths, which has no moving platform, so the figure is PLACED at its player's
+    place at every step while its player rides, and while it then stands; also when it stands where the walk could not
+    take it. A function of simulated state only (its player's place at the step), the same on every client."""
+
+    def setUp(self):
+        import xml.etree.ElementTree as ET
+        doc = ET.parse(ROOT/'tools/dev/native_gate_ui_replay.xml')
+        self.avatar = next(c for c in doc.iter('cue') if c.get('name') == 'Avatar')
+        subs = self.avatar.find('cues')
+        self.lift = next(c for c in subs.findall('cue') if c.get('name') == 'AvatarLift')
+        self.step = next(c for c in subs.findall('cue') if c.get('name') == 'AvatarStep')
+
+    def test_the_switch_reaches_every_slots_figure(self):
+        signal = self.lift.find('conditions/event_object_signalled')
+        self.assertEqual((signal.get('object'), signal.get('param')), ('player.galaxy', "'x4lan_avatar_lift'"))
+        self.assertIn('parent.$slot * 10 + 1', self.lift.find('conditions/check_value').get('value'))
+        start = {s.get('name'): s.get('exact') for s in self.avatar.find('actions').findall('set_value')}
+        for name, value in (('$liftok', 'false'), ('$carried', 'false'), ('$rise', '0'), ('$py', '0.0')):
+            self.assertEqual(start[name], value, name)   # off until the probe says otherwise
+        core = (ROOT/'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        self.assertIn("'x4lan_avatar_lift',k*10+(a.lift and 1 or 0)", core)
+        probe = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
+        self.assertIn('lift=cfg.native_gate_foot_avatar_lift==true', probe)
+        defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_foot_avatar_lift',true,'native_gate_foot_avatars',", defaults)
+
+    def test_the_placement_reads_the_simulation_only(self):
+        branch = next(e for e in self.step.iter('do_elseif') if '$liftok' in e.get('value'))
+        place = branch.find('add_actor_to_room')
+        self.assertEqual((place.get('actor'), place.get('object'), place.get('triggeranimation')), ('parent.$body', 'player.room', 'false'))
+        self.assertIn('$at.y - parent.$drop', place.find('position').get('y'))
+        text = ET_text = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
+        for name in ('$dy', '$dh', '$off'):
+            self.assertIn('<set_value name="%s" exact=' % name, ET_text)
+        # every input is the player's simulated place at the step and the figure's own (no view, no frame count)
+        self.assertNotIn('render', branch.get('value'))
+        self.assertIn('<set_value name="parent.$py" exact="($at.y)f"/>', text)
+
+    def test_slots_one_three_and_eight_ride_and_walk_again(self):
+        # the decision as MD makes it per step: (dy, dh) the player's vertical and floor motion, off: the figure from its aim
+        def run(steps, liftok=True):
+            rise, carried, settled, since, out = 0, False, True, 40, []
+            for dy, dh, off in steps:
+                rise = min(rise + 1, 30) if (dy > 0.005 and dy > dh) else max(rise - 2, 0)
+                place = liftok and ((rise >= 24) or (carried and (dh * 30 < 0.25 or dy > 0.005)) or (settled and since >= 30 and dh * 30 < 0.1 and off > 0.7))
+                carried = place
+                since = 0 if place else since + 1
+                out.append(place)
+            return out
+        envoy = [(0.0, 0.0, 1.3)] * 5 + [(0.030, 0.0235, 0.0)] * 298 + [(0.0, 0.0, 0.0)] * 60 + [(0.0, 0.063, 0.3)] * 30
+        eclipse = [(0.0, 0.0, 0.0)] * 5 + [(0.0074, 0.0, 0.0)] * 300 + [(0.0, 0.0, 0.0)] * 30
+        jump = [(0.0, 0.063, 0.2)] * 10 + [(0.05, 0.063, 0.2)] * 8 + [(0.05, 0.063, 0.2)] * 8 + [(0.0, 0.063, 0.2)] * 20
+        stair = [(0.03, 0.063, 0.3)] * 120
+        for slot in (1, 3, 8):   # the decision has no slot in it: the same for every slot's figure
+            got = run(envoy)
+            self.assertTrue(got[0])                      # standing on the platform where the walk cannot go: placed
+            self.assertTrue(all(got[5:5 + 298]))         # through the whole inclined ride
+            self.assertTrue(all(got[303:363]))           # and while it stands at the other deck
+            self.assertFalse(any(got[364:]))             # it walks off: the walk again
+            self.assertFalse(any(run(eclipse)[:5]))       # at rest beside its player: walked as before
+            self.assertTrue(all(run(eclipse)[5 + 24:305]))   # a vertical lift: from the 24th step of the ride
+            self.assertFalse(any(run(jump)), slot)        # a jump while walking is no ride
+            self.assertFalse(any(run(stair)), slot)       # nor a stair
+            self.assertFalse(any(run(envoy, liftok=False)))   # switched off: as before
 
 
 if __name__ == '__main__':

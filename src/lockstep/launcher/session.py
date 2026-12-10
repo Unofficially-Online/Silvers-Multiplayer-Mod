@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import chatlog, extension, game, instance, ownsettings, profile, steam, timelines
+from . import chatlog, extension, game, hangstacks, instance, ownsettings, profile, steam, timelines
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,7 +58,14 @@ def length_text(recipe):
         return ''
     return f', {minutes:g} minutes'
 
-PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|DROP|HOST_LEFT|HOST_LEFT_END) ')
+PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|BUSY|DROP|HOST_LEFT|HOST_LEFT_END) ')
+# Busy is not gone (stall-1, 9 Dec: the host's X4 held its main loop 22.7 s at step 2 on a cold disk, and the relay's
+# stall drop ended the game). The gate answers the relay's pings on X4's main thread, so a long step is silence there;
+# this launcher says every ALIVE_EVERY_S that its X4 lives (Alive: NGALIVE), and the relay then waits up to its
+# --stall-busy-ms for it. An X4 that exited, whose gate stopped or whose crash note names a crash is no longer said alive.
+ALIVE_EVERY_S = 2.0
+BUSY_NOTICE = re.compile(r'NATIVE_GATE BUSY slot=(\d+) .*? drop_after_s=(\S+)')
+CRASH_ROW = re.compile(rb'NATIVE_GATE CRASH ')   # the crash note's last-chance line (lockstep_crash_note.h): X4 is ending
 RELAY_FAILED = re.compile(r'^NATIVE_GATE tick=\d+ failure=(?!none\b)\S+')
 # The probe's session end (native_gate_probe.lua, mp_menu: docs/MULTIPLAYER-PAGE.md, "When the session ends"): that X4 is
 # paused on the ended page until its player chooses Quit X4 or Back to the Multiplayer page (SESSION_LEAVE to=page).
@@ -133,6 +140,9 @@ class Options:
     # The restart after a desync (rejoin.Watch, netplay games): polled every round of monitor_play, which ends the session
     # once it is over (the result's 'rejoin': what the launcher's next round continues or joins)
     rejoin: object = None
+    # x4ls play: the host's resync (the chat's /resync) restarts this PC's game from the save of that moment
+    # (rejoin.play_watch; every player on this PC: no --remote-slots, --open or --solo); X4LS_PLAY_RESYNC=0 turns it off
+    resync: bool = False
     # monitor_play hands it (client k, line) for every line of its clients' X4 logs (netlobby: netplay.Flow.client_line,
     # the sync view's SYNCVIEW_OUT row starts the automatic desync report at once on every player's PC)
     client_hook: object = None
@@ -142,6 +152,8 @@ class Options:
     # A continued netplay game started without some saved players (nethost.HostJob): the host's relay stands in for these
     # slots from tick 0 as for --solo (relay --stand-in), so their players sit idle in their parked ships.
     stand_in: tuple = ()
+    # (relay host, port, token, {client k: slot}): monitor_play says to the relay while each client's X4 lives (Alive)
+    alive_to: tuple | None = None
 
 
 @dataclass
@@ -421,7 +433,9 @@ def adaptive_relay_args():
              '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
             + (['--adaptive-forward'] if ADAPTIVE_FORWARD else [])
             + (['--adaptive-early'] if PILOT_EARLY else [])
-            + (['--adaptive-delay'] if PILOT_EARLY and os.environ.get('X4LS_DELAY_FOLLOWS', '1') != '0' else []))
+            + (['--adaptive-delay'] if PILOT_EARLY and os.environ.get('X4LS_DELAY_FOLLOWS', '1') != '0' else [])
+            # The short delay (one step less where the median path allows the rate) is the relay's default; X4LS_DELAY_SHORT=0: off.
+            + (['--adaptive-delay-pace-loss', '-1'] if os.environ.get('X4LS_DELAY_SHORT', '1') == '0' else []))
 
 
 # Test rigs (user, 1 Dec): every live multi-client test on one PC plays as over the internet, at a 150 ms round trip
@@ -493,6 +507,8 @@ def relay_command(o, port, token, run):
         dynamic = overlay_tick_dynamic(o.overlay, tick_hz) if o.tick_dynamic is None else o.tick_dynamic
         if dynamic:
             cmd += ['--tick-dynamic', dynamic]
+            if os.environ.get('X4LS_TICK_FLOOR', '').isdigit():   # the relay's soft floor (default 25; 0: off)
+                cmd += ['--tick-floor', os.environ['X4LS_TICK_FLOOR']]
     if o.observe or o.play:
         cmd += ['--observe', '--status-file', str(run / 'desync-status.json')]
     if o.play:
@@ -576,10 +592,24 @@ def solo_check(o):
 IPV4 = re.compile(r'(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}')
 
 
+PLAY_RESYNC_LINE = 'X4LAN_CONFIG.native_gate_play_resync = true\n'   # the probe: the host's /resync is acted on (rejoin.play_watch)
+
+
+def play_resync(o, remote=(), opened=()):
+    """True when this x4ls play game is resynced by its own launcher (rejoin.play_watch): every player on this PC, the
+    relay's control file there (an adaptive game), a save to start from, X4LS_PLAY_RESYNC not 0."""
+    from . import rejoin
+    return bool(o.play and o.resync and o.control_file is not None and o.snapshot and not remote and not opened
+                and o.solo is None and rejoin.play_resync_on())
+
+
 def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False, window=None):
     """The config lines x4ls adds to every client: arm timing, a checkpoint, a relay on another PC, the adaptive window."""
-    # slack for different load times, and longer than a hot join's longest pause (hotjoin.JOIN_TIMING: 180 s)
-    tail = 'X4LAN_CONFIG.native_gate_arm_timeout_ms = 240000\n'
+    # slack for different load times, longer than a hot join's longest pause (hotjoin.JOIN_TIMING: 180 s), and well
+    # above the relay's drop of a player that never reaches the first step (native_gate_adaptive.LOAD_DROP_S): with
+    # both at 240 s a host waiting for a joiner that had gone gave up one second after the relay dropped the joiner
+    # (live, 9 Dec). 300000 is the probe's upper bound for this option.
+    tail = 'X4LAN_CONFIG.native_gate_arm_timeout_ms = 300000\n'
     if arm_at:
         tail += f'X4LAN_CONFIG.native_gate_arm_at = {arm_at}\n'
     if checkpoint_at:
@@ -698,7 +728,24 @@ def client_command(view, profile_id, k, seed=SESSION_SEED):
     budget = gpu_memory_mb(os.environ.get('X4LS_GPU_MEMORY_MB'), k)
     return [str(view / 'X4.exe'), '-personalfolderid', str(profile_id), '-skipintro', '-noworkshopsync',
             '-nocputhrottle', f'-seed:{seed}', '-debug', 'scripts',
-            *(['-gpumemorybudget', str(budget)] if budget else []), '-logfile', f'x4ls-c{k}.log']
+            *(['-gpumemorybudget', str(budget)] if budget else []),
+            *(['-language', str(language)] if (language := client_language(os.environ.get('X4LS_CLIENT_LANGUAGE'), k)) else []),
+            '-logfile', f'x4ls-c{k}.log']
+
+
+def client_language(spec, k):
+    """X4LS_CLIENT_LANGUAGE (test only): X4's -language for client k from 'K:ID,K2:ID' (44 English, 49 German, 33 French,
+    ...), as a player whose Steam runs another language (the speech lengths of native_gate_speech_language). None when
+    unset or not named for k."""
+    for part in (spec or '').split(','):
+        head, _, value = part.partition(':')
+        if not part.strip():
+            continue
+        if not (head.strip().isdigit() and value.strip().isdigit()):
+            raise SystemExit(f'X4LS_CLIENT_LANGUAGE: bad value {spec!r} (K:ID,K2:ID)')
+        if int(head) == k:
+            return int(value)
+    return None
 
 
 def gpu_memory_mb(spec, k):
@@ -722,8 +769,11 @@ def gpu_memory_mb(spec, k):
     return None
 
 
-def kill(pid):
-    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True)
+def kill(pid, recorded_at=None, log=None):
+    """pid ended with its own children (proctree.kill: never taskkill /T, which also took unrelated orphans whose dead
+    parent had that PID). recorded_at: pid comes from a record written then; a newer process of that PID stays."""
+    from . import proctree
+    return proctree.kill(pid, recorded_at=recorded_at, log=log)
 
 
 def display_rect(number):
@@ -1033,10 +1083,11 @@ def clean(state_dir, keep_views=False):
     if not path.exists():
         return 'no recorded session'
     data = json.loads(path.read_text())
+    recorded_at = path.stat().st_mtime   # a process of a recorded pid created after this is not the session's
     for pid in data.get('pids', []):
-        kill(pid)
+        kill(pid, recorded_at)
     if data.get('relay_pid'):
-        kill(data['relay_pid'])
+        kill(data['relay_pid'], recorded_at)
     if not keep_views:
         time.sleep(2)
         for view in data.get('views', []):
@@ -1125,6 +1176,14 @@ def run(o: Options, log=print):
         relay = subprocess.Popen(relay_command(o, port, token, run_dir), cwd=ROOT, stdout=relay_log,
                                  stderr=subprocess.STDOUT)
         state['relay_pid'] = relay.pid
+        resync = play_resync(o, remote, opened)
+        if resync:   # the host's /resync: this launcher saves, ends and continues the game (rejoin.play_watch)
+            from . import rejoin
+            o.rejoin = rejoin.play_watch(run_dir, o.control_file, arm_at, log)
+            o.client_hook = rejoin.play_hook(o.rejoin, None, o.client_hook)
+            o.relay_hook = rejoin.play_relay_hook(o.rejoin, o.relay_hook)
+            log('resync: the host resyncs with /resync in the chat (the game is saved, X4 closes and the continued game '
+                'starts by itself)')
         save_state(o, state)
         if o.solo is not None:
             log(f'solo: client {o.solo} alone; the relay stands in for slot(s) {",".join(map(str, solo_stand_ins(o)))} from tick 0 '
@@ -1160,6 +1219,8 @@ def run(o: Options, log=print):
             profile_id = profile.PROFILES[k - 1]
             tail = client_tail(arm_at, o.checkpoint_at, o.bind if remote else None, o.adaptive, o.window)
             tail += timelines.test_line(k, log)   # a test client's Timelines progress (X4LS_TEST_TIMELINES), else none
+            if resync:
+                tail += PLAY_RESYNC_LINE
             target = extension.compose(o.overlay, view / 'extensions', k, port, token, o.clients, profile_id=profile_id,
                                        config_tail=tail)
             installed = run_dir / f'client{k}' / 'installed'  # the census tools read the installed config here
@@ -1170,7 +1231,7 @@ def run(o: Options, log=print):
                 log(f'client {k}: own X4 settings (X4LS_CLIENT_CONFIG, test) ' + ' '.join(f'{a}={b}' for a, b in settings))
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), k)
             profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, fast=o.fast,
-                            borderless=o.borderless, settings=settings, own=own)
+                            borderless=o.borderless, settings=settings, own=own, game=view)
             if own:
                 log(f'client {k}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
             if o.steam_fix:
@@ -1200,6 +1261,8 @@ def run(o: Options, log=print):
                 for _, profile_id, _ in clients:
                     (profile.profile_dir(profile_id) / 'x4lan-arm.txt').write_text(f'{early} {arm_at}\n')
                 log(f'all clients are at the start menu: they load in 3 s ({arm_at - early} s before the budgeted time)')
+        if o.alive_to is None:   # this PC's clients say to the relay while their X4 lives (Alive), as their gates reach it
+            o.alive_to = (o.bind if remote else '127.0.0.1', port, token, {k: k for k, _, _ in clients})
         result = (monitor_play if o.play else monitor)(o, run_dir, relay, clients, log)
         if o.checkpoint_at:  # a save may still be writing when the relay ends
             result['checkpoints'] = {f'client{k}': checkpoint_results(profile.profile_dir(profile_id) / f'x4ls-c{k}.log', proc)
@@ -1210,6 +1273,12 @@ def run(o: Options, log=print):
                 kill(proc.pid)
         if relay and relay.poll() is None:
             kill(relay.pid)
+        if o.rejoin is not None and o.rejoin.over():   # the continued game starts next: these X4s gone first
+            for _, _, proc in clients:
+                try:
+                    proc.wait(60)
+                except subprocess.TimeoutExpired:
+                    log(f'resync: X4 {proc.pid} has not ended after 60 s')
         if relay_log:
             relay_log.close()
         if files:
@@ -1316,7 +1385,7 @@ def join(o: JoinOptions, log=print):
         own = o.own_settings
         if own is None:
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
-        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own)
+        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own, game=view)
         if own:
             log(f'client {o.slot}: {profile.last_note}' + ('' if o.own_settings is not None else ' (X4LS_TEST_OWN_PROFILE, test)'))
         if o.steam_fix:
@@ -1338,6 +1407,7 @@ def join(o: JoinOptions, log=print):
                'waits in its start menu for the join files' if o.early else 'loads the join save at the start menu'))
         if o.early:
             o.early(view, profile_id, proc, log)
+        play.alive_to = (host, int(port), o.token, {o.slot: o.slot})   # busy is not gone (Alive)
         result = monitor_play(play, run_dir, None, [(o.slot, profile_id, proc)], log)
     finally:
         placed.set()
@@ -1393,6 +1463,7 @@ def join_running(o: JoinOptions, log=print):
         f'{host}:{port}; it waits in its start menu for the join files')
     running.started()
     o.early(running.view, running.profile_id, running.proc, log)
+    play.alive_to = (host, int(port), o.token, {running.lane: o.slot})   # busy is not gone (Alive)
     result = monitor_play(play, run_dir, None, [(running.lane, running.profile_id, running.proc)], log)
     result.update(overlay=str(o.overlay), snapshot=None, slot=o.slot, relay=o.relay, run_dir=str(run_dir), in_place=True)
     (run_dir / 'summary.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -1510,7 +1581,7 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
                               extra={'ui/x4ls_autostart.lua': Path(__file__).with_name('autostart.lua')},
                               config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait)
         profile.prepare(profile.CAPTURE_PROFILE, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height,
-                        snapshot=from_save)
+                        snapshot=from_save, game=view)
         if steam_fix:
             steam.fix(Path(state_dir) / 'steam-fix.json')
         args = client_command(view, profile.CAPTURE_PROFILE, 1, seed)[:-1] + [log_name]
@@ -1617,6 +1688,119 @@ def window_move(o, age, tiled):
     return None
 
 
+class Alive:
+    """NGALIVE|5|<token>|<slot>|1 to the relay every `every` seconds for each client k (slots: {k: slot}) while live(k) and
+    its crash note (notes: {k: path}) names no crash since the start: from a thread of its own and a socket of its own,
+    so the word goes on while X4's main thread (which answers the relay's pings) hangs in a long step, a save or a cold
+    read, and stops when X4 exits, its gate stops or it crashes. The relay (native_gate_adaptive.ALIVE_QUIET_S) then
+    tells busy from gone; a relay of an older release ignores the datagram."""
+
+    def __init__(self, host, port, token, slots, live, notes=None, every=ALIVE_EVERY_S):
+        self.address, self.token, self.slots, self.live, self.every = (host, int(port)), token, dict(slots), live, every
+        self.notes, self.read_to, self.crashed, self.sent = dict(notes or {}), {}, set(), 0
+        for k, path in self.notes.items():   # a note's older lines (an earlier game of this profile) say nothing of this one
+            try:
+                self.read_to[k] = Path(path).stat().st_size
+            except OSError:
+                self.read_to[k] = 0
+        import threading
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.run, name='x4ls-alive', daemon=True)
+        self.sock = None
+
+    def start(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        self.done.set()
+        if self.thread.is_alive():
+            self.thread.join(timeout=2 * self.every)
+        if self.sock is not None:
+            self.sock.close()
+
+    def note_crash(self, k):
+        """True once k's crash note has a last-chance CRASH line written after the start."""
+        path = self.notes.get(k)
+        if k in self.crashed or path is None:
+            return k in self.crashed
+        try:
+            with open(path, 'rb') as f:
+                f.seek(self.read_to.get(k, 0))
+                text = f.read()
+        except OSError:
+            return False
+        cut = text.rfind(b'\n') + 1   # whole lines only: the rest is read again next time
+        self.read_to[k] = self.read_to.get(k, 0) + cut
+        if CRASH_ROW.search(text[:cut]):
+            self.crashed.add(k)
+        return k in self.crashed
+
+    def beat(self):
+        for k, slot in self.slots.items():
+            try:
+                if not self.live(k) or self.note_crash(k):
+                    continue
+                self.sock.sendto(f'NGALIVE|5|{self.token}|{slot}|1'.encode('ascii'), self.address)
+                self.sent += 1
+            except Exception:   # noqa: BLE001 - a word not said is a beat missed, never the session's end
+                pass
+
+    def run(self):
+        while not self.done.is_set():
+            self.beat()
+            self.done.wait(self.every)
+
+
+BUSY_TICK = re.compile(r' tick=(\d+) ')
+
+
+def hang_evidence(run_dir, clients, slot, tick, mode, log, take=None):
+    """X4LS_HANG_STACKS (a test option; hangstacks.py): the relay says client `slot` is BUSY (stalled 15 s while its X4
+    lives). From a thread of its own: its crash note as it is now (the gate's STEP_HANG lines live there, and the next game
+    in that profile writes over it) to RUN/client<slot>/x4lan-crash-busy-<tick>.txt, then every thread's stack of its X4
+    (and with mode 'dump' a minidump) to hang-stacks-<tick>.txt / hang-<tick>.dmp beside it. Read-only for X4; any failure
+    is logged, never the session's end. Returns the thread (None: no such client)."""
+    import threading
+    found = [(profile_id, proc) for k, profile_id, proc in clients if k == slot]
+    if not found:
+        return None
+    profile_id, proc = found[0]
+    folder = Path(run_dir) / f'client{slot}'
+
+    def work():
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            note = profile.profile_dir(profile_id) / 'x4lan-crash.txt'
+            if note.is_file():
+                shutil.copy2(note, folder / f'x4lan-crash-busy-{tick}.txt')
+            out = folder / f'hang-stacks-{tick}.txt'
+            (take or hangstacks.take)(proc.pid, out=str(out), dump=str(folder / f'hang-{tick}.dmp') if mode == 'dump' else None,
+                                      note=f'slot={slot} tick={tick} profile={profile_id}')
+            log(f'client {slot}: busy at tick {tick}: the stacks of its threads in {out}')
+        except Exception as e:   # noqa: BLE001 - evidence not taken is a line, never the session's end
+            log(f'client {slot}: busy at tick {tick}: stacks not taken ({e})')
+
+    thread = threading.Thread(target=work, name=f'hang-stacks-{slot}', daemon=True)
+    thread.start()
+    return thread
+
+
+def alive_for(o, clients, stopped, ended, exited, environ=None):
+    """The Alive of monitor_play's clients for o.alive_to, started, or None (none set, or X4LS_ALIVE=0: a test rig's
+    client of an older launcher)."""
+    to = getattr(o, 'alive_to', None)
+    if not to or (environ if environ is not None else os.environ).get('X4LS_ALIVE', '1') == '0':
+        return None
+    host, port, token, slots = to
+    procs = {k: proc for k, _, proc in clients}
+    notes = {k: profile.profile_dir(profile_id) / 'x4lan-crash.txt' for k, profile_id, _ in clients}
+    return Alive(host, port, token, {k: s for k, s in slots.items() if k in procs},
+                 lambda k: procs[k].poll() is None and k not in stopped and k not in ended and k not in exited,
+                 notes).start()
+
+
 def monitor_play(o, run_dir, relay, clients, log):
     """x4ls play: nothing a client logs ends the session. Every row a test session fails on goes to errors.log (the
     console shows the first of each kind per client), the relay's DESYNC/RESYNC/CLOCK_SPLIT/STALL/DROP notices go to
@@ -1698,6 +1882,8 @@ def monitor_play(o, run_dir, relay, clients, log):
                 'errors_log': str(run_dir / 'errors.log'), 'desyncs_log': str(run_dir / 'desyncs.log'),
                 'chat_lines': chat.lines, 'chat_log': str(chat.path)}
 
+    alive = alive_for(o, clients, stopped, ended, exited)   # busy is not gone: this PC's X4 lives (the relay waits for it)
+    hang_mode, hang_taken = hangstacks.option(), set()   # X4LS_HANG_STACKS: a BUSY client's stacks (hang_evidence)
     with (run_dir / 'errors.log').open('a', encoding='utf-8') as errors, \
             (run_dir / 'desyncs.log').open('a', encoding='utf-8') as desyncs:
         try:
@@ -1725,6 +1911,14 @@ def monitor_play(o, run_dir, relay, clients, log):
                         desyncs.flush()
                         count(notice.group(1).lower())
                         log(f'relay: {line}')
+                        busy = BUSY_NOTICE.search(line) if notice.group(1) == 'BUSY' else None
+                        if busy:
+                            log(f'waiting for player {busy.group(1)}: its game is busy (its X4 runs, a step takes long); '
+                                f'the game goes on when it is back, and without it only after {busy.group(2)} s')
+                            stall = BUSY_TICK.search(line)
+                            if hang_mode and (int(busy.group(1)), stall and stall.group(1)) not in hang_taken:
+                                hang_taken.add((int(busy.group(1)), stall and stall.group(1)))
+                                hang_evidence(run_dir, clients, int(busy.group(1)), stall.group(1) if stall else 'x', hang_mode, log)
                 if armed_at and time.time() - reported >= 60:
                     reported = time.time()
                     line = progress(run_dir, tick_hz, armed_at)
@@ -1805,6 +1999,9 @@ def monitor_play(o, run_dir, relay, clients, log):
                     return result(f'timeout {o.timeout} s')
         except KeyboardInterrupt:
             return result('Ctrl+C')
+        finally:
+            if alive is not None:
+                alive.stop()
 
 
 def monitor(o, run_dir, relay, clients, log):

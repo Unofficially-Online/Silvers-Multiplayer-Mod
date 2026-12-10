@@ -28,6 +28,12 @@ static int lua_ui_inventory_player(lua_State *L) {
     int n=snprintf(text,sizeof(text),"%llu",(unsigned long long)id);
     p_lua_pushlstring(L,text,(size_t)n);return 1;
 }
+/* gate.ui_inventory_kinds(): the last event kind this gate takes (UIINV_KINDS). The Lua half sends the player alert and pilot
+ * assignment kinds (12, 13) only when the gate says so: a gate without them would refuse the section on every client (stop
+ * reason 164), so an older gate keeps those clicks refused before anything runs. */
+static int lua_ui_inventory_kinds(lua_State *L) {
+    p_lua_pushnumber(L,accept_ui()?(double)UIINV_KINDS:0.0);return 1;
+}
 /* gate.ui_inventory_status(): the status row. */
 static int lua_ui_inventory_status(lua_State *L) {
     char text[160];int n=uiinv_status(text,sizeof(text));

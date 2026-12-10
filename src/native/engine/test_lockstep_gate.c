@@ -46,6 +46,8 @@
 #include "test_lockstep_local_audio.h"
 #include "test_lockstep_pilot_collect.h"
 #include "test_lockstep_fpc_base.h"
+#include "test_lockstep_fpc_seat.h"
+#include "test_lockstep_talk_look.h"
 #include "test_lockstep_head_own.h"
 #include "test_lockstep_foot_figure.h"
 #include "test_lockstep_pilot_foot_transport.h"
@@ -100,6 +102,7 @@
 #include "test_lockstep_contact_orient.h"
 #include "test_lockstep_decimal.h"
 #include "test_lockstep_motion_watch.h"
+#include "test_lockstep_motion_digest.h"
 #include "test_lockstep_wreck_watch.h"
 #include "test_lockstep_pilot_inputs.h"
 #include "test_lockstep_pilot_native.h"
@@ -140,6 +143,7 @@
 #include "test_lockstep_join_specdrop.h"
 #include "test_lockstep_join_pctl.h"
 #include "test_lockstep_pilot_death_foot.h"
+#include "test_lockstep_pilot_slot_made.h"
 #include "test_lockstep_pilot_device.h"
 #include "test_lockstep_pilot_predict.h"
 #include "test_lockstep_own_predict.h"
@@ -1169,12 +1173,14 @@ static void test_dynamic_registry(void) {
 #include "test_lockstep_render_foot.h"
 #include "test_lockstep_render_smooth.h"
 #include "test_lockstep_foot_predict.h"
+#include "test_lockstep_walk_smooth.h"
 #include "test_lockstep_peer.h"
 #include "test_lockstep_world_created.h"
 #include "test_lockstep_runtime_ids.h"
 #include "test_lockstep_join_ids.h"
 #include "test_lockstep_guidance_local.h"
 #include "test_lockstep_swarm_seed.h"
+#include "test_lockstep_ui_codes.h"
 #include "test_lockstep_portable_created.h"
 #include "test_lockstep_created_load.h"
 #include "test_lockstep_spawn_rng.h"
@@ -1221,6 +1227,8 @@ static void test_dynamic_registry(void) {
 #include "test_lockstep_view_cameras.h"
 #include "test_lockstep_scan_long.h"
 #include "test_lockstep_timed_sweep.h"
+#include "test_lockstep_ctl_setpoint.h"
+#include "test_lockstep_speech_language.h"
 #include "test_lockstep_scan_mode.h"
 #include "test_lockstep_seta.h"
 #include "test_lockstep_parked.h"
@@ -1311,6 +1319,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     if(argc==2) test_guidance_local_native_image(argv[1]);
     if(argc==2) test_gravidar_shadow_native_image(argv[1]);
     if(argc==2) test_swarm_seed_native_image(argv[1]);
+    if(argc==2) test_ui_codes_native_image(argv[1]);
     if(argc==2) test_cov_text_native_image(argv[1]);
     if(argc==2) test_solver_init_native_image(argv[1]);
     if(argc==2) test_view_events_native_image(argv[1]);
@@ -1319,6 +1328,8 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     if(argc==2) test_local_audio_native_image(argv[1]);
     if(argc==2) test_pilot_collect_native_image(argv[1]);
     if(argc==2) test_fpc_base_native_image(argv[1]);
+    if(argc==2) test_fpc_seat_native_image(argv[1]);
+    if(argc==2) test_talk_look_native_image(argv[1]);
     if(argc==2) test_head_own_native_image(argv[1]);
     if(argc==2) {test_undock_screen_native_image(argv[1]);test_speech_pick_native_image(argv[1]);}
     if(argc==2) test_tempzone_local_native_image(argv[1]);
@@ -1336,6 +1347,8 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     if(argc==2) test_player_sound_native_image(argv[1]);
     if(argc==2) test_scan_long_native_image(argv[1]);
     if(argc==2) test_timed_sweep_native_image(argv[1]);
+    if(argc==2) test_ctl_setpoint_native_image(argv[1]);
+    if(argc==2) test_speech_language_native_image(argv[1]);
     if(argc==2) test_scan_mode_native_image(argv[1]);
     if(argc==2) test_seta_native_image(argv[1]);
     if(argc==2) test_park_native_image(argv[1]);
@@ -1451,6 +1464,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_guidance_local();
     test_runtime_ids_ui_elements();
     test_runtime_ids_rows();
+    test_runtime_ids_recycle();
     test_render_rng();
     test_relay_host();
     test_digest();
@@ -1470,13 +1484,18 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_view_events();
     test_map_specs();
     test_local_audio();
+    test_local_audio_alert();
     test_pilot_collect();
     test_fpc_base();
+    test_fpc_seat();
+    test_talk_look();
     test_head_own();
+    test_head_own_judge();
     test_foot_figure();
     test_pilot_foot_transport();
     test_pilot_foot_doors();
     test_pilot_foot_people();
+    test_pilot_foot_people_look();
     test_pilot_helm();
     test_pilot_stand_seed();test_pilot_stand_settle();
     test_draw_watch();
@@ -1536,19 +1555,24 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_nav_store_owner();
     test_impulse_diag();
     test_ik_diag();test_object_watch();test_body_look();test_anim_clock();test_anim_clock_contexts();test_anim_clock_catch_up();test_anim_load();test_present_rng();
+    test_ui_codes();
     test_mission_owners();
     test_mission_owner_switch();
     test_mission_waypoint();
     test_offer_discovery();
     test_md_presentation();
     test_md_media();
+    test_md_media_line();
     test_md_fullscreen();
     test_md_fullscreen_keys();
     test_md_menu_state();
     test_view_cameras();
     test_scan_long();
     test_timed_sweep();
+    test_ctl_setpoint();
+    test_speech_language();
     test_scan_mode();
+    test_scan_mode_hud();
     test_seta();
     test_park();
     test_pilot_deliver();
@@ -1613,6 +1637,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_motion_zone();
     test_motion_doors();
     test_motion_spline();
+    test_motion_digest();
     test_physics_trace();
     test_body_watch();
     test_body_order();
@@ -1632,6 +1657,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_pilot_native_controls();
     test_pilot_stock();
     test_pilot_slots();
+    test_pilot_slot_made();
     test_pdeath_cause();
     test_psuit_slots();
     test_pvehk_menu_conversation();
@@ -1696,6 +1722,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_render_foot();
     test_render_smooth();
     test_foot_predict();
+    test_walk_smooth();
     test_peer();
     assert(image);
     assert(!damage_install());damage_original_word=123;damage_patched_word=456;

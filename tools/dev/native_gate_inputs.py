@@ -22,15 +22,15 @@ PILOT_BYTES, PILOT_VERSION = 28, 1
 HIT_BYTES, HIT_VERSION, HITS_MAX, HIT_WINDOW = 26, 1, 8, 8
 INCOMING, OUTGOING = 1, 2
 KIND = {'pilot': 0x01, 'chat': 0x43, 'hits': 0x48, 'join': 0x4a, 'navmesh': 0x4e, 'octree': 0x4f, 'orders': 0x50, 'stock': 0x53,
-        'ui': 0x55, 'save': 0x56, 'ffi': 0x58, 'hybrid': 0x59, 'mapview': 0x5a}
-SECTIONS = ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')     # wire order
+        'ui': 0x55, 'save': 0x56, 'ffi': 0x58, 'hybrid': 0x59, 'mapview': 0x5a, 'ids': 0x49}
+SECTIONS = ('pilot', 'chat', 'hits', 'ids', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')     # wire order
 # Default local packing order: hot join records first (rare, small, and a join waits for them), then stock, the UI events
 # and the relayed UI calls; a chat part after every input of the simulation; navmesh, octree and hybrid wait.
-PRIORITY = ('join', 'save', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'chat', 'navmesh', 'octree', 'mapview', 'hybrid')
+PRIORITY = ('join', 'save', 'stock', 'ui', 'ffi', 'pilot', 'orders', 'hits', 'chat', 'navmesh', 'octree', 'mapview', 'ids', 'hybrid')
 # Presentation-only sections: never in the multiplexer's receipt (the digest data); skipped by a client that has not
 # registered them (every other unregistered section refuses the slot's blob).
 PRESENTATION = frozenset(('chat',))
-NO_LEGACY = frozenset(('hits', 'navmesh', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat', 'save', 'mapview'))   # sections without a legacy form
+NO_LEGACY = frozenset(('hits', 'navmesh', 'octree', 'stock', 'ui', 'ffi', 'hybrid', 'join', 'chat', 'save', 'mapview', 'ids'))   # sections without a legacy form
 FFI_VERSION = 1                                               # lockstep_ui_exports.h relayed FFI calls
 STOCK_VERSION = 5                                             # lockstep_pilot_stock.h record version byte
 UI_VERSION = 1                                                # lockstep_ui_replay.h section version byte
@@ -57,6 +57,15 @@ def _bytes(text):
 
 def _mapview_ok(b):
     return MAPVIEW_OP < len(b) <= MAPVIEW_MAX and (len(b) - 1) % MAPVIEW_OP == 0 and b[0] == MAPVIEW_VERSION
+
+
+# Runtime ID recycling cells (kind 0x49 'I', lockstep_runtime_ids.h rrc_report_text, native_gate_runtime_ids_recycle): version 1,
+# round u32 LE, first cell u16 LE, cell count u8, then 14 bytes a cell (count u16, key and check 48 bits each, LE).
+IDS_VERSION, IDS_HEAD, IDS_CELL = 1, 8, 14
+
+
+def _ids_ok(b):
+    return len(b) >= IDS_HEAD + IDS_CELL and (len(b) - IDS_HEAD) % IDS_CELL == 0 and b[0] == IDS_VERSION and b[7] == (len(b) - IDS_HEAD) // IDS_CELL
 
 
 def decode(text):
@@ -138,6 +147,10 @@ def decode(text):
             if not _mapview_ok(payload):
                 raise Refused('mapview_length')
             out['mapview'] = payload.hex()
+        elif kind == KIND['ids']:
+            if not _ids_ok(payload):
+                raise Refused('ids_length')
+            out['ids'] = payload.hex()
         else:
             raise Refused('kind')
         last = kind
@@ -177,6 +190,8 @@ def check_section(name, text):
         raise Refused('save_length')
     if name == 'mapview' and not _mapview_ok(b):
         raise Refused('mapview_length')
+    if name == 'ids' and not _ids_ok(b):
+        raise Refused('ids_length')
     if name not in KIND:
         raise Refused('kind')
 

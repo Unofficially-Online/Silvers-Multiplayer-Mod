@@ -20,7 +20,8 @@ static float test_pstk_curve(void *curve,float x) {(void)curve;return x*test_pst
 static unsigned char test_pstk_authority(void *controller) {test_pstk_log('A',0,0,controller);return test_pstk_authority_value;}
 static void test_pstk_action(int id) {test_pstk_log('a',id,0,NULL);}
 static void test_pstk_state(int id,unsigned char active) {test_pstk_log('s',id,active,NULL);}
-static void test_pstk_range(int id,float value) {test_pstk_log('g',id,value,NULL);}
+static unsigned char test_pstk_range_switch=9;   /* the throttle axis' mode (+0x8e20) the last range handler call saw */
+static void test_pstk_range(int id,float value) {test_pstk_range_switch=test_pnat_input[0x8e20];test_pstk_log('g',id,value,NULL);}
 static void test_pstk_foreign(int id,unsigned char active) {(void)id;(void)active;assert(0);}
 static void test_pstk_local_handler(int id) {test_pstk_log('l',id,0,NULL);}
 static void test_pstk_cursor_original(void *controller) {
@@ -28,6 +29,34 @@ static void test_pstk_cursor_original(void *controller) {
     float *out=(float*)(pnat_base+0x2f4b738);out[0]=0.25f;out[1]=-0.5f;out[2]=0.0f;test_pstk_log('C',0,0,controller);
 }
 static uint32_t test_pstk_bits(float f) {uint32_t v;memcpy(&v,&f,4);return v;}
+/* One recorded range event replayed through the multimap on a client whose adaptive switches (+0x9129 stick, +0x912a mouse,
+ * +0x912b the tutorial's forced one) are all `adaptive`; the calls it made into out (at most 4), their count. */
+static unsigned test_pstk_replay_range(unsigned char *map,unsigned char *input,const pstk_event *x,unsigned char adaptive,test_pstk_call *out) {
+    unsigned char keep[3];memcpy(keep,input+0x9129,3);memset(input+0x9129,adaptive,3);
+    test_pstk_call_count=0;pstk_replay_walk(map+0x40*PSTK_RANGE,x->kind,(int)x->id,x->value);
+    assert(test_pstk_call_count<=4);memcpy(out,test_pstk_calls,sizeof(*out)*test_pstk_call_count);
+    memcpy(input+0x9129,keep,3);return test_pstk_call_count;
+}
+/* X4's set of inverted ranges (input+0x6340: a tree whose root is at +0x6348; a node's range id at +0x1c, its left +8, its
+ * right +0x10) holding STEERING_ROLL 3 (invert_steering_roll) and, with direct, DIRECT_MOUSE_STEERING_ROLL 0x1f
+ * (invert_direct_mouse_steering_roll). Its root. */
+static unsigned char test_pstk_roll_nodes[2][0x40];
+static void *test_pstk_roll_set(int direct) {
+    memset(test_pstk_roll_nodes,0,sizeof(test_pstk_roll_nodes));
+    *(int*)(test_pstk_roll_nodes[0]+0x1c)=3;*(int*)(test_pstk_roll_nodes[1]+0x1c)=0x1f;
+    if(direct) *(void**)(test_pstk_roll_nodes[0]+0x10)=test_pstk_roll_nodes[1];
+    return test_pstk_roll_nodes[0];
+}
+/* One recorded range event replayed through the multimap on a client whose inverted range set is root (NULL: none). */
+static unsigned test_pstk_replay_range_set(unsigned char *map,unsigned char *input,const pstk_event *x,void *root,test_pstk_call *out) {
+    void *keep;memcpy(&keep,input+0x6348,8);memcpy(input+0x6348,&root,8);
+    test_pstk_call_count=0;pstk_replay_walk(map+0x40*PSTK_RANGE,x->kind,(int)x->id,x->value);
+    assert(test_pstk_call_count<=4);memcpy(out,test_pstk_calls,sizeof(*out)*test_pstk_call_count);
+    memcpy(input+0x6348,&keep,8);return test_pstk_call_count;
+}
+static int test_pstk_same_call(const test_pstk_call *a,const test_pstk_call *b) {
+    return a->what==b->what && a->id==b->id && a->value==b->value && a->flight==b->flight && a->object==b->object;
+}
 /* Aim fixtures: the ship sits at +10/+20/+30 in its zone, axes aligned; the cursor
  * ray point is 1/2/3 in the ship's frame; the stock aim reports what it read. */
 static unsigned char test_pstk_zone[64];
@@ -172,6 +201,7 @@ static void test_pilot_stock(void) {
     pstk_handler_ptrs[3]=(void*)test_pstk_action;pstk_handler_ptrs[4]=(void*)test_pstk_state;
     unsigned char *input=test_pnat_input,*controller=test_pnat_controller,*map=input+0x63e0;
     memset(test_pnat_input,0,sizeof(test_pnat_input));memset(test_pnat_universe,0,sizeof(test_pnat_universe));
+    input[0x8e20]=1;   /* bidirectionalthrottle: X4's default for a profile without the line, two-way */
     void *p=input;memcpy(region+PNAT_INPUT,&p,8);p=test_pnat_universe;memcpy(region+PNAT_UNIVERSE,&p,8);memcpy(region+PNAT_OPTIONS,&p,8);
     p=test_pnat_player;memcpy(test_pnat_universe+0x230,&p,8);
     static unsigned char config[0x300];memset(config,0,sizeof(config));p=config;memcpy(region+PNAT_CONFIG,&p,8);
@@ -418,6 +448,19 @@ static void test_pilot_stock(void) {
     region[0x2f4b9bf]^=1;assert(pstk_settings_using(region)!=fp);region[0x2f4b9bf]^=1;
     test_pstk_curve_scale=2.0f;assert(pstk_settings_using(region)!=fp);test_pstk_curve_scale=1.0f;
     input[0x912c]=1;assert(pstk_settings_using(region)!=fp);input[0x912c]=0;assert(pstk_settings_using(region)==fp);
+    /* The adaptive steering switches are each player's own (mouse 6 Dec, stick 9 Dec): in no step's fingerprint. */
+    for(unsigned o=0x9129;o<=0x912b;o++) {input[o]^=1;assert(pstk_settings_using(region)==fp);input[o]^=1;}
+    /* Nor are the stick's and direct mouse steering's roll inversions (9 Dec): X4's inverted range set is read on the
+     * player's own PC only. The inverted mouse roll (+0x905c, d95180 with yaw into roll) still is. */
+    {   void *keep;memcpy(&keep,input+0x6348,8);void *roll=test_pstk_roll_set(1);memcpy(input+0x6348,&roll,8);
+        assert(pstk_settings_using(region)==fp);memcpy(input+0x6348,&keep,8);
+        input[0x905c]^=1;assert(pstk_settings_using(region)!=fp);input[0x905c]^=1;assert(pstk_settings_using(region)==fp);}
+    /* Nor are toggle mouse look (0x38f52d6), gamepad mode (+0x8fd4) and controller mode (+0x8fd8) (9 Dec), and the mouse look
+     * state X4's toggle acts on (0x51, GameClient's handler 0x122d740) is a local id for every slot: never recorded. */
+    {   static const unsigned slots[]={1,2,3,8};
+        region[0x38f52d6]^=1;input[0x8fd4]^=1;input[0x8fd8]^=1;input[0x8e20]^=1;assert(pstk_settings_using(region)==fp);   /* and the lever's mode */
+        region[0x38f52d6]^=1;input[0x8fd4]^=1;input[0x8fd8]^=1;input[0x8e20]^=1;
+        for(unsigned i=0;i<4;i++) assert(pstk_verdict_slot(PSTK_STATE,0x51,slots[i])==PSTK_LOCAL);}
     /* Every one of them held: a changed value goes back to the session's, with its name; the same again nothing. */
     {   const LONG live=pnat_live;unsigned char *was_base=pnat_base;pnat_live=1;pnat_base=region;
         pstk_held_set=0;pstk_held_back=0;pstk_held_last="-";assert(!pstk_settings_poke(0));
@@ -430,6 +473,16 @@ static void test_pilot_stock(void) {
             pstk_settings_hold(region);assert(pstk_held_back==(LONG64)i+1);
         }
         assert(!pstk_settings_poke(PSTK_HELD));
+        /* ... nor held: turned over in X4's options menu in a game, the player's value stays and nothing is put back */
+        {   const LONG64 back=pstk_held_back;unsigned char keep[2];memcpy(keep,input+0x9129,2);
+            input[0x9129]^=1;input[0x912a]^=1;pstk_settings_after_ui();pstk_settings_hold(region);
+            assert(input[0x9129]==(keep[0]^1) && input[0x912a]==(keep[1]^1) && pstk_held_back==back && pstk_settings_using(region)==fp);
+            memcpy(input+0x9129,keep,2);}
+        {   const LONG64 back=pstk_held_back;void *keep,*roll=test_pstk_roll_set(1),*now;memcpy(&keep,input+0x6348,8);   /* the roll inversions too */
+            memcpy(input+0x6348,&roll,8);pstk_settings_after_ui();pstk_settings_hold(region);memcpy(&now,input+0x6348,8);
+            assert(now==roll && pstk_held_back==back);memcpy(input+0x6348,&keep,8);
+            region[0x38f52d6]^=1;input[0x8fd4]^=1;input[0x8fd8]^=1;input[0x8e20]^=1;pstk_settings_after_ui();pstk_settings_hold(region);   /* and the controller options, the lever's mode */
+            assert(pstk_held_back==back && !input[0x8e20]);region[0x38f52d6]^=1;input[0x8fd4]^=1;input[0x8fd8]^=1;input[0x8e20]^=1;}
         pnat_live=0;region[0x2f4b9bf]^=1;pstk_settings_after_ui();assert(pstk_settings_using(region)!=fp);region[0x2f4b9bf]^=1;   /* no session: X4's own */
         pnat_live=live;pnat_base=was_base;pstk_held_set=0;pstk_held_back=0;pstk_held_last="-";
     }
@@ -449,8 +502,28 @@ static void test_pilot_stock(void) {
         assert(pstk_build.count==2 && pstk_build.events[0].kind==PSTK_RANGE && pstk_build.events[0].id==1 && pstk_build.events[0].value==test_pstk_bits(0.5f) &&
                pstk_build.events[1].id==3 && pstk_build.events[1].value==test_pstk_bits(-0.25f));
         assert(!test_pstk_call_count && !memcmp(bank,region+0x2f4b720,sizeof(bank)));   /* no handler ran, the bank is as it was */
-        /* adaptive, the ship's mode changes under the held stick: the axis it left gets a 0, the other one the value */
-        input[0x9129]=1;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[1]=0;
+        /* Adaptive joystick steering is each player's own (9 Dec). Two players, one with it on and one off, the same stick: each
+         * record holds the axis that player's own switch gave (on: roll here, mode 0 = toggle 0; off: yaw), and its replay on
+         * any client makes the same calls whatever that client's switches are. X4's cases 1 and 3 of d87f70 read no switch
+         * either: only 0x15 / 0x16 do (d88151, d881b0), and those never go on the wire. */
+        test_pnat_insert(map+0x40*PSTK_RANGE,1,(void*)test_pstk_range);test_pnat_insert(map+0x40*PSTK_RANGE,3,(void*)test_pstk_range);
+        for(unsigned a=0;a<2;a++) {
+            input[0x9129]=(unsigned char)a;region[0x2f4b787]=0;if(player) player[0x6ab0]=0;
+            memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+            pnat_dispatch_range(map,0x15,0.5f);
+            assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_RANGE && pstk_build.events[0].id==(a?3u:1u) &&
+                   pstk_build.events[0].value==test_pstk_bits(0.5f));
+            unsigned char wire[PSTK_BYTES_MAX];pstk_record back;const unsigned n=pstk_encode(&pstk_build,wire);
+            assert(pstk_decode(wire,n,&back) && back.count==1 && back.events[0].id==pstk_build.events[0].id);
+            test_pstk_call off[4],on[4];
+            assert(test_pstk_replay_range(map,input,&back.events[0],0,off)==1 && test_pstk_replay_range(map,input,&back.events[0],1,on)==1);
+            assert(off[0].what=='g' && off[0].id==(a?3:1) && off[0].value==0.5f && test_pstk_same_call(&off[0],&on[0]));
+        }
+        input[0x9129]=0;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));test_pstk_call_count=0;
+        /* adaptive, the ship's mode changes under the held stick: the axis it left gets a 0, the other one the value. The
+         * primary range was driving yaw (as the first dispatch above with the switch off left it; the loop above ends on
+         * roll and the line above clears it, so it is set here) */
+        input[0x9129]=1;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[0]=1;pstk_axis_drives[1]=0;
         pnat_dispatch_range(map,0x15,0.5f);
         assert(pstk_build.count==2 && pstk_build.events[0].id==1 && !pstk_build.events[0].value && pstk_build.events[1].id==3);
         memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.0f);      /* let go: the axis it drives */
@@ -468,6 +541,57 @@ static void test_pilot_stock(void) {
             input[0x9129]=0;input[0x912b]=1;region[0x2f4b787]=0;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[0]=3;
             pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==3 && pstk_build.events[0].value==test_pstk_bits(0.5f));
             *(void**)(input+0x6348)=NULL;input[0x912b]=0;
+        }
+        /* The roll inversion is each player's own (9 Dec). Two players, one with invert_steering_roll and one without, the same
+         * stick: X4 flips the roll on the player's own PC before anything is recorded, so each record holds the roll that
+         * player's set gave, and its replay makes the same calls whatever the replaying client's set holds (X4's case 3 of
+         * d87f70 reads no set either). A pad's steering axis that becomes roll: d87d00 flips it with the set, and so does
+         * pstk_axis_dispatch for the record. An axis bound to the roll range itself: X4's device layer (1253910) flips it
+         * before the dispatch, so range 3 comes in flipped already and is recorded as it comes, never flipped twice. */
+        {   input[0x9129]=1;region[0x2f4b787]=0;if(player) player[0x6ab0]=0;memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+            for(unsigned inv=0;inv<2;inv++) {
+                void *root=inv?test_pstk_roll_set(0):NULL;memcpy(input+0x6348,&root,8);
+                memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.5f);   /* adaptive, mode 0 = toggle 0: roll */
+                assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_RANGE && pstk_build.events[0].id==3 &&
+                       pstk_build.events[0].value==test_pstk_bits(inv?-0.5f:0.5f));
+                unsigned char wire[PSTK_BYTES_MAX];pstk_record back;const unsigned n=pstk_encode(&pstk_build,wire);
+                assert(pstk_decode(wire,n,&back) && back.count==1 && back.events[0].id==3 && back.events[0].value==pstk_build.events[0].value);
+                test_pstk_call none[4],set[4];void *roll=test_pstk_roll_set(1);
+                assert(test_pstk_replay_range_set(map,input,&back.events[0],NULL,none)==1 && test_pstk_replay_range_set(map,input,&back.events[0],roll,set)==1);
+                assert(none[0].what=='g' && none[0].id==3 && none[0].value==(inv?-0.5f:0.5f) && test_pstk_same_call(&none[0],&set[0]));
+                root=inv?test_pstk_roll_set(0):NULL;memcpy(input+0x6348,&root,8);
+                memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,3,-0.25f);   /* a joystick's roll axis, as X4 gives it */
+                assert(pstk_build.count==1 && pstk_build.events[0].id==3 && pstk_build.events[0].value==test_pstk_bits(-0.25f));
+                memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.0f);   /* let go */
+                assert(pstk_build.count==1 && pstk_build.events[0].id==3 && !pstk_build.events[0].value);
+            }
+            *(void**)(input+0x6348)=NULL;input[0x9129]=0;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+        }
+        /* The throttle axis is each player's own lever (9 Dec). Two players, one with a one-way lever (bidirectionalthrottle
+         * off, +0x8e20 = 0) and one two-way, the same travel: the one-way player's record holds what X4's case 4 makes of it,
+         * (v+1)/2, the two-way player's the value as it is; every PC replays it with its own switch at two-way around the
+         * handlers (put back after), so the replay is the same whatever the replaying PC's switch. The death path's release
+         * (pstk_walk) the same. */
+        {   static const float lever[]={-1.0f,-0.5f,0.0f,0.6f,1.0f};const LONG64 one_way=pstk_throttle_one_way;
+            for(unsigned two=0;two<2;two++) for(unsigned i=0;i<5;i++) {
+                const float want=two?lever[i]:(lever[i]+1.0f)*0.5f;
+                input[0x8e20]=(unsigned char)two;memset(&pstk_build,0,sizeof(pstk_build));test_pstk_call_count=0;
+                pnat_dispatch_range(map,4,lever[i]);
+                assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_RANGE && pstk_build.events[0].id==4 &&
+                       pstk_build.events[0].value==test_pstk_bits(want) && !test_pstk_call_count && input[0x8e20]==two);
+                for(unsigned sw=0;sw<2;sw++) {
+                    input[0x8e20]=(unsigned char)sw;test_pstk_call_count=0;test_pstk_range_switch=9;
+                    pstk_replay_walk(map+0x40*PSTK_RANGE,PSTK_RANGE,4,pstk_build.events[0].value);
+                    assert(test_pstk_call_count>=1 && test_pstk_calls[0].what=='g' && test_pstk_calls[0].id==4 && test_pstk_calls[0].value==want &&
+                           test_pstk_range_switch==1 && input[0x8e20]==sw);
+                    test_pstk_call_count=0;test_pstk_range_switch=9;pstk_walk(map+0x40*PSTK_RANGE,PSTK_RANGE,4,0);   /* the death path's release */
+                    assert(test_pstk_call_count>=1 && test_pstk_calls[0].value==0.0f && test_pstk_range_switch==1 && input[0x8e20]==sw);
+                }
+            }
+            assert(pstk_throttle_one_way==one_way+5);
+            input[0x8e20]=0;memset(&pstk_build,0,sizeof(pstk_build));   /* a scripted lever is this PC's own too */
+            assert(pstk_inject(PSTK_RANGE,4,test_pstk_bits(0.0f)) && pstk_build.count==1 && pstk_build.events[0].value==test_pstk_bits(0.5f));
+            input[0x8e20]=1;memset(&pstk_build,0,sizeof(pstk_build));test_pstk_call_count=0;test_pstk_range_switch=9;
         }
         /* without the focus only a release goes out; a client that does not capture records nothing */
         pstk_focus_forced=-1;memset(&pstk_build,0,sizeof(pstk_build));pstk_axis_drives[0]=1;
@@ -491,6 +615,32 @@ static void test_pilot_stock(void) {
             assert(pslot_bank_u8(k,0x2f4b787u,&mode) && mode==1 && !pslot_bank_u8(k,0x10u,&mode) && !pslot_bank_u8(1,0x2f4b787u,&mode));
             memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
             pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==1);   /* player 1's mode would say roll */
+            {   test_pstk_call off[4],on[4];   /* slot k's record replays alike on a client with the switch off and one with it on */
+                assert(test_pstk_replay_range(map,input,&pstk_build.events[0],0,off)==1 && test_pstk_replay_range(map,input,&pstk_build.events[0],1,on)==1 &&
+                       off[0].id==1 && off[0].value==0.5f && test_pstk_same_call(&off[0],&on[0]));}
+            input[0x9129]=0;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));   /* this player's off */
+            pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==1);   /* toggle 0: primary yaw */
+            pslots[k].store[at]=0;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
+            input[0x9129]=1;pnat_dispatch_range(map,0x15,0.5f);assert(pstk_build.count==1 && pstk_build.events[0].id==3);   /* on, mode 0: roll */
+            {   test_pstk_call off[4],on[4];
+                assert(test_pstk_replay_range(map,input,&pstk_build.events[0],0,off)==1 && test_pstk_replay_range(map,input,&pstk_build.events[0],1,on)==1 &&
+                       off[0].id==3 && test_pstk_same_call(&off[0],&on[0]));}
+            {   void *root=test_pstk_roll_set(0);test_pstk_call none[4],set[4];memcpy(input+0x6348,&root,8);   /* this player's roll inverted */
+                memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,0x15,0.5f);
+                assert(pstk_build.count==1 && pstk_build.events[0].id==3 && pstk_build.events[0].value==test_pstk_bits(-0.5f));
+                root=NULL;memcpy(input+0x6348,&root,8);   /* replayed alike by a client without and one with the inversion */
+                assert(test_pstk_replay_range_set(map,input,&pstk_build.events[0],NULL,none)==1 &&
+                       test_pstk_replay_range_set(map,input,&pstk_build.events[0],test_pstk_roll_set(1),set)==1 &&
+                       none[0].id==3 && none[0].value==-0.5f && test_pstk_same_call(&none[0],&set[0]));}
+            {   input[0x8e20]=0;memset(&pstk_build,0,sizeof(pstk_build));pnat_dispatch_range(map,4,0.0f);   /* this player's one-way lever at half */
+                assert(pstk_build.count==1 && pstk_build.events[0].id==4 && pstk_build.events[0].value==test_pstk_bits(0.5f));
+                for(unsigned sw=0;sw<2;sw++) {
+                    input[0x8e20]=(unsigned char)sw;test_pstk_call_count=0;test_pstk_range_switch=9;
+                    pstk_replay_walk(map+0x40*PSTK_RANGE,PSTK_RANGE,4,pstk_build.events[0].value);
+                    assert(test_pstk_call_count>=1 && test_pstk_calls[0].value==0.5f && test_pstk_range_switch==1 && input[0x8e20]==sw);
+                }
+                input[0x8e20]=1;memset(&pstk_build,0,sizeof(pstk_build));}
+            pslots[k].store[at]=1;input[0x9129]=1;memset(&pstk_build,0,sizeof(pstk_build));memset(pstk_axis_drives,0,sizeof(pstk_axis_drives));
             if(player) {
                 void (*original)(void*)=pnat_fn.cursor_original;const LONG64 own=pstk_cursor_own;
                 test_pstk_steer_region=region;test_pstk_steer_player=player;pnat_fn.cursor_original=test_pstk_steer_cursor;player[0x6ab0]=1;

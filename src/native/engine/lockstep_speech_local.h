@@ -174,6 +174,9 @@ static unsigned spl_request_slot(void) {
     return pstk_scope_slot>=2 && pstk_scope_slot<=PILOT_SLOTS?pstk_scope_slot:0u;
 }
 static int ifb_install(void);static void ifb_restore(void);   /* lockstep_input_feedback.h */
+/* lockstep_md_media.h: the requesting player's own call picture in the manager's +0xa8 around X4's request (spl_queue) */
+static int mdv_line_enter(unsigned owner,unsigned char **manager,unsigned char **was,unsigned char **set);
+static void mdv_line_leave(unsigned char *manager,unsigned char *was,unsigned char *set);
 /* Subtitles for the lines this client hears. A line whose voice X4 does not start (a text line, or a line this module
  * muted) goes into X4's set of text lines (SpeakNextLine 0x561330: its voice handle +0x14 stays 0, 0x5b65f0 inserts the
  * speak data into the set at 0x2f57660), and every frame the universe's update (0x9fdf29 -> 0x563a10) shows the line
@@ -369,7 +372,11 @@ __attribute__((noinline)) static unsigned char spl_queue(void *data,void *lines,
     /* whose request this is, for its cut of another line (spl_cut): its speaker's owner as just noted, else the scope's slot */
     void *const outer_data=spl_request_data;const unsigned outer_owner=spl_request_owner;
     if(here) {const unsigned noted=spl_speaker_owner(data);spl_request_data=data;spl_request_owner=noted?noted:pstk_scope_slot?pstk_scope_slot:1u;}
+    /* the call on this player's line: its own newest picture in the cutscene manager's +0xa8 (lockstep_md_media.h) */
+    unsigned char *line_manager=NULL,*line_was=NULL,*line_set=NULL;
+    const int line=here && mdv_line_enter(spl_request_owner,&line_manager,&line_was,&line_set);
     const unsigned char result=original(data,lines,priority,interrupt,recipient,source,flags,text);
+    if(line) mdv_line_leave(line_manager,line_was,line_set);
     if(here) {spl_request_data=outer_data;spl_request_owner=outer_owner;spl_row_answer(row,data,result);}
     return result;
 }
@@ -550,8 +557,25 @@ static void spl_first_install(void) {
 static void spl_first_restore(void) {
     if(spl_first_installed && pview_cas(SPL_FIRST_SITE,spl_first_patched,spl_first_head,5)) spl_first_installed=0;
 }
+/* The readout is off while a session runs (spl_readout_off, a C default; 9 Dec, a two-PC game's runtime IDs apart from
+ * step 16095). After this option check U::Player 0x705b80 goes on only when THIS PC's input object steers by mouse
+ * (input +0x9053) or the player the routine runs for stands (control position none): a device state of each PC, outside
+ * the recorded inputs. Player 2 selected targets with mouse steering on its own PC and not on player 1's, so player 2's
+ * computer queued the name line there only; that computer was busy on one PC, a docking line three seconds later
+ * started on the other PC and was refused on this one, and the speak events of the two lines (md/setup.xml's story
+ * mentor LastSpeak_Update instances, NPC use case steps) took shared runtime IDs on other steps. The line is simulation
+ * state (its queue, timers and events), so no PC queues it: every PC answers the option off, whatever the player's
+ * menu says (the launcher writes it off too, ownsettings.FORCED; a player may still turn it on in a running game).
+ * Status readout=on/asked/answered_off. Outside a session X4's own answer. */
+static int spl_readout_off=1;
+static volatile LONG64 spl_readout_asked,spl_readout_off_count;
 static unsigned char spl_option(void *config,const char *key,unsigned char fallback) {
     const unsigned char on=(spl_option_original?spl_option_original:(spl_option_fn)(X4P(SPL_OPTION)))(config,key,fallback);
+    if(spl_armed && stats.active && spl_readout_off) {
+        InterlockedIncrement64(&spl_readout_asked);
+        if(on) InterlockedIncrement64(&spl_readout_off_count);
+        return 0;
+    }
     if(on && spl_armed && stats.active && GetCurrentThreadId()==ui_thread) {
         void *player=spl_player?spl_player():(void*)pnat_player(),*entity=NULL;uint64_t id=0;
         __try {if(player) (void)(spl_speaker_original?spl_speaker_original:(spl_speaker_fn)(X4P(SPL_SPEAKER)))(player,&entity);}
@@ -729,7 +753,8 @@ static int spl_arm(void) {
     if(speak_mute_site()!=SPEAK_MUTE_ORIGINAL) {spl_stage="site";return 0;}
     spl_frames=spl_toggles=spl_catchup=spl_far=spl_near=spl_unknown=spl_flips=0;spl_muted=spl_site_muted=spl_lazy=0;spl_armed=1;spl_stage="armed";
     spl_owner_depth=0;spl_owner_before=0;spl_owner_frames=spl_owner_played=spl_owner_muted=0;
-    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=spl_convs_noted=0;return 1;
+    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=spl_convs_noted=0;
+    spl_readout_asked=spl_readout_off_count=0;return 1;
 }
 /* gate.speech_local_frame(): once per step, in the probe's frame. Answers the state (1 muted). */
 static int spl_frame(void) {
@@ -755,7 +780,7 @@ static void spl_restore(void) {
 }
 static int spl_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%d muted=%d site=%04x frames=%llu toggles=%llu catchup=%llu far=%llu near=%llu unknown=%llu stage=%s "
-        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld lazy=%d site_muted=%d flips=%llu convs=%lld",
+        "owned=%llu/%llu/%llu lines=%d/%lld/%lld/%lld cues=%d/%lld/%lld subtitles=%d/%lld cut=%d/%lld/%lld/%lld/%lld finish=%d/%lld durs=%lld first=%d/%lld/%lld/%lld lazy=%d site_muted=%d flips=%llu convs=%lld readout=%d/%lld/%lld",
         spl_armed,spl_muted,speak_mute_site(),(unsigned long long)spl_frames,(unsigned long long)spl_toggles,(unsigned long long)spl_catchup,
         (unsigned long long)spl_far,(unsigned long long)spl_near,(unsigned long long)spl_unknown,spl_stage,
         (unsigned long long)spl_owner_frames,(unsigned long long)spl_owner_played,(unsigned long long)spl_owner_muted,
@@ -764,6 +789,7 @@ static int spl_status(char *out,size_t capacity) {
         spl_cut_installed,(long long)spl_cut_calls,(long long)spl_cut_ended,(long long)spl_cut_none,(long long)spl_cut_plain,
         spl_finish_installed,(long long)spl_finish_calls,(long long)spl_dur_changes,
         spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain,
-        spl_lazy,spl_site_muted,(unsigned long long)spl_flips,(long long)spl_convs_noted);
+        spl_lazy,spl_site_muted,(unsigned long long)spl_flips,(long long)spl_convs_noted,
+        !spl_readout_off,(long long)spl_readout_asked,(long long)spl_readout_off_count);
     return n>0 && (size_t)n<capacity?n:0;
 }

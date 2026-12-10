@@ -43,6 +43,48 @@ static void pfppl_refresh(void) {
     const unsigned char now=stats.active && pfppl_walks();
     if(now!=pfppl_cell) {pfppl_cell=now;InterlockedIncrement64(&pfppl_changes);}
 }
+/* ---- what X4 needs of one person, read only (gate.person_look; the test op person_look, 9 Dec) ----
+ * The owner as player 1 could not talk to a story person standing next to it in a station office; no click on a person
+ * reached X4's PerformAction while the transporter's and the seat's did. X4's three conditions for "Talk" on a person
+ * [F, 9.00]: (1) a pick body (NPC+0x5f0), made by NPC::Move only while X4's player stands (+0x6ab8 the "none" position),
+ * the person's flags +0x3d0 lack 0x200 and its attention +0x1ec is 10 or more (and its zone has a physics scene);
+ * (2) a UI message for it (the target system's NPC source: the player's room and the rooms next to it); (3) its comm
+ * action possible (0x72b1e0, the export CanPlayerCommTarget: the conversation manager idle, a character that talks,
+ * half a second after the last conversation ended, within 16 m). This answers (1) and where the person stands against
+ * this client's own player: "npc=<is U::NPC> attention= body= flags= nobody_flag= anim= parent=<its parent's ID>
+ * player_parent=<the own player's> same_parent= in_player_tree=<the person's parent is an ancestor of the player>
+ * foot=<the own player stands>". */
+#define PFPPL_NPC_VTABLE 0x2b38a48u
+#define PFPPL_ID 0x8u
+#define PFPPL_PARENT 0x70u
+#define PFPPL_ATTENTION 0x1ecu
+#define PFPPL_FLAGS 0x3d0u
+#define PFPPL_FLAG_NO_BODY 0x200u
+#define PFPPL_ANIM 0x5a0u
+#define PFPPL_BODY 0x5f0u
+#define PFPPL_POSITION 0x6ab8u
+#define PFPPL_POSITION_NONE 0x6d113d0u
+#define PFPPL_DEPTH 32u
+static int pfppl_look(const unsigned char *npc,const unsigned char *own,uintptr_t npc_vtable,const void *none,char *out,size_t capacity) {
+    uintptr_t vt=0;int32_t attention=-1,position=-1,nobody=-1;uint32_t flags=0;unsigned char *body=NULL,*anim=NULL,*parent=NULL,*at=NULL;
+    uint64_t parent_id=0,player_parent_id=0;int in_tree=0,foot=-1;
+    if(!npc || !read_local(npc,&vt,8) || !read_local(npc+PFPPL_ATTENTION,&attention,4) || !read_local(npc+PFPPL_FLAGS,&flags,4) ||
+       !read_local(npc+PFPPL_BODY,&body,8) || !read_local(npc+PFPPL_ANIM,&anim,8) || !read_local(npc+PFPPL_PARENT,&parent,8)) return 0;
+    if(parent) (void)read_local(parent+PFPPL_ID,&parent_id,8);
+    if(own) {
+        unsigned char *own_parent=NULL;
+        if(read_local(own+PFPPL_PARENT,&own_parent,8) && own_parent) (void)read_local(own_parent+PFPPL_ID,&player_parent_id,8);
+        for(unsigned d=0,ok=read_local(own+PFPPL_PARENT,&at,8);ok && at && d<PFPPL_DEPTH;d++) {
+            if(at==parent) {in_tree=1;break;}
+            if(!read_local(at+PFPPL_PARENT,&at,8)) break;
+        }
+        if(none && read_local(own+PFPPL_POSITION,&position,4) && read_local(none,&nobody,4)) foot=position==nobody;
+    }
+    const int n=snprintf(out,capacity,"npc=%d attention=%d body=%d flags=0x%x nobody_flag=%d anim=%d parent=0x%llx player_parent=0x%llx "
+        "same_parent=%d in_player_tree=%d foot=%d",vt==npc_vtable,(int)attention,body!=NULL,(unsigned)flags,(flags&PFPPL_FLAG_NO_BODY)!=0,anim!=NULL,
+        (unsigned long long)parent_id,(unsigned long long)player_parent_id,parent && parent_id==player_parent_id && player_parent_id,in_tree,foot);
+    return n>0 && (size_t)n<capacity?n:0;
+}
 static void pfppl_install(int on) {
     if(on && !pfppl_installed) {
         DWORD old;

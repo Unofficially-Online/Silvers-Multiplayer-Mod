@@ -1,29 +1,28 @@
-"""The first game prepared in the background (docs/NETPLAY.md "Sessions made on the host's PC", 0.24).
+"""The first game prepared in the background (docs/NETPLAY.md "Sessions made on the host's PC", 0.24), NO LONGER RUN.
 
-A release no longer ships ready-made host sessions (the installer was 332 MiB with twelve of them). The host's PC makes
-the session of a game when it is first hosted (netkit.make_session, about 2 minutes) and keeps it. So that the most
-common game needs no wait at all, the helper (steamplay.NetHelper, which runs while Windows runs) makes that one session
-beforehand: 2 players, Discover, one shared company (PLAYERS, START, MODE), after X4 Online's first start and after an
-update whose gate DLL differs (the kept sessions are the gate DLL's: netkit.cached_session).
+A release ships no ready-made host sessions. The host's PC makes the session of a game when it is first hosted
+(netkit.make_session, about 2 minutes, with the progress on the page) and keeps it, so the same game again needs no
+wait. Up to 0.26.5 the helper also made the most common session (2 players, Discover, one shared company) beforehand:
+a second X4 in the background 45 seconds after every helper start (after an install, an update, a Windows logon).
+Since 9 Dec nothing is prepared ahead of need: the helper builds no Preparer (steamplay.NetHelper prepare=False), and
+a save or session is made only when a player presses the button that needs it (Host, Continue, a join).
 
-It starts only when
+What stays: before_host and stop (a preparation that an older helper of this kit may still run is waited for or
+stopped, so two captures never run at once), the busy marks the launchers write, page_view (shows such a preparation),
+tidy (the cheap part of the helper's start: sessions an upgrade set aside are put back) and the Preparer itself (the
+live check tools/dev/netplay_live_check.py drives it on purpose; nothing else starts it).
+
+The Preparer, when something starts it, runs only when
 - this kit keeps no such session yet, and its earlier tries with this gate DLL did not fail FAILURES_MAX times (a failed
   or stopped try waits RETRY_S, STOPPED_RETRY_S);
-- the helper has run DELAY_S (an X4 that starts with it, the installer's first start, is at its page first);
+- the helper has run DELAY_S;
 - nobody hosts, joins or plays: the helper's own page is idle and no launcher of this kit marked itself busy (busy
   marks: mark_busy, written by x4ls lobby's pump on each phase change), and no capture runs;
-- an X4 the player started from Steam (their own profile) is open only on its Multiplayer page (the helper heard the
-  page lately), never while it may be in a single-player game;
+- an X4 the player started from Steam (their own profile) is open only on its Multiplayer page;
 - this PC has FREE_GIB of memory free (a second X4 beside the page).
 
-The capture runs as netkit.make_session(background=True): new-session and its X4 below normal priority, the window behind
-every other one and never with the focus, its instance mutex freed (the player may start an X4 meanwhile). Its state is
-the file prepare.json in the kit's .local/netplay (read_state): the pages show LINES and its progress while it runs,
-said ANNOUNCE_S before its X4 starts, and READY_LINES for a while after it ended well (page_view), in the helper's page
-and in the lobby's (both read the file); with no X4 page open the helper's small window says it. A Host of that same game waits for it
-(before_host) and then takes the kept session; a Host of another game or a join stops it first (stop: the file
-prepare.stop, then the capture X4 ends and its view and record go), and so does a game that starts anyway (the preparer
-watches the busy marks). Nothing is ever made in the player's own profile."""
+The capture runs as netkit.make_session(background=True); its state is the file prepare.json in the kit's
+.local/netplay (read_state). Nothing is ever made in the player's own profile."""
 import json
 import os
 import threading
@@ -454,24 +453,14 @@ class Preparer:
             self.thread.join(30)
 
 
-def tidy(kit, log=print, run=None):
-    """At a launcher's start: the sessions an upgrade set aside restored (netkit.restore_kept_sessions), and every kept
-    host session built by this kit's code (netkit.current_session). Errors are logged, never raised."""
+def tidy(kit, log=print):
+    """At the helper's start: the sessions an upgrade set aside put back (netkit.restore_kept_sessions: a rename, no
+    build). Nothing is made or built here: a kept session of an older release is built again with this release's code
+    only when it is hosted (netkit.current_session in the Host). Errors are logged, never raised."""
     if kit.kind != 'release':
         return []
     try:
-        restored = netkit.restore_kept_sessions(kit, log)
+        return netkit.restore_kept_sessions(kit, log)
     except OSError as error:
         log(f'netplay: the set-aside sessions could not be restored: {error}')
-        restored = []
-    try:
-        kept = netkit.host_sessions(kit)
-    except (OSError, SystemExit) as error:
-        log(f'netplay: the kept sessions could not be read: {error}')
-        return restored
-    for name, files in kept.items():
-        try:
-            netkit.current_session(kit, files, log, run=run)
-        except (OSError, SystemExit) as error:
-            log(f'netplay: the kept session {name} could not be brought to this release: {error}')
-    return restored
+        return []

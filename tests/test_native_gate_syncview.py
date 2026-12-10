@@ -72,7 +72,9 @@ class SyncView(unittest.TestCase):
         self.g.sync_text = TOKEN_FREE + '1300|7|1251|1|1:3fa9c1d2,2:77aa0011||-|-'
         self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7)')
         self.g.sync_text = TOKEN_FREE + '1400|7|1251|0|1:3fa9c1d2,2:3fa9c1d2||-|-'
-        self.assertIn('IN SYNC again', self.texts()[0])
+        # equal digests after a split: still out of sync (9 Dec: 'IN SYNC again' over two games that stayed apart)
+        self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7; digests equal at this step)')
+        self.assertNotIn('IN SYNC', ' '.join(self.texts()))
         self.g.sync_text = 'age_ms=9000 count=12 refused=0 view=1400|0|-|0|||-|-'
         self.assertEqual(self.texts()[0], 'SYNC: no word from the relay for 9 s')
         self.assertIsNone(self.M.parse('nonsense'))

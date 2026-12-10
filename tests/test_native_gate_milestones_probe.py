@@ -265,6 +265,50 @@ class MilestoneProbeTests(unittest.TestCase):
         self.to(962)
         self.assertTrue(self.rows('PLAYER_SAVE saved name=My_save__3-t961 tick=961'), self.rows('PLAYER_SAVE'))
 
+    def test_the_desync_save_is_tried_again_every_20_steps_and_said_on_every_client(self):
+        """9 Dec: the restart's save after a desync met a spoken comm line (X4's reason 9) at every try 300 steps apart and
+        waited 2,700 steps. It is tried again AGAIN_DESYNC (20) steps on, and every client whose X4 refuses it tells its
+        player at once what the save waits for (here client 2, the save asked by slot 1). A person's save keeps 300."""
+        self.player_session()
+        self.lua.execute("local gate=package.loadlib('gate')();gate.md_fullscreen_owner=function() return 0 end")
+        self.to(100)
+        self.lua.execute("X4LAN_RESYNC_WORD='1'")   # the host's launcher restarts the game (the relay's word)
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'1|desync|desync');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.lua.execute("save_text='failed|361|0|-|0|is_saving_possible_9'")
+        self.to(362)
+        self.assertTrue(self.rows('PLAYER_SAVE_FAILED name=desync-t361 tick=361 state=failed why=is_saving_possible_9 retry=381 tries=1'),
+                        self.rows('PLAYER_SAVE'))
+        self.assertEqual(len(self.rows('PLAYER_SAVE_WAITS name=desync-t361 scene_slot=0 why=is_saving_possible_9')), 1)
+        said = [n for n in self.lua.globals().notices.values() if 'restart save waits' in n]
+        self.assertEqual(len(said), 1)
+        self.assertIn('the call or cutscene playing', said[0])
+        self.to(380)
+        self.assertTrue(self.rows('PLAYER_SAVE armed name=desync-t381 tick=381'), self.rows('PLAYER_SAVE'))
+        self.lua.execute("save_text='failed|381|0|-|0|is_saving_possible_9'")
+        self.to(382)
+        self.assertTrue(self.rows('WARN PLAYER_SAVE_RETRY name=desync-t381 tick=381 state=failed why=is_saving_possible_9 retry=401 tries=2'))
+        self.to(401)
+        self.lua.execute("save_text='done|401" + DONE + "'")
+        self.to(402)
+        self.assertTrue(self.rows('PLAYER_SAVE saved name=desync-t401 tick=401'), self.rows('PLAYER_SAVE'))
+        self.assertEqual(len([n for n in self.lua.globals().notices.values() if 'restart save waits' in n]), 1)   # once a save
+
+    def test_the_splits_save_waiting_says_so_without_a_restart(self):
+        """9 Dec: nothing restarts by itself any more; the save asked at the split, refused during a call, says what it
+        waits for without speaking of a restart or of play being lost."""
+        self.player_session()
+        self.lua.execute("local gate=package.loadlib('gate')();gate.md_fullscreen_owner=function() return 0 end")
+        self.to(100)
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'1|desync|desync');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.lua.execute("save_text='failed|361|0|-|0|is_saving_possible_9'")
+        self.to(362)
+        said = [n for n in self.lua.globals().notices.values() if 'save of the game waits' in n]
+        self.assertEqual(len(said), 1)
+        self.assertIn('the call or cutscene playing', said[0])
+        self.assertNotIn('not kept', said[0])
+
     def test_a_persons_save_from_the_menu_is_a_save_of_the_session(self):
         self.player_session()
         self.to(100)

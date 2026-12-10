@@ -85,6 +85,13 @@ local function resolve_saved(tick)
  for _,cluster in ipairs(GetClusters(true) or {}) do
   for _,sector in ipairs(GetSectors(cluster) or {}) do add(sector) end
  end
+ -- A continued game's new players' hulls (the probe's late module, native_gate_late_slots): made in this session, so no
+ -- saved ID; the session names each by a placeholder no save holds, which the probe has mapped by now.
+ if type(X4LAN_LATE_HULLS)=='table' then
+  for saved,runtime in pairs(X4LAN_LATE_HULLS) do
+   if wanted[saved]=='ship' and not found[saved] then found[saved]=runtime end
+  end
+ end
  for saved,kind in pairs(wanted) do assert(found[saved],'player identity: unmapped slot '..kind..' '..saved) end
  return found
 end

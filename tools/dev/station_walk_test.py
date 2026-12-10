@@ -173,6 +173,8 @@ FIGURE = re.compile(r'FOOT_AVATAR_AT slot=(\d+) room=(\S+) at=position\.\[([^\]]
 
 
 def lua(value):
+    if value is None:
+        return 'nil'    # a hole in an op's arguments (walk_route's facing when only its pass is given)
     if isinstance(value, (list, tuple)):
         return '{' + ','.join(lua(x) for x in value) + '}'
     if isinstance(value, bool):

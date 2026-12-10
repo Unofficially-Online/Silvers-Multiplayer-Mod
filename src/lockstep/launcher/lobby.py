@@ -903,7 +903,7 @@ def lobby_run(o: LobbyOptions, log=print):
 
         show('starting', 'Starting...')
         profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot,
-                        own=own_settings(o))   # a person's start: their own window, graphics, sound and controls
+                        own=own_settings(o), game=view)   # a person's start: their own window, graphics, sound and controls
         if profile.last_note:
             log(f'lobby: {profile.last_note}')
         if o.steam_fix:
@@ -1071,6 +1071,7 @@ def lobby_run(o: LobbyOptions, log=print):
         shutil.copyfile(target / 'ui/config.lua', installed / 'x4_lan_lab-config.lua')
         show('session', f'You are player {slot} of {clients}.', 'The game loads in a moment...', slot=slot, arm_at=arm_at)
         log(f'lobby: player {slot} of {clients}, relay {relay_host}:{port}, loads in {arm_at - int(time.time())} s')
+        play.alive_to = (relay_host or '127.0.0.1', port, token, {o.lane: slot})   # busy is not gone (session.Alive)
         result = session.monitor_play(play, run_dir, relay, [(o.lane, profile_id, proc)], log)
         result.update(slot=slot, relay=f'{relay_host}:{port}')
     finally:

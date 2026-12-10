@@ -40,7 +40,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import game, lobby, netjoin, netkit, netplay, netprep, session, steamlib
+from . import game, lobby, nethost, netjoin, netkit, netplay, netprep, progress, session, steamlib
 
 PREFIX = '\\\\.\\pipe\\'
 HIDDEN = 0x08000000   # CREATE_NO_WINDOW
@@ -413,10 +413,24 @@ def stop(prefix=PIPE, wait=15):
     return False
 
 
+def command_words(line, count=2):
+    """The first count words of a Windows command line (a word in double quotes may hold spaces)."""
+    words, rest = [], line.strip()
+    while rest and len(words) < count:
+        if rest.startswith('"'):
+            word, _, rest = rest[1:].partition('"')
+        else:
+            word, _, rest = rest.partition(' ')
+        words.append(word)
+        rest = rest.lstrip()
+    return words
+
+
 def helper_pids(kit):
-    """The pythonw/python processes running this kit's helper.pyw, this process left out. Only processes whose command
-    line names this kit's own helper.pyw count: another kit's helper or any other Python stays."""
-    script = str(Path(kit) / 'helper.pyw').lower()
+    """The pythonw/python processes running this kit's helper.pyw, this process left out. Only a Python whose SCRIPT
+    (the word after the program) is this kit's own helper.pyw counts: another kit's helper, any other Python, and any
+    program that merely names the helper's path among its arguments (a script, a shell, a test) stay (9 Dec)."""
+    script = os.path.normcase(os.path.normpath(str(Path(kit) / 'helper.pyw')))
     query = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
              "ForEach-Object { [string]$_.ProcessId + '|' + $_.CommandLine }")
     try:
@@ -427,7 +441,9 @@ def helper_pids(kit):
     pids = []
     for line in out.splitlines():
         pid, _, command = line.partition('|')
-        if pid.strip().isdigit() and int(pid) != os.getpid() and script in command.lower():
+        words = command_words(command)
+        if (pid.strip().isdigit() and int(pid) != os.getpid() and len(words) == 2
+                and os.path.normcase(os.path.normpath(words[1])) == script):
             pids.append(int(pid))
     return pids
 
@@ -463,14 +479,25 @@ def second(kit, snapshot=None, extra=()):
     game; a release kit's netplay page (snapshot None). extra: more x4ls lobby arguments (helper.pyw --steam-play's)."""
     kit = Path(kit)
     identity = identity_of(kit)
+    # the window the icon opened at the click (helper.pyw: progress.icon_stage), or one opened now (a test, an older
+    # starter): it shows every step from here and says what went wrong instead of a message box
+    stage = progress.STAGE or progress.icon_stage(kit)
     base = [str(kit_python(kit)), 'repo/tools/x4ls.py']
+    progress.stage_step(stage, 'checking', 'Steam running and signed in, X4 found, the installed files complete.')
     check = subprocess.run([*base, 'doctor'], cwd=kit, capture_output=True, text=True, creationflags=HIDDEN)
-    if check.returncode:
-        say('X4 cannot be started for multiplayer:\n\n' + (check.stdout + check.stderr).strip()[-1200:], error=True,
-            title=identity.title)
-        return 1
     out = kit / 'repo' / '.local' / f'second-{os.getpid()}.log'
     out.parent.mkdir(parents=True, exist_ok=True)
+    if check.returncode:
+        output = (check.stdout + check.stderr).strip()
+        try:
+            out.write_text(output + '\n', encoding='utf-8')
+        except OSError:
+            pass
+        if not progress.stage_failed(stage, progress.plain_reason(output), output, title='X4 cannot be started for '
+                                     'multiplayer.', log_path=out):
+            say('X4 cannot be started for multiplayer:\n\n' + output[-1200:], error=True, title=identity.title)
+        return 1
+    progress.stage_step(stage, 'setup', "Preparing X4's game view and its multiplayer profile.")
     if snapshot is None:
         # --player-closes: a session's end leaves X4 paused on its ended page for the player (Quit X4, or Back to the
         # Multiplayer page, which starts X4 again on the page)
@@ -478,12 +505,20 @@ def second(kit, snapshot=None, extra=()):
     else:
         command = [*base, 'lobby', '--overlay', 'overlay', '--snapshot', snapshot, '--server-file', 'server.json',
                    '--show', '--close-when-over']
+    env = None
+    if stage is not None:   # the lobby writes the same file and keeps the same window (progress.go_on)
+        env = stage.child_env()
+        stage.pause()
     with out.open('w', encoding='utf-8', errors='replace') as f:
-        code = subprocess.run(command, cwd=kit, stdout=f, stderr=subprocess.STDOUT, creationflags=HIDDEN).returncode
+        code = subprocess.run(command, cwd=kit, stdout=f, stderr=subprocess.STDOUT, creationflags=HIDDEN,
+                              env=env).returncode
     if code:
-        say('The second window did not start, or ended with a problem.\n\n'
-            + out.read_text(encoding='utf-8', errors='replace').strip()[-1200:], error=True, title=identity.title)
+        output = out.read_text(encoding='utf-8', errors='replace').strip()
+        if not progress.stage_failed(stage, progress.plain_reason(output), output, log_path=out):
+            say('The second window did not start, or ended with a problem.\n\n' + output[-1200:], error=True,
+                title=identity.title)
     else:
+        progress.stage_done(stage)
         out.unlink(missing_ok=True)
     return code
 
@@ -492,33 +527,239 @@ DETACHED = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GRO
 
 
 def running_x4s(clients=None):
-    """(X4s in a disposable profile: the launcher's, X4s that are not: the player's own) running on this PC."""
+    """(X4s in a disposable profile: any launcher's, X4s that are not: the player's own) running on this PC."""
     from . import session
     listed = (clients or session.other_clients)()
     return [pid for pid, client in listed if client], [pid for pid, client in listed if not client]
 
 
-def play(kit, snapshot=None, owner=None, popen=None, start_second=None, first=False, clients=None, tell=None):
+def x4_list(timeout=OTHER_CLIENTS_S):
+    """Every running X4.exe: [(pid, executable path, command line)] (WMI; a broken WMI gives up after timeout)."""
+    if sys.platform != 'win32':
+        return []
+    out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                          "Get-CimInstance Win32_Process -Filter \"Name='X4.exe'\" | ForEach-Object "
+                          "{ '{0}|{1}|{2}' -f $_.ProcessId, $_.ExecutablePath, $_.CommandLine }"],
+                         capture_output=True, text=True, timeout=timeout, creationflags=HIDDEN).stdout
+    found = []
+    for line in out.splitlines():
+        pid, _, rest = line.partition('|')
+        path, _, command = rest.partition('|')
+        if pid.strip().isdigit():
+            found.append((int(pid), path.strip(), command.strip()))
+    return found
+
+
+def kit_lobbies(kit):
+    """The launcher records of this X4 Online: its lobbies' (<kit>\\repo\\.local\\x4ls\\lobby-<lane>.json) and a running
+    game's or hot join's (session.json there, or in x4ls-join beside another X4): the launcher's pid, the X4 pids it
+    started, the game views they run from."""
+    records = []
+    local = Path(kit) / 'repo' / '.local'
+    for path in [*sorted((local / 'x4ls').glob('lobby-*.json')), local / 'x4ls' / 'session.json',
+                 local / 'x4ls-join' / 'session.json']:
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+def _inside(path, folder):
+    base = os.path.normcase(os.path.abspath(str(folder))).rstrip('\\/') + os.sep
+    return os.path.normcase(os.path.abspath(str(path))).startswith(base)
+
+
+def sort_x4s(x4s, lobbies):
+    """The running X4s by whose they are: (this X4 Online's own: an X4 its lobby started, from that lobby's game view;
+    another launcher's: a test tool's or another folder's X4 in a disposable profile, which X4 Online starts beside; the
+    player's own X4s, in their own profile). x4s: x4_list()'s rows."""
+    from . import ownsettings
+    ours, others, players = [], [], []
+    for pid, path, command in x4s:
+        if any(pid in (record.get('pids') or ()) and path and any(_inside(path, view) for view in record.get('views') or ())
+               for record in lobbies):
+            ours.append(pid)
+            continue
+        match = re.search(r'-personalfolderid\s+"?(\d+)', command or '')
+        (others if match and ownsettings.ours(match.group(1)) else players).append(pid)
+    return ours, others, players
+
+
+def lobby_starting(lobbies, alive=None):
+    """True while a lobby of this X4 Online runs (its launcher's pid alive): a click a moment ago is still starting X4."""
+    alive = alive or python_alive
+    return any(record.get('launcher') and alive(record['launcher']) for record in lobbies)
+
+
+def python_alive(pid):
+    """pid runs and is a Python (a lobby record left by a crash names a pid Windows may have given to anything since)."""
+    if not lobby.pid_alive(pid) or sys.platform != 'win32':
+        return False
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = ctypes.c_void_p, [ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x1000, 0, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        buffer, size = ctypes.create_unicode_buffer(1024), ctypes.c_uint(1024)
+        if not kernel.QueryFullProcessImageNameW(ctypes.c_void_p(handle), 0, buffer, ctypes.byref(size)):
+            return False
+        return os.path.basename(buffer.value).lower() in ('python.exe', 'pythonw.exe')
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+def play_log(kit):
+    """The icon's own lines (what it found before the lobby): repo\\.local\\helper.log, as the helper's."""
+    path = Path(kit) / 'repo' / '.local' / 'helper.log'
+
+    def log(text):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('a', encoding='utf-8') as f:
+                f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + f'play {os.getpid()}: {text}\n')
+        except OSError:
+            pass
+    return log
+
+
+NOT_FOUND_HELP = ('If X4: Foundations is not installed on this PC: install it through Steam, then press Try again.',
+                  'If X4 is installed in a folder Steam does not list (moved, on another drive, a copy from elsewhere): '
+                  'press "Choose the X4 folder" and pick the folder that holds X4.exe.')
+
+
+def game_refusal(kit, locate=None):
+    """None when X4 Online has its X4 (Steam's library, else the folder the player chose), else the window's failure:
+    (title, lines, help). A folder the player just chose in the window is checked and kept first (game.take_choice)."""
+    local = Path(kit) / 'repo' / '.local'
+    chosen, why = game.take_choice(local)
+    if why:
+        return ('That folder is not an X4 X4 Online can use.', [why],
+                ['Press "Choose the X4 folder" and pick the folder that holds X4.exe.'])
+    try:
+        folder, source = (locate or (lambda: game.locate(local=local)))()
+    except game.NotFound as missing:
+        if missing.kind == 'gone':
+            return ('X4 Online cannot find X4: Foundations any more.',
+                    [f'X4 Online used X4 from {missing.folder}, but there is no X4 there now (moved or removed).'],
+                    list(NOT_FOUND_HELP))
+        return ('X4 Online could not find X4: Foundations on this PC.',
+                ["X4 Online looks for X4 in the game folders this PC's Steam knows, and X4 is in none of them."],
+                list(NOT_FOUND_HELP))
+    if source == 'chosen' and chosen is None:   # a folder chosen earlier: X4 may have been updated there since
+        try:
+            build = game.exe_build(Path(folder) / 'X4.exe')
+        except OSError:
+            build = None
+        if build is None:
+            return ('The X4 in the chosen folder is a version X4 Online does not support.',
+                    [f'X4 Online uses X4 from {folder}.', game.supported_text()],
+                    ['Press "Choose the X4 folder" and pick an X4 of a supported version.'])
+    return None
+
+
+def play(kit, snapshot=None, owner=None, popen=None, start_second=None, first=False, tell=None, x4s=None, locate=None,
+         fits=None, free_mutex=None, alive=None):
     """helper.pyw --play ("X4 Online" on the desktop, in the Start menu and in the Steam library): X4 opens in its
     multiplayer profile on the Multiplayer page (second()), where hosting and joining need no restart at all; the helper
     is started first when none runs (it serves the Steam-started X4's page). first (--first, the installer's last step):
-    nothing opens when an X4 runs already. An X4 of the player's own profile that runs holds X4's instance mutex: the
-    player is told to close it (or to use its Multiplayer page). owner, popen, start_second, clients, tell: a test's
-    stand-ins."""
+    nothing opens when an X4 runs already. Every way this ends short of X4 is said in the icon's window and stays there
+    until the player closes it or presses Try again. owner, popen, start_second, tell, x4s, locate, fits, free_mutex,
+    alive: a test's stand-ins."""
     kit = Path(kit)
     identity = identity_of(kit)
-    launcher_x4, own_x4 = running_x4s(clients)
-    if (launcher_x4 or own_x4) and first:
+    stage = progress.STAGE if tell is None else None   # the icon's window (helper.pyw opened it at the click)
+    if stage is not None:
+        stage.again = stage.again or installed_shortcut(identity)   # Try again = a click on the icon
+    log = play_log(kit)
+    try:
+        return _play(kit, identity, stage, log, snapshot, owner, popen, start_second, first, tell, x4s, locate, fits,
+                     free_mutex, alive)
+    except Exception as error:   # noqa: BLE001 - the window says it; it never just vanishes
+        log(f'stopped: {type(error).__name__}: {error}')
+        if not progress.stage_failed(stage, 'X4 Online stopped with a problem it did not expect.',
+                                     f'{type(error).__name__}: {error}', log_path=kit / 'repo' / '.local' / 'helper.log'):
+            (tell or say)(f'X4 Online stopped with a problem:\n\n{type(error).__name__}: {error}', error=True,
+                          title=identity.title)
+        return 1
+
+
+def _play(kit, identity, stage, log, snapshot, owner, popen, start_second, first, tell, x4s, locate, fits, free_mutex,
+          alive):
+    helper_log = kit / 'repo' / '.local' / 'helper.log'
+    progress.stage_step(stage, 'checking', 'Looking for X4 on this PC.')
+    refusal = game_refusal(kit, locate)
+    if refusal is not None:
+        title, lines, help_lines = refusal
+        log(f'no X4: {lines[0]}')
+        if first:
+            progress.stage_done(stage)
+            return 0
+        if not progress.stage_failed(stage, lines[0], more=lines[1:], title=title, help=help_lines, choose=True,
+                                     log_path=helper_log):
+            (tell or say)(title + '\n\n' + '\n'.join(lines) + '\n\n' + '\n'.join(help_lines), error=True,
+                          title=identity.title)
+        return 1
+    progress.stage_step(stage, 'checking', 'Looking for an X4 that runs already.')
+    try:
+        listed = (x4s or x4_list)()
+    except (OSError, subprocess.SubprocessError) as error:   # WMI broken or slow: X4 Online goes on; the lobby checks too
+        log(f'the running X4s could not be listed: {error}')
+        listed = []
+    lobbies = kit_lobbies(kit)
+    ours, others, players = sort_x4s(listed, lobbies)
+    log(f'X4s running: X4 Online\'s {ours}, other launchers\' {others}, the player\'s own {players}')
+    if (ours or others or players) and first:
         ensure_helper(kit, identity, owner, popen)
+        progress.stage_done(stage)
         return 0
-    if own_x4:
-        (tell or say)('X4 runs already (started from Steam, in your own profile).\n\nClose it, then start X4 Online '
-                      'again: X4 opens in its multiplayer profile. Or use Multiplayer in that X4.', title=identity.title)
+    if ours:   # this X4 Online's X4 is open already: the window says where it is, and stays until read
+        progress.stage_failed(stage, "Its X4 is open already: look for X4 on the taskbar. Close that X4 first if you "
+                              'want X4 Online to start it again.', title='X4 Online is already open.', tone='info',
+                              help=[], log_path=helper_log, retry=False)
         return 0
-    if launcher_x4:   # X4 Online's X4 is open already
+    if lobby_starting(lobbies, alive):   # a click a moment ago: its X4 is on its way
+        progress.stage_failed(stage, 'X4 Online is starting X4 already (from an earlier click): its window comes up '
+                              'in a moment.', title='X4 Online is already starting.', tone='info', help=[],
+                              log_path=helper_log, retry=False)
         return 0
+    if players:   # the player's own X4: X4 Online's X4 runs beside it when the PC has the memory and X4 lets it
+        refusal = beside_refusal(players, log, fits, free_mutex)
+        if refusal:
+            if not progress.stage_failed(stage, refusal, title='X4 is open.', tone='info', log_path=helper_log,
+                                         help=['Close that X4, then press Try again (or click the X4 Online icon '
+                                               'again).']):
+                (tell or say)(f'X4 is open.\n\n{refusal}\n\nClose that X4, then start X4 Online again.',
+                              title=identity.title)
+            return 0
+        progress.stage_step(stage, 'checking', 'Your own X4 stays open: X4 Online starts its X4 beside it.')
     ensure_helper(kit, identity, owner, popen)
     return (start_second or second)(kit, snapshot)
+
+
+def beside_refusal(players, log, fits=None, free_mutex=None):
+    """Why X4 Online's X4 cannot start beside the player's own X4s now (plain words), or None once it can: the PC has
+    the memory for a second X4 (netkit.BESIDE_FREE_GIB free), and X4's instance mutex (one X4 per PC unless freed, as
+    the Steam helper's Host does for the session's capture) is freed in those X4s."""
+    if not (fits or netkit.beside_fits)():
+        return (f"X4 is open on this PC (your own X4, not X4 Online's). X4 Online starts an X4 of its own beside it, and "
+                f'this PC has less than {netkit.BESIDE_FREE_GIB} GB of memory free for a second X4.')
+    if free_mutex is not None:
+        ok = free_mutex(players)
+    else:
+        found, freed = release_player_mutex(log, clients=lambda: [(pid, False) for pid in players])
+        ok = bool(freed) or not instance_mutex_exists()
+        if not ok:   # another launcher's X4 may hold it (a test tool's): freed as the lobby does before every start
+            from . import session
+            session.release_beside(set(), log)
+            ok = not instance_mutex_exists()
+    if not ok:
+        return ("X4 is open on this PC (your own X4, not X4 Online's), and it does not let a second X4 start beside it.")
+    return None
 
 
 def ensure_helper(kit, identity, owner=None, popen=None):
@@ -605,11 +846,11 @@ def uninstall(kit, setup=None, lanes=None, shutdown=None, log=None, tell=None, r
     log = log or (lambda text: None)
     fix_steam(kit, setup=setup, shutdown=shutdown, log=log, tell=tell, restart=restart)
     try:
-        lanes = Path(lanes) if lanes else default_lanes()
+        folders = [Path(lanes)] if lanes else all_lanes(Path(kit) / 'repo' / '.local')
     except (SystemExit, OSError):
-        lanes = None
-    if lanes is not None:
-        remove_lanes(lanes, log)
+        folders = []
+    for folder in folders:
+        remove_lanes(folder, log)
 
 
 def removal_log(path=None):
@@ -630,6 +871,18 @@ def default_lanes():
     """The lanes folder x4ls lobby uses without --lanes: <the game's drive>\\x4ls-lanes."""
     install = game.find_install()
     return Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+
+
+def all_lanes(local=None, steam=None):
+    """Every lanes folder X4 Online's lobbies may have used without --lanes (the removal's): <drive>\\x4ls-lanes of
+    each X4 folder it knows (game.known_folders: Steam's X4 and the folder the player chose, also one whose X4 is
+    gone)."""
+    out = []
+    for folder in game.known_folders(steam, local):
+        lanes = Path(os.path.splitdrive(str(folder))[0] + '\\x4ls-lanes')
+        if lanes not in out:
+            out.append(lanes)
+    return out
 
 
 def remove_lanes(lanes, log=print, clients=None):
@@ -681,6 +934,82 @@ def shutdown_steam(log=print, wait=60, steam=None, running=None):
     return not running()
 
 
+INSTALLED_VERSION = 'installed-version.txt'   # repo/.local (kept across updates): the version the last install showed
+
+
+def argument_after(argv, name):
+    if name in argv and argv.index(name) + 1 < len(argv) and not argv[argv.index(name) + 1].startswith('--'):
+        return argv[argv.index(name) + 1].strip()
+    return ''
+
+
+def user_folder(csidl):
+    """A folder of this user's (the desktop: 0x10, the Start menu's Programs: 0x02) as Windows says it, or None."""
+    if os.name != 'nt':
+        return None
+    try:
+        buffer = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) == 0 and buffer.value:
+            return Path(buffer.value)
+    except (OSError, AttributeError):
+        pass
+    return None
+
+
+def installed_shortcut(identity, folders=None):
+    """The installed shortcut the installer's window starts, the same as a click on the X4 Online icon (helper.pyw
+    --play): the desktop's "X4 Online", else the Start menu's "X4 Online (play)" (the Start menu's "X4 Online" is the
+    helper alone, not the icon). None when neither is there. folders: a test's (desktop, Start menu programs)."""
+    desktop, menu = folders if folders is not None else (user_folder(0x10), user_folder(0x02))
+    for folder, name in ((desktop, identity.title), (menu, identity.title + ' (play)')):
+        if folder is not None and (Path(folder) / (name + '.lnk')).is_file():
+            return Path(folder) / (name + '.lnk')
+    return None
+
+
+NOT_FOUND_YET = ('X4 Online has not found X4: Foundations on this PC yet. When you start X4 Online, its window says how '
+                 'to go on: install X4 through Steam, or choose the folder where X4 is.')
+
+
+def installed(kit, argv, start=None, folders=None, locate=None):
+    """helper.pyw --installed <version> [--upgrade <older product>] (the installer's last step, only when someone watches
+    the install: tools/make_playtest_msi.py ShowInstalled): a window of the launcher's own says the version (updated from
+    which), where the X4 Online icon is, and offers "Start X4 Online now" (the installed shortcut, through Explorer, as a
+    click on the icon). Nothing starts by itself. start: a test's stand-in for progress.start_window."""
+    kit = Path(kit)
+    identity = identity_of(kit)
+    version = argument_after(argv, '--installed')
+    older = argument_after(argv, '--upgrade')
+    local = kit / 'repo' / '.local'
+    note = local / INSTALLED_VERSION
+    try:
+        previous = note.read_text(encoding='utf-8').strip()
+    except OSError:
+        previous = ''
+    try:
+        local.mkdir(parents=True, exist_ok=True)
+        if version:
+            note.write_text(version + '\n', encoding='utf-8')
+    except OSError:
+        pass
+    if not progress.enabled():
+        return 0
+    data = progress.installed_snapshot(version, previous if older or previous else None, identity.title,
+                                       installed_shortcut(identity, folders), upgrade=bool(older),
+                                       log_path=local / 'helper.log')
+    try:
+        (locate or (lambda: game.locate(local=local)))()
+    except (SystemExit, OSError):   # no X4 found (game.NotFound): said here once, calmly; the icon's window helps on
+        data['lines'].append(NOT_FOUND_YET)
+    path = local / 'x4ls' / 'installed.json'
+    try:
+        progress.write_snapshot(path, data)
+        (start or progress.start_window)(path, 0)
+    except (OSError, ValueError):
+        return 1
+    return 0
+
+
 def redirection_guarded():
     """True when this process refuses folder links made by a normal user (Windows' redirection guard). What Windows
     Installer starts inherits that, and an X4 started from there cannot open its game view (Win32 error 448)."""
@@ -703,6 +1032,8 @@ def main(kit, snapshot=None, argv=None):
     argv = sys.argv[1:] if argv is None else argv
     kit = Path(kit)
     identity = identity_of(kit)
+    if '--installed' in argv:
+        return installed(kit, argv)
     if '--steam-play' in argv:
         return steam_play(kit, argv[argv.index('--steam-play') + 1:])
     if '--play' in argv:
@@ -710,10 +1041,11 @@ def main(kit, snapshot=None, argv=None):
     if '--stop' in argv or '--remove' in argv:
         stop_bounded(identity.pipe, kit)
         if '--remove' in argv:
-            try:
-                remove_menu(game.find_install(), identity)
-            except (SystemExit, OSError):
-                pass
+            for folder in game.known_folders(local=kit / 'repo' / '.local'):   # Steam's X4 and the chosen folder
+                try:
+                    remove_menu(folder, identity)
+                except OSError:
+                    pass
         if '--uninstall' in argv:   # the installer's removal (not an upgrade): X4 Online out of Steam, the game views
             # --ui N: the installer's UILevel; a silent removal (msiexec /qn: 2) shows no message box
             ui = argv[argv.index('--ui') + 1] if '--ui' in argv and argv.index('--ui') + 1 < len(argv) else '5'
@@ -739,14 +1071,16 @@ def main(kit, snapshot=None, argv=None):
         helper = Helper(kit, snapshot, prefix=identity.pipe)
     try:
         install = game.find_install()
+        helper.install = install   # passed down: the host starts, the continue's game data, the sessions made here
         changed = install_menu(kit / 'steam-menu', install, identity)
         helper.log(f'menu extension {"installed" if changed else "up to date"} in {install}')
         if isinstance(helper, NetHelper):   # the PC's facts for problem reports (machine.json), in the background
             from . import netlobby
             netlobby.start_machine_facts(helper.local, helper.kit, install, helper.log)
     except (SystemExit, OSError) as error:
+        # quiet: this runs at every log-in and right after an install (under the installer's window). The player hears
+        # it when they click the X4 Online icon: its window says what is wrong and offers "Choose the X4 folder".
         helper.log(f'menu extension not installed: {error}')
-        say('The Multiplayer entry could not be put into X4:\n\n' + str(error), error=True, title=identity.title)
         return 1
     helper.run()   # silent: the player sees Multiplayer in X4's main menu, and a message box only for a problem
     return 0
@@ -952,7 +1286,7 @@ class HelperBackend(netplay.Backend):
 
     def installed_dlcs(self):
         try:
-            return game.installed_dlcs(game.find_install())
+            return game.installed_dlcs(self.helper.x4_folder())
         except (SystemExit, OSError, ValueError):
             return None
 
@@ -1155,13 +1489,29 @@ class ContinueHandOver(netplay.Job):
                   progress={'what': 'session', 'done': 0.0})
         self.step('making the continued session from the save')
         try:
-            netkit.milestone_session(self.config.kit, saved['save'], saved['players'], (),
-                                     lambda done: self.progress('session', done), self.flow.log)
+            players = int(getattr(self.request, 'players', 0) or 0) or saved['players']   # more: new players (add-player)
+            plan = nethost.continue_plan(saved, self.request, *self.can_open(saved)) if players != saved['players'] else None
+            netkit.milestone_session(self.config.kit, saved['save'], players, plan['open'] if plan else (),
+                                     lambda done: self.progress('session', done), self.flow.log,
+                                     new_start=plan['new_start'] if plan else None, game=getattr(helper, 'install', None))
         except netkit.KitError as error:
-            raise netplay.JobFailed('The saved game cannot be continued:', str(error)[:netplay.LINE_MAX_CHARS]) from None
+            raise netplay.JobFailed(*netkit.failure_lines('The saved game cannot be continued:', error)) from None
         game = f'the saved game "{saved["game_name"] or saved["label"]}"'
         self.flow.hand_over_ready(self, netplay.request_text(self.request),
                                   ready_lines(helper, restart_lines('continue', game, RESTART_AFTER)), kind='continue', game=game)
+
+
+    def can_open(self, saved):
+        """nethost.HostJob.can_open for the session made here: the lobby's host job decides the same way, so it finds this
+        session made."""
+        if not getattr(self.request, 'open_slots', ()):
+            return True, ''
+        from . import savedgames
+        slot = int(getattr(self.request, 'slot', 0) or 0) or savedgames.own_slot(saved, self.flow.chat_name())[0]
+        if slot != 1:
+            return False, 'host'
+        master, _note = self.flow.master()
+        return (True, '') if master is not None else (False, 'lan')
 
 
 class JoinHandOver(netjoin.JoinJob):
@@ -1212,12 +1562,19 @@ class NetHelper:
     joins start X4 again with x4ls lobby --request <the request>, and while that runs the state is that lobby's."""
 
     def __init__(self, kit, prefix=RELEASE.pipe, log=None, start=None, running=x4_running, net=None, master_url=None,
-                 make=None, fits=None, release_mutex=None, notice=None, steam=None, starts=None, prepare=True,
-                 x4s=None):
+                 make=None, fits=None, release_mutex=None, notice=None, steam=None, starts=None, prepare=False,
+                 x4s=None, install=None):
         """make, fits, release_mutex, notice: a test's stand-ins for netkit.make_session, netkit.beside_fits,
         release_player_mutex and Notice (a test never makes a session: that starts X4). starts: a test's stand-in for
-        hoststarts.load (the Host form's starts from this PC's game data). prepare: the first game is prepared in the
-        background (netprep.Preparer; False in a test that does not look at it). x4s: a test's running_x4s."""
+        hoststarts.load (the Host form's starts from this PC's game data). prepare: a test's or tool's wish for the old
+        background preparation of the first game (netprep.Preparer); False for every player since 9 Dec: nothing is
+        prepared ahead of need, a session is made when a player presses Host, Continue or joins. x4s: a test's
+        running_x4s. install: this PC's X4 as the helper's start found it (main sets it after the start, too).
+
+        Every attribute is set before netplay.Flow is made: the flow starts threads in its constructor (the Host form's
+        starts read this PC's game data through the backend at once), and a thread must never find this object half
+        made (10 Dec, an installed rc2: "host starts: not read (AttributeError: 'NetHelper' object has no attribute
+        'install')", the page had no start list)."""
         from . import netlobby
         self.kit_dir = Path(kit)
         self.prefix = prefix
@@ -1231,6 +1588,8 @@ class NetHelper:
         self.fits = fits or netkit.beside_fits
         self.release_mutex = release_mutex or release_player_mutex
         self.notice = notice or Notice
+        self.windows = start is None   # the launcher's own window (progress.stage) for a real helper, not a test's
+        self.stage = None
         self.steam = steam or steamlib.SteamSetup(self.kit_dir, log=self.log)
         self.want_steam_restart = False
         self.told_tip = False
@@ -1245,19 +1604,32 @@ class NetHelper:
         if master_url is None:
             master_url = netlobby.master_url(lobby.LobbyOptions(), self.kit)
         self.flow_config = netplay.FlowConfig(kit=self.kit, release=self.kit.release, master_url=master_url)
-        self.flow = netplay.Flow(self.flow_config, HelperBackend(self), net=net, log=self.log)
-        self.flow.state.stick(log=str(self.log_file))   # the page names it where something failed
         self.page_seen = False
         self.page_heard = 0.0   # when the Steam-started X4's page last opened a pipe
         self.x4s = x4s or running_x4s
         self.x4s_at = 0.0
         self.own_x4s = []
-        self.preparer = netprep.Preparer(self.kit, self.log, make=self.make, fits=self.fits, blocked=self.prepare_blocked,
-                                         before=self.prepare_before, interrupt=self.prepare_interrupt,
-                                         announce=self.prepare_notice) if prepare else None
+        self.preparer = None
         self.prep_notice = None
+        self.install = install   # this PC's X4 as the helper's start found it (main), passed down to what reads its files
+        self.flow = netplay.Flow(self.flow_config, HelperBackend(self), net=net, log=self.log)   # its threads start here
+        self.flow.state.stick(log=str(self.log_file))   # the page names it where something failed
+        if prepare:
+            self.preparer = netprep.Preparer(self.kit, self.log, make=self.make, fits=self.fits, blocked=self.prepare_blocked,
+                                             before=self.prepare_before, interrupt=self.prepare_interrupt,
+                                             announce=self.prepare_notice)
 
     write_log = Helper.write_log
+
+    def x4_folder(self):
+        """This PC's X4 folder: the one the helper's start found (main: game.find_install, Steam's libraries, then the
+        folder the player chose), else looked for now with that finder (a helper that did not start through main)."""
+        return self.install or game.find_install()
+
+    def game_kw(self):
+        """make_session's game for the sessions made here: the folder the start found (none: new-session looks itself,
+        with the same finder)."""
+        return {'game': self.install} if self.install else {}
 
     def open_log_folder(self):
         """Explorer at the helper's log (the page's Open log folder)."""
@@ -1330,8 +1702,14 @@ class NetHelper:
                    '--state-mirror', str(self.mirror)]
         if game:
             command += ['--restarted', game]
+        stage = getattr(self, 'stage', None)
+        env = None
+        if stage is not None:   # the lobby goes on with this window and this wait (progress.go_on)
+            env = stage.child_env()
+            stage.pause()
         with out.open('w', encoding='utf-8', errors='replace') as f:
-            code = subprocess.run(command, cwd=self.kit_dir, stdout=f, stderr=subprocess.STDOUT, creationflags=HIDDEN).returncode
+            code = subprocess.run(command, cwd=self.kit_dir, stdout=f, stderr=subprocess.STDOUT, creationflags=HIDDEN,
+                                  env=env).returncode
         return code, out.read_text(encoding='utf-8', errors='replace').strip()
 
     def session(self, request, before_start=None, game=''):
@@ -1351,15 +1729,21 @@ class NetHelper:
             return
         self.log(f'{netkit.RESTART_MARK}: the Steam-started X4 closed for {request.split("|", 1)[0]}; '
                  'the next X4 starts in its multiplayer profile')
+        self.stage = self.handover_stage(request, before_start is not None)
         if before_start is not None:
             try:
                 before_start()
             except (SystemExit, Exception) as error:   # the session was not made: nothing to start X4 again for
                 self.log(f'the game could not be prepared: {error}')
-                say(f'The game could not be prepared:\n\n{error}\n\nStart X4 again and choose once more. More in {self.local}',
-                    error=True, title=RELEASE.title)
+                if not progress.stage_failed(self.stage, 'The game could not be prepared.', str(error),
+                                             log_path=self.log_file,
+                                             help=['Start X4 again and choose once more.']):
+                    say(f'The game could not be prepared:\n\n{error}\n\nStart X4 again and choose once more. More in '
+                        f'{self.local}', error=True, title=RELEASE.title)
+                self.stage = None
                 self.flow.cancel()
                 return
+            progress.stage_step(self.stage, 'x4', 'The game is ready: X4 opens again in its multiplayer profile.')
         self.mirror.parent.mkdir(parents=True, exist_ok=True)
         waiting = netplay.State()
         waiting.set('session', ('A multiplayer game runs in X4\'s multiplayer profile.',
@@ -1380,11 +1764,33 @@ class NetHelper:
         # list was read when the helper started; without this the game just played was missing from it, and Continue
         # went to an older game of the same name (3 Dec: tonight's "X4 game" was not listed, the one of 1 Dec was).
         self.flow.show_saved_games()
+        stage, self.stage = getattr(self, 'stage', None), None
         if code:
             self.log(text[-3000:])
-            say('The multiplayer game did not start, or ended with a problem.\n\n' + text[-1200:]
-                + f'\n\nMore in {self.local}', error=True, title=RELEASE.title)
+            if not progress.stage_failed(stage, progress.plain_reason(text), text, log_path=self.local / 'helper-lobby.log',
+                                         title='The multiplayer game did not start, or ended with a problem.'):
+                say('The multiplayer game did not start, or ended with a problem.\n\n' + text[-1200:]
+                    + f'\n\nMore in {self.local}', error=True, title=RELEASE.title)
+        else:
+            progress.stage_done(stage)
         self.flow.cancel()
+
+    def handover_stage(self, request, preparing):
+        """The window while the Steam-started X4 is closed and the next one starts (a hand-over: X4 restarts once into
+        the multiplayer profile): the request's wait, at its preparation (a session made with X4 closed) or at X4's
+        start. None with the window off (X4MP_PROGRESS=0) or for a test helper (self.windows False)."""
+        kind = progress.request_kind(request)
+        if kind is None or not getattr(self, 'windows', True):
+            return None
+        feed = progress.stage(self.local / 'x4ls' / 'progress-handover.json', kind, log=self.log,
+                              log_path=self.local / 'helper-lobby.log')
+        if feed is not None:
+            if preparing and feed.tracker.has('preparing'):
+                progress.stage_step(feed, 'preparing', 'A second X4 prepares and saves the new game (about 2 minutes); '
+                                                       'X4 opens again by itself when it is ready.')
+            else:
+                progress.stage_step(feed, 'x4', 'X4 closed: it opens again in its multiplayer profile with the game.')
+        return feed
 
     # ---- a session made here, for HOST (HostHandOver) ----
     def beside_refusal(self):
@@ -1398,7 +1804,7 @@ class NetHelper:
         from . import hoststarts
         if self.load_starts is not None:
             return self.load_starts(mode)
-        return hoststarts.load(game.find_install(), mode=mode, log=self.log)
+        return hoststarts.load(self.x4_folder(), mode=mode, log=self.log)
 
     def make_session_beside(self, players, opened, progress, cancelled, start=netkit.HOST_SESSION_START, story=None,
                             mode=netkit.HOST_SESSION_MODE):
@@ -1410,9 +1816,9 @@ class NetHelper:
         if found and not freed and instance_mutex_exists():   # (none freed and none there: freed by an earlier Host)
             raise netkit.KitError('the X4 that Steam started holds its instance mutex, and it could not be freed')
         return self.make(self.kit, players, mode, start, progress, self.log,
-                         cancelled, open_slots=opened, beside=True, story=story)
+                         cancelled, open_slots=opened, beside=True, story=story, **self.game_kw())
 
-    # ---- the first game, prepared in the background (netprep.Preparer) ----
+    # ---- the first game, prepared in the background (netprep.Preparer: only when prepare=True, never for a player) ----
     def prepare_blocked(self):
         """Why the helper's side lets no background preparation start now, or None: a game runs or is being made on its
         page, or X4 runs in the player's own profile without its Multiplayer page open (a single-player game, maybe)."""
@@ -1467,18 +1873,21 @@ class NetHelper:
     def make_session_alone(self, players, opened, what, start=netkit.HOST_SESSION_START, story=None, mode=netkit.HOST_SESSION_MODE):
         """The session made after the Steam-started X4 closed (it had no room beside it): a small window says so
         meanwhile, as no X4 is open."""
-        notice = self.notice(RELEASE.title, alone_notice_text(what))
-        notice.show()
+        notice = None
+        if getattr(self, 'stage', None) is None:   # the window says it with its steps (handover_stage)
+            notice = self.notice(RELEASE.title, alone_notice_text(what))
+            notice.show()
         try:
             return self.make(self.kit, players, mode, start, None, self.log,
-                             None, open_slots=opened, story=story)
+                             None, open_slots=opened, story=story, **self.game_kw())
         finally:
-            notice.close()
+            if notice is not None:
+                notice.close()
 
     def icon(self):
         """The library entry's icon: X4's own (its exe in the installation; nothing of it is copied)."""
         try:
-            exe = game.find_install() / 'X4.exe'
+            exe = self.x4_folder() / 'X4.exe'
             return str(exe) if exe.is_file() else ''
         except (SystemExit, OSError):
             return ''
@@ -1513,8 +1922,7 @@ class NetHelper:
         self.log(f'helper ready (pid {os.getpid()}, kit {self.kit_dir}, release {self.kit.release})')
         steam_at = prepare_at = view_at = 0.0
         tidying = threading.Thread(target=self.tidy, name='netplay-tidy', daemon=True)
-        if self.preparer is not None:
-            tidying.start()   # the sessions an upgrade set aside, and kept sessions of an older release, made this one's
+        tidying.start()   # the sessions an upgrade set aside put back (a rename; nothing is made or built at the start)
         try:
             while not self.stopping:
                 game = self.flow.take_handover_game()

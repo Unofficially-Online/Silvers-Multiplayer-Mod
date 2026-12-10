@@ -712,6 +712,41 @@ class HudTests(unittest.TestCase):
         self.assertIn('Chat: Enter sends, Esc closes.', ' '.join(texts))
         self.assertTrue(any('CHAT_LOCAL kind=notice' in line for line in x.logs()))
 
+    def test_resync_from_the_chat_the_host_only(self):
+        """9 Dec: the host resyncs without leaving the game: /resync does what the session page's Resync does; a player
+        is told to ask the host; /resync earlier takes the offered earlier save."""
+        stub = '''rstate = {}; calls = {}
+          X4LAN_RESYNC_UI = {state = function() return rstate end,
+            start = function() calls[#calls + 1] = 'start' if host then return true end return false, 'host_only' end,
+            offer = function() calls[#calls + 1] = 'offer' if host then return true end return false, 'host_only' end}'''
+        x = FakeX4(self, slot=2)
+        x.run(stub + '; host = false; rstate = {flagged = true}')
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.update()
+        self.assertIn('Only the host can resync the game: ask the host to resync.', x.plain()[-1])
+        x = FakeX4(self, slot=1)   # 10 Dec: a launch nothing resyncs (the probe's start says no_resync): said so
+        x.run(stub.replace("return false, 'host_only' end,\n            offer", "return false, 'no_resync' end,\n            offer")
+              + '; host = false; rstate = {flagged = true}')
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.update()
+        self.assertIn('This game cannot be resynced from inside it', ' '.join(x.plain()))
+        x = FakeX4(self, slot=1)
+        x.run(stub + '; host = true; rstate = {flagged = false}')
+        x.run("X4LAN_CHAT.submit('/resync')")                  # in sync: nothing
+        x.run("rstate = {flagged = true}; X4LAN_CHAT.submit('/resync')")
+        x.run("rstate = {flagged = true, running = true}; X4LAN_CHAT.submit('/resync')")
+        x.run("X4LAN_CHAT.submit('/resync earlier')")          # nothing offered yet
+        x.run("rstate = {flagged = true, running = true, offer = {label = 'autosave', tick = 1800}}; X4LAN_CHAT.submit('/resync earlier')")
+        x.update()
+        self.assertEqual(list(x.g.calls.values()), ['start', 'offer'])
+        texts = ' '.join(x.plain())
+        for said in ('The game is in sync: nothing to resync.', 'Resync: the game is saved and restarted for everyone, about 4 minutes.',
+                     'A resync is under way already.', 'No earlier save is offered now.',
+                     'Resync from the last save: the game restarts for everyone from it.'):
+            self.assertIn(said, texts)
+        kinds = x.lua.eval("(function() local o={} for _,p in ipairs(section.pending) do o[#o+1]=p.kind end return table.concat(o,',') end)()")
+        self.assertEqual(kinds, '')                              # no chat line goes out
+
     def test_a_desync_and_the_others_reports_are_said_once(self):
         x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
         state = './extensions/x4_lan_lab/lobby/state.lua'

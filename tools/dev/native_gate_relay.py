@@ -482,7 +482,10 @@ class Barrier:
             first, times = self.rate_marks[0][1], self.released_at
             gaps = [times[t]-times[t-1] for t in range(max(first, 1), self.released+1) if t in times and t-1 in times]
             pauses = [g for g in gaps if g > tick_rate.PAUSE_S]
-            spent = now-self.rate_marks[0][0]-sum(pauses)
+            # A pause still running (no release for PAUSE_S: a save, a PC's stop) is no rate either: before, its time counted as
+            # steps not made, measured fell to 0 and the rate dropped to the floor 'behind' (9 Dec: 21->20, 22->20, 42->28->20).
+            still = now-max(times.get(self.released, now), self.rate_marks[0][0])
+            spent = now-self.rate_marks[0][0]-sum(pauses)-(still if now-times.get(self.released, now) > tick_rate.PAUSE_S else 0.0)
             if spent >= tick_rate.BEHIND_S/2:
                 measured = (self.released-first-len(pauses))/spent
         hz = self.rate_at(self.released)
@@ -1359,6 +1362,9 @@ def main():
                            'and rises to one that stays within UP (default 0.98:0.95; lower values are a test knob)')
     rate.add_argument('--tick-dynamic-settle', default='', metavar='DOWN:UP:S',
                       help='policy intervals (0.5 s) in a row before a step down and a step up, and seconds after a change (default 2:6:1)')
+    rate.add_argument('--tick-floor', type=int, default=25, metavar='HZ',
+                      help='with --tick-dynamic: no rate below HZ unless the session cannot make it (a PC busy over 39 ms a step, or '
+                           'the session behind, for 3 s); then MIN for 60 s at least (default 25; 0: off, the floor is MIN)')
     rate.add_argument('--tick-dynamic-plan', type=int, default=0, metavar='HZ',
                       help='protocol 5: the step rate the input delay is planned for (default: the start rate, at least 25)')
     p.add_argument('--input-journal', type=Path, metavar='FILE',
@@ -1411,6 +1417,10 @@ def main():
     adaptive.add_argument('--adaptive-delay', action='store_true',
                           help='the input delay follows the step rate and the round trips, once every client said it can (needs '
                                '--adaptive-early; src/native/engine/lockstep_pilot_early.h)')
+    adaptive.add_argument('--adaptive-delay-pace-loss', type=float, default=0.04, metavar='F',
+                          help='with --adaptive-delay: one step less input delay than the p90 path needs when the median path '
+                               'still lets the steps run at the rate within this share of it (later inputs wait, never a desync; '
+                               'default 0.04; below 0: off, the delay always covers the p90 path)')
     adaptive.add_argument('--adaptive-raise-settle', type=int, default=1, metavar='N',
                           help='with --adaptive-changes: raise k only after N policy intervals in a row wanted it (default 1)')
     adaptive.add_argument('--adaptive-changes', action='store_true',
@@ -1442,6 +1452,13 @@ def main():
                                'it is stopped (0, the default: never); protocol 5, and protocol 4 (--lookahead K) without '
                                '--peer-window (DropBarrier); its ship goes neutral (roadmap D15). With --join: --rejoin slots and '
                                'joined slots, a later join takes the slot again (roadmap 15)')
+    adaptive.add_argument('--stall-busy-ms', type=float, default=120000, metavar='MS',
+                          help='protocol 5 with --stall-drop-ms: busy is not gone. A client whose launcher says its X4 lives '
+                               '(NGALIVE, every 2 s: a long step, a save, a cold disk) is dropped only after this wait (default '
+                               '120000; 0: the stall drop alone, as before); one whose launcher went quiet after --stall-drop-ms')
+    adaptive.add_argument('--stall-grace-ms', type=float, default=60000, metavar='MS',
+                          help='protocol 5 with --stall-busy-ms: a stall that begins within this time after the plan (the first '
+                               'steps after a load) waits --stall-busy-ms for a client that never said NGALIVE (default 60000; 0: none)')
     p.add_argument('--control-file', type=Path, metavar='FILE',
                    help="protocol 5 (--adaptive): the host's word to the relay, a line each, read when the file changes: 'kick K' "
                         "removes player K (slot 2..N) at once (the host's Remove on its page; playtest 7 Dec)")
@@ -1626,6 +1643,9 @@ def main():
                                       stall_drop_ms=args.stall_drop_ms, slack=args.adaptive_slack,
                                       pilot_max=args.adaptive_pilot_max, raise_settle=args.adaptive_raise_settle,
                                       forward=args.adaptive_forward, forward_max=args.adaptive_forward_window, early=args.adaptive_early, delay=args.adaptive_delay,
+                                      delay_pace_loss=None if args.adaptive_delay_pace_loss < 0 else args.adaptive_delay_pace_loss,
+                                      busy_drop_ms=args.stall_busy_ms if args.stall_drop_ms else 0.0,
+                                      grace_ms=args.stall_grace_ms if args.stall_drop_ms else 0.0,
                                       **({'stand_in': stand_in} if stand_in else {}))
         except ValueError as error: p.error(f'--adaptive: {error}')
         if stand_in:
@@ -1674,7 +1694,7 @@ def main():
         if args.replay_journal: p.error('--tick-dynamic with --replay-journal: a replay keeps the recorded fixed rate')
         try:
             lo, hi = tick_rate.parse_range(args.tick_dynamic, TICK_RATES)
-            policy = {}
+            policy = {'floor': args.tick_floor or None}
             if args.tick_dynamic_busy:
                 policy['keep'], policy['up'] = (float(v) for v in args.tick_dynamic_busy.split(':'))
             if args.tick_dynamic_settle:
@@ -1685,7 +1705,7 @@ def main():
         except ValueError as error: p.error(f'--tick-dynamic: {error}')
         print(f'NATIVE_GATE RELAY TICK_DYNAMIC min={lo} max={hi} start={args.tick_hz} lead={tick_rate.LEAD} '
               f'busy={barrier.rate_policy.keep:g}:{barrier.rate_policy.up:g} plan={barrier.rate_plan_hz} '
-              f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g}', flush=True)
+              f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g} floor={barrier.rate_policy.floor or lo}', flush=True)
     elif args.tick_dynamic_busy or args.tick_dynamic_settle or args.tick_dynamic_plan:
         p.error('--tick-dynamic-busy, --tick-dynamic-settle and --tick-dynamic-plan need --tick-dynamic')
     barrier.host_slot = args.host_slot
@@ -1696,6 +1716,9 @@ def main():
             p.error('--end-with-host needs --adaptive and --stall-drop-ms, and a positive number of seconds')
         barrier.host_left_s = float(args.end_with_host)
         print(f'NATIVE_GATE RELAY END_WITH_HOST seconds={args.end_with_host:g}', flush=True)
+    if getattr(barrier, 'busy_drop', 0):   # protocol 5 with a stall drop: busy is not gone (NGALIVE)
+        print(f'NATIVE_GATE RELAY STALL_BUSY busy_ms={1000*barrier.busy_drop:g} grace_ms={1000*barrier.grace:g} '
+              f'drop_ms={1000*barrier.stall_drop:g}', flush=True)
     if args.keep_going:
         barrier.keep_going = True
         print('NATIVE_GATE RELAY KEEP_GOING observe=1 clock_splits=notice', flush=True)

@@ -37,7 +37,8 @@
 #define PJOIN_M5_VERSION 3u   /* 3 (6 Dec 2026): what a continued session's slots still start at (pstart) */
 typedef struct {uint32_t leased,count,empty;int32_t group;uint64_t runtime[PFIRE_GUNS];unsigned char flag[PFIRE_GUNS],foreign[PFIRE_GUNS];} pjoin_fire_tx;
 typedef struct {
-    uint32_t version,armed;   /* armed: 1 death, 2 fire, 4 foot, 8 foot slots, 16 UI replay, 32 hit claims (native) */
+    uint32_t version,armed;   /* armed: 1 death, 2 fire, 4 foot, 8 foot slots, 16 UI replay, 32 hit claims (native), 128 room
+                               * attention, 256 its slot 1 rule */
     uint32_t death_delay,death_suit,death_dead,death_released,death_retired;
     uint32_t missiles,foot_state,walking;
     uint64_t runtime[PILOT_SLOTS];
@@ -62,7 +63,7 @@ static int pjoin_m5_refuse(const char *why) {pjoin_resume_why=why;return 0;}
 static unsigned pjoin_ship_adopt;   /* bit i: slot i+1's ship on the session is not the one this client resolved */
 static unsigned pjoin_ships_adopted;
 static unsigned pjoin_m5_armed(void) {
-    return (pdeath_armed?1u:0u)|(pfire_armed?2u:0u)|(pfoot_armed?4u:0u)|(pfslot_armed?8u:0u)|(uirep_armed?16u:0u)|(hitn_armed?32u:0u)|(prat_on?128u:0u);
+    return (pdeath_armed?1u:0u)|(pfire_armed?2u:0u)|(pfoot_armed?4u:0u)|(pfslot_armed?8u:0u)|(uirep_armed?16u:0u)|(hitn_armed?32u:0u)|(prat_on?128u:0u)|(prat_on && prat_first?256u:0u);
 }
 static void pjoin_m5_pack(pjoin_m5 *m) {
     memset(m,0,sizeof(*m));

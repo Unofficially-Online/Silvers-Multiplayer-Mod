@@ -109,6 +109,35 @@ class OwnSettingsTest(unittest.TestCase):
         path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root, own=self.own, settings=[('gamma', '0.9')])
         self.assertEqual(values(path / 'config.xml')['gamma'], '0.9')
 
+    def test_the_ui_memory_survives_every_prepare(self):
+        """9 Dec: X4's help windows (the map's priority orders one) came back after each install: uidata.xml, where X4
+        remembers what was shown and dismissed, went with the profile at every prepare. Now it stays byte-equal."""
+        path = self.prepare()
+        written = b'<?xml version="1.0"?>\r\n<uidata><seen id="helpoverlay_map_orders" v="1"/></uidata>\r\n'
+        (path / 'uidata.xml').write_bytes(written)                                   # what the player's X4 wrote
+        (self.own / 'uidata.xml').write_bytes(b'<uidata><own/></uidata>')             # the own one does not win then
+        before = self.snapshot()
+        for _ in range(2):
+            path = self.prepare()
+            self.assertEqual((path / 'uidata.xml').read_bytes(), written)
+        self.assertEqual(self.snapshot(), before)                                     # the own profile only read
+
+    def test_a_new_profile_takes_the_players_own_ui_memory_once(self):
+        own = b'<uidata><seen id="helpoverlay_map_orders" v="1"/></uidata>'
+        (self.own / 'uidata.xml').write_bytes(own)
+        before = self.snapshot()
+        path = self.prepare()
+        self.assertEqual((path / 'uidata.xml').read_bytes(), own)
+        self.assertEqual(self.snapshot(), before)
+        (path / 'uidata.xml').write_bytes(b'<uidata><mp/></uidata>')                 # changed in multiplayer: kept
+        self.assertEqual((self.prepare() / 'uidata.xml').read_bytes(), b'<uidata><mp/></uidata>')
+
+    def test_a_test_clients_profile_keeps_no_ui_memory(self):
+        path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
+        (path / 'uidata.xml').write_bytes(b'<uidata/>')
+        path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
+        self.assertFalse((path / 'uidata.xml').exists())                              # a test lane starts as before
+
     def test_own_profile_is_only_read(self):
         before = self.snapshot()
         self.prepare()
@@ -195,19 +224,19 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertEqual(ownsettings.last_held, [])              # X4's config upgrade writes these (0x121d130)
 
     def test_a_session_param_changed_in_multiplayer_is_said_not_dropped_in_silence(self):
-        """The player turns adaptive joystick steering off in a game, X4 adds its line to inputmap.xml: it stays the
-        session's (the replayed control path reads it), and the next start says so."""
+        """The player changes yaw into roll in a game, X4 adds its line to inputmap.xml: it stays the session's (the
+        replayed control path reads it), and the next start says so."""
         path = self.prepare()
         deadzone = '    <param name="deadzone" value="20"/>\n'
         self.play_and_change(path, inputmap=OWN_INPUTMAP.replace(
-            deadzone, deadzone + '    <param name="stick_steering_adaptive" value="false"/>\n'))
+            deadzone, deadzone + '    <param name="yaw_into_roll" value="2"/>\n'))
         path = self.prepare()
         got = (path / 'inputmap.xml').read_text(encoding='utf-8')
-        self.assertNotIn('stick_steering_adaptive', got)
+        self.assertNotIn('yaw_into_roll', got)
         self.assertEqual(got, OWN_INPUTMAP)
         self.assertIn('inputmap.xml (own profile)', profile.last_note)            # nothing else changed there
-        self.assertIn('kept the same for every player (not changed): stick_steering_adaptive', profile.last_note)
-        self.assertIn('Adaptive joystick steering', ownsettings.held_notice())
+        self.assertIn('kept the same for every player (not changed): yaw_into_roll', profile.last_note)
+        self.assertIn('Yaw into roll', ownsettings.held_notice())
         self.play_and_change(path)                                               # the next game leaves it alone
         self.prepare()
         self.assertEqual(ownsettings.last_held, [])
@@ -229,6 +258,203 @@ class OwnSettingsTest(unittest.TestCase):
         self.play_and_change(path)
         self.assertEqual(value(self.prepare()), 'false')         # and at the start after
         self.assertEqual((self.own / 'inputmap.xml').read_text(encoding='utf-8'), own('true'))
+
+    def test_adaptive_joystick_steering_is_the_players_own(self):
+        """9 Dec 2026: a pad player's adaptive joystick steering comes over (until then every start took the line out, so
+        X4's loader turned it on for the missing line, where X4's own input profiles write it off: a pad's sideways stick
+        rolled where the player's own X4 yawed), and a change made in a
+        game stays. X4 reads the switch only where a pad's STEERING_PRIMARY / SECONDARY becomes yaw or roll, which the
+        player's own PC records as the axis it gave (lockstep_pilot_stock.h pstk_axis_dispatch)."""
+        name, deadzone = 'stick_steering_adaptive', '    <param name="deadzone" value="20"/>\n'
+        self.assertNotIn(name, ownsettings.SESSION_PARAMS)
+        self.assertNotIn(name, ownsettings.HELD_NAMES)
+        value = lambda path: ownsettings.map_params((path / 'inputmap.xml').read_bytes()).get(name)
+        own = lambda v: OWN_INPUTMAP.replace(deadzone, deadzone + f'    <param name="{name}" value="{v}"/>\n')
+        for v in ('false', 'true'):
+            (self.own / 'inputmap.xml').write_text(own(v), encoding='utf-8')
+            path = self.prepare()
+            self.assertEqual((value(path), (path / 'inputmap.xml').read_text(encoding='utf-8')), (v, own(v)))
+            self.assertEqual(ownsettings.last_held, [])
+        self.play_and_change(path, inputmap=own('false'))        # turned off in a game, the own profile has it on
+        path = self.prepare()
+        self.assertEqual((value(path), ownsettings.last_held), ('false', []))
+        self.assertIn('1 setting changed in multiplayer', profile.last_note)
+        self.play_and_change(path)
+        self.assertEqual(value(self.prepare()), 'false')         # and at the start after
+        (self.own / 'inputmap.xml').write_text(own('true').replace('"deadzone" value="20"', '"deadzone" value="10"'),
+                                               encoding='utf-8')
+        self.assertEqual(value(self.prepare()), 'false')         # another setting changed in single player: it stays
+        self.assertEqual((self.own / 'inputmap.xml').read_text(encoding='utf-8'),
+                         own('true').replace('"deadzone" value="20"', '"deadzone" value="10"'))
+
+    def test_adaptive_joystick_steering_after_a_start_that_held_it(self):
+        """The first start after the update: the last game's file has the switch at X4's default (the start before took the
+        player's line out, X4 wrote its own back) or as the player turned it there and was told it would not be kept.
+        Neither is a change made in multiplayer: the own profile's value comes over, nothing is said."""
+        deadzone = '    <param name="deadzone" value="20"/>\n'
+        own = lambda v: OWN_INPUTMAP.replace(deadzone, deadzone + f'    <param name="stick_steering_adaptive" value="{v}"/>\n')
+        (self.own / 'inputmap.xml').write_text(own('true'), encoding='utf-8')
+        for old in ('false', 'true'):
+            path = self.prepare()
+            stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+            del stamp['session_params']                          # a STAMP written before 9 Dec ...
+            entry = stamp['inputmaps']['inputmap.xml']
+            for key in ('params', 'own_params'):                 # ... without the switch: that start took it out
+                entry[key].pop('stick_steering_adaptive', None)
+            (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+            (path / 'inputmap.xml').write_text(own('false' if old == 'false' else 'true'), encoding='utf-8')
+            got = self.prepare()
+            self.assertEqual(ownsettings.map_params((got / 'inputmap.xml').read_bytes())['stick_steering_adaptive'], 'true')
+            self.assertEqual(ownsettings.last_held, [])
+            self.assertNotIn('single player changed since', profile.last_note)
+            self.assertNotIn('changed in multiplayer', profile.last_note)
+            overrides = json.loads((got / ownsettings.OVERRIDES).read_text(encoding='utf-8'))
+            self.assertEqual(overrides['params'], {})
+            self.assertEqual(json.loads((got / ownsettings.STAMP).read_text(encoding='utf-8'))['session_params'],
+                             sorted(ownsettings.SESSION_PARAMS))
+
+    def own_param_comes_over_and_stays(self, name, changed_in_game):
+        """A param that is each player's own: both values come over byte for byte, nothing held; changed to
+        changed_in_game in a game (the own profile has the other value), it stays at the next two starts."""
+        self.root = Path(tempfile.mkdtemp(dir=self.tmp))         # a multiplayer profile of its own
+        deadzone = '    <param name="deadzone" value="20"/>\n'
+        value = lambda path: ownsettings.map_params((path / 'inputmap.xml').read_bytes()).get(name)
+        own = lambda v: OWN_INPUTMAP.replace(deadzone, deadzone + f'    <param name="{name}" value="{v}"/>\n')
+        self.assertNotIn(name, ownsettings.SESSION_PARAMS)
+        self.assertNotIn(name, ownsettings.HELD_NAMES)
+        other = 'true' if changed_in_game == 'false' else 'false'
+        for v in (changed_in_game, other):
+            (self.own / 'inputmap.xml').write_text(own(v), encoding='utf-8')
+            path = self.prepare()
+            self.assertEqual((value(path), (path / 'inputmap.xml').read_text(encoding='utf-8')), (v, own(v)))
+            self.assertEqual(ownsettings.last_held, [])
+        self.play_and_change(path, inputmap=own(changed_in_game))
+        path = self.prepare()
+        self.assertEqual((value(path), ownsettings.last_held), (changed_in_game, []))
+        self.assertIn('1 setting changed in multiplayer', profile.last_note)
+        self.play_and_change(path)
+        self.assertEqual(value(self.prepare()), changed_in_game)
+        self.assertEqual((self.own / 'inputmap.xml').read_text(encoding='utf-8'), own(other))   # the own file untouched
+
+    def former_session_param_after_a_start_that_held_it(self, name, own_value, names_it):
+        """The first start after the update: the start before took the line out (its STAMP names the param among the
+        session's, or is older than that list), so the last game's file holds X4's default (or the player's change he
+        was told would not be kept): not a change made in multiplayer. The own value comes over, nothing is said."""
+        self.root = Path(tempfile.mkdtemp(dir=self.tmp))
+        deadzone = '    <param name="deadzone" value="20"/>\n'
+        own = lambda v: OWN_INPUTMAP.replace(deadzone, deadzone + f'    <param name="{name}" value="{v}"/>\n')
+        (self.own / 'inputmap.xml').write_text(own(own_value), encoding='utf-8')
+        for left in ('false', 'true'):
+            path = self.prepare()
+            stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+            if names_it:                                         # a STAMP of 9 Dec with the param still the session's
+                stamp['session_params'] = sorted(set(stamp['session_params']) | {name})
+            else:                                                # a STAMP written before 9 Dec
+                del stamp['session_params']
+            entry = stamp['inputmaps']['inputmap.xml']
+            for key in ('params', 'own_params'):                 # that start took the line out
+                entry[key].pop(name, None)
+            (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+            (path / 'inputmap.xml').write_text(own(left), encoding='utf-8')
+            got = self.prepare()
+            self.assertEqual(ownsettings.map_params((got / 'inputmap.xml').read_bytes())[name], own_value)
+            self.assertEqual(ownsettings.last_held, [])
+            self.assertNotIn('changed in multiplayer', profile.last_note)
+            self.assertNotIn('single player changed since', profile.last_note)
+            self.assertEqual(json.loads((got / ownsettings.OVERRIDES).read_text(encoding='utf-8'))['params'], {})
+
+    def test_roll_inversion_is_the_players_own(self):
+        """9 Dec 2026: the stick's and direct mouse steering's roll inversions come over. Until then every start took the
+        lines out, X4's loader reads a missing line as not inverted, and X4's own profiles say inverted: for nearly every
+        player a stick, pad or direct mouse roll went the other way than in his single player. X4 flips those rolls on the
+        player's own PC before the record (its device layer for a bound axis, d87d00 / pstk_axis_dispatch for a pad's
+        steering axis, d87f70 cases 0x1f / 0x20 before d88a10 for direct mouse steering); the replayed roll reads no set."""
+        for name in ('invert_steering_roll', 'invert_direct_mouse_steering_roll'):
+            with self.subTest(name=name):
+                self.own_param_comes_over_and_stays(name, 'false')
+                self.assertIn(name, ownsettings.FORMER_SESSION_PARAMS)
+                self.assertEqual(ownsettings.HELD_NAMES.get('invert_mouse_roll'), 'Invert mouse roll')   # still the session's
+
+    def test_roll_inversion_after_a_start_that_held_it(self):
+        for name in ('invert_steering_roll', 'invert_direct_mouse_steering_roll'):
+            for names_it in (True, False):
+                with self.subTest(name=name, names_it=names_it):
+                    self.former_session_param_after_a_start_that_held_it(name, 'true', names_it)
+
+    def test_the_throttle_levers_mode_is_the_players_own(self):
+        """9 Dec 2026: bidirectionalthrottle comes over (a one-way lever, as six of X4's own HOTAS and stick profiles say).
+        Until then every start took the line out, X4's default is two-way, so a one-way lever at rest asked for full reverse
+        thrust. The capturing PC records what its own switch makes of the axis and every PC replays it two-way
+        (lockstep_pilot_stock.h pstk_throttle_record): no PC's own switch reaches the simulation."""
+        self.own_param_comes_over_and_stays('bidirectionalthrottle', 'false')
+        self.assertIn('bidirectionalthrottle', ownsettings.FORMER_SESSION_PARAMS)
+        for names_it in (True, False):
+            with self.subTest(names_it=names_it):
+                self.former_session_param_after_a_start_that_held_it('bidirectionalthrottle', 'false', names_it)
+
+    CONTROLLER_OPTIONS = (('togglemouselook', 'true', 'false'), ('gamepadmode', '1', '2'), ('improvedcontrollermode', '1', '0'))
+
+    def test_controller_options_are_the_players_own(self):
+        """9 Dec 2026: toggle mouse look, gamepad mode and controller mode come over, and a change made in a game stays. X4
+        reads them where the player's own input becomes what is recorded (the mouse look state's handler, the device layer)
+        or in the UI (map and construction cursor, HUD): none is in the settings fingerprint or held."""
+        own = OWN_CONFIG.replace('</root>', ''.join(f'  <{t}>{v}</{t}>\n' for t, v, _ in self.CONTROLLER_OPTIONS) + '</root>')
+        (self.own / 'config.xml').write_text(own, encoding='utf-8')
+        path = self.prepare()
+        got = values(path / 'config.xml')
+        for tag, mine, _ in self.CONTROLLER_OPTIONS:
+            self.assertNotIn(tag, ownsettings.SESSION_CONFIG)
+            self.assertNotIn(tag, ownsettings.HELD_NAMES)
+            self.assertEqual(got[tag], mine, tag)
+        self.assertEqual(ownsettings.last_held, [])
+        self.play_and_change(path, [(f'<{t}>{v}<', f'<{t}>{w}<') for t, v, w in self.CONTROLLER_OPTIONS])
+        path = self.prepare()
+        got = values(path / 'config.xml')
+        self.assertEqual({t: got[t] for t, _, _ in self.CONTROLLER_OPTIONS}, {t: w for t, _, w in self.CONTROLLER_OPTIONS})
+        self.assertEqual(ownsettings.last_held, [])
+        self.assertIn('3 changed in multiplayer', profile.last_note)
+        self.play_and_change(path)
+        got = values(self.prepare() / 'config.xml')
+        self.assertEqual({t: got[t] for t, _, _ in self.CONTROLLER_OPTIONS}, {t: w for t, _, w in self.CONTROLLER_OPTIONS})
+        self.assertEqual((self.own / 'config.xml').read_text(encoding='utf-8'), own)
+
+    def test_controller_options_after_a_start_that_held_them(self):
+        """The first start after the update: the start before kept them the session's (its STAMP names them, or is older
+        than that list), so what the last game's config holds is X4's default or a change the player was told would not
+        be kept. It is neither an override nor carried as his: the own value comes over, or X4's default where the own
+        config has none."""
+        own = OWN_CONFIG.replace('</root>', '  <togglemouselook>false</togglemouselook>\n</root>')
+        (self.own / 'config.xml').write_text(own, encoding='utf-8')
+        for names_them in (True, False):
+            with self.subTest(names_them=names_them):
+                self.root = Path(tempfile.mkdtemp(dir=self.tmp))
+                path = self.prepare()
+                stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+                if names_them:
+                    stamp['session_config'] = sorted(set(stamp['session_config']) | ownsettings.FORMER_SESSION_CONFIG)
+                else:
+                    del stamp['session_config']
+                for tag in ownsettings.FORMER_SESSION_CONFIG:   # that start did not write them
+                    stamp['wrote'].pop(tag, None)
+                    stamp['own_values'].pop(tag, None)
+                (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+                config = (path / 'config.xml').read_text(encoding='utf-8')
+                for tag in ownsettings.FORMER_SESSION_CONFIG:   # X4 wrote them back, the player turned them in that game
+                    config = config.replace(f'<{tag}>false</{tag}>', '')
+                (path / 'config.xml').write_text(config, encoding='utf-8')
+                self.play_and_change(path, extra='<togglemouselook>true</togglemouselook><gamepadmode>2</gamepadmode>'
+                                                 '<improvedcontrollermode>0</improvedcontrollermode>')
+                got_path = self.prepare()
+                got = values(got_path / 'config.xml')
+                self.assertEqual(got.get('togglemouselook'), 'false')             # the own value
+                self.assertNotIn('gamepadmode', got)                              # X4's default: not carried
+                self.assertNotIn('improvedcontrollermode', got)
+                self.assertEqual(ownsettings.last_held, [])
+                self.assertNotIn('changed in multiplayer', profile.last_note)
+                self.assertEqual(json.loads((got_path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))['config'], {})
+                stamp = json.loads((got_path / ownsettings.STAMP).read_text(encoding='utf-8'))
+                self.assertTrue(ownsettings.FORMER_SESSION_CONFIG.isdisjoint(stamp['session_config']))
+                self.assertNotIn('gamepadmode', stamp.get('carried', []))
 
     def test_inputmap_settings_are_kept_per_setting(self):
         """The newest change of each inputmap setting wins, from either profile: a param and a key changed in a game,
@@ -263,9 +489,11 @@ class OwnSettingsTest(unittest.TestCase):
 
     def test_a_0_25_2_profile_keeps_its_changes(self):
         """The record of 0.25.2 (an inputmap file kept whole while the own one is unchanged) becomes per setting."""
+        stick = lambda v: f'    <param name="stick_steering_adaptive" value="{v}"/>\n  </config>'
+        (self.own / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('  </config>', stick('false')), encoding='utf-8')
         path = self.prepare()
         mp = (OWN_INPUTMAP.replace('F9', 'F10').replace('"deadzone" value="20"', '"deadzone" value="15"')
-              .replace('  </config>', '    <param name="stick_steering_adaptive" value="false"/>\n  </config>'))
+              .replace('  </config>', '    <param name="yaw_into_roll" value="2"/>\n' + stick('true')))
         stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
         own_digest = ownsettings.digest((self.own / 'inputmap.xml').read_bytes())
         stamp['inputmaps'] = {'inputmap.xml': {'wrote': 'feedfeedfeedfeed', 'own': own_digest}}
@@ -278,11 +506,13 @@ class OwnSettingsTest(unittest.TestCase):
         text = (path / 'inputmap.xml').read_text(encoding='utf-8')
         self.assertIn('F10', text)
         self.assertEqual(ownsettings.map_params(text.encode())['deadzone'], '15')
-        self.assertNotIn('stick_steering_adaptive', text)
-        self.assertEqual(ownsettings.last_held, ['stick_steering_adaptive'])
+        self.assertNotIn('yaw_into_roll', text)
+        self.assertEqual(ownsettings.map_params(text.encode())['stick_steering_adaptive'], 'false')   # 0.25.2 took it out
+        self.assertEqual(ownsettings.last_held, ['yaw_into_roll'])                                     # too: the own one
         overrides = json.loads((path / ownsettings.OVERRIDES).read_text(encoding='utf-8'))
         self.assertEqual(list(overrides['bindings']), ['inputmap.xml'])
         self.assertEqual(overrides['params']['inputmap.xml']['deadzone']['value'], '15')
+        self.assertNotIn('stick_steering_adaptive', overrides['params']['inputmap.xml'])
         self.play_and_change(path)
         text = (self.prepare() / 'inputmap.xml').read_text(encoding='utf-8')       # and from then on in the new form
         self.assertIn('F10', text)
@@ -451,17 +681,13 @@ class OwnSettingsTest(unittest.TestCase):
 
     def test_steering_shape_params_stay_x4s_default(self):
         deadzone = '    <param name="deadzone" value="20"/>\n'
-        text = OWN_INPUTMAP.replace(deadzone, deadzone + '    <param name="stick_steering_adaptive" value="true"/>\n'
-                                    '    <param name="yaw_into_roll" value="2"/>\n'
-                                    '    <param name="invert_mouse_yaw" value="true"/>\n'
-                                    '    <param name="bidirectionalthrottle" value="false"/>\n')
+        text = OWN_INPUTMAP.replace(deadzone, deadzone + '    <param name="yaw_into_roll" value="2"/>\n'
+                                    '    <param name="invert_mouse_yaw" value="true"/>\n')
         self.assertNotEqual(text, OWN_INPUTMAP)
         (self.own / 'inputmap.xml').write_text(text, encoding='utf-8')
         got = (self.prepare() / 'inputmap.xml').read_text(encoding='utf-8')
         self.assertEqual(got, OWN_INPUTMAP)      # those lines out, the rest byte for byte the player's
-        self.assertEqual(ownsettings.SESSION_PARAMS, {'stick_steering_adaptive', 'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle',
-                                                      'invert_steering_roll', 'invert_mouse_roll',
-                                                      'invert_direct_mouse_steering_roll'})
+        self.assertEqual(ownsettings.SESSION_PARAMS, {'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_roll'})
         self.assertIn('invert_steering_pitch', got)              # yaw and pitch inversion come over
 
     def test_lobby_test_windows_import_nothing(self):
@@ -550,3 +776,34 @@ class StopShipInMenuTests(unittest.TestCase):
         self.assertEqual(root.findtext('stopshipinmenu'), 'false')
         self.assertIn('stopshipinmenu', ownsettings.SESSION_CONFIG)
         self.assertEqual(ownsettings.FORCED['stopshipinmenu'], 'false')
+
+
+class StickyFullThrottleTests(unittest.TestCase):
+    def test_a_players_sticky_full_throttle_does_not_come_over(self):
+        """9 Dec sweep: X4 reads stickyfullthrottle in the step (PlayerController::vfunc33) for every slot's ship; a
+        player's own value stays home, X4's default (off) on every client."""
+        self.assertIn('stickyfullthrottle', ownsettings.SESSION_CONFIG)
+        base = profile.config_xml(1280, 720)
+        own = b'<?xml version="1.0"?><root><stickyfullthrottle>true</stickyfullthrottle><volumevoice>0.50</volumevoice></root>'
+        text, _own, _kept = ownsettings.merge_config(base, own, player=True)
+        root = ElementTree.fromstring(text)
+        self.assertIsNone(root.find('stickyfullthrottle'))
+        self.assertEqual(root.findtext('volumevoice'), '0.50')
+
+
+class SpeakTargetNameTests(unittest.TestCase):
+    def test_every_session_profile_reads_no_target_names(self):
+        """9 Dec (rid split at 16095): X4 queues the target name line only on a PC that steers by mouse; the session's
+        value is off on every client (X4's default is on), own settings or not."""
+        root = ElementTree.fromstring(profile.config_xml(1280, 720))
+        self.assertEqual(root.findtext('speaktargetname'), 'false')
+        self.assertIn('speaktargetname', ownsettings.SESSION_CONFIG)
+        self.assertEqual(ownsettings.FORCED['speaktargetname'], 'false')
+
+    def test_a_player_with_it_on_gets_it_off(self):
+        base = profile.config_xml(1280, 720)
+        own = b'<?xml version="1.0"?><root><speaktargetname>true</speaktargetname><volumevoice>0.50</volumevoice></root>'
+        text, _own, _kept = ownsettings.merge_config(base, own, player=True)
+        root = ElementTree.fromstring(text)
+        self.assertEqual(root.findtext('speaktargetname'), 'false')
+        self.assertEqual(root.findtext('volumevoice'), '0.50')

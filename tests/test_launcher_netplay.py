@@ -235,9 +235,9 @@ class HostWithMaster(FlowCase):
         self.assertIsNone(netlan.check_in([('127.0.0.1', self.port + 1)], game['game_id'], 7))   # not a player: refused
         self.assertEqual(start.relay.allow_file.read_text().split(), ['127.0.0.1'])
         self.wait_phase(host, 'loading')                           # config.lua is not written yet: not 'session'
-        seconds = self.fields(host)['load_in']                     # the page counts these on after 'session'
-        self.assertIsInstance(seconds, int)
-        self.assertTrue(host.state.lines[0].startswith(f'The game loads in {seconds} s: you are player 1 of 2'), host.state.lines)
+        seconds = self.fields(host)['load_in']                     # the page counts these down after 'session' too
+        self.assertTrue(0 < seconds <= 30, seconds)                # the master's second (an older master: 20-30 s)
+        self.assertEqual(host.state.lines[0], 'Starting the game: you are player 1 of 2, the host.')   # no number
         host.request('CANCEL')                                     # too late to take the game away: a leave
         time.sleep(0.5)
         self.assertIn(game['game_id'], master.games)
@@ -341,7 +341,7 @@ class ContinuedByAnyPlayer(FlowCase):
         self.assertEqual(created['host_slot'], 2)
         from lockstep.launcher import savedgames
         self.assertEqual(created['slot_keys'], {'1': savedgames.name_key('Ana')})   # player 1 gets its own slot back by name
-        self.assertEqual(self.fields(host)['players'], [{'slot': 2, 'ready': True, 'host': True}])
+        self.assertEqual(self.fields(host)['players'], [{'slot': 2, 'ready': True, 'host': True, 'name': 'Tobi'}])
         lines = ' '.join(host.state.lines)
         self.assertIn('You play player 2 (Tobi): your own ship and missions, where you were.', lines)
         self.assertIn('Not here yet: player 1 (Ana).', lines)
@@ -375,7 +375,7 @@ class ContinuedByAnyPlayer(FlowCase):
         host, save_id = self.continuing('tobi', fakes.network(master, fakes.FakeNat(reachable=True)), 'Tobi', 2)
         host.request(f'CONTINUE|0|{save_id}|')
         self.wait_phase(host, 'hosting')
-        self.assertEqual(self.fields(host)['players'], [{'slot': 1, 'ready': True, 'host': True}])
+        self.assertEqual(self.fields(host)['players'], [{'slot': 1, 'ready': True, 'host': True, 'name': 'Tobi'}])
         self.assertTrue(any('The master server is older: you play player 1 here, not your own player 2.' in line
                             for line in host.state.lines), host.state.lines)
         self.assertNotIn('host_slot', master.called('create_game')[-1][2])   # the second, older form
@@ -397,6 +397,148 @@ class ContinuedByAnyPlayer(FlowCase):
         self.assertEqual((mine.slot, mine.stand_in, mine.mode), (3, (2,), 'relay'))   # Tobi did not come: parked by the master's relay
         self.assertEqual(master.called('start')[-1][2].get('stand_in'), (2,))
         self.assertEqual(joiner.take_start(timeout=10).slot, 1)
+
+
+class SlotSelect(FlowCase):
+    """9 Dec (slot select): the lobby lists every slot with the name of the player who last played it (a continued game's
+    saved names), who sits there now (the chat names the joins say), new players' slots; a joiner gets its own slot by
+    name and may take another free one before the start (first come, every page sees it). Mocked flows, no X4."""
+
+    continuing = ContinuedByAnyPlayer.continuing   # a continued game of saved names (its sidecar and session)
+
+    def info(self, flow):
+        return {row['slot']: row for row in self.fields(flow).get('slot_info') or []}
+
+    def wait_field(self, flow, test, seconds=10):
+        self.assertTrue(fakes.wait_for(lambda: test(self.fields(flow)), seconds), (flow.state.phase, self.fields(flow)))
+
+    def test_a_continued_master_game_names_every_slot_and_a_joiner_takes_another(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('ana', fakes.network(master, fakes.FakeNat(reachable=False)), 'Ana', 1, players=3,
+                                        names={'1': 'Ana', '2': 'Ben', '3': 'Cleo'})
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        created = master.called('create_game')[-1][2]
+        self.assertEqual((created['host_name'], created['slot_names']), ('Ana', {1: 'Ana', 2: 'Ben', 3: 'Cleo'}))
+        self.assertNotIn('new_slots', created)
+        self.assertEqual(self.info(host)[2], {'slot': 2, 'last': 'Ben', 'new': False})
+        joiner = self.flow('cleo', fakes.network(master))
+        joiner.backend.chat_name = lambda: 'Cleo'
+        joiner.request('JOINCODE|k7qx3fna')
+        self.wait_phase(joiner, 'waiting', 20)
+        self.wait_field(joiner, lambda f: f.get('slot') == 3 and f.get('slot_choice') is True)   # Cleo's own slot by name
+        self.assertEqual(self.info(joiner)[3]['last'], 'Cleo')
+        self.assertIn((3, 'Cleo'), [(row['slot'], row.get('name')) for row in self.fields(joiner)['players']])
+        joiner.request('SLOT|2')                                       # Cleo plays Ben's player this time
+        self.wait_field(joiner, lambda f: f.get('slot') == 2)
+        self.wait_field(host, lambda f: [row['slot'] for row in f['players']] == [1, 2])
+        self.assertEqual(self.fields(host)['players'][1].get('name'), 'Cleo')
+        self.assertTrue(any('Joined' in line and 'as player 2' in line for line in joiner.state.lines), joiner.state.lines)
+        self.assertTrue(fakes.wait_for(lambda: self.fields(host).get('can_start') is True, 20), host.state.lines)
+        host.request('START')
+        self.assertEqual(host.take_start(timeout=15).stand_in, (3,))   # nobody in Cleo's slot now: parked
+        self.assertEqual(joiner.take_start(timeout=10).slot, 2)
+
+    def test_two_players_racing_for_one_slot_the_second_is_told(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('ana', fakes.network(master, fakes.FakeNat(reachable=False)), 'Ana', 1, players=3,
+                                        names={'1': 'Ana', '2': 'Ben', '3': 'Cleo'})
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        game = next(iter(master.games.values()))
+        joiner = self.flow('ben', fakes.network(master))
+        joiner.backend.chat_name = lambda: 'Ben'
+        joiner.request('JOINCODE|k7qx3fna')
+        self.wait_field(joiner, lambda f: f.get('slot') == 2 and f.get('slot_choice') is True, 20)
+        master.add_player(game['game_id'])                             # someone else came first into slot 3
+        joiner.request('SLOT|3')
+        self.wait_field(joiner, lambda f: isinstance(f.get('notice'), dict) and 'taken' in f['notice']['text'])
+        self.assertEqual(self.fields(joiner)['slot'], 2)
+
+    def test_an_older_master_names_the_slots_on_the_hosts_page_only(self):
+        master = fakes.FakeMaster(slots=False)
+        host, save_id = self.continuing('ana', fakes.network(master, fakes.FakeNat(reachable=False)), 'Ana', 1, players=3,
+                                        names={'1': 'Ana', '2': 'Ben', '3': 'Cleo'})
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(self.info(host)[3]['last'], 'Cleo')            # the host's own save: its page has the names
+        self.assertEqual(self.fields(host)['players'][0].get('name'), 'Ana')
+        joiner = self.flow('cleo', fakes.network(master))
+        joiner.backend.chat_name = lambda: 'Cleo'
+        joiner.request('JOINCODE|k7qx3fna')
+        self.wait_phase(joiner, 'waiting', 20)
+        time.sleep(0.5)
+        self.assertNotIn('slot_info', self.fields(joiner))              # nothing new for the joiner, and no Take
+        self.assertNotIn('slot_choice', self.fields(joiner))
+        joiner.request('SLOT|2')                                       # an older page cannot send it; if it came:
+        self.wait_field(joiner, lambda f: isinstance(f.get('notice'), dict) and 'cannot change slots' in f['notice']['text'])
+
+    def test_a_continue_with_more_players_shows_new_slots(self):
+        master = fakes.FakeMaster()
+        host, save_id = self.continuing('ana', fakes.network(master, fakes.FakeNat(reachable=False)), 'Ana', 1, players=2,
+                                        names={'1': 'Ana', '2': 'Ben'})
+        three = fakes.make_session(self.root / 'host-session-3', 3)
+        host.backend.continue_session = lambda saved, progress, cancelled: three   # one new player
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(master.called('create_game')[-1][2].get('new_slots'), (3,))
+        self.assertEqual(self.info(host)[3], {'slot': 3, 'last': '', 'new': True})
+
+    def test_a_lan_game_of_eight_a_joiner_takes_slot_8_and_the_host_slot_is_refused(self):
+        host = self.flow('host', fakes.network(fakes.FakeMaster(reachable=False)), host_files=self.session_files(8))
+        host.backend.chat_name = lambda: 'Ana'
+        host.request('HOST|0|8|')
+        self.wait_phase(host, 'hosting')
+        invite = self.fields(host)['code']
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        joiner.backend.chat_name = lambda: 'Dan'
+        joiner.backend.clipboard = invite.replace(lobby.parse_invite(invite)[0], '127.0.0.1')
+        joiner.request('JOIN')
+        self.wait_field(joiner, lambda f: f.get('slot') == 2 and f.get('slot_choice') is True, 20)
+        self.assertEqual(self.fields(joiner)['players'][0].get('name'), 'Ana')
+        joiner.request('SLOT|8')
+        self.wait_field(joiner, lambda f: f.get('slot') == 8)
+        self.wait_field(host, lambda f: [(row['slot'], row.get('name')) for row in f['players']] == [(1, 'Ana'), (8, 'Dan')])
+        joiner.request('SLOT|1')                                       # the host's
+        self.wait_field(joiner, lambda f: isinstance(f.get('notice'), dict) and "host's slot" in f['notice']['text'])
+        self.assertEqual(self.fields(joiner)['slot'], 8)
+
+
+class LanSlotTake(unittest.TestCase):
+    """The LAN lobby's take (netlan.GameHost.take), without sockets: first come, the host's slot, a slot of the game."""
+
+    class Lines:
+        def __init__(self):
+            self.sent = []
+            self.closed = False
+            self.sock = None
+
+    def host(self):
+        host = netlan.GameHost.__new__(netlan.GameHost)
+        host.clients, host.host_slot, host.away, host.told, host.slot_info, host.host_name = 3, 1, {}, None, [], 'Ana'
+        host.log = lambda line: None
+        host.players = {}
+        for slot in (2, 3):
+            host.players[slot] = netlan.Player(self.Lines(), '10.0.0.%d' % slot, '10.0.0.1', ready=True, legacy=False,
+                                               name=('Ben', 'Cleo')[slot - 2])
+        host.answer = lambda lines, message: lines.sent.append(message) or True
+        return host
+
+    def test_first_come_and_the_rules(self):
+        host = self.host()
+        ben = host.players[2]
+        self.assertEqual(host.take(2, 3), 2)                       # Cleo holds 3
+        self.assertIn({'slot_refused': 'player 3 is taken', 'slot': 2}, ben.lines.sent)
+        self.assertEqual(host.take(2, 1), 2)
+        self.assertEqual(host.take(2, 4), 2)                       # a game of 3
+        self.assertEqual(host.take(2, 'x'), 2)
+        del host.players[3]                                        # Cleo left
+        self.assertEqual(host.take(2, 3), 3)
+        self.assertEqual(sorted(host.players), [3])
+        self.assertIn({'moved': 3}, ben.lines.sent)
+        here = [m for m in ben.lines.sent if 'here' in m][-1]
+        self.assertTrue(here['slot_choice'])
+        self.assertEqual([(row['slot'], row.get('name')) for row in here['players']], [(1, 'Ana'), (3, 'Ben')])
 
 
 class HostOnTheLan(FlowCase):
@@ -430,9 +572,8 @@ class HostOnTheLan(FlowCase):
         self.assertEqual(save, host.backend.host_files.snapshot.read_bytes())
         self.wait_phase(joiner, 'loading')                         # the joiner's countdown has its seconds too
         seconds = self.fields(joiner)['load_in']
-        self.assertIsInstance(seconds, int)
-        self.assertTrue(joiner.state.lines[0].startswith(f'The game loads in {seconds} s: you are player 2 of 2'),
-                        joiner.state.lines)
+        self.assertTrue(0 < seconds <= 20, seconds)                # this test's joiner cannot tell its page: the long wait
+        self.assertEqual(joiner.state.lines[0], 'Starting the game: you are player 2 of 2.')   # no number
 
     def test_a_private_lan_game_needs_the_invite_codes_token(self):
         host = self.flow('host', fakes.network(None), master_url=None, host_files=self.session_files(2))
@@ -458,6 +599,109 @@ class HostOnTheLan(FlowCase):
         self.wait_phase(joiner, 'waiting', 20)
         self.assertTrue(fakes.wait_for(lambda: '2 of 3' in ' '.join(host.state.lines)), host.state.lines)
         self.assertIsNone(host.take_start(timeout=0.5))             # three slots: the third is not there
+
+
+class CommonLoad(FlowCase):
+    """9 Dec (no long countdown before the load, only 3, 2, 1): a player is ready once its X4 shows
+    the page; with every page up the host's load second is netplay.LOAD_LEAD_S ahead (4-5 s), never a long number on
+    the page. A player that did not say so (an older launcher, a page that never came) keeps the long wait; everyone
+    gets the one second the host set. Mocked flows (fake master, fake backends), no X4."""
+
+    def lan_game(self, host_page=True, joiner_page=True):
+        master = fakes.FakeMaster(reachable=False)
+        host = self.flow('host', fakes.network(master), host_files=self.session_files(2))
+        host.backend.page = host_page
+        host.request('HOST|0|2|')
+        self.wait_phase(host, 'hosting')
+        invite = self.fields(host)['code']
+        address = lobby.parse_invite(invite)[0]
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        joiner.backend.page = joiner_page
+        joiner.backend.clipboard = invite.replace(address, '127.0.0.1')
+        joiner.request('JOIN')
+        start = joiner.take_start(timeout=20)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        host_start = host.take_start(timeout=10)
+        self.assertIsNotNone(host_start, host.logs[-6:])
+        return host, joiner, host_start, start
+
+    def test_every_page_up_loads_a_few_seconds_after_the_start(self):
+        before = time.time()
+        host, joiner, host_start, start = self.lan_game()
+        self.assertEqual(start.arm_at, host_start.arm_at)                  # one second for everyone
+        self.assertLessEqual(host_start.arm_at - before, netplay.LOAD_LEAD_S + 3)   # not the 20 s load_wait of this rig
+        self.assertGreaterEqual(host_start.arm_at - time.time(), netplay.LOAD_LEAD_S - 2)
+        self.assertEqual(joiner.backend.page_waits, [netplay.PAGE_UP_WAIT_S])   # the joiner's ready waited for its page
+        self.assertTrue(any('every player\'s page is up' in line for line in host.logs), host.logs[-6:])
+
+    def test_a_joiner_without_its_page_keeps_the_long_wait_for_everyone(self):
+        before = time.time()
+        host, joiner, host_start, start = self.lan_game(joiner_page=False)
+        self.assertEqual(start.arm_at, host_start.arm_at)
+        self.assertGreaterEqual(host_start.arm_at - before, 19)            # load_wait (20 s here): its config before its page
+        self.assertTrue(any('the long wait' in line for line in host.logs), host.logs[-6:])
+
+    def test_a_host_without_its_page_keeps_the_long_wait(self):
+        before = time.time()
+        host, joiner, host_start, start = self.lan_game(host_page=False)
+        self.assertEqual(start.arm_at, host_start.arm_at)
+        self.assertGreaterEqual(host_start.arm_at - before, 19)
+
+    def test_the_page_never_shows_a_long_number(self):
+        host, joiner, host_start, start = self.lan_game(joiner_page=False)   # 20 s to the load
+        for flow, line in ((joiner, 'Starting the game: you are player 2 of 2.'),
+                           (host, 'Starting the game: you are player 1 of 2, the host.')):
+            self.wait_phase(flow, 'loading')
+            self.assertTrue(fakes.wait_for(lambda: flow.state.lines and flow.state.lines[0] == line), flow.state.lines)
+            self.assertFalse([text for text in flow.state.lines if 'loads in' in text], flow.state.lines)
+            left = self.fields(flow)['load_in']                             # the page counts the last 3 s from it
+            self.assertAlmostEqual(left, start.arm_at - time.time(), delta=1.5)
+            flow.session_running(tick=lambda: 0)
+            self.wait_phase(flow, 'session')
+            self.assertIn('load_in', self.fields(flow))                     # 'session' carries it too (read once)
+
+    def test_an_older_joiner_says_no_page_and_the_lan_host_keeps_the_long_wait(self):
+        host = netlan.GameHost.__new__(netlan.GameHost)
+        host.players = {2: netlan.Player(None, '10.0.0.2', '10.0.0.1', ready=True, legacy=False, page=True),
+                        3: netlan.Player(None, '10.0.0.3', '10.0.0.1', ready=True, legacy=True)}
+        self.assertFalse(host.all_on_page())                                # slot 3: an older launcher
+        host.players[3].page = True
+        self.assertTrue(host.all_on_page())
+
+    def test_a_master_joiner_and_host_say_their_page_is_up(self):
+        master = fakes.FakeMaster()
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=self.session_files(2))
+        host.backend.page = True
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        game = next(iter(master.games.values()))
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.backend.page = True
+        joiner.request('JOINCODE|k7qx3fna')
+        self.assertIsNotNone(host.take_start(timeout=15), host.logs[-6:])
+        self.assertIsNotNone(joiner.take_start(timeout=15), joiner.logs[-6:])
+        self.assertEqual(master.called('ready')[0][2].get('page'), True)
+        self.assertEqual(master.called('start')[-1][2].get('page'), True)
+
+    def test_an_unknown_page_sends_no_page_field(self):
+        """A launcher that cannot tell (and an older one) sends no page: the master keeps its long wait."""
+        master = fakes.FakeMaster()
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=self.session_files(2))
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        game = next(iter(master.games.values()))
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|k7qx3fna')
+        self.assertIsNotNone(joiner.take_start(timeout=15), joiner.logs[-6:])
+        self.assertNotIn('page', master.called('ready')[0][2])
+        self.assertNotIn('page', master.called('start')[-1][2])
+
+    def test_the_load_second_and_the_seconds_left(self):
+        self.assertEqual(netplay.load_second(4, clock=lambda: 100.0), 104)
+        self.assertEqual(netplay.load_second(4, clock=lambda: 100.2), 105)   # at least 4 s: a whole second up
+        self.assertEqual(netplay.load_in(104, clock=lambda: 101.25), 2.75)
+        self.assertEqual(netplay.load_in(104, clock=lambda: 105.0), 0)
+        self.assertNotRegex(netplay.loading_line(2, 3), r'\d+ s')
 
 
 class SameDlcs(FlowCase):
@@ -635,6 +879,31 @@ class JoinWithMaster(FlowCase):
         self.assertEqual(joiner.backend.installed[0].snapshot.read_bytes(), host.backend.host_files.snapshot.read_bytes())
         host_start = host.take_start(timeout=10)
         self.assertEqual(host_start.token, start.token)
+
+    def test_a_join_waits_for_the_hosts_upload_then_offers_try_again(self):
+        """Row 88 (9 Dec): the master named the host's game before its session files were uploaded; the join gave up after
+        5 tries in 15 s. Now it waits (the page says so), and when the wait is over the error page's Try again sends the
+        same request again, also one the launcher made by itself (the state's retry)."""
+        master, host, game = self.hosted()
+        uploaded, game['files'] = game['files'], {}                 # registered, nothing uploaded yet
+        joiner = self.flow('joiner', fakes.network(master))
+        with mock.patch.object(netjoin, 'UPLOAD_EVERY_S', 0.05), mock.patch.object(netjoin, 'UPLOAD_WAIT_S', 0.6):
+            joiner.request('JOINCODE|K7QX-3FNA')
+            self.wait_phase(joiner, 'error', 20)
+        self.assertIn('did not arrive', joiner.state.lines[0])
+        self.assertEqual(self.fields(joiner).get('retry'), 'JOINCODE|K7QX-3FNA')
+        self.assertGreater(len(master.called('join')), 3)
+        self.assertEqual(len(master.called('leave')), len(master.called('join')))   # no place kept while it waits
+        game['files'] = {name: data for name, data in uploaded.items() if name != netkit.SESSION_SAVE}   # two of three
+        with mock.patch.object(netjoin, 'UPLOAD_EVERY_S', 0.05):
+            joiner.request(self.fields(joiner)['retry'])            # Try again
+            self.assertTrue(fakes.wait_for(lambda: len(master.called('join')) > 12 and
+                                           joiner.state.lines[:1] == ("Waiting for the host's save: the host is still "
+                                                                      "uploading the game...",)), joiner.state.lines)
+            game['files'] = uploaded                                # the upload ends
+            start = joiner.take_start(timeout=20)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        self.assertEqual(start.slot, 2)
 
     def test_another_release_is_refused_with_a_clear_line(self):
         master, host, game = self.hosted()

@@ -8,8 +8,10 @@ import heapq
 import importlib.util
 import io
 import json
+import math
 from pathlib import Path
 import random
+import re
 import select
 import socket
 import struct
@@ -29,6 +31,7 @@ lookahead_tests = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lookahead_tests)
 TOKEN = 'a'*32
 FRAME = 1/30
+ALIVE_EVERY_S = 2.0   # session.ALIVE_EVERY_S: how often a launcher says NGALIVE (a test holds the two equal)
 
 
 def state(slot, tick, blob='', clients=2, epoch=0, version=5, digest='b'*64, hz=30, token=TOKEN, delta=0):
@@ -646,8 +649,11 @@ class AdaptiveSession:
     """
 
     def __init__(self, clients=2, ticks=400, kmax=4, frame=lambda s, t: FRAME, up=None, down=None, loss=0.0, seed=1,
-                 pilot=None, makes=None, orders=None, crash=None, digest=None, timeout=60.0, old=(), **barrier):
+                 pilot=None, makes=None, orders=None, crash=None, digest=None, timeout=60.0, old=(), alive=(), **barrier):
         self.n, self.ticks, self.frame, self.loss, self.pilot = clients, ticks, frame, loss, pilot
+        # alive: the slots whose launcher says NGALIVE every ALIVE_EVERY_S while its client has not stopped (session.Alive:
+        # its own thread, so the beats go on while a frame of its X4 hangs; a crash or any stop ends them)
+        self.alive = set(alive)
         self.follow = bool(barrier.get('delay'))   # the delay follows the rate and the round trips
         self.early = self.follow              # inputs applied in the step they arrive in (native_gate_pilot_early)
         self.up = up or (lambda s, now: .0005)
@@ -683,11 +689,17 @@ class AdaptiveSession:
         for client in self.clients.values():
             client.report(0.0)
         self.push(0.0, 'relay_poll')
+        for slot in sorted(self.alive):
+            self.push(.1, 'alive', slot)
         while self.events:
             now, _, kind, data = heapq.heappop(self.events)
             if now > horizon:
                 break
-            if kind == 'relay':
+            if kind == 'alive':
+                if not self.clients[data[0]].stopped:
+                    self.to_relay(data[0], f'NGALIVE|5|{TOKEN}|{data[0]}|1'.encode(), now)
+                    self.push(now+ALIVE_EVERY_S, 'alive', data[0])
+            elif kind == 'relay':
                 slot, packet = data
                 self.send(self.barrier.receive(packet, address(slot), now), now)
             elif kind == 'relay_poll':
@@ -1123,10 +1135,10 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual((b.released, b.failed), (5, None))           # on without player 2, no wait
         again = b.receive(state(2, 5, clients=3, epoch=1), address(2), now+.1)   # its later reports: told again
         self.assertEqual([p.split(b'|')[0] for _, p in again], [b'NGSYNC', b'NGDROP'])
-        # before the plan nothing is removed
+        # before the plan (the common load) too, since row 79 (9 Dec): from tick 0, as a stand-in
         b2 = adaptive.AdaptiveBarrier(TOKEN, clients=3, hold_tick=10**6, tick_hz=30, stall_drop_ms=15000)
-        self.assertEqual(b2.kick(2, 0.0), [])
-        self.assertEqual(b2.dropped, {})
+        b2.kick(2, 0.0)
+        self.assertEqual(b2.dropped, {2: 0})
 
     def test_the_restart_after_a_desync_ends_the_session_for_everyone(self):
         """The restart after a desync (0.26.3, --control-file 'resync W'): '1' rides every NGSYNC (the pages say the game
@@ -1235,6 +1247,82 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual(b.dropped, {2: 4})
         self.assertTrue(any(n.startswith('NATIVE_GATE HOST_LEFT tick=4 remaining=1,3 ') for n in b.take_notices()))
 
+    def load_without(self, missing, clients=3):
+        """The common load: every slot but `missing` reports tick 0 at time 0."""
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=clients, kmax=2, hold_tick=10**6, tick_hz=30, stall_report_ms=1000,
+                                     stall_drop_ms=15000)
+        for s in range(1, clients+1):
+            if s != missing:
+                b.receive(state(s, 0, clients=clients), address(s), 0.0)
+        return b
+
+    def plan_after(self, b, now):
+        """Pings answered until the plan releases tick 0: (the NGGO packets, now)."""
+        out = []
+        for _ in range(12):
+            sent = b.poll(now)
+            out += [x for x in sent if not x[1].startswith(b'NGPING')]
+            now += .01
+            pong_all(b, sent, now)
+            now += .021
+        return out+b.poll(now), now
+
+    def test_a_joiner_that_never_reaches_the_first_step_is_dropped_after_the_load_bound(self):
+        """Row 79 (9 Dec): a joiner that left or crashed during its load never reports tick 0 (so its NGLEAVE never counts);
+        the others were held at tick 0 for good. Now it is dropped from tick 0 after LOAD_DROP_S, as a stand-in (every
+        permit's mask names it), and the others play on. A slow loader within the bound is waited for (not the 15 s stall
+        drop: a PC that loads slowly is not dropped)."""
+        b = self.load_without(2)
+        b.poll(60.0)
+        self.assertEqual((b.dropped, b.released), ({}, -1))                   # 60 s: still waited for (no 15 s drop)
+        b.poll(adaptive.LOAD_DROP_S-1)
+        self.assertEqual(b.dropped, {})
+        out, now = self.plan_after(b, adaptive.LOAD_DROP_S+.5)
+        self.assertEqual(b.dropped, {2: 0})
+        notices = b.take_notices()
+        self.assertTrue(any(n.startswith('NATIVE_GATE DROP slot=2 tick=0 ') and n.endswith(' why=load') for n in notices), notices)
+        self.assertEqual(b.released, 0)
+        go = kinds(out, 'NGGO')
+        self.assertEqual(sorted({s for s, _ in go}), [1, 3])
+        sourced = [p for _, p in go if p.split('|')[5] != '-']
+        self.assertTrue(sourced and all(p.split('|')[8].startswith('02') for p in sourced), go)   # as a stand-in's mask
+        self.assertEqual(b.receive(state(2, 0, clients=3), address(2), now), [(address(2), f'NGDROP|5|{TOKEN}|2|0'.encode())])
+        b.receive(state(1, 1, clients=3, epoch=1), address(1), now)
+        b.receive(state(3, 1, clients=3, epoch=1), address(3), now)
+        self.assertEqual((b.released, b.failed), (1, None))
+        # no stall drop bound (stand-ins only): never dropped, as before
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=3, kmax=2, hold_tick=10**6, tick_hz=30, stand_in=(3,))
+        b.receive(state(1, 0, clients=3), address(1), 0.0)
+        b.poll(adaptive.LOAD_DROP_S*2)
+        self.assertEqual(b.dropped, {3: 0})
+
+    def test_the_load_drop_ends_well_before_a_waiting_clients_own_wait(self):
+        """Live, 9 Dec: the relay dropped a joiner that had gone after 240 s, and the host's gate, armed with a 240 s wait
+        for its first step, stopped with 'relay timeout' one second later, still at tick 0. The drop must come at least a
+        minute before any waiting client gives up."""
+        import re
+        sys.path.insert(0, str(ROOT/'src'))
+        from lockstep.launcher import session
+        wait = int(re.search(r'native_gate_arm_timeout_ms = (\d+)', session.client_tail(0)).group(1))/1000
+        self.assertLessEqual(adaptive.LOAD_DROP_S+60, wait)
+        self.assertLessEqual(wait, 300)        # the probe's bound for native_gate_arm_timeout_ms
+        self.assertGreaterEqual(adaptive.LOAD_DROP_S, 120)   # a slow loader is still waited for
+
+    def test_the_hosts_remove_drops_a_joiner_during_the_load(self):
+        """The host's Remove (kick) during the common load: the slot that never came is dropped from tick 0 at once."""
+        b = self.load_without(3)
+        out = b.kick(3, 5.0)
+        self.assertEqual(b.dropped, {3: 0})
+        self.assertTrue(any(n.startswith('NATIVE_GATE KICK slot=3 tick=0 ') for n in b.take_notices()))
+        self.assertEqual(b.kick(1, 5.0), [])                                  # never the host
+        out, now = self.plan_after(b, 5.0)
+        self.assertEqual(b.released, 0)
+        self.assertEqual(sorted({s for s, _ in kinds(out, 'NGGO')}), [1, 2])
+        # a slot already at tick 0 is dropped from tick 1, its tick 0 row counted
+        b = self.load_without(0)
+        b.kick(2, 1.0)
+        self.assertEqual(b.dropped, {2: 1})
+
     def test_a_late_client_rejoining_after_its_drop_is_told_so(self):
         b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=300)
         for tick in range(1, 4):
@@ -1252,6 +1340,278 @@ class AdaptiveSimulationTests(unittest.TestCase):
         b.receive(state(1, 5, clients=3, epoch=1), address(1), now+.5)
         b.receive(state(3, 5, clients=3, epoch=1), address(3), now+.5)
         self.assertEqual((b.released, b.failed), (5, None))
+
+    # ---- busy is not gone (stall-1, 9 Dec jb1) ----------------------------------------------------
+    # The relay's options of a played game (session.PLAY_STALL_DROP_S, relay --stall-busy-ms / --stall-grace-ms defaults).
+    PLAYED = dict(stall_report_ms=1000, stall_drop_ms=15000, busy_drop_ms=120000, grace_ms=60000)
+
+    def hang(self, slot, tick, seconds):
+        """A frame function: slot's step `tick` takes `seconds` (its main thread hangs: no report, no pong)."""
+        return lambda s, t: seconds if (s, t) == (slot, tick) else FRAME
+
+    def drop_of(self, sim, slot, tick):
+        """(whole seconds waited, why) of the DROP notice of slot at tick (the relay polls every 5 ms: a few ms over)."""
+        found = [re.search(r' waited_ms=(\d+) .*?(?: why=(\w+))?$', n) for n in sim.notices
+                 if n.startswith(f'NATIVE_GATE DROP slot={slot} tick={tick} ')]
+        self.assertEqual(len(found), 1, sim.notices)
+        return int(found[0].group(1))//1000, found[0].group(2)
+
+    def test_a_host_slow_in_its_first_steps_is_waited_for_not_dropped(self):
+        """jb1 (9 Dec, second test PC, a continued game through the LAN lobby): the host's X4 held its main loop 22.7 s at
+        step 2 (3.1 GB read from a fresh game folder); its pongs come from that thread, so the relay heard nothing; its 15 s
+        stall drop dropped the HOST (HOST_LEFT) and the game ended. Now it is waited for, whether its launcher says NGALIVE
+        (a build of this release) or not (the first steps' grace alone), and the game goes on in step on both PCs."""
+        for alive, why in (((1, 2), 'busy'), ((), 'grace')):
+            sim = AdaptiveSession(clients=2, ticks=300, kmax=4, frame=self.hang(1, 2, 22.7), timeout=300, alive=alive,
+                                  **self.PLAYED).run()
+            b = sim.barrier
+            self.assertEqual((b.dropped, b.host_left, b.summary()['verdict']), ({}, None, 'pass'), alive)
+            self.assertEqual({max(sim.clients[s].starts) for s in (1, 2)}, {300})
+            busy = [n for n in sim.notices if n.startswith('NATIVE_GATE BUSY ')]
+            self.assertEqual(len(busy), 1, sim.notices)
+            self.assertIn('slot=1 tick=2 ', busy[0])     # its report of step 2 (sent once that step is done) is the one missing
+            self.assertIn(f' why={why} drop_after_s=120 ', busy[0])
+            self.assertEqual([(w['slot'], w['why']) for w in b.adaptive_summary()['busy']], [(1, why)])
+            self.assert_exact(sim)
+        # The rule before (and a relay run without --stall-busy-ms: the master's relay until it is deployed): dropped at 15 s.
+        sim = AdaptiveSession(clients=2, ticks=300, kmax=4, frame=self.hang(1, 2, 22.7), timeout=300, alive=(1, 2),
+                              **dict(self.PLAYED, busy_drop_ms=0)).run()
+        self.assertEqual(sim.barrier.dropped, {1: 2})
+        self.assertEqual(self.drop_of(sim, 1, 2), (15, None))
+
+    def test_a_busy_player_later_in_the_game_is_waited_for_while_its_launcher_says_its_x4_lives(self):
+        """A save of a busy game (13 s on a friend's PC, more on a slow one), entering a busy sector, a shader compile: after
+        the grace a long step is waited for up to the busy bound while the player's launcher says NGALIVE; without its word
+        (an older launcher) the stall drop's 15 s still drop it, as before."""
+        played = dict(self.PLAYED, grace_ms=1000)   # the hang at step 150 (5 s in) is after the grace
+        sim = AdaptiveSession(clients=3, ticks=400, kmax=4, frame=self.hang(2, 150, 40.0), timeout=300, alive=(1, 2, 3),
+                              **played).run()
+        self.assertEqual((sim.barrier.dropped, sim.barrier.summary()['verdict']), ({}, 'pass'))
+        self.assertTrue(any(n.startswith('NATIVE_GATE BUSY slot=2 tick=150 ') and ' why=busy ' in n for n in sim.notices), sim.notices)
+        self.assertEqual({max(c.starts) for c in sim.clients.values()}, {400})
+        self.assert_exact(sim)
+        sim = AdaptiveSession(clients=3, ticks=400, kmax=4, frame=self.hang(2, 150, 40.0), timeout=300, alive=(1, 3),
+                              **played).run()
+        self.assertEqual(sim.barrier.dropped, {2: 150})
+        self.assertEqual(self.drop_of(sim, 2, 150), (15, None))
+        self.assertEqual(max(sim.clients[1].starts), 400)
+
+    def test_a_crashed_player_is_still_dropped_after_the_stall_bound(self):
+        """A gone client is not busy: its launcher's word ends with its X4 (here at the crash), so it is dropped after the
+        stall drop's 15 s, in the first steps' grace too (why=silent), and the others play on. A client that never said
+        NGALIVE and stops in the grace is waited for the busy bound (the price of the grace for an older launcher)."""
+        sim = AdaptiveSession(clients=3, ticks=400, kmax=4, crash={2: range(30, 10**6)}, timeout=300, alive=(1, 2, 3),
+                              **self.PLAYED).run()
+        b = sim.barrier
+        self.assertEqual((b.dropped, b.summary()['verdict']), ({2: 30}, 'pass'))
+        self.assertEqual(self.drop_of(sim, 2, 30), (15, 'silent'))
+        self.assertEqual(b.busy, [])
+        self.assertEqual(max(sim.clients[1].starts), 400)
+        self.assert_exact(sim, slots=[1, 3])
+        sim = AdaptiveSession(clients=3, ticks=400, kmax=4, crash={2: range(30, 10**6)}, timeout=300, alive=(1, 3),
+                              **self.PLAYED).run()
+        self.assertEqual(sim.barrier.dropped, {2: 30})
+        self.assertEqual(self.drop_of(sim, 2, 30), (120, 'grace'))
+
+    def test_a_game_hung_for_good_is_dropped_after_the_busy_bound(self):
+        """An X4 that never comes back (a deadlock, a crash dialog that holds the process) while its launcher still says it
+        lives: dropped after the busy bound, the host the same as a joiner (HOST_LEFT: the others save and the game ends);
+        that bound stays well inside a waiting client's own wait for a permit (native_gate_arm_timeout_ms)."""
+        for slot in (2, 1):
+            sim = AdaptiveSession(clients=2, ticks=400, kmax=4, frame=self.hang(slot, 200, 10**4), timeout=300, alive=(1, 2),
+                                  **self.PLAYED)
+            sim.barrier.host_left_s = 30.0 if slot == 1 else 0.0
+            sim.run(horizon=400)
+            b = sim.barrier
+            self.assertEqual(b.dropped, {slot: 200})
+            self.assertEqual(self.drop_of(sim, slot, 200), (120, 'busy'))
+            self.assertEqual(b.host_left is not None, slot == 1)
+            if slot == 2:
+                self.assertEqual(max(sim.clients[1].starts), 400)
+        import re
+        sys.path.insert(0, str(ROOT/'src'))
+        from lockstep.launcher import session
+        wait = int(re.search(r'native_gate_arm_timeout_ms = (\d+)', session.client_tail(0)).group(1))/1000
+        self.assertLessEqual(self.PLAYED['busy_drop_ms']/1000+60, wait)
+        self.assertEqual(self.PLAYED['stall_drop_ms'], 1000*session.PLAY_STALL_DROP_S)
+        self.assertGreaterEqual(adaptive.ALIVE_QUIET_S, 4*ALIVE_EVERY_S)   # a lost beat or three is no exit
+        self.assertLess(adaptive.ALIVE_QUIET_S, session.PLAY_STALL_DROP_S)  # a gone client: the stall bound decides
+
+    def test_alive_counts_from_the_slots_own_address_only(self):
+        b, _, now = measured_barrier(clients=3, kmax=2, remote=True, **self.PLAYED)
+        own_ip_other_port, other_ip = ('127.0.0.1', 50001), ('10.1.2.3', 10002)
+        b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), other_ip, now)
+        b.receive(f'NGALIVE|5|{"b"*32}|2|1'.encode(), own_ip_other_port, now)    # another token
+        for bad in ('NGALIVE|5|{t}|2|0', 'NGALIVE|5|{t}|02|1', 'NGALIVE|4|{t}|2|1', 'NGALIVE|5|{t}|9|1', 'NGALIVE|5|{t}|2|1|x'):
+            b.receive(bad.format(t=TOKEN).encode(), own_ip_other_port, now)
+        self.assertEqual(b.alive_at, {})
+        self.assertEqual(b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), own_ip_other_port, now), [])   # never answered
+        self.assertEqual(b.alive_at, {2: now})
+        fresh = adaptive.AdaptiveBarrier(TOKEN, clients=2, **self.PLAYED)            # before the slot's first report: unknown
+        fresh.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), address(2), 0.0)
+        self.assertEqual(fresh.alive_at, {})
+        b.kick(3, now)
+        b.receive(f'NGALIVE|5|{TOKEN}|3|1'.encode(), address(3), now)            # a dropped slot's word changes nothing
+        self.assertNotIn(3, b.alive_at)
+        # The rule decides on the newest word: busy while it is fresh, silent once ALIVE_QUIET_S passed without one.
+        self.assertEqual(b.drop_bound(2, now+100, now+100+adaptive.ALIVE_QUIET_S-1)[1], 'silent')
+        b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), address(2), now+100)
+        self.assertEqual(b.drop_bound(2, now+100, now+100+adaptive.ALIVE_QUIET_S-1), (120.0, 'busy'))
+        self.assertEqual(b.drop_bound(2, now+100, now+100+adaptive.ALIVE_QUIET_S), (15.0, 'silent'))
+        self.assertEqual(b.drop_bound(1, now+100, now+101), (15.0, None))      # never said so, after the grace: as before
+        self.assertEqual(b.drop_bound(1, b.plan_at+59, b.plan_at+70), (120.0, 'grace'))
+        off = adaptive.AdaptiveBarrier(TOKEN, clients=2, stall_drop_ms=15000)   # no busy bound: the stall drop alone
+        self.assertEqual(off.drop_bound(1, 0.0, 1.0), (15.0, None))
+        with self.assertRaises(ValueError):
+            adaptive.AdaptiveBarrier(TOKEN, clients=2, stall_drop_ms=15000, busy_drop_ms=-1)
+
+
+# The 9 Dec internet game (two players, the relay on player 1's PC): round trips of player 1 p50 4.7 / p90 14.1 ms, of
+# player 2 p50 178 / p90 194 ms (min 143, max 222); the step rate 20-23; a desync save stopped both clients 2.75 s at
+# step 257. Samples spread over these quantiles (the game's relay keeps summaries, not every sample).
+GAME_RTT = {1: ((0, .5), (.5, 4.7), (.9, 14.1), (1, 20.0)), 2: ((0, 143.0), (.5, 178.0), (.9, 194.0), (1, 222.0))}
+
+
+def game_rtt(slot, u):
+    points = GAME_RTT[slot]
+    for (p0, v0), (p1, v1) in zip(points, points[1:]):
+        if u <= p1:
+            return v0+(v1-v0)*(u-p0)/(p1-p0)
+    return points[-1][1]
+
+
+class DelayRuleTests(unittest.TestCase):
+    """--adaptive-delay (the delay follows the step rate): the steps it chooses, the short delay, the stops."""
+
+    def barrier(self, pace_loss=adaptive.DELAY_PACE_LOSS, samples=50, now=100.0):
+        b = measured_barrier(rtt=.1, hello=True, early_hello=(1, 2), early=True, forward=True, kmax=8,
+                             delay_pace_loss=pace_loss)[0]
+        b.schedule.follow = True
+        self.assertTrue(b.forward_window())
+        b.rtt = adaptive.RoundTrips(b.slots)
+        for i in range(samples):
+            for s in (1, 2):
+                value = game_rtt(s, (i+.5)/samples)
+                held = min(40.0, value)                           # up to a frame: the middle of the range is the value
+                b.rtt.add(s, now-9+8*i/samples, value+held/2, held)
+        b.delay_from = 0.0
+        return b
+
+    def stop(self, b, now=100.0, seconds=2.75):
+        """The pongs of a stop of both clients: each waited unread up to the stop's length (held), the network as usual."""
+        for i in range(14):
+            for s in (1, 2):
+                held = seconds*1000*(i+1)/14
+                b.rtt.add(s, now-2+i/14, game_rtt(s, .5)+held, held)
+
+    def test_the_games_round_trips_give_three_steps_at_its_rates_and_four_without_the_short_delay(self):
+        b, cover = self.barrier(), self.barrier(pace_loss=None)
+        self.assertAlmostEqual(cover.pair_trip(90, 'net'), 103.7, delta=.5)
+        self.assertAlmostEqual(b.pair_trip(90, 'net', .5), 91.4, delta=.5)
+        for hz in (20, 21, 22):
+            self.assertEqual(cover.delay_steps(100.0, hz, 3)+1, 4, hz)      # what the game had: 4 steps, 174..200 ms
+            self.assertEqual(b.delay_steps(100.0, hz, 3)+1, 3, hz)          # 3 steps: 136..150 ms
+            self.assertTrue(b.delay_short)
+        # 23: the median path allows 21.9 steps a second with 2, more than 4 % below 23: four steps; a short delay already
+        # held stays to 6 % (no change back and forth). 24: four steps. 30: four steps instead of five (133 ms).
+        self.assertEqual(b.delay_steps(100.0, 23, 3)+1, 4)
+        self.assertEqual(b.delay_steps(100.0, 23, 2)+1, 3)
+        self.assertEqual(b.delay_steps(100.0, 24, 2)+1, 4)
+        self.assertEqual((b.delay_steps(100.0, 30, 4)+1, cover.delay_steps(100.0, 30, 4)+1), (4, 5))
+        # Never below the window's minimum; a LAN pair keeps its one step.
+        lan = self.barrier()
+        lan.rtt = adaptive.RoundTrips(lan.slots)
+        for i in range(20):
+            for s in (1, 2):
+                lan.rtt.add(s, 95.0+i/10, 2.0, 0.0)
+        self.assertEqual(lan.delay_steps(100.0, 30, 1), 1)
+
+    def test_a_stop_of_the_clients_is_no_round_trip(self):
+        """9 Dec: the desync save's 2.75 s stop made the path 370 ms and the delay 9 steps for 13 s. The pongs that waited
+        unread through it count at their lower end (the connection) plus half of HELD_CAP_MS."""
+        for pace_loss, steps in ((adaptive.DELAY_PACE_LOSS, 3), (None, 4)):
+            b = self.barrier(pace_loss)
+            self.stop(b)
+            self.assertGreater(b.pair_trip(90), 300)                      # the middle of each range, as before: 9 steps
+            self.assertLess(b.pair_trip(90, 'net'), 150)
+            self.assertEqual(b.delay_steps(100.0, 20, 3)+1, steps)
+        rows = adaptive.RoundTrips((1,))
+        rows.add(1, 0.0, 2800.0, 2700.0)
+        rows.add(1, 0.0, 200.0, 40.0)
+        self.assertEqual(rows.values(1, which='net'), [150.0, 180.0])
+
+    def policy_ready(self, b, now, hz):
+        """Every client knows the newest entry; the steps run; the rate is hz."""
+        b.epochs = {s: len(b.schedule) for s in b.slots}
+        b.released = max(b.released, b.schedule.entries[-1][0]+1, 300)
+        b.released_at[b.released] = now
+        b.next_permit = max(b.next_permit, b.released+5)
+        b.tick_hz = hz
+
+    def look(self, b, at, hz, ran=None):
+        """One call of the policy at time at, the rate hz, the newest step released at ran (default: at, the steps run)."""
+        b.released_at[b.released] = at if ran is None else ran
+        b.tick_hz = hz
+        b.delay_policy(at)
+
+    def test_no_change_while_the_steps_stand_still_and_a_rate_change_raises_only_what_it_explains(self):
+        b, now = self.barrier(pace_loss=None), 100.0
+        self.policy_ready(b, now, 21)
+        b.delay_policy(now)                                              # the first look: the game's 4 steps at 21 Hz
+        self.assertEqual(b.schedule.entries[-1][1], 4)
+        self.policy_ready(b, now, 21)
+        # The steps stand still (a save): the rate falls to 20 and the pongs of the stop come in: nothing changes.
+        self.stop(b, now+3)
+        self.look(b, now+3.0, 20, ran=now+.5)
+        self.assertEqual((len(b.schedule), b.delay_hz), (2, 21))
+        # They run again: the stop's pongs count as the connection they crossed, so the delay stays (it was 9 steps).
+        for t in (3.2, 4.3, 5.4, 6.5):
+            self.look(b, now+t, 20)
+        self.assertEqual((len(b.schedule), b.schedule.entries[-1][1], b.delay_hz), (2, 4, 20))
+        # A connection that really got longer (player 2 at 330 ms) and a rate change down: no raise at the change, and the
+        # change's look is no extra look: three looks a second apart.
+        for i in range(60):
+            b.rtt.add(2, now+7+i/60, 350.0, 40.0)
+        self.look(b, now+8.0, 20)
+        self.look(b, now+8.01, 19)
+        self.assertEqual(len(b.schedule), 2)
+        self.look(b, now+9.1, 19)
+        self.assertEqual(len(b.schedule), 2)
+        self.look(b, now+10.2, 19)
+        self.assertEqual(len(b.schedule), 3)
+        self.assertGreater(b.schedule.entries[-1][1], 4)
+        # A rate change up raises at once by what it explains (the same milliseconds in more steps).
+        c = self.barrier(pace_loss=None)
+        self.policy_ready(c, now, 20)
+        c.delay_policy(now)
+        self.policy_ready(c, now, 20)
+        before = len(c.schedule)
+        self.look(c, now+.01, 30)                                        # k 3 at 20 Hz explains up to 5 at 30; 4 is needed
+        self.assertEqual((len(c.schedule), c.schedule.entries[-1][1]), (before+1, 5))
+
+    def test_the_short_delay_keeps_every_input_exact_at_the_games_connection(self):
+        """The model runs at 30 steps a second; the game's 22 is scaled in (times by 22/30). With the short delay one step less
+        and the steps nearly as fast; every input applied once and in order on both clients."""
+        x = 22/30
+        results = {}
+        for pace_loss in (None, adaptive.DELAY_PACE_LOSS):
+            def way(s, now):   # player 2: a round trip of 152..176 ms at 22 Hz, slowly varying (no datagram overtakes another)
+                return .0003 if s == 1 else x*(.076+.006*(1+math.sin(now*7.3)))
+            sim = AdaptiveSession(ticks=1300, kmax=8, up=way, down=way, forward=True, early=True, delay=True, pilot='fixed',
+                                  margin_ms=10*x, delay_pace_loss=pace_loss).run()
+            self.assertEqual(sim.barrier.summary()['verdict'], 'pass', pace_loss)
+            self.assertTrue(sim.barrier.schedule.follow)
+            self.assertEqual(sim.barrier.fwd_total, 16)
+            self.assert_exact(sim)
+            results[pace_loss] = (sim.barrier.schedule.entries[-1][1], sim.rate(1, first=500), sim.rate(2, first=500))
+        (cover, *cover_rates), (short, *short_rates) = results[None], results[adaptive.DELAY_PACE_LOSS]
+        self.assertEqual((cover, short), (4, 3), results)
+        self.assertGreater(min(cover_rates), 28.5, results)
+        self.assertGreater(min(short_rates), 28.5, results)   # the steps as fast (the model has no frame jitter of its own)
+        self.assertLess(1000*short/min(short_rates), 1000*cover/max(cover_rates)-25, results)   # 25 model ms less at least
+
+
+DelayRuleTests.assert_exact = AdaptiveSimulationTests.assert_exact
 
 
 class RelayProcessAdaptiveTests(unittest.TestCase):
@@ -1286,13 +1646,17 @@ class RelayProcessAdaptiveTests(unittest.TestCase):
             try:
                 lines = []
                 deadline = time.perf_counter()+10
-                while time.perf_counter() < deadline and not any('END_WITH_HOST' in line for line in lines):
+                while time.perf_counter() < deadline and not any('STALL_BUSY' in line for line in lines):
                     line = process.stdout.readline()
                     if not line:
                         break
                     lines.append(line.strip())
                 self.assertIn('NATIVE_GATE RELAY STAND_IN slots=1 from=0 played=2 protocol=5', lines, (lines, process.stderr.read() if process.poll() is not None else ''))
                 self.assertIn('NATIVE_GATE RELAY HOST_SLOT slot=2', lines)
+                # busy is not gone, by default with a stall drop: the bounds the simulation tests play with (AdaptiveSimulationTests.PLAYED)
+                played = AdaptiveSimulationTests.PLAYED
+                self.assertIn(f'NATIVE_GATE RELAY STALL_BUSY busy_ms={played["busy_drop_ms"]} grace_ms={played["grace_ms"]} '
+                              f'drop_ms={played["stall_drop_ms"]}', lines)
             finally:
                 process.kill()
                 process.communicate()

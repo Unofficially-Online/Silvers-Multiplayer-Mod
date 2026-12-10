@@ -1,5 +1,6 @@
 """x4ls command line: doctor, session, play, join, starts, new-session, resume, continue, snapshot, triage, clean, steam-fix, master."""
 import argparse
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,27 @@ def play_clients(overlay, solo):
     from . import hotjoin
     recipe = hotjoin.recipe_tools().read_recipe(overlay)
     return recipe['players'] if recipe else 2
+
+
+def open_slots_arg(text):
+    """x4ls continue --open K[,K...] as a tuple of slots (milestone.open_refusal checks which ones may be)."""
+    parts = [v.strip() for v in str(text or '').split(',') if v.strip()]
+    if not all(v.isdigit() for v in parts):
+        raise SystemExit('--open takes slot numbers K[,K...]')
+    return tuple(sorted({int(v) for v in parts}))
+
+
+def new_start_arg(text):
+    """x4ls continue --new-start: one start (GAMESTART) or each new player's (K=GAMESTART[,K=GAMESTART...]); None: none."""
+    if not text or '=' not in text:
+        return text or None
+    out = {}
+    for part in filter(None, (v.strip() for v in text.split(','))):
+        slot, _, start = part.partition('=')
+        if not slot.strip().isdigit() or not start.strip() or int(slot) in out:
+            raise SystemExit('--new-start takes GAMESTART or K=GAMESTART[,K=GAMESTART...]')
+        out[int(slot)] = start.strip()
+    return out
 
 
 def run_master(args):
@@ -367,6 +389,17 @@ def main(argv=None):
     co.add_argument('--keep-player', metavar='ID', help="the saved ID of X4's own player object, when neither the sidecar nor its name tells")
     co.add_argument('--keep-flight', action='store_true',
                     help="keep the players' ships flying as saved (travel drive, speed, autopilot); default: every one starts at rest")
+    co.add_argument('--players', type=int, help="more players than the save has (at most 8): the others join as new players, "
+                                                 "each in its start's own ship (default: the save's count)")
+    co.add_argument('--new-start', metavar='GAMESTART|K=GAMESTART[,...]',
+                    help="with --players: the new players' start, or each one's (K=GAMESTART: an open slot's, which a joiner "
+                         "picks with x4ls join --start); default: the game's own start")
+    co.add_argument('--open', default='', metavar='K[,K...]',
+                    help="with --players: these new players' slots start absent and are joined while the game runs (x4ls join)")
+    co.add_argument('--gamedata', type=Path, help="this PC's unpacked game data (default: the launcher's tree of the X4 found, "
+                                                  'unpacked once)')
+    co.add_argument('--game', type=Path, help="this PC's X4 folder (default: Steam's libraries, then the folder chosen in "
+                                              'X4 Online)')
 
     n = sub.add_parser('snapshot', help='capture a starting snapshot (new game + 12-ship gate fixture)')
     n.add_argument('--out', type=Path, required=True, help='new .xml.gz file')
@@ -414,7 +447,10 @@ def main(argv=None):
         result = milestone.prepare(milestone.ContinueOptions(
             milestone=(args.milestone or args.save) if args.command == 'continue' else args.save, gate_dll=args.gate_dll, out=args.out,
             overlay=args.overlay, minutes=args.minutes, sets=args.set, save_every=args.save_every, keep_player=args.keep_player,
-            session=getattr(args, 'session', None), keep_flight=getattr(args, 'keep_flight', False)))
+            session=getattr(args, 'session', None), keep_flight=getattr(args, 'keep_flight', False),
+            players=getattr(args, 'players', None), new_start=new_start_arg(getattr(args, 'new_start', None)),
+            open=open_slots_arg(getattr(args, 'open', '') if args.command == 'continue' else ''),
+            gamedata=getattr(args, 'gamedata', None), game=getattr(args, 'game', None)))
         print(json.dumps(result, indent=2))
         return 0 if result['outcome'] == 'ready' else 1
     if args.command == 'resume':
@@ -591,8 +627,28 @@ def main(argv=None):
         print(f'play: {args.clients} clients, relay ticks {ticks} ({ticks / tick_hz / 60:.0f} min at {tick_hz} Hz), lookahead '
               + (f'adaptive 1..{session.ADAPTIVE_KMAX}' if options.adaptive else f'{lookahead}') + ', stall drop ' + (f'{args.stall_drop:g} s' if lookahead else 'off') +
               (f', solo: only client {args.solo} starts' if args.solo is not None else ''))
+        options.resync = True   # the host's /resync restarts this PC's game from the save of that moment (rejoin.play_watch)
         result = session.run(options)
         print(json.dumps(result, indent=2))
+        # The host resynced (rejoin.play_continue): the save of the press continued as a new session, played with the same
+        # settings, every player where the save has them; again for each resync.
+        while result.get('rejoin', {}).get('save'):
+            from . import rejoin
+            try:
+                made = rejoin.play_continue(result, Path(options.overlay) / 'native' / 'x4lan_gate_64.dll')
+            except SystemExit as error:
+                print(f'resync: the continued game could not be made: {error}')
+                return 1
+            for name in ('X4LS_TEST_DESYNC', 'X4LS_TEST_SCRIPT'):   # a rig's forced split and scripted press: the first round's
+                if os.environ.pop(name, None):
+                    print(f'resync: {name} applies to the first round only: the continued game runs without it')
+            lookahead, tick_hz, last = session.play_settings(made[0], args.clients)
+            options = dataclasses.replace(options, overlay=made[0], snapshot=made[1], rejoin=None, client_hook=None,
+                                          control_file=None, alive_to=None, lookahead=lookahead, tick_hz=tick_hz,
+                                          ticks=args.ticks or (last + session.PLAY_TAIL_TICKS if last else options.ticks))
+            options.adaptive = session.adaptive_window(made[0], options.open_slots, args.solo)
+            result = session.run(options)
+            print(json.dumps(result, indent=2))
         return 0 if result['outcome'] == 'played' else 1
     options = session.Options(clients=args.clients, overlay=args.overlay, snapshot=args.snapshot, ticks=args.ticks,
                               tick_hz=args.tick_hz, observe=args.observe, lookahead=args.lookahead,

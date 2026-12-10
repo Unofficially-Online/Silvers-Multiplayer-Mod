@@ -287,7 +287,19 @@ for good says so, three copies of
   NGLEAVE|1|<token>|<slot>|<reason>  (protocols 3 to 5, from its report address;
     reason: its gate's stop reason, 6 when its X4 quits; never answered)
 and with a drop bound the relay drops it as soon as the others wait for it
-(NATIVE_GATE LEFT, then DROP), not after the bound. Slot-bound inputs
+(NATIVE_GATE LEFT, then DROP), not after the bound. Busy is not gone (9 Dec:
+a host whose X4 read a cold disk 22.7 s at step 2 was dropped by the 15 s bound
+and the game ended). A client's pongs come from its main thread, so a long step
+and a crash are the same silence; its launcher (not the gate) says every 2 s
+  NGALIVE|5|<token>|<slot>|1  (from the IP address of its reports, any port;
+    while its X4 process lives, its gate has not stopped and its crash note
+    names no crash; never answered; older relays ignore it)
+and with --stall-busy-ms (default 120000 with a stall drop) a slot heard within
+10 s is dropped only after that wait (NATIVE_GATE BUSY slot=S tick=T ... why=busy
+once past the stall bound; DROP ... why=busy), one whose launcher went quiet
+after --stall-drop-ms (why=silent). --stall-grace-ms (default 60000): a stall
+that begins that soon after the plan waits the busy bound for a slot never heard
+(why=grace). Slot-bound inputs
 (pilot records of S's ship) then miss and stop the session (91) until drop and
 rejoin (roadmap D15) give a dropped slot's ship a defined state.
 

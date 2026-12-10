@@ -17,6 +17,7 @@ release (netkit.py)."""
 from dataclasses import dataclass, field, replace
 import importlib
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -40,6 +41,7 @@ LOBBY_TCP_PORT = RELAY_UDP_PORT + 1
 GAME_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 SAVE_ID = re.compile(r'[0-9a-f]{16}')   # CONTINUE: a saved game's save (savedgames.SAVE_ID)
 HEX32 = re.compile(r'[0-9a-f]{32}')
+RETRY_KINDS = ('HOST', 'JOIN', 'JOINCODE', 'JOINGAME', 'JOINLAN')   # a failed one's Try again sends it again (the page's RETRIED)
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
@@ -108,10 +110,13 @@ class Request:
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1
     slot: int = 0           # JOINSLOT (the page sends JOIN<k>): a start of a kit server's running game; KICK: the player;
+                            # SLOT: the free slot a joiner takes before the start (9 Dec, slot select);
                             # CONTINUE: the player this PC plays (0: its own in that game, savedgames.own_slot)
     on: bool = False        # STEAMPLAY: the switch's new value; REPORT: the chat names go in
     about: str = ''         # REPORT: what prompted it (REPORT_KINDS)
     save: str = ''          # CONTINUE: the saved game's save (savedgames.py: 16 hex of its SHA-256)
+    starts: tuple = ()      # CONTINUE: ((slot, gamestart), ...) each new player's own start (add-player 3, 9 Dec)
+    open_slots: tuple = ()  # CONTINUE: the new players' slots joined while the game runs (drop-in), sorted
 
     @property
     def joins(self):
@@ -168,20 +173,56 @@ def parse_host(fields):
                    seta=seta)
 
 
+CONTINUE_KEYS = {'slot': re.compile(r'slot=([1-8])'), 'players': re.compile(r'players=([2-8])'),
+                 'start': re.compile(r'start=([a-z][a-z0-9_]{0,63})'),
+                 'starts': re.compile(r'starts=([2-8]:[a-z][a-z0-9_]{0,63}(?:,[2-8]:[a-z][a-z0-9_]{0,63}){0,6})'),
+                 'open': re.compile(r'open=([2-8](?:,[2-8]){0,6})')}
+
+
+def continue_starts(text):
+    """CONTINUE's starts=3:GAMESTART,4:GAMESTART as ((3, GAMESTART), (4, GAMESTART)) sorted by slot; None when a slot is
+    named twice."""
+    pairs = [part.split(':', 1) for part in str(text or '').split(',') if part]
+    out = {int(slot): start for slot, start in pairs}
+    return tuple(sorted(out.items())) if len(out) == len(pairs) else None
+
+
+def continue_open(text):
+    """CONTINUE's open=3,4 as (3, 4); None when a slot is named twice."""
+    slots = [int(part) for part in str(text or '').split(',') if part]
+    return tuple(sorted(set(slots))) if len(set(slots)) == len(slots) else None
+
+
 def parse_continue(fields):
-    """CONTINUE|<public 0/1>|<save id>|<name>[|slot=K] without its kind (the page's "Continue a game": the game goes on from
-    this PC's save, savedgames.py); None when a field is wrong. The players and the start are the save's; this PC plays its
-    own player of that game (savedgames.own_slot), or player K with slot=K (x4ls host --continue ID --slot K: a save
-    whose sidecar does not say, a test rig). The page's names have no '|', so a last field slot=K is the key field."""
+    """CONTINUE|<public 0/1>|<save id>|<name>[|slot=K][|players=N][|start=S][|starts=K:S,..][|open=K,..] without its kind (the page's "Continue a game":
+    the game goes on from this PC's save, savedgames.py); None when a field is wrong. This PC plays its own player of that
+    game (savedgames.own_slot), or player K with slot=K (x4ls host --continue ID --slot K: a save whose sidecar does not
+    say, a test rig). The players are the save's, or N with players=N: more than the save has, and slots past the save's
+    are new players (add-player, 9 Dec), who start with start=S (default: the game's own start), or each with its own:
+    starts=3:S,4:T (a new slot not named: start=S, else the game's own); open=3,4: those new players join while the game
+    runs (a drop-in slot), the others load with everyone. The page's names have no '|', so the last fields of key=value
+    shape are the key fields (each at most once, in any order)."""
     parts = fields.split('|', 2)
     if len(parts) < 2 or parts[0] not in ('0', '1') or not SAVE_ID.fullmatch(parts[1].strip()):
         return None
-    name, slot = parts[2] if len(parts) > 2 else '', 0
-    head, bar, last = name.rpartition('|')
-    given = re.fullmatch(r'slot=([1-8])', last.strip()) if bar or name.startswith('slot=') else None
-    if given:
-        name, slot = (head if bar else ''), int(given.group(1))
-    return Request('CONTINUE', public=parts[0] == '1', save=parts[1].strip(), name=clean_name(name), slot=slot)
+    name, given = parts[2] if len(parts) > 2 else '', {}
+    while name:
+        head, bar, last = name.rpartition('|')
+        key = last.strip().split('=', 1)[0]
+        found = CONTINUE_KEYS[key].fullmatch(last.strip()) if key in CONTINUE_KEYS and key not in given else None
+        if not found:
+            break
+        given[key] = found.group(1)
+        name = head if bar else ''
+    starts, opened = continue_starts(given.get('starts')), continue_open(given.get('open'))
+    if starts is None or opened is None:
+        return None
+    return Request('CONTINUE', public=parts[0] == '1', save=parts[1].strip(), name=clean_name(name), slot=int(given.get('slot', 0)),
+                   players=int(given.get('players', 0)), start=given.get('start', ''), starts=starts, open_slots=opened)
+
+
+def continue_starts_text(starts):
+    return ','.join(f'{slot}:{start}' for slot, start in starts)
 
 
 def host_counts_valid(players, extra):
@@ -205,11 +246,16 @@ def parse_request(text):
         return None
     if text in ('RESYNC', 'RESYNC|cancel'):   # the host's Resync and Cancel on the session page (rejoin.py)
         return Request('RESYNC', on=text == 'RESYNC')
+    if text == 'RESYNC|offer':   # the host's 'Restart from that save' while X4 refuses the resync's save (rejoin.py)
+        return Request('RESYNC', on=True, text='offer')
     if text in SIMPLE_REQUESTS:
         return Request(text)
     kick = re.fullmatch(r'KICK\|([1-8])', text)   # the host's Remove of a player (its page: lobby or session; never its own slot)
     if kick:
         return Request('KICK', slot=int(kick.group(1)))
+    take = re.fullmatch(r'SLOT\|([1-8])', text)   # a joiner's "Take this slot" before the start (slot select, 9 Dec)
+    if take:
+        return Request('SLOT', slot=int(take.group(1)))
     legacy_slot = re.fullmatch(r'JOIN([2-8])', text)
     if legacy_slot:
         return Request('JOINSLOT', slot=int(legacy_slot.group(1)))
@@ -271,7 +317,10 @@ def request_text(request):
         return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}'
     if request.kind == 'CONTINUE':
         slot = f'|slot={request.slot}' if request.slot else ''
-        return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}{slot}'
+        more = (f'|players={request.players}' if request.players else '') + (f'|start={request.start}' if request.start else '')
+        more += f'|starts={continue_starts_text(request.starts)}' if request.starts else ''
+        more += f"|open={','.join(map(str, request.open_slots))}" if request.open_slots else ''
+        return f'CONTINUE|{1 if request.public else 0}|{request.save}|{clean_name(request.name)}{slot}{more}'
     if request.kind == 'JOINCODE':
         return f'JOINCODE|{request.text}'
     if request.kind == 'JOINGAME':
@@ -282,8 +331,10 @@ def request_text(request):
         return f'JOIN{request.slot}'
     if request.kind == 'KICK':
         return f'KICK|{request.slot}'
+    if request.kind == 'SLOT':
+        return f'SLOT|{request.slot}'
     if request.kind == 'RESYNC':
-        return 'RESYNC' if request.on else 'RESYNC|cancel'
+        return 'RESYNC|offer' if request.text == 'offer' else 'RESYNC' if request.on else 'RESYNC|cancel'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
     if request.kind == 'REPORT':
@@ -301,7 +352,10 @@ def describe(request):
                 f'start={request.start or "(default)"} company={request.mode or "(default)"} '
                 + (f'seta={request.seta} ' if request.seta else '') + f'name={request.name!r}')
     if request.kind == 'CONTINUE':
-        return f'CONTINUE save={request.save} public={int(request.public)} name={request.name!r}'
+        return (f'CONTINUE save={request.save} public={int(request.public)} name={request.name!r}'
+                + (f' players={request.players}' if request.players else '') + (f' start={request.start}' if request.start else '')
+                + (f' starts={continue_starts_text(request.starts)}' if request.starts else '')
+                + (f" open={','.join(map(str, request.open_slots))}" if request.open_slots else ''))
     if request.kind == 'JOINCODE':
         return f'JOINCODE text={request.text[:80]!r}'
     if request.kind == 'JOINGAME':
@@ -564,6 +618,35 @@ RESTART_NOTICE_S = 4   # the page shows why X4 closes this long before it quits 
 RESTART_COUNTDOWN_S = 2
 RESTART_KINDS = ('host', 'join', 'continue', 'alone')
 
+# The common load (9 Dec: no "The game loads in 28 s" any more, the last three seconds only). A player is ready only
+# once its X4 shows the Multiplayer page (PAGE_UP_WAIT_S at most after its X4 reached the start menu; the page comes
+# some 10-20 s after it): what the old fixed wait (load_wait, 30 s) was for. Once every player says so, the host sets
+# the load second LOAD_LEAD_S ahead, rounded up to a whole second (4-5 s): the start reaches a joiner (half a round
+# trip, 0.2 s at 400 ms), its launcher writes the session's config (two 0.2 s polls), and its page reads the state
+# 'session' (every 20 frames, through the helper's pipe every 40: 1.3 s at 30 frames a second): about 2 s at worst,
+# 2 s to spare for the clocks of two PCs. A game with a player that did not say its page is up (an older launcher, a
+# page that never came) keeps the long wait: its config may be written before its page (the player would see X4's own
+# menu until the load).
+LOAD_LEAD_S = 4
+PAGE_UP_WAIT_S = 60
+COUNTDOWN_S = 3      # the page and the progress window show 3, 2, 1 for the last seconds; before that, no number
+
+
+def load_second(lead=LOAD_LEAD_S, clock=time.time):
+    """The common load's UTC second: at least `lead` seconds from now, a whole second."""
+    return int(math.ceil(clock() + lead))
+
+
+def load_in(arm_at, clock=time.time):
+    """The seconds to the load second (the state's load_in, which the page counts down by itself): a fraction, so the
+    page's 3, 2, 1 fall on the load second; 0 once it is past."""
+    return round(max(0.0, arm_at - clock()), 2)
+
+
+def loading_line(slot, clients, host=False):
+    """The page's first line between the start and the load: no seconds in it (the page counts 3, 2, 1 itself)."""
+    return f'Starting the game: you are player {slot} of {clients}' + (', the host.' if host else '.')
+
 
 # ---- jobs ----
 STALL_S = 300        # a hand-over step (HostHandOver, JoinHandOver) without progress this long ends the job (#130)
@@ -664,16 +747,31 @@ class Job:
 
     def wait_until_running(self, start, **fields):
         """After the start: 'loading' until the backend has written the session's config (Flow.session_running).
-        load_in: the seconds of the line, which the page counts on by itself once 'session' came (it reads no state
-        then)."""
+        load_in: the seconds to the load second, which the page counts down by itself once 'session' came (it reads no
+        state then): no number before the last COUNTDOWN_S seconds, then 3, 2, 1."""
         while not self.flow.session_started.is_set():
             self.check()
             if self.flow.session_over.is_set():
                 return
-            seconds = max(0, start.arm_at - int(time.time()))
-            self.show('loading', f'The game loads in {seconds} s: you are player {start.slot} of {start.clients}.',
-                      load_in=seconds, **fields)
+            left = load_in(start.arm_at) if isinstance(start.arm_at, (int, float)) else 0
+            extra = {'load_in': left} if left > 0 else {}   # the page counts the last seconds 3, 2, 1 from it
+            self.show('loading', loading_line(start.slot, start.clients), **extra, **fields)
             self.sleep(LOADING_POLL_S)
+
+    def page_up(self, wait_s=0.0):
+        """True once this PC's X4 shows the Multiplayer page (its first UI state ran the page: the session's config
+        written now is read when the page hears 'session'). Waits at most wait_s; False without a backend that can
+        tell (a test's), or when the page has not come."""
+        finder = getattr(self.flow.backend, 'page_up', None)
+        if not callable(finder):
+            return False
+        try:
+            return bool(finder(wait_s, self.check))
+        except Cancelled:
+            raise
+        except Exception as error:   # noqa: BLE001 - not known: the long margin then
+            self.flow.log(f'netplay: whether the page is up is not known: {type(error).__name__}: {error}')
+            return False
 
     def watch(self):
         """The stall limit: a step without progress for stall_limit seconds hands the page back to the player with
@@ -928,11 +1026,52 @@ def player_rows(answer, fallback=()):
             continue
         host = bool(player.get('host'))
         row = {'slot': player['slot'], 'ready': bool(player.get('ready')) or host, 'host': host}
+        name = clean_name(player.get('name') or '') if isinstance(player.get('name'), str) else ''
+        if name:   # its chat name (a master or LAN host since 9 Dec): the lobby's slot list shows who sits there
+            row['name'] = name
         step = clean_step(player.get('step'))
         if step is not None and not host:
             row['step'] = step
         rows.append(row)
     return sorted(rows, key=lambda row: row['slot']) or list(fallback)
+
+
+def slot_info(names=None, new_slots=(), players_max=0, rows=None):
+    """The state's slot_info (9 Dec, slot select): [{slot, last, new}] for the lobby's slot list: the chat name of the
+    player who last played each slot of a continued game (last), and the slots that are new players (new: a continue with
+    more players than the save has). rows ({slot: {start, open}}, nethost.new_slot_rows: add-player 3) give a new
+    player's slot its start (a gamestart id) and open (it joins while the game runs). [] for a new game."""
+    names = {int(k): clean_name(v) for k, v in (names or {}).items() if str(k).isdigit() and isinstance(v, str)}
+    rows = {int(k): v for k, v in (rows or {}).items() if str(k).isdigit() and isinstance(v, dict)}
+    new = {int(k) for k in new_slots or () if isinstance(k, int)} | set(rows)
+    top = max([players_max, *names, *new] or [0])
+    out = []
+    for slot in range(1, min(top, 8) + 1):
+        if names.get(slot) or slot in new:
+            entry = {'slot': slot, 'last': names.get(slot) or '', 'new': slot in new and not names.get(slot)}
+            row = rows.get(slot) or {}
+            if isinstance(row.get('start'), str) and START_ID.fullmatch(row['start']):
+                entry['start'] = row['start']
+            if row.get('open') is True:
+                entry['open'] = True
+            out.append(entry)
+    return out
+
+
+def merged_slot_info(info, rows, players_max):
+    """A joiner's slot_info: the host's or master's (names; an older one has none) with the starts and drop-in marks
+    its own copy of the session says (nethost.new_slot_rows: add-player 3), so the slots show with the server as deployed."""
+    names = {str(e['slot']): e['last'] for e in info or () if isinstance(e, dict) and e.get('last')}
+    new = [e['slot'] for e in info or () if isinstance(e, dict) and e.get('new') is True]
+    return slot_info(names, new, players_max, rows)
+
+
+def answer_slot_info(answer, players_max=0):
+    """slot_info of a master's lobby answer (its slot_names and new_slots; an older master has neither: [])."""
+    answer = answer if isinstance(answer, dict) else {}
+    names = answer.get('slot_names') if isinstance(answer.get('slot_names'), dict) else {}
+    new = answer.get('new_slots') if isinstance(answer.get('new_slots'), list) else ()
+    return slot_info(names, new, players_max)
 
 
 def host_slot_of(players, default=1):
@@ -1129,6 +1268,9 @@ class Flow:
         self.restarting = False           # a restart notice runs: the helper starts X4 again only while this stays True
         self.listing = {'games': [], 'lan': []}   # the last browse: what JOINGAME and JOINLAN name
         self.copy_text = ''               # what COPY puts on the clipboard (a join code or an invite code)
+        # the last host or join request's text: a failed one's error page offers Try again with it (state field
+        # retry), also when the request came from the launcher itself (the round after a Resync), not the page
+        self.retry_text = ''
         self.session_over = threading.Event()
         self.session_started = threading.Event()   # the backend wrote the session's config: the page may run it
         self.session_info = {}            # the backend's view of the running session (run folder, tick)
@@ -1258,6 +1400,8 @@ class Flow:
             return None
         self.log(f'netplay: request {describe(request)} (phase {self.state.phase})')
         with self.lock:
+            if request.kind in RETRY_KINDS:
+                self.retry_text = text.strip()
             self.dispatch(request)
         return request
 
@@ -1290,7 +1434,10 @@ class Flow:
             return
         if request.kind == 'RESYNC':   # the host's Resync / Cancel: the running session's restart after a desync
             watch = self.session_info.get('rejoin_watch')
-            if watch is not None:
+            if watch is not None and request.text == 'offer':
+                if not watch.take_offer():
+                    self.log('netplay: RESYNC|offer without an offer')
+            elif watch is not None:
                 watch.request(request.on)
             else:
                 self.log('netplay: RESYNC without a running session')
@@ -1305,7 +1452,7 @@ class Flow:
         if request.kind == 'CANCEL':
             self.cancel()
             return
-        if request.kind in ('START', 'READY', 'LEAVE', 'KICK'):
+        if request.kind in ('START', 'READY', 'LEAVE', 'KICK', 'SLOT'):
             if job is not None:
                 job.commands.put(request)
             return
@@ -2087,7 +2234,9 @@ class Flow:
     def failed(self, job, lines):
         with self.lock:
             if self.job is job:
-                self.state.set('error', [*lines, 'Cancel to go back.'])
+                kind = getattr(getattr(job, 'request', None), 'kind', '')
+                retry = self.retry_text if kind in RETRY_KINDS and self.retry_text else None
+                self.state.set('error', [*lines, 'Cancel to go back.'], **({'retry': retry} if retry else {}))
         if not job.cancelled.is_set():
             self.auto_report('error')
 
@@ -2270,6 +2419,11 @@ class Backend:
     def install_session(self, files, progress):
         """X4 runs this session's overlay with its save staged (starts X4 again when it runs another)."""
         raise NotImplementedError
+
+    def page_up(self, wait_s, check=None):
+        """True once the X4 of the session shows the Multiplayer page (Job.page_up), waiting at most wait_s (check()
+        between looks: a cancel ends the wait). False: not known here (the player's ready then keeps the long wait)."""
+        return False
 
     def kit_session(self):
         """The kit's own session (a playtest kit's overlay and snapshot), or None."""

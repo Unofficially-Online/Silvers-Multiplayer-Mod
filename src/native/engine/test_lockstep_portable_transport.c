@@ -504,7 +504,7 @@ static void run_transport_case(unsigned which,unsigned remote,const char *contra
     if(successful) {
         assert(stats.issued==2 && stats.completed==2 && original_calls==3 && !portable_native_failures && portable_wire_closed);
         if(!python_peer) assert(done_seen>=(which==TC_TERMINAL_RETRY?3:1));
-        if(which==TC_STALE) assert(ignored_seen==2);
+        if(which==TC_STALE) assert(ignored_seen>=2);   /* each tick's stale GO ignored; a slow client's resend draws another */
     } else {
         assert(!portable_wire_closed);
         if(which==TC_CANCEL_AT_GO || which==TC_CANCEL_WAIT || which==TC_CANCEL_DURING_SAMPLE || which==TC_CANCEL_RESTORE_PENDING ||

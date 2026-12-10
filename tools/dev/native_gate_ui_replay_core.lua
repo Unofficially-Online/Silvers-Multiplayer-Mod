@@ -637,7 +637,7 @@ function K.order_drag(p)
  local function rest(all)
   local now=env.GetCurRealTime()
   for k,r in pairs(D.rest) do
-   if all or now-r.at>=K.SLIDER_REST then D.rest[k]=nil;pcall(r.call,unpack(r,1,r.n)) end
+   if all or now-r.at>=K.SLIDER_REST then D.rest[k]=nil;K.held(env,r.call,unpack(r,1,r.n)) end
   end
  end
  local function wrap(menu)
@@ -665,7 +665,7 @@ function K.order_drag(p)
      if not drag.isclick and D.st then step(D.st) end
     end)
     if not ok then D.st=nil;hide();log('UI_ORDER_DRAG error='..tostring(why)) end
-   end,pcall(update,...))
+   end,K.held_call(env,update,...))
   end
   menu.onRenderTargetMouseUp=function(...)
    local drag=menu.orderdrag
@@ -763,7 +763,7 @@ function K.docked_menu(env,p)
   local function marked(name,route,f,...)
    local before,before_via=nav,via
    nav,via=name,route
-   return finish(before,before_via,pcall(f,...))
+   return finish(before,before_via,K.held_call(env,f,...))
   end
   H.closeMenuAndOpenNewMenu=function(menu,newname,...)
    return marked(newname,'tab',stock.closeMenuAndOpenNewMenu,menu,newname,...)
@@ -867,7 +867,7 @@ function K.other_ship_menus(p)
   menu.prepareActions=function(...)
    local case,slot=O.case(menu)
    current=case and {case=case,slot=slot,hints=hints(),greyed=0} or false
-   local results=(function(...) return {n=select('#',...),...} end)(pcall(prepare,...))
+   local results=K.held(env,prepare,...)   -- its "drop inventory" entry reads the venture items (X4LAN_RESTRICTED_INSIDE)
    local c=current;current=nil
    if c then O.opened=O.opened+1;log('OTHER_SHIP_MENU menu=InteractMenu case='..c.case..' slot='..tostring(c.slot)..' greyed='..c.greyed) end
    if not results[1] then error(results[2],0) end
@@ -898,7 +898,7 @@ function K.other_ship_menus(p)
       stock_gcd=env.GetComponentData;env.GetComponentData=scoped_gcd
      end
      depth=depth+1;O.map_calls=O.map_calls+1
-     local results=(function(...) return {n=select('#',...),...} end)(pcall(orig,...))
+     local results=K.held(env,orig,...)   -- the crew tab reads the venture items (X4LAN_RESTRICTED_INSIDE)
      depth=depth-1
      if depth==0 then env.GetComponentData=stock_gcd;stock_gcd=nil end
      if not results[1] then error(results[2],0) end
@@ -958,7 +958,7 @@ function K.course_menus(p)
   if type(orig)~='function' then return false end
   menu.plotCourse=function(...)
    local before=course()
-   local results=(function(...) return {n=select('#',...),...} end)(pcall(orig,...))
+   local results=K.held(env,orig,...)
    local after,sector=course()
    if after~=before then C.mark=sector;C.marks=C.marks+1 else C.mark=nil end
    if not results[1] then error(results[2],0) end
@@ -1068,7 +1068,7 @@ function K.order_page(p)
   menu.createOrderQueue=function(frame,mode,instance)
    local persistent=menu.infoTablePersistentData and menu.infoTablePersistentData[instance]
    local before=persistent and persistent.orderqueuemode
-   return keep(instance,before,(function(...) return {n=select('#',...),...} end)(pcall(create,frame,mode,instance)))
+   return keep(instance,before,K.held(env,create,frame,mode,instance))
   end
   menu.buttonNewOrder=function(orderid,default,instance,...)
    if default and orderid and orderid~='loop' and orderid~='TradePerform' and instance then hold(instance,{object=menu.infoSubmenuObject,at=now()}) end
@@ -1076,7 +1076,7 @@ function K.order_page(p)
   end
   menu.copyDefaultOrderForPlanning=function(instance,...)
    if instance then hold(instance,{object=menu.infoSubmenuObject,at=now(),copy=true}) end
-   local results=(function(...) return {n=select('#',...),...} end)(pcall(copy,instance,...))
+   local results=K.held(env,copy,instance,...)
    if instance and P.holds[instance] and not P.off then standin(menu,instance) end
    if not results[1] then error(results[2],0) end
    return unpack(results,2,results.n)
@@ -1142,6 +1142,11 @@ end
 -- target, the lead marker of the target (it keeps its place beside the box: X4 computes both from one state), its missile
 -- locks (the ring on the target, and the one on its way there, at the same share of the way). An element at the screen's
 -- edge goes to this frame's place on the edge while it stays off screen.
+-- Between two steps (9 Dec, a hand test: the hull and shield bars stuttered in turns): an element that left the screen goes to
+-- this frame's place on the edge, one that came on goes onto its projection (X4's next update changes their modes), and a
+-- box whose size changed takes what the step laid out from its corner along: the hull/shield bar (height and width) and the
+-- rectangle mode's icons. A box of a whole object keeps its size: no extra work then. (The chunk must stay below the gate's
+-- HBOX_CHUNK_MAX, 8192 bytes.)
 K.HUD_BOX_BACK_FRAMES=60
 function K.hud_boxes_chunk()
  return (([==[
@@ -1190,6 +1195,24 @@ local function target(ox,oy,x,y)
   end
  end
 end
+-- What the step's script laid out from its box's corner (updateHullShield, the rectangle mode's icons): moved with the corner
+-- when this frame's box size differs from the step's. The hull/shield bar hangs at the upper left corner's height and is as
+-- wide as the box: its height follows the corner, its width (scale.x, 100 screen units to 1) the change of the box's width
+-- (twice the corner's x move, which keeps its centre where it is). Elements that are not shown are moved the same way.
+local function layout(te,dx,dy)
+ if te.hullShieldElement~=nil then
+  local y,sx=getAttribute(te.hullShieldElement,'position.y'),getAttribute(te.hullShieldElement,'scale.x')
+  if type(y)=='number' then setAttribute(te.hullShieldElement,'position.y',y+dy) end
+  if type(sx)=='number' then setAttribute(te.hullShieldElement,'scale.x',sx-2*dx/100) end
+ end
+ if te.iconActive and te.rectangleNormalElement~=nil then
+  if te.mainTextureElement~=nil then shift(te.mainTextureElement,dx,dy) end
+  if te.commanderIconElement~=nil then shift(te.commanderIconElement,dx,dy) end
+  if type(te.additionalIcons)=='table' then
+   for i=1,4 do local a=te.additionalIcons[i] if type(a)=='table' and a.active and a.modelElement~=nil then shift(a.modelElement,dx,dy) end end
+  end
+ end
+end
 X4LAN_BOXES=function()
  if type(P)~='table' or P.useWorldSpacePositions or type(P.targetElements)~='table' then return 0,0,0,0,0,0,0,0,0,nil,0,0 end
  local n,sum,max=0,0,0
@@ -1223,8 +1246,14 @@ X4LAN_BOXES=function()
     if w and h then
      local c=config.rectangleSizeCorrection
      local soft=te.softtarget and (te.isSofttargetRectangleShown and te.rectangleSofttargetElement or te.rectangleTargetElement)
+     local cdx,cdy=0,0
      for _,entry in ipairs(config.targetBracketElements) do
       local nx,ny=entry.xDir*(w+c)/2,entry.yDir*(h+c)/2
+      local corner=te.rectangleNormalElement or te.rectangleMissionElement
+      if entry.positionid=='upperleft' and corner~=nil then
+       local px,py=getAttribute(getElement(entry.element,corner),'position.x'),getAttribute(getElement(entry.element,corner),'position.y')
+       if type(px)=='number' and type(py)=='number' then cdx,cdy=nx-px,ny-py end
+      end
       if te.rectangleNormalElement~=nil then
        local element=getElement(entry.element,te.rectangleNormalElement)
        local px,py=getAttribute(element,'position.x'),getAttribute(element,'position.y')
@@ -1238,12 +1267,19 @@ X4LAN_BOXES=function()
        setAttribute(element,'position.y',ny)
       end
      end
+     if cdx~=0 or cdy~=0 then layout(te,cdx,cdy) end
     end
+    n=n+1
+   elseif type(x)=='number' and type(y)=='number' then
+    -- it left the screen since the step: to this frame's place on the edge (its mode changes at the next step)
+    setAttribute(te.targetSystem,'position.x',x)
+    setAttribute(te.targetSystem,'position.y',y)
     n=n+1
    end
   elseif te.connected and te.posID and te.onScreen==false and te.targetSystem then
-   local x,y,_,on=GetUIElementScreenPosition(te.posID,P.reservationSize,P.reservationSize)
-   if not on and type(x)=='number' and type(y)=='number' then
+   -- along the edge, or onto the screen where it came on since the step (its mode changes at the next step)
+   local x,y=GetUIElementScreenPosition(te.posID,P.reservationSize,P.reservationSize)
+   if type(x)=='number' and type(y)=='number' then
     setAttribute(te.targetSystem,'position.x',x)
     setAttribute(te.targetSystem,'position.y',y)
     n=n+1
@@ -1281,8 +1317,136 @@ function K.player_colour_chunk(list)
  lines[#lines+1]='X4LAN_PCOLOUR=16'
  return table.concat(lines,'\n')
 end
+-- X4's restricted Lua functions (the online ones: OnlineGetUserItems, the player information's venture items) check every
+-- Lua frame on the stack, not only their caller (Lua::RegisteredFunctionWrapper -> its verification walks lua_getstack 1..n
+-- and refuses when any frame's source is not one of the game's own files): one frame of ours under a stock menu function
+-- (a wrapper around onShowMenu, a scope around a button) made the call answer nil with "called from non-verified source",
+-- and the stock menu failed on it (9 Dec, 0.26.5-pre1: the player information menu opened half, then its onUpdate failed
+-- every frame; the host's game had no menu for 1,700 steps). Our wrappers therefore call a stock function as a tail call
+-- where they have nothing to do after it (LuaJIT keeps no frame of the caller), and where a frame of ours must stay (the
+-- faction view, the inventory scope) these functions answer what K.RESTRICTED gives instead of being refused: the stock
+-- menus index the answer at once. K.cover_restricted puts that answer in front of the global once per Lua state: a call
+-- with no frame of this extension on the stack goes to X4's function as a tail call (unchanged, verified as before).
+-- The answers are an offline game's (no session, no venture items, no team): every restricted function the stock menus
+-- read a value from (an audit of 9.00's UI scripts, 9 Dec: the player information, the map, the interact menu, the station
+-- configuration and the helper call 30 of X4's 98), so a stock function under a frame of ours shows what it shows offline
+-- instead of failing on X4's nil. The ones that only act (log in, send, clear) are refused by X4 itself there (nothing).
+local function none() return {} end
+local function no() return false end
+local function zero() return 0 end
+local function invalid() return {isvalid=false} end
+K.RESTRICTED={OnlineGetUserItems=none,OnlineGetUserItemAmount=zero,GetVentureOutcomes=none,OnlineGetLogbookRewards=none,
+ OnlineGetContacts=none,OnlineGetNumContacts=zero,OnlineGetPlatformFriendList=none,OnlineGetChatMessages=none,
+ OnlineGetChatGroupUsers=none,OnlineGetNumUnreadChatMessages=zero,OnlineGetScenarioRankings=none,
+ OnlineGetCurrentTeam=invalid,OnlineGetCurrentOperation=invalid,OnlineGetCurrentSeason=invalid,
+ OnlineGetUserName=function() return '','' end,OnlineGetCurrentUserLanguage=function() return '' end,
+ OnlineHasSession=no,OnlineIsOnlineModeActive=no,OnlineIsCurrentTeamValid=no,OnlineHasVentureLogbookReward=no,
+ IsOnlineSavePossible=no,OnlineIsGameRegistered=no,OnlineHasPreviousSessionToken=no,OnlineUserArePrivateMessagesAllowed=no,
+ OnlineIsVentureAssetAccessUnlocked=no,OnlineCanUnlockVentureAssetAccess=no,OnlineCanInviteUser=no,OnlineCanChangeTeamName=no,
+ OnlineGetVersionIncompatibilityState=zero,OnlineGetMultiversePatronInfo=none}
+-- A stock function called from a wrapper of ours that has work to do after it (so a frame of ours stays under it): the
+-- restricted functions answer K.RESTRICTED's value for its length (X4 would refuse them: X4LAN_RESTRICTED_INSIDE). Every
+-- wrapper of a stock menu function either ends in a tail call to it or calls it through here (the guard test
+-- tests/test_native_gate_ui_restricted.py arms every wrapper module and fails on a frame of ours under X4's check).
+-- Returns pcall's results packed ({n=..., ok, ...}); K.held_call the same unpacked.
+function K.held(env,fn,...)
+ local inside=env.X4LAN_RESTRICTED_INSIDE
+ env.X4LAN_RESTRICTED_INSIDE=true
+ local results={n=0}
+ local function keep(...) results={n=select('#',...),...} end
+ keep(pcall(fn,...))
+ env.X4LAN_RESTRICTED_INSIDE=inside
+ return results
+end
+function K.held_call(env,fn,...)
+ local r=K.held(env,fn,...)
+ return unpack(r,1,r.n)
+end
+K.EXTENSION_SOURCE='x4_lan_lab'
+-- true when a Lua frame of this extension is on the stack from `level` on, counted from this function (debug.getinfo,
+-- called directly: through pcall the levels would count pcall's frame; nil when the debug library is not there: then
+-- nothing is covered by the stack and the specific fixes alone hold).
+function K.own_frame_on_stack(dbg,level)
+ if type(dbg)~='table' or type(dbg.getinfo)~='function' then return nil end
+ for at=level or 3,200 do
+  local info=dbg.getinfo(at,'S')
+  if not info then return false end
+  if info.what~='C' and type(info.source)=='string' and info.source:find(K.EXTENSION_SOURCE,1,true) then return true end
+ end
+ return false
+end
+function K.cover_restricted(env,log,dbg)
+ local stock=env.X4LAN_RESTRICTED_STOCK
+ if stock then return stock end
+ stock={}
+ env.X4LAN_RESTRICTED_STOCK=stock
+ dbg=dbg or env.debug
+ local covered,said=0,{}
+ for name,answer in pairs(K.RESTRICTED) do
+  local orig=env[name]
+  if type(orig)=='function' then
+   stock[name]=orig
+   env[name]=function(...)
+    if env.X4LAN_RESTRICTED_INSIDE or K.own_frame_on_stack(dbg,3) then
+     if not said[name] then said[name]=true;log('UI_RESTRICTED_COVERED name='..name..' (a frame of the extension under a stock call: answered for X4)') end
+     return answer(...)
+    end
+    return orig(...)   -- a tail call: X4's check sees the stock caller's frames only
+   end
+   covered=covered+1
+  end
+ end
+ log('UI_RESTRICTED_COVER functions='..covered..' stack='..tostring(type(dbg)=='table' and type(dbg.getinfo)=='function'))
+ return stock
+end
+-- The menus' 3D previews in a session (9 Dec, two games of 0.26.5-pre1 and a reproduction on two clients: out of sync
+-- some steps after a player looked at Encyclopedia entries with their preview). X4's previews are world objects of one
+-- client: CreateObjectInPresentationCluster makes a cluster under the galaxy and an object of the entry's macro in it
+-- (U::Galaxy::CreatePresentationCluster: a cluster of the universe at runtime, marked as a presentation), the world's
+-- update moves them and takes them away again when the menu cleans up, and a cutscene (CreateCutsceneDescriptor,
+-- StartCutscene) orbits them or a real object: all on the viewing client alone, with runtime IDs and work the other
+-- clients never have. The paint mod preview even sends its InstallPaintMod on that client's own object to every client
+-- (the assets family captures it). Until the engine gives such objects their own IDs and keeps them out of the world's
+-- step, a session makes none: the three globals answer nothing in the menus' environment (the Encyclopedia, the player
+-- information's empire, inventory, message and personnel pages, the timelines menu; the HUD's monitors have their own
+-- environment and the gate's own mission videos), and the Encyclopedia shows the entry's icon in the preview's place.
+-- p.previews == true keeps X4's previews (a test of the engine's fix). Once per Lua state; rows UI_PREVIEWS_OFF (armed)
+-- and UI_PREVIEW_OFF (the first refused call of each global, then every 100th).
+K.PREVIEW_GLOBALS={'CreateObjectInPresentationCluster','CreateCutsceneDescriptor','StartCutscene'}
+function K.previews_off(env,log)
+ if env.X4LAN_PREVIEW_STOCK then return env.X4LAN_PREVIEW_STOCK end
+ local stock,counts,armed={},{},0
+ env.X4LAN_PREVIEW_STOCK=stock
+ for _,name in ipairs(K.PREVIEW_GLOBALS) do
+  local orig=env[name]
+  if type(orig)=='function' then
+   stock[name]=orig;armed=armed+1
+   env[name]=function()
+    local n=(counts[name] or 0)+1;counts[name]=n
+    if n==1 or n%100==0 then log('UI_PREVIEW_OFF name='..name..' calls='..n..' (a menu preview makes no object or cutscene in a session)') end
+    return nil
+   end
+  end
+ end
+ log('UI_PREVIEWS_OFF functions='..armed)
+ return stock
+end
+-- The Encyclopedia draws its entry's icon where the preview was (its own icon mode, as for entries without a model):
+-- its setupRenderTarget asked as for an icon, a tail call (no frame of ours stays). Once per menu table.
+function K.preview_menus(menus)
+ for _,menu in ipairs(menus and menus() or {}) do
+  if type(menu)=='table' and menu.name=='EncyclopediaMenu' and not menu.x4lan_preview_icon and type(menu.setupRenderTarget)=='function' then
+   local setup=menu.setupRenderTarget
+   menu.x4lan_preview_icon=setup
+   menu.setupRenderTarget=function(renderobject,isicon,paintmod,iscomponent) return setup(renderobject,true,paintmod,iscomponent) end
+   return true
+  end
+ end
+end
 function K.session(p)
  local gate,C,env,log,mask=p.gate,p.C,p.env,p.log,p.mask
+ K.cover_restricted(env,log)
+ if p.previews~=true then K.previews_off(env,log) end
  local S={replaying=false,captured=0,refused=0,applied=0,ui_only=0,unblocked=K.unblocked(mask),ops={},extras={},parts={}}   -- ops, extras: other cores' parts
  local orders=math.floor(mask/K.FAMILY.orders)%2==1
  local queue=math.floor(mask/K.FAMILY.queue)%2==1
@@ -1624,7 +1788,7 @@ function K.session(p)
    end
    local results={n=0}
    local function keep(ok,...) results={n=select('#',...)+1,ok,...} end
-   keep(pcall(fn,...))
+   keep(K.held_call(env,fn,...))
    env.TransferPlayerMoneyTo=saved;S.hire=nil
    if not results[1] then error(results[2],0) end
    return unpack(results,2,results.n)
@@ -1861,11 +2025,18 @@ function K.session(p)
  -- client, at the same ticks (stateless: a joiner computes the same ticks), signals the galaxy inside slot k's scope with the
  -- generation open, so X4's own selection runs for slot k's sector and player and what it makes is slot k's.
  -- p.offers={first=tick,every=ticks,stagger=ticks,galaxy=function -> Lua ID}.
+ -- 1 when slot k's offers are due at this tick (stateless).
+ function S.slot_offers_due(tick,k)
+  local o=p.offers
+  if not (p.mpp and o and gate.mpp_generate) or k<2 or k>p.slots then return false end
+  local at=o.first+(k-2)*o.stagger
+  return tick>=at and (tick-at)%o.every==0
+ end
  function S.slot_offers(tick)
   local o=p.offers
   if not (p.mpp and o and gate.mpp_generate) or tick<o.first then return end
   for k=2,p.slots do
-   if (tick-o.first-(k-2)*o.stagger)%o.every==0 and tick>=o.first+(k-2)*o.stagger then
+   if S.slot_offers_due(tick,k) then
     local done,before='no_scope',gate.ui_missions_state and gate.ui_missions_state() or '-'
     if gate.mpp_scope(k)==1 then
      S.replaying=true;gate.ui_replay_bypass(1)
@@ -1936,6 +2107,25 @@ function K.session(p)
   end
   -- On foot or not, per slot: the gate's answer, told to the figures' cues at its changes (the same tick everywhere).
   if gate.pilot_foot_walking and tick>a.first+p.slots*a.stagger then
+   -- Riding a lift (native_gate_foot_avatar_lift, on by default): told once to every slot's figure cue, the same tick on
+   -- every client (MD Avatar's AvatarLift); with it a figure stands on the moving platform with its player.
+   if not a.lift_told then
+    a.lift_told=true
+    for k=1,p.slots do
+     S.replaying=true;gate.ui_replay_bypass(1)
+     local ok,why=pcall(function() stock.SignalObject(a.galaxy(),'x4lan_avatar_lift',k*10+(a.lift and 1 or 0)) end)
+     gate.ui_replay_bypass(0);S.replaying=false
+     log('FOOT_AVATAR_LIFT tick='..tick..' slot='..k..' lift='..tostring(a.lift==true)..' '..(ok and 'signalled' or 'error:'..tostring(why)))
+    end
+    -- How a figure follows its player (native_gate_foot_avatar_follow, on by default): its walk's aim a.follow steps ahead,
+    -- a stop by the player's own step motion, no walk for a turn on the spot (MD Avatar's AvatarFollow); nil: as before.
+    for k=1,p.slots do
+     S.replaying=true;gate.ui_replay_bypass(1)
+     local ok,why=pcall(function() stock.SignalObject(a.galaxy(),'x4lan_avatar_follow',k*100+(a.follow and a.follow+1 or 0)) end)
+     gate.ui_replay_bypass(0);S.replaying=false
+     log('FOOT_AVATAR_FOLLOW tick='..tick..' slot='..k..' lead='..tostring(a.follow)..' '..(ok and 'signalled' or 'error:'..tostring(why)))
+    end
+   end
    a.walks=a.walks or {}
    for k=1,p.slots do
     local walks=gate.pilot_foot_walking(k)==1
@@ -2093,9 +2283,23 @@ function K.session(p)
  -- ticks), names the player entities of the slots that have one, in slot order; the script sets its groups again when
  -- the list changed. p.groups={first=tick,every=ticks,player=function(slot) -> Lua ID or nil[,server=function() -> the headless
  -- server's player entity, Lua ID, or nil]}.
+ -- Also one tick before any slot's generic offers (S.slot_offers_due): the signal leak manager (native_gate_leak_spaces.xml)
+ -- and the NPC spaces learn the sectors of players 2..N from this naming only, and X4 posts the UI event deferred. Slot
+ -- 2's offers came 60 ticks after a naming (offers at window+450+n*5400, namings at window+90+m*150), so a player 2 that
+ -- had just entered a sector got offers there while the leak manager still held its old sector: the signal leak repair
+ -- offer (GM_RepairSignalLeaks) chose an untracked station by a guessed leak count, the manager's own draw a few seconds
+ -- later gave that station no data leak, and the stock mission ends on a tracked station without leaks as all repaired
+ -- 8 s after its start (live 9 Dec, 0.26.5-pre4: accepted, paid 10 s later). Named the tick before, the manager's
+ -- space change (its stock 1 ms delay) runs before the selection's missions (50 ms to 4 s after the signal), as for player
+ -- 1, whose own sector change reaches the manager at once. Stateless: the same ticks on every client and for a joiner.
  function S.player_groups(tick)
   local g=p.groups
-  if not g or tick<g.first or (tick-g.first)%g.every~=0 then return end
+  if not g or tick<g.first then return end
+  if (tick-g.first)%g.every~=0 then
+   local before=false
+   for k=2,p.slots do if S.slot_offers_due(tick+1,k) then before=true;break end end
+   if not before then return end
+  end
   local list={}
   for k=1,p.slots do
    local id=g.player(k)
@@ -2651,6 +2855,10 @@ function K.session(p)
  function S.frame(tick)
   S.tick=tick
   if S.wrap_hire_menus then S.wrap_hire_menus() end   -- the conversation family's hire scope, once each menu exists
+  if p.previews~=true and p.menus and not S.preview_icon then   -- the Encyclopedia's icon in its preview's place (K.previews_off)
+   S.preview_icon=K.preview_menus(p.menus)
+   if S.preview_icon then log('UI_PREVIEW_ICON menu=EncyclopediaMenu') end
+  end
   if S.other_ship then S.other_ship.wrap() end   -- another player's ship greyed out in the menus, once each menu exists
   S.wrap_order_remove()
   if S.order_drag then S.order_drag.wrap() end
@@ -2702,13 +2910,13 @@ end
 -- read; per slot), so in the canonical frame client k's toggle read slot 1's autopilot (off), took the start branch for
 -- slot 1's player and answered false before any capture: player k's autopilot stayed on. The docked menu's button and
 -- the map's Shift+A (C.ToggleAutoPilot(false)) run in client k's presentation scope and stop slot k's (live, rk16).
-K.SCOPED={obj_dist=true,body_look=true,interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,itemtrader_sell=true,suit_launcher=true,suit_weapon=true,bombs_look=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,guidance_asteroid=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true,highway_legs=true,seat_look=true,seat_menu=true,transport_aboard=true,goto_ship=true,suit_kit=true,inv_kit=true}
+K.SCOPED={room_mark=true,room_changed=true,walk_to=true,walk_route=true,walk_trail=true,obj_dist=true,body_look=true,interact_on=true,interact_rows=true,interact_click=true,company_look=true,fleet_look=true,build_look=true,account=true,ap_toggle=true,seat_take=true,hud_weapons=true,cover_ui=true,cover_button=true,stance_set=true,place=true,suit_to=true,dock_named=true,panel_find=true,hack_yes=true,inv_total=true,trader_pick=true,trader_look=true,itemtrader_buy=true,itemtrader_sell=true,suit_launcher=true,suit_weapon=true,bombs_look=true,foot_where=true,transport_list=true,transport_to=true,transport_named=true,target_slot=true,target_obj=true,target_none=true,target_home=true,dock_home=true,suit_home=true,guidance_slot=true,guidance_end=true,guidance_set=true,guidance_look=true,guidance_pos=true,guidance_asteroid=true,course_look=true,inv_read=true,inv_drop=true,inv_research_seen=true,inv_research_hqs=true,toplevel_tab=true,menu_back=true,escort_colour=true,escort_select=true,escort_map=true,aim_look=true,crosshair_look=true,highway_legs=true,seat_look=true,seat_menu=true,transport_aboard=true,goto_ship=true,suit_kit=true,inv_kit=true,part_press=true}
 -- The factions company_look reads its relations to (an own company's relations come from its own start).
 K.COMPANY_FACTIONS={'argon','antigone','hatikvah','teladi','ministry','paranid','holyorder','alliance','split','freesplit','terran','pioneers','boron','scaleplate','xenon','khaak'}
 -- own_look reads this client's player as its own screens show it: in the probe's canonical frame X4's player is slot
 -- 1's on every client (live, 23 Nov: every start as player 2 looked at player 1's ship and sector).
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
-for _,name in ipairs({'own_look'}) do K.SCOPED[name]=true end
+for _,name in ipairs({'own_look','mis_mine'}) do K.SCOPED[name]=true end
 -- own_station and drops_look (4 Dec, action tests empire and magnet): this client's own player's station and drops
 for _,name in ipairs({'own_station','drops_look'}) do K.SCOPED[name]=true end
 -- mode_look (read only, K.SCOPED): this client's own flight modes as its HUD reads them, in its presentation scope:
@@ -2727,6 +2935,9 @@ K.SCOPED.seta_set=true
 -- player's autopilot is read in its presentation scope, as mode_look; the input object is this client's anyway.
 K.SCOPED.steer_look=true
 K.SCOPED.steer_set=true
+-- person_look (read only, K.SCOPED; on-foot talk, 9 Dec): X4's comm test of a person asks X4's player, this client's own
+-- in its scope. person_talk's ticks are scoped for the same reads.
+K.SCOPED.person_look=true
 -- The player station nearest this client's player's ship (the scripts' account and assign ops, scenario empire): one in
 -- the ship's own sector first, then any. Returns its Lua ID and whether it is in that sector, or nil.
 function K.own_station(tools)
@@ -2782,7 +2993,11 @@ for _,name in ipairs({'police_licence','place_tree'}) do K.CANONICAL[name]=true 
 -- Refused entries the stock HUD calls by itself, not on a person's action: logged, no info line. AddKnownItem: the
 -- encyclopedia entry the HUD adds for whatever comes into view (45 refusals and their info lines in a playtest of 9 Nov).
 K.GUARD_QUIET={AddKnownItem=true}
-K.FIXTURE_OFFER,K.FIXTURE_MISSION,K.FIXTURE_TEXTURE='X4LAN test offer','X4LAN test mission','x4lan_rt'   -- native_gate_ui_replay.xml
+K.FIXTURE_OFFER,K.FIXTURE_MISSION='X4LAN test offer','X4LAN test mission'   -- native_gate_ui_replay.xml
+-- The script op 'briefing''s texture: as long as the stock briefing menu's own (its widget render target's name, 98 bytes
+-- in 9.00), so the tests meet the capture's cap as a person's briefing does (a name of 8 bytes hid the old cap of 48 until
+-- 9 Dec); without the "-rendertarget" suffix, so nothing renders it.
+K.FIXTURE_TEXTURE='x4lan\\test\\presentations\\x4lan_briefing_fixture\\x4lan_briefing_recovered\\detail_monitor-x4lan_rt_1'
 -- The mission bot lives in its own module: tools/dev/native_gate_mission_bot.lua (X4LAN_MISSION_BOT), with each
 -- behaviour a rule (its built-in rules there, more in tools/dev/native_gate_bot_<name>.lua). The script op 'bot'
 -- makes one through K.mission_bot; its settings keep their K.BOT_* names as aliases (set by the module).
@@ -3644,6 +3859,202 @@ function K.transporter_ui(tools,room,mode)
  end
  return U
 end
+-- On-foot talk (9 Dec, player 1 in a hand test: a story person in a station office; standing right beside it, the click
+-- did nothing). What X4 needs for "Talk" on a person (lockstep_pilot_foot_people.h, pfppl_look): a pick body, a UI
+-- message from the target system's NPC source, and its comm test (CanPlayerCommTarget). K.person_near reads the people of
+-- this client's player's station near it, nearest first, the players' stand-in figures left out: {id (decimal digits),
+-- name, d (metres, flat), at (the station's frame), comm, look (gate.person_look's row)}; nil and why when it cannot.
+function K.person_near(tools,metres)
+ pcall(ffi.cdef,'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;')
+ pcall(ffi.cdef,'UIPosRot GetPositionalOffset(UniverseID positionalid, UniverseID spaceid);')
+ pcall(ffi.cdef,'bool CanPlayerCommTarget(UniverseID componentid);')
+ local env=tools.env
+ local figure=tools.foot_figures and tools.foot_figures[tonumber(tools.own_slot)]
+ if not figure then return nil,'no_figure' end
+ local station=tools.foot_frame(ffi.new('UniverseID',env.ConvertStringTo64Bit(tostring(figure))))
+ if tonumber(station)==0 then return nil,'no_station' end
+ local me=tools.foot_pose(tools.own_slot)
+ if not me then return nil,'not_on_foot' end
+ local digits=tostring(station):gsub('ULL$','')
+ local ok,npcs=pcall(env.GetNPCs,env.ConvertStringTo64Bit(digits))
+ if not ok then return nil,'npcs '..tostring(npcs) end
+ local figures={}
+ for _,f in pairs(tools.foot_figures or {}) do figures[tostring(f):gsub('ULL$','')]=true end
+ local list={}
+ for _,npc in ipairs(npcs or {}) do
+  local okc,id64=pcall(env.ConvertIDTo64Bit,npc)
+  local id=okc and tostring(id64):gsub('ULL$','') or nil
+  if id and not figures[id] then
+   local okp,p=pcall(function() return tools.C.GetPositionalOffset(ffi.new('UniverseID',env.ConvertStringTo64Bit(id)),station) end)
+   if okp and p then
+    local d=math.sqrt((p.x-me.x)^2+(p.z-me.z)^2)
+    if d<=(metres or 8) then
+     local okm,comm=pcall(function() return tools.C.CanPlayerCommTarget(ffi.new('UniverseID',env.ConvertStringTo64Bit(id))) end)
+     local okn,name=pcall(env.GetComponentData,npc,'name')
+     local look=tools.gate.person_look and tools.gate.person_look(tonumber(id)) or nil
+     list[#list+1]={id=id,lua=npc,name=okn and tostring(name) or '?',d=d,at={x=p.x,y=p.y,z=p.z},comm=okm and tostring(comm) or '?',look=look or 'look=none'}
+    end
+   end
+  end
+ end
+ table.sort(list,function(a,b) return a.d<b.d end)
+ return list,#(npcs or {}),me,station
+end
+-- One row of a person: name, distance, comm test, the gate's view.
+function K.person_text(p)
+ return string.format('%s id=%s d=%.1f at=%.1f/%.1f/%.1f comm=%s %s',p.name:gsub('%s','_'),p.id,p.d,p.at.x,p.at.y,p.at.z,p.comm,p.look)
+end
+-- What the crosshair names now: {id, comp, name, possible, kind, text} or nil.
+function K.crosshair_read(tools)
+ pcall(ffi.cdef,'typedef struct { uint32_t messageID; bool obstructed; } CrosshairMessage;')
+ pcall(ffi.cdef,'CrosshairMessage GetCurrentCrosshairMessage();')
+ pcall(ffi.cdef,'typedef struct { uint64_t poiID; UniverseID componentID; const char* messageType; const char* connectionName; bool isAssociative; bool isMissionTarget; bool isPriorityMissionTarget; bool showIndicator; bool hasAdditionalOffset; } MessageDetails3;')
+ pcall(ffi.cdef,'MessageDetails3 GetMessageDetails3(const uint32_t messageid);')
+ local ok,m=pcall(function() return tools.C.GetCurrentCrosshairMessage() end)
+ if not ok or not m or m.messageID==0 then return nil end
+ local id=m.messageID
+ local okn,name,possible=pcall(tools.env.GetActionInfo,id)
+ local okd,d=pcall(function() return tools.C.GetMessageDetails3(id) end)
+ local r={id=id,name=okn and tostring(name) or '?',possible=okn and tostring(possible) or '?',comp=okd and tostring(d.componentID):gsub('ULL$','') or '?',
+  kind=okd and d.messageType~=nil and ffi.string(d.messageType) or '?',mission=okd and tostring(d.isMissionTarget) or '?'}
+ r.text=string.format('id=%d name=%s possible=%s comp=%s type=%s mission=%s obstructed=%s',r.id,r.name:gsub('%s','_'),r.possible,r.comp,r.kind,r.mission,tostring(m.obstructed))
+ return r
+end
+-- The talk as a person does it (core op person_talk): the nearest person within `metres` (K.person_near), walked up to
+-- (K.foot_walk, 1.2 m), faced by the turn keys and the FP_YAW axis (as K.transporter_ui faces a booth's button), the view
+-- tilted up to the person's head and swept down a tick at a time with the crosshair read after each, until the crosshair
+-- names that person; then the click (TARGETMOUSE_SELECT, as a left click on foot) and, K.TALK_AFTER ticks later, the
+-- result row. Mode 'aim': no click. Rows: 'talk_target ...', the walk's, 'talk_aimed ...' or 'talk_failed ...', then
+-- 'talk_result clicked=.. crosshair_at_click=.. comm_after=..' (whether a conversation started is the UI_TALK row and the
+-- conversation's own rows).
+K.TALK_NEAR,K.TALK_HEAD,K.TALK_SWEEP,K.TALK_AFTER=1.2,1.6,60,150
+K.TALK_BACK=40
+function K.person_talk(tools,metres,mode)
+ local T={phase='pick',ticks=0,held={},turns=0,fines=0,tilted=0,seen={},n=0}
+ local function key(id,on)
+  on=on and true or false
+  if (T.held[id] or false)~=on then T.held[id]=on;tools.gate.pilot_stock_inject('state',id,on and 1 or 0) end
+ end
+ local function wrap(x) return (x+math.pi)%(2*math.pi)-math.pi end
+ local function pulse(axis,value,n) T.pulse={axis=axis,value=value,left=math.max(1,math.floor(n+0.5)),on=false};T.ticks=K.UI_PULSE_GAP end
+ function T.start() return 'talks to the nearest person within '..tostring(metres or 8)..' m' end
+ function T.release()
+  key(28,false);key(29,false);key(27,false)
+  if T.walk then T.walk.release() end
+  if T.pulse and T.pulse.on then tools.gate.pilot_stock_inject('range',T.pulse.axis,0) end
+ end
+ function T.step(i)
+  if T.done then return nil end
+  T.ticks=T.ticks+1
+  if T.phase=='pick' then
+   local list,n,me=K.person_near(tools,metres)
+   if not list then if i%150==0 then return 'talk waits: '..tostring(n) end return nil end
+   if #list==0 then if i%150==0 then return 'talk waits: nobody near (people='..tostring(n)..')' end return nil end
+   T.person=list[1]
+   -- the closed-loop walker (K.walker) in the station's frame; a gate or harness without it: the old walk
+   if tools.gate.pilot_foot_place and not tools.talk_old_walk then
+    local W=K.walker(K.walk_io(tools,'station'),function() return {x=T.person.at.x,z=T.person.at.z,last=true} end,{tol=K.TALK_NEAR,model=K.walk_model(tools.own_slot),name='talk'})
+    T.walk={step=function() local row=W.step();if W.done and not W.ok then T.done=true;return 'talk_failed walk '..tostring(row) end return row end,
+     release=W.release,walker=W}
+    setmetatable(T.walk,{__index=function(_,k) if k=='done' then return W.done end end})
+   else
+    T.walk=K.foot_walk(tools,function() return T.person.at end,K.TALK_NEAR)
+   end
+   T.phase='walk';T.ticks=0
+   local all={}
+   for j=1,math.min(#list,6) do all[#all+1]=K.person_text(list[j]) end
+   return 'talk_target people='..tostring(n)..' near='..#list..' | '..table.concat(all,' | ')
+  elseif T.phase=='walk' then
+   local row=T.walk.step(T.ticks)
+   if T.walk.done then T.phase='turn';T.ticks=0 end
+   return row
+  elseif T.phase=='click' then
+   if T.ticks==1 then
+    T.how=tools.gate.pilot_stock_local('state',K.UI_SELECT,1)==1 and 'local' or tools.gate.pilot_stock_inject('state',K.UI_SELECT,1)==1 and 'record' or 'refused'
+    return 'talk_click '..T.how
+   end
+   if T.ticks==3 then
+    if T.how=='local' then tools.gate.pilot_stock_local('state',K.UI_SELECT,0) elseif T.how=='record' then tools.gate.pilot_stock_inject('state',K.UI_SELECT,0) end
+    return nil
+   end
+   if T.ticks>=K.TALK_AFTER then
+    T.done=true
+    local list=K.person_near(tools,metres) or {}
+    local after='-'
+    local who=T.hit and T.hit.comp or T.person.id
+    for _,p in ipairs(list) do if p.id==who then after=K.person_text(p) end end
+    return 'talk_result clicked='..tostring(T.how)..' at_click='..(T.hit and T.hit.text or '-')..' after='..after
+   end
+   return nil
+  end
+  -- the look: an axis pulse in progress, the view's settling, a turn's keys
+  if T.pulse then
+   local P=T.pulse
+   if P.on then tools.gate.pilot_stock_inject('range',P.axis,0);P.on=false;T.ticks=0;return nil end
+   if T.ticks<K.UI_PULSE_GAP then return nil end
+   if P.left>0 then P.left=P.left-1;tools.gate.pilot_stock_inject('range',P.axis,P.value);P.on=true;T.ticks=0;return nil end
+   T.pulse=nil;T.ticks=0;T.wait=K.UI_SETTLE;return nil
+  end
+  if T.wait and T.ticks<T.wait then return nil end
+  T.wait=nil
+  if T.turning then key(28,false);key(29,false);T.turning=nil;T.ticks=0;T.wait=K.UI_SETTLE;return nil end
+  local yaw,me
+  if tools.foot_facing then yaw,me=tools.foot_facing() end
+  if not yaw or not me then T.done=true;return 'talk_failed no facing (a gate without the facing)' end
+  local p=T.person.at
+  local dx,dz=p.x-me.x,p.z-me.z
+  local flat=math.sqrt(dx*dx+dz*dz)
+  local err=wrap(math.atan2(dx,dz)-yaw)
+  if T.phase=='turn' then
+   -- the person stands on the player (talk1, 9 Dec: 0.08 m): no way to face it; a step back first (K.TALK_BACK steps at most)
+   if flat<0.6 and (T.backs or 0)<K.TALK_BACK then
+    T.backs=(T.backs or 0)+1;key(27,true);T.backing=true
+    return T.backs==1 and string.format('talk_steps_back distance=%.2f',flat) or nil
+   end
+   if T.backing then key(27,false);T.backing=nil;T.wait=K.UI_SETTLE*2;T.ticks=0;return nil end
+   if math.abs(err)>K.FOOT_TURN*0.5 and T.turns<8 then
+    local n=math.max(1,math.floor(math.abs(err)/K.FOOT_TURN+0.5))
+    T.turns=T.turns+1
+    if T.last_err and math.abs(err)>math.abs(T.last_err)+0.05 then T.sign=-(T.sign or 1) end
+    T.last_err=err
+    local right=err*(T.sign or 1)>0
+    key(29,right);key(28,not right);T.turning=true;T.ticks=0;T.wait=n
+    return nil
+   end
+   if math.abs(err)>0.02 and T.fines<K.UI_FINES then
+    T.fines=T.fines+1
+    pulse(K.UI_FP_YAW,err>0 and 1 or -1,math.min(8,math.max(1,math.floor(math.abs(err)/K.UI_YAW_RATE+0.5))))
+    return nil
+   end
+   -- up to the person's head (its place is its feet), then the sweep down
+   local up=math.atan2(p.y+K.TALK_HEAD-me.y,math.max(flat,0.3))
+   T.phase='sweep';T.swept=0
+   local n=math.floor(math.max(0,up+0.1)/K.UI_PITCH_RATE+0.5)
+   if n>=1 then pulse(K.UI_FP_PITCH,-1,n) end
+   return string.format('talk_faces %s distance=%.2f error=%.3f turns=%d fines=%d up=%.2f',T.person.name:gsub('%s','_'),flat,err,T.turns,T.fines,up)
+  end
+  -- the sweep: read, then one tick further down
+  local r=K.crosshair_read(tools)
+  local row
+  if r and not T.seen[r.text] then T.seen[r.text]=true;row='talk_sees down='..T.swept..' '..r.text end
+  -- the person chosen, or any person the crosshair offers a talk on (X4's own first-person talk): the click follows
+  -- whom the crosshair names (T.hit.comp), not the person picked first
+  if r and (r.comp==T.person.id or (r.text:find('name=Talk possible=true',1,true) and r.text:find('type=firstperson',1,true))) then
+   T.hit=r
+   if mode=='aim' then T.done=true else T.phase='click';T.ticks=0 end
+   return 'talk_aimed down='..T.swept..' '..r.text
+  end
+  if T.swept>=K.TALK_SWEEP then
+   T.done=true
+   local n=0 for _ in pairs(T.seen) do n=n+1 end
+   return 'talk_failed swept='..T.swept..' seen='..n..' (the crosshair never named '..T.person.id..') '..K.person_text(T.person)
+  end
+  T.swept=T.swept+1
+  pulse(K.UI_FP_PITCH,1,1)
+  return row
+ end
+ return T
+end
 -- The figure counts as arrived only when it stands still within K.TRAIL_ARRIVED of the place the walk ends (or has stood
 -- still K.TRAIL_GIVE_UP ticks): it also stands still on its way, at a door that opens before it (run of 21 Nov 20:45
 -- let it go at a door, 7 m short, and the door closed between the player and the booth).
@@ -3688,6 +4099,379 @@ function K.foot_follow(tools,figure,final,distance,release)
   return out
  end
  return walk
+end
+-- ==== Walking on foot, closed loop (K.walker; ops walk_to, walk_route, walk_trail) ====
+-- Why the walks above failed (elev-4's takes of 9 Dec, onfoottalk): K.foot_walk counts STEPS, not state. It never reads
+-- its own facing (it guesses it from ten steps of motion and adds turn-steps x K.FOOT_TURN), settles for fixed 6 / 8
+-- steps and calls itself stuck when ten steps move less than 0.5 m. Three things move under it: the step rate (the
+-- session default native_gate_tick_dynamic: 20..60 steps a second by load, so a step's walk and turn differ by build and
+-- by load: elev-4's takes ran at 19.6, 23.5 and 25.3 steps a second), the input delay (the relay's adaptive pilot delay:
+-- a key acts some steps after the step that pressed it), and X4's turn key, which speeds up while held (one step turns
+-- 0.016..0.03 rad, a held key 0.23). The same plan then turns and walks other amounts on another build: overshoots to a
+-- wall, false "stuck" quarter turns into side rooms and corners, circling.
+-- K.walker reads the body's place AND facing every step (gate.pilot_foot_place: the simulation's transform in the frame of
+-- a ship or station, the same frame through every room of it), and learns what it needs as it goes, in steps of its own
+-- inputs: how many steps an input takes to show (latency), how far a turn key held N steps turns, how far forward held N
+-- steps walks, how far the body coasts after the key is let go, the walking speed a step. Every input is followed by a
+-- settle that waits for its answer and then for the body to be still (state, not a step count). On the spot it turns
+-- with holds that are predicted to stay short of the error (never past it) and reads the facing again; walking, it
+-- corrects with short taps once the last one has shown; it stops early enough to coast into the place, and ends with
+-- measured steps. A stuck detector (no progress over a window scaled by the measured latency) backs off and side-steps,
+-- and after K.WALK.RECOVER_MAX tries without progress the walk FAILS LOUDLY: 'walk_failed why=... at= yaw= target= d=
+-- best= where= model='. Nothing here is a function of the step rate. The walker runs on its own client only; its
+-- outputs are the slot's recorded walking inputs (gate.pilot_stock_inject), replayed on every client: it cannot part a
+-- session. Keys: FP_MOVE_FORWARD 26, BACK 27, TURN_LEFT 28, TURN_RIGHT 29, strafe 32/33.
+K.WALK={FWD=26,BACK=27,LEFT=28,RIGHT=29,SIDE={32,33},TOL=0.4,PASS=0.7,LIMIT=3600,
+ STILL=0.004,STILL_YAW=0.004,STILL_N=2,SEEN=0.006,SEEN_YAW=0.006,ANSWER_MAX=90,
+ TURN1=0.02,TURN_RATE=0.12,STEP1=0.04,SPEED=0.05,TURN_MAX_N=40,STEP_MAX_N=30,TAP_MAX_N=3,
+ WALK_TURN=0.6,NEAR_TURN=0.35,AIM_MIN=0.035,AIM_MAX=0.3,FACE_TOL=0.06,STUCK_MIN=12,RECOVER_MAX=4,NEAR_STEPS=12,
+ AIM_TRIES=16,NO_POSE=300,ROW_EVERY=150,BACK_STEP=0.4,SIDE_STEP=0.4,DOOR_WAIT=120}
+-- What a client has learned of its own player's walking (latency, turns, steps, coast, speed): kept between walks.
+K.walk_models={}
+function K.walk_model(key)
+ local m=K.walk_models[key or 'own']
+ if not m then m={sign=1,turn={},step={},flips=0};K.walk_models[key or 'own']=m end
+ return m
+end
+local function wk_wrap(a) return (a+math.pi)%(2*math.pi)-math.pi end
+local function wk_ema(old,new,alpha) if not old then return new end return old+(new-old)*(alpha or 0.5) end
+-- The amount a hold of n steps gives, from the learned table (interpolated; past the known ends by the per-step slope).
+function K.walk_predict(tab,n,first,slope)
+ if tab[n] then return tab[n] end
+ local lo,hi
+ for k in pairs(tab) do
+  if k<n and (not lo or k>lo) then lo=k end
+  if k>n and (not hi or k<hi) then hi=k end
+ end
+ if lo and hi then return tab[lo]+(tab[hi]-tab[lo])*(n-lo)/(hi-lo) end
+ if lo then return tab[lo]+(n-lo)*slope end
+ if hi then return tab[hi]*n/hi end
+ return first+(n-1)*slope
+end
+-- The longest hold whose predicted amount stays within `want` (at least one step).
+function K.walk_pick(tab,want,first,slope,nmax)
+ local n=1
+ while n<nmax and K.walk_predict(tab,n+1,first,slope)<=want do n=n+1 end
+ return n
+end
+function K.walk_model_text(M)
+ local function f(v) return v and string.format('%.3f',v) or '-' end
+ return string.format('lat=%s turn1=%s rate=%s step1=%s v=%s coast=%s sign=%d',M.lat and tostring(M.lat) or '-',f(M.turn[1]),f(M.rate),f(M.step[1]),f(M.v),f(M.coast),M.sign)
+end
+-- io: pose() -> {x,y,z,yaw} or nil (yaw = atan2 of the forward axis' x, z), key(id, on), where() -> text (optional).
+-- legs: a list of {x=, z=} (the last one is the place; the others are passed within opts.pass) or a function answering
+-- the current leg {x=, z=, last=true|false} (nil: nothing to walk to yet). opts: tol, pass, face={x=,z=}, model, name.
+function K.walker(io,legs,opts)
+ opts=opts or {}
+ local Wc=K.WALK
+ local M=opts.model or K.walk_model()
+ local tol,pass=opts.tol or Wc.TOL,opts.pass or Wc.PASS
+ local W={n=0,leg=1,stops=0,taps=0,recover=0,phase='start',done=false,ok=false}
+ local held={}
+ local P,prev,A,tap
+ local nopose=0
+ local leg_from,leg_steps,leg_stops,leg_taps,leg_rec,leg_off=nil,0,0,0,0,0
+ local best,best_at_rec,hist,dmin=math.huge,math.huge,{},math.huge
+ local near_steps,aim_tries=0,0
+ local function key(id,on)
+  on=on and true or false
+  if (held[id] or false)~=on then held[id]=on;io.key(id,on) end
+ end
+ local function release_all() for id,on in pairs(held) do if on then key(id,false) end end end
+ W.release=release_all
+ local function count() return type(legs)=='table' and #legs or 1 end
+ local function current()
+  if type(legs)=='function' then return legs() end
+  local l=legs[W.leg]
+  if not l then return nil end
+  return {x=l.x or l[1],z=l.z or l[2],last=W.leg>=#legs}
+ end
+ local function where() if io.where then local ok,t=pcall(io.where);if ok and t then return tostring(t) end end return '-' end
+ local function fail(why,T)
+  release_all();W.done=true;W.ok=false;W.phase='failed'
+  local d=T and P and math.sqrt((T.x-P.x)^2+(T.z-P.z)^2) or -1
+  local err=T and P and wk_wrap(math.atan2(T.x-P.x,T.z-P.z)-P.yaw) or 0
+  W.why=why
+  W.row=string.format('walk_failed why=%s name=%s leg=%d/%d at=%s yaw=%s target=%s d=%.2f best=%.2f err=%.2f steps=%d stops=%d recover=%d where=%s model=%s',
+   why,tostring(opts.name or '-'),W.leg,count(),P and string.format('%.2f/%.2f/%.2f',P.x,P.y or 0,P.z) or 'none',P and string.format('%.2f',P.yaw) or '-',
+   T and string.format('%.2f/%.2f',T.x,T.z) or 'none',d,best<math.huge and best or -1,err,W.n,W.stops,W.recover,where(),K.walk_model_text(M))
+  return W.row
+ end
+ W.fail=fail
+ -- an input held n steps (n=nil: until stop_hold), then its settle; done(res) with res={moved, turned, lat, answered}
+ local function begin(keys,n,kind,done)
+  for _,id in ipairs(keys) do key(id,true) end
+  A={keys=keys,n=n,held=0,kind=kind,from=P,prev=P,t0=W.n,still=0,done=done,settle=false}
+ end
+ local function stop_hold()
+  if A and not A.settle then for _,id in ipairs(A.keys) do key(id,false) end A.settle=true;A.rel=P;A.t_rel=W.n end
+ end
+ local function run_action()
+  local a=A
+  if not a.settle then
+   a.held=a.held+1
+   if (a.n and a.held>=a.n) or (a.until_moved and math.sqrt((P.x-a.from.x)^2+(P.z-a.from.z)^2)>=a.until_moved) then stop_hold() end
+  end
+  local dp=math.sqrt((P.x-a.prev.x)^2+(P.z-a.prev.z)^2)
+  local dy=math.abs(wk_wrap(P.yaw-a.prev.yaw))
+  if not a.seen and (dp>Wc.SEEN or dy>Wc.SEEN_YAW) then a.seen=W.n-a.t0 end
+  a.dp,a.prev=dp,P
+  if a.settle then
+   if dp<Wc.STILL and dy<Wc.STILL_YAW then a.still=a.still+1 else a.still=0 end
+   local lat=M.lat or 1
+   local finished=(a.seen and a.still>=Wc.STILL_N and W.n-a.t_rel>=math.min(lat,8)) or
+    (not a.seen and W.n-a.t0>Wc.ANSWER_MAX) or (W.n-a.t_rel>Wc.ANSWER_MAX+120)
+   if finished then
+    A=nil
+    local res={moved=math.sqrt((P.x-a.from.x)^2+(P.z-a.from.z)^2),turned=wk_wrap(P.yaw-a.from.yaw),lat=a.seen,answered=a.seen~=nil,
+     coast=a.rel and math.sqrt((P.x-a.rel.x)^2+(P.z-a.rel.z)^2) or 0,held=a.held}
+    if a.seen and a.seen>=1 and a.seen<=Wc.ANSWER_MAX then M.lat=math.max(1,math.floor(wk_ema(M.lat,a.seen,0.5)+0.5)) end
+    return a.done(res)
+   end
+  end
+  return nil
+ end
+ local function aim_tol(d)
+  local t=math.atan2(math.max(0.25*tol,0.08),math.max(d,0.05))
+  return math.min(Wc.AIM_MAX,math.max(Wc.AIM_MIN,t,(M.turn[1] or 0)*0.6))
+ end
+ local function turn_key(e) return ((e>0)==(M.sign>0)) and Wc.RIGHT or Wc.LEFT end
+ local function start_turn(e,then_phase)
+  local n=K.walk_pick(M.turn,math.abs(e),M.turn[1] or Wc.TURN1,M.rate or Wc.TURN_RATE,Wc.TURN_MAX_N)
+  if not M.rate then n=math.min(n,6) end   -- no held turn measured yet: a short one first
+  aim_tries=aim_tries+1
+  begin({turn_key(e)},n,'turn',function(res)
+   if not res.answered then W.dead=(W.dead or 0)+1;W.phase=then_phase;return nil end
+   W.dead=0
+   if math.abs(res.turned)>0.01 and res.turned*e<0 then   -- the other way round: an overshoot never turns against the error
+    M.sign=-M.sign;M.flips=M.flips+1
+   else
+    M.turn[n]=wk_ema(M.turn[n],math.abs(res.turned),0.5)
+    if n>=3 and M.turn[1] then M.rate=wk_ema(M.rate,math.max(0.005,(math.abs(res.turned)-M.turn[1])/(n-1)),0.5) end
+   end
+   W.phase=then_phase
+   return nil
+  end)
+  W.phase='acting'
+ end
+ local function leg_row(T,ok)
+  local row=string.format('leg n=%d/%d to=%.2f/%.2f at=%.2f/%.2f steps=%d stops=%d taps=%d recover=%d off=%.2f %s',W.leg,count(),T.x,T.z,P.x,P.z,leg_steps,leg_stops,leg_taps,leg_rec,leg_off,ok and 'ok' or 'rough')
+  leg_from,leg_steps,leg_stops,leg_taps,leg_rec,leg_off={x=P.x,z=P.z},0,0,0,0,0
+  return row
+ end
+ local function next_leg(T)
+  local row=leg_row(T,leg_rec==0)
+  W.leg=W.leg+1;best,best_at_rec,dmin,hist,near_steps,aim_tries=math.huge,math.huge,math.huge,{},0,0;W.recover_leg=0
+  return row
+ end
+ local function finish(T)
+  local row=leg_row(T,leg_rec==0)
+  release_all();W.done=true;W.ok=true;W.phase='done'
+  local d=math.sqrt((T.x-P.x)^2+(T.z-P.z)^2)
+  W.row=string.format('there after=%d d=%.2f at=%.2f/%.2f/%.2f yaw=%.2f legs=%d stops=%d taps=%d recover=%d model=%s | %s',W.n,d,P.x,P.y or 0,P.z,P.yaw,count(),W.stops,W.taps,W.recover,K.walk_model_text(M),row)
+  return W.row
+ end
+ local function blocked(T,why)
+  -- the first stop at a place: a door (X4 opens one while someone stands at its trigger, and its opening takes a while:
+  -- wc1, 9 Dec, the Envoy's corridor) is waited for, standing, before any back-off that would take the player away from it
+  if not (W.door_at and math.sqrt((P.x-W.door_at.x)^2+(P.z-W.door_at.z)^2)<0.6) then
+   W.door_at={x=P.x,z=P.z};W.doorwaits=(W.doorwaits or 0)+1;W.phase='acting'
+   begin({},Wc.DOOR_WAIT,'wait',function() W.phase='aim';hist={};dmin=math.huge;return nil end)
+   return string.format('walk_waits why=%s at=%.2f/%.2f d=%.2f (a door?)',why,P.x,P.z,math.sqrt((T.x-P.x)^2+(T.z-P.z)^2))
+  end
+  W.recover=W.recover+1;leg_rec=leg_rec+1;W.recover_leg=(W.recover_leg or 0)+1
+  if best<best_at_rec-0.3 then best_at_rec=best;W.recover_leg=1 end
+  if W.recover_leg>Wc.RECOVER_MAX then return fail('stuck_'..why,T) end
+  local w=math.max(Wc.STUCK_MIN,2*(M.lat or 3)+4)
+  -- the same side twice (a pillar is passed by steps that add up), then the other side
+  local side=Wc.SIDE[(math.floor((W.recover_leg-1)/2)%2)+1]
+  W.phase='acting'
+  begin({Wc.BACK},3*w,'back',function()
+   begin({side},3*w,'side',function() W.phase='aim';hist={};dmin=math.huge;return nil end)
+   A.until_moved=Wc.SIDE_STEP
+   W.phase='acting'
+   return nil
+  end)
+  A.until_moved=Wc.BACK_STEP
+  return string.format('walk_blocked why=%s n=%d at=%.2f/%.2f d=%.2f best=%.2f side=%d',why,W.recover,P.x,P.z,math.sqrt((T.x-P.x)^2+(T.z-P.z)^2),best,side)
+ end
+ function W.start() return 'walks '..tostring(opts.name or '')..' legs='..count()..' tol='..tol end
+ function W.timeout()
+  if W.done then return nil end
+  return fail('out_of_time',P and current() or nil)
+ end
+ function W.step()
+  if W.done then return nil end
+  W.n=W.n+1
+  local p=io.pose()
+  if not p or not p.x or not p.yaw then
+   nopose=nopose+1
+   if A or tap then release_all();A=nil;tap=nil end
+   if nopose>=Wc.NO_POSE then return fail('no_pose',nil) end
+   return W.n%Wc.ROW_EVERY==0 and 'walk waits for its place' or nil
+  end
+  nopose=0
+  prev,P=P,p
+  if not leg_from then leg_from={x=P.x,z=P.z} end
+  local T=current()
+  if not T then if A then return run_action() end return W.n%Wc.ROW_EVERY==0 and 'walk waits for its place to go' or nil end
+  leg_steps=leg_steps+1
+  local dx,dz=T.x-P.x,T.z-P.z
+  local d=math.sqrt(dx*dx+dz*dz)
+  local e=wk_wrap(math.atan2(dx,dz)-P.yaw)
+  -- a moving target (a trail's next crumb): the nearest so far was another place's
+  if W.tx~=T.x or W.tz~=T.z then W.tx,W.tz=T.x,T.z;dmin=math.huge end
+  if d<best then best=d end
+  -- how far off the straight line of this leg (a door frame grazed shows here)
+  do
+   local lx,lz=T.x-leg_from.x,T.z-leg_from.z
+   local ll=math.sqrt(lx*lx+lz*lz)
+   if ll>0.05 then local off=math.abs((P.x-leg_from.x)*lz-(P.z-leg_from.z)*lx)/ll;if off>leg_off then leg_off=off end end
+  end
+  local final=T.last==true
+  local my_tol=final and tol or (T.tol or pass)
+  -- an input on its way: its settle, and while walking the walk's own checks
+  if A then
+   if A.kind=='walk' and not A.settle then
+    A.walked=(A.walked or 0)+1
+    local dp=prev and math.sqrt((P.x-prev.x)^2+(P.z-prev.z)^2) or 0
+    if A.seen and A.walked-A.seen>3 and dp>0.3*(M.v or Wc.SPEED) then M.v=wk_ema(M.v,dp,0.2) end
+    -- a tap in progress
+    if tap then
+     tap.left=tap.left-1
+     if tap.left<=0 then key(tap.id,false);tap.off=W.n;tap.id=nil end
+     if tap.off and W.n-tap.off>(M.lat or 4)+1 then tap=nil end
+    end
+    if d<dmin then dmin=d end
+    hist[#hist+1]={x=P.x,z=P.z,d=d}
+    if #hist>240 then table.remove(hist,1) end
+    local lat=M.lat or 3
+    local stop_d=(M.coast or (M.v or Wc.SPEED)*(lat+2))+0.25*my_tol
+    if not final and (d<=my_tol or (dmin<=my_tol*1.6 and d>dmin+0.15)) then
+     local row=next_leg(T)
+     return row
+    elseif final and d<=stop_d then stop_hold();W.stops=W.stops+1;leg_stops=leg_stops+1
+    elseif math.abs(e)>Wc.WALK_TURN or (d<1.5 and math.abs(e)>Wc.NEAR_TURN) or (dmin<2 and d>dmin+0.3) then stop_hold();W.stops=W.stops+1;leg_stops=leg_stops+1
+    elseif not A.seen and A.walked>Wc.ANSWER_MAX then stop_hold();A.blocked='no_motion'
+    else
+     local w=math.max(Wc.STUCK_MIN,2*lat+4)
+     if A.seen and #hist>w then
+      local o=hist[#hist-w]
+      local disp=math.sqrt((P.x-o.x)^2+(P.z-o.z)^2)
+      local expect=(M.v or Wc.SPEED)*w
+      if disp<0.3*expect then stop_hold();A.blocked='blocked'
+      elseif o.d-d<0.2*expect and math.abs(e)<0.3 then stop_hold();A.blocked='sliding' end
+     end
+     if not A.settle and not tap then
+      local steer=math.min(0.25,math.max(0.04,math.atan2(0.15,math.max(d,0.1))))
+      if math.abs(e)>steer and (not W.tap_end or W.n-W.tap_end>lat+1) then
+       local n=math.min(Wc.TAP_MAX_N,K.walk_pick(M.turn,math.abs(e)*0.8,M.turn[1] or Wc.TURN1,M.rate or Wc.TURN_RATE,Wc.TAP_MAX_N))
+       tap={id=turn_key(e),left=n};key(tap.id,true);W.taps=W.taps+1;leg_taps=leg_taps+1;W.tap_end=W.n+n
+      end
+     end
+    end
+    if A.settle and tap then if tap.id then key(tap.id,false) end tap=nil end
+   end
+   local row=run_action()
+   if row then return row end
+   if W.done then return W.row end
+   return W.n%Wc.ROW_EVERY==0 and string.format('walking leg=%d/%d d=%.2f err=%.2f phase=%s at=%.2f/%.2f',W.leg,count(),d,e,A and A.kind or W.phase,P.x,P.z) or nil
+  end
+  -- between inputs: arrived, the face at the end, a turn on the spot, measured steps near the place, a walk
+  if W.phase=='blocked' then local why=W.block;W.phase='aim';return blocked(T,why) end
+  if final and d<=my_tol then
+   if opts.face then
+    local fe=wk_wrap(math.atan2(opts.face.x-P.x,opts.face.z-P.z)-P.yaw)
+    if math.abs(fe)>math.max(Wc.FACE_TOL,(M.turn[1] or 0)*0.6) and (W.face_tries or 0)<Wc.AIM_TRIES then
+     W.face_tries=(W.face_tries or 0)+1;start_turn(fe,'aim');return nil
+    end
+   end
+   return finish(T)
+  end
+  if aim_tries>Wc.AIM_TRIES then
+   if math.abs(e)>0.4 then return fail(W.dead and W.dead>=3 and 'turn_no_effect' or 'cannot_aim',T) end
+  end
+  if (W.dead or 0)>=3 then return fail('turn_no_effect',T) end
+  if math.abs(e)>aim_tol(d) and aim_tries<=Wc.AIM_TRIES then start_turn(e,'aim');return nil end
+  aim_tries=0
+  local near=final and d<=(M.coast or 0)+3*(M.v or Wc.SPEED)+my_tol+0.2
+  if near then
+   near_steps=near_steps+1
+   if near_steps>Wc.NEAR_STEPS then
+    if d<=math.max(tol,1.5*(M.step[1] or 0)) then return finish(T) end
+    return fail('cannot_settle',T)
+   end
+   local n=K.walk_pick(M.step,d,M.step[1] or Wc.STEP1,M.v or Wc.SPEED,Wc.STEP_MAX_N)
+   begin({Wc.FWD},n,'step',function(res)
+    if res.answered then M.step[n]=wk_ema(M.step[n],res.moved,0.5) end
+    if not res.answered then W.phase='blocked';W.block='no_motion' else W.phase='aim' end
+    return nil
+   end)
+   W.phase='acting'
+   return nil
+  end
+  -- a walk: forward held until a stop of its own (above), then its settle
+  hist,dmin={},math.huge
+  begin({Wc.FWD},nil,'walk',function(res)
+   W.phase='aim'
+   return nil
+  end)
+  local a=A
+  local done=a.done
+  a.done=function(res)
+   local r=done(res)
+   if a.blocked then W.phase='blocked';W.block=a.blocked
+   elseif res.answered and a.rel then M.coast=wk_ema(M.coast,res.coast,0.5) end
+   return r
+  end
+  W.phase='acting'
+  return nil
+ end
+ return W
+end
+-- The walker's io for this client's own walking player in the frame of SPACE: a ship key (K.ship_digits: 'elev:K', a
+-- slot number), a component in decimal digits, or nil / 'station': the station (else container) its figure stands in.
+function K.walk_io(tools,space)
+ local function digits()
+  if space==nil or space=='station' then
+   local figure=tools.foot_figures and tools.foot_figures[tonumber(tools.own_slot)]
+   if not figure or not tools.foot_frame then return nil end
+   local f=tools.foot_frame(ffi.new('UniverseID',tools.env.ConvertStringTo64Bit(tostring(figure))))
+   if tonumber(f)==0 then return nil end
+   return (tostring(f):gsub('ULL$',''))
+  end
+  if type(space)=='string' and space:match('^%d+$') and #space>2 then return space end
+  local ok,d=pcall(K.ship_digits,tools,space)
+  return ok and d or nil
+ end
+ return {
+  pose=function()
+   local d=digits()
+   if not d or not tools.gate.pilot_foot_place then return nil end
+   local ok,x,y,z,fx,fz=pcall(tools.gate.pilot_foot_place,tonumber(tools.own_slot),tonumber(d))
+   if not ok or not x or not fx or not fz or (fx==0 and fz==0) then return nil end
+   return {x=x,y=y,z=z,yaw=math.atan2(fx,fz)}
+  end,
+  key=function(id,on) tools.gate.pilot_stock_inject('state',id,on and 1 or 0) end,
+  where=function()
+   local env=tools.env
+   for _,line in ipairs({'UniverseID GetPlayerID(void);','UniverseID GetContextByClass(UniverseID,const char*,bool);'}) do pcall(ffi.cdef,line) end
+   local room=tools.C.GetContextByClass(tools.C.GetPlayerID(),'room',false)
+   local id=(tostring(room):gsub('ULL$',''))
+   local okm,macro=pcall(env.GetComponentData,env.ConvertStringToLuaID(id),'macro')
+   return 'room='..id..'/'..(okm and tostring(macro) or '?')..' space='..tostring(digits())
+  end}
+end
+-- Many-tick op entries for a walker: its rows each tick, a loud end (an error: a chain stops at once with why=NAME:error)
+-- on a failure or at the limit.
+function K.walk_entries(by,at,op,W,limit)
+ for i=1,limit do
+  by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,scoped=true,call=function()
+   if W.done then if W.ok then return nil end return nil end
+   local row=(i==limit) and W.timeout() or W.step()
+   if W.done and not W.ok and row then error(row,0) end
+   return row end}
+ end
 end
 -- A chain of script ops (the op chain): steps one after the other, each begun when the one before it has ended, for
 -- runs whose steps wait for the game (fly and dock, then buy, then undock, then dock elsewhere...). A step is
@@ -3919,7 +4703,7 @@ end
 -- when the menu went to another ship, to= names it), or 'result=not_listed listed=N'.
 function K.goto_ship(tools,slot)
  local env=tools.env
- local digits=string.format('%.0f',(assert(tools.gate.pilot_ship(slot),'ui replay script: slot ship unresolved')))
+ local digits=K.ship_digits(tools,slot)
  local menu=tools.menu('PlatformUndockMenu')
  if not (menu and menu.shown) then
   local dock=tools.menu('DockedMenu')
@@ -3952,6 +4736,71 @@ function K.goto_ship(tools,slot)
  menu.teleport=teleport
  return 'goto_ship result='..(ok and went==digits and 'sent' or ok and 'other' or 'error')..' ship='..digits..' to='..tostring(went)..
   ' row='..tostring(row)..' listed='..#listed..(ok and '' or ' why='..tostring(why):sub(1,80))
+end
+-- A ship of a test op: a slot's own ship (its number), or 'elev:K', the ship the fixture elev_ship made for slot K
+-- (tools.elev_ships, kept by the probe from MD ElevShip's answer). Its ID in decimal.
+function K.ship_digits(tools,key)
+ local k=type(key)=='string' and tonumber(key:match('^elev:(%d+)$')) or nil
+ if k then return assert(tools.elev_ships and tools.elev_ships[k],'ui replay script: no elevator ship for slot '..tostring(k)) end
+ return string.format('%.0f',(assert(tools.gate.pilot_ship(key),'ui replay script: slot ship unresolved')))
+end
+-- The parts of a ship pressed to move them (lockstep_ui_compslot.h, header "parts"): the UI messages X4 holds for them
+-- (the crosshair's: a lift's, a locker's, a door's; gate.ui_compslot_parts), kept per ship in K.PARTS as {id, name, class}.
+-- Read only; the same on every client.
+K.PARTS={}
+function K.part_find(tools,key)
+ if not tools.gate.ui_compslot_parts then return 'part_find result=none why=gate' end
+ local digits=K.ship_digits(tools,key)
+ local text=tools.gate.ui_compslot_parts(tonumber(digits))
+ local found={}
+ for id,name,class in tostring(text or ''):gmatch('(%d+):([^:%s]*):(%x+)') do found[#found+1]={id=tonumber(id),name=name,class=class} end
+ table.sort(found,function(x,y) return x.name<y.name end)
+ K.PARTS[tostring(key)]=found
+ return 'part_find result='..(#found>0 and 'found' or 'none')..' ship='..digits..' parts='..#found..' list='..tostring(text)
+end
+-- The part's states (gate.ui_compslot_part) and every walking player's place in the ship's frame (gate.pilot_foot_place:
+-- the simulation's, the same on every client). Read only.
+function K.part_look(tools,key,which,connection)
+ local parts=K.PARTS[tostring(key)]
+ local digits=K.ship_digits(tools,key)
+ local out={'part_look ship='..digits}
+ local p=parts and parts[which or 1]
+ -- by the connection's name when given (the simulation's record: the same on every client; a UI message is the own client's)
+ if connection then out[#out+1]=connection..' '..tostring(tools.gate.ui_compslot_part(tonumber(digits),connection))
+ elseif p then out[#out+1]=p.name..' '..tostring(tools.gate.ui_compslot_part(p.id)) else out[#out+1]='part=none' end
+ for k=1,8 do
+  local x,y,z
+  if tools.gate.pilot_foot_place then x,y,z=tools.gate.pilot_foot_place(k,tonumber(digits)) end
+  if x and y and z then out[#out+1]=string.format('s%d=%.3f/%.3f/%.3f',k,x,y,z) end
+ end
+ -- whether the ship is docked (the simulation's: a require_docked lift works only then)
+ local okd,docked=pcall(tools.env.GetComponentData,tools.env.ConvertStringTo64Bit(digits),'isdocked')
+ out[#out+1]='docked='..(okd and tostring(docked) or '?')
+ return table.concat(out,' ')
+end
+-- What this client draws: every other slot's stand-in figure's place in the ship's frame (its figure follows that
+-- player's place, lockstep_foot_figure.h / render_foot). This client's own.
+function K.part_draw(tools,key)
+ pcall(ffi.cdef,'UIPosRot GetPositionalOffset(UniverseID positionalid, UniverseID spaceid);')
+ local digits=K.ship_digits(tools,key)
+ local out={'part_draw ship='..digits}
+ for k,figure in pairs(tools.foot_figures or {}) do
+  if tostring(k)~=tostring(tools.own_slot) then
+   local ok,q=pcall(tools.C.GetPositionalOffset,ffi.new('UniverseID',ConvertStringTo64Bit(tostring(figure))),ffi.new('UniverseID',ConvertStringTo64Bit(digits)))
+   out[#out+1]=ok and string.format('f%s=%.3f/%.3f/%.3f',tostring(k),q.x,q.y,q.z) or ('f'..tostring(k)..'=err')
+  end
+ end
+ return table.concat(out,' ')
+end
+-- Test only (scoped: this client's own player): the part pressed as a click on it presses it: the target system's
+-- PerformAction(message, 1) for the part's UI message (lockstep_ui_compslot.h captures it, header "parts").
+function K.part_press(tools,key,which)
+ local parts=K.PARTS[tostring(key)]
+ local p=parts and parts[which or 1]
+ local digits=K.ship_digits(tools,key)
+ if not p then return 'part_press result=none ship='..digits end
+ local ok,done=pcall(tools.env.PerformAction,p.id,1)
+ return 'part_press result='..(ok and 'sent' or 'error')..' ship='..digits..' part='..p.name..'/'..p.id..'/'..p.class..(ok and '' or ' why='..tostring(done):sub(1,80))
 end
 function K.seat_menu(tools,want)
  local M=X4LAN_MISSION_BOT
@@ -4486,6 +5335,9 @@ function K.script(plan,start,tools)
   if op=='travel' then call=function() tools.C.StartPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_stop' then call=function() tools.C.StopPlayerActivity('travel');return 'ffi' end
   elseif op=='travel_key' then call=function() return tools.gate.pilot_stock_inject('action',0x12f,0) end
+  -- Test only: X4's own setter of this client's "controller active" ({tick,'ctl_flip',1|0}: as a touched pad or a moved
+  -- mouse; {tick,'ctl_flip'}: the other one; lockstep_ctl_setpoint.h). The new value, -1 refused.
+  elseif op=='ctl_flip' then call=function() return tostring(tools.gate.pilot_ctl_flip(e[3]))..' '..tostring(tools.gate.ctl_setpoint_status and tools.gate.ctl_setpoint_status()) end
   -- This client's SETA key ({tick,'seta_key'}: ask, the next one stop asking; lockstep_seta.h), as travel_key.
   elseif op=='seta_key' then call=function() return tools.gate.pilot_stock_inject('action',0xe1,0) end
   -- This client's player asks for SETA or stops asking ({tick,'seta_set',1|0}): the key only when its own activity is not
@@ -4978,6 +5830,20 @@ function K.script(plan,start,tools)
   -- Test only (scoped: this client's own player): {tick,'goto_ship',SLOT}: the docked menu's "Go to Ship" onto slot SLOT's
   -- ship docked at the same station (K.goto_ship): opens the menu, a later call picks the row ('result=sent').
   elseif op=='goto_ship' then call=function() return K.goto_ship(tools,e[3]) end
+  -- The elevator tests (lockstep_ui_compslot.h, header "parts"). {tick,'elev_ship',SLOT,SAVED,MACRO}: canonical (every
+  -- client's plan at the same tick): MD ElevShip makes a ship of MACRO for the player faction docked at the station SAVED;
+  -- the probe keeps its ID as 'elev:SLOT' (K.ship_digits). {tick,'part_find',SHIP[,CONNECTION]} / {tick,'part_look',SHIP}:
+  -- read only. {tick,'part_press',SHIP}: scoped, the press. {tick,'part_draw',SHIP}: this client's figures of the others.
+  elseif op=='elev_ship' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','ElevShip',{slot=e[3],station=tools.saved_lua(e[4]),macro=e[5]});return 'lua' end
+  -- {tick,'elev_undock',SHIP[,up]}: that lift ship out of its dock, at rest `up` metres over it (MD ElevUndock; the press is
+  -- the UI event's: every client takes it at the same tick), with whoever walks in it.
+  elseif op=='elev_undock' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','ElevUndock',{ship=tools.env.ConvertStringToLuaID(K.ship_digits(tools,e[3])),up=e[4] or 60});return 'lua' end
+  elseif op=='part_find' then call=function() return K.part_find(tools,e[3]) end
+  elseif op=='part_look' then call=function() return K.part_look(tools,e[3],e[4],e[5]) end
+  elseif op=='part_draw' then call=function() return K.part_draw(tools,e[3]) end
+  elseif op=='part_press' then call=function() return K.part_press(tools,e[3],e[4]) end
   -- {tick,'foot_meet',SLOT[,metres[,limit]]}: this client's walking player walks towards that slot's figure until it
   -- is `metres` away (K.foot_walk; 3 m, 900 ticks).
   elseif op=='foot_meet' then
@@ -5079,6 +5945,36 @@ function K.script(plan,start,tools)
     end
     return string.format('crosshair name=%s comp=%s conn=%s whose=%s',okn and tostring(name) or '?',comp,
      okd and d.connectionName~=nil and ffi.string(d.connectionName) or '?',whose) end
+  -- On-foot talk (K.person_near, K.person_talk). Read only: {tick,'person_look'[,METRES]}: the people near this client's
+  -- walking player, nearest first (name, distance, X4's comm test, gate.person_look: pick body, attention, room), and what
+  -- the crosshair names now. {tick,'person_talk'[,METRES[,LIMIT[,'aim']]]}: this client's walking player walks to the
+  -- nearest person, looks at it until the crosshair names it and clicks (walking inputs of the slot: recorded, replayed
+  -- everywhere); LIMIT ticks (3000). A chain's 'until' step on '^talk_(result|failed)'.
+  elseif op=='person_look' then call=function()
+    local list,n=K.person_near(tools,e[3] or 8)
+    local r=K.crosshair_read(tools)
+    if not list then return 'persons none why='..tostring(n)..' crosshair '..(r and r.text or 'none') end
+    local parts={}
+    for j=1,math.min(#list,8) do parts[#parts+1]=K.person_text(list[j]) end
+    -- nobody near: the three nearest at any distance (where the station's people are, against this player's place)
+    local far=''
+    if #list==0 then
+     local all=K.person_near(tools,1e9) or {}
+     local f={}
+     for j=1,math.min(#all,3) do f[#f+1]=K.person_text(all[j]) end
+     local me=tools.foot_pose(tools.own_slot)
+     far=' | nearest '..(me and string.format('from=%.1f/%.1f/%.1f ',me.x,me.y,me.z) or '')..(#f>0 and table.concat(f,' | ') or 'none')
+    end
+    return 'persons people='..tostring(n)..' near='..#list..(#parts>0 and ' | '..table.concat(parts,' | ') or '')..far..' | crosshair '..(r and r.text or 'none') end
+  elseif op=='person_talk' then
+    local limit=e[4] or 3000
+    local talk=K.person_talk(tools,e[3] or 8,e[5])
+    call=talk.start
+    for i=1,limit do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,scoped=true,call=function()
+      if i==limit then talk.release();return talk.done and nil or 'talk_failed out_of_time phase='..tostring(talk.phase) end
+      return talk.step(i) end}
+    end
   elseif op=='transporter_look' then call=function()
     local t,d,n=tools.transporter_near()
     return 'points='..tostring(n)..(t and string.format(' nearest=%.1f at=%.1f/%.1f/%.1f slot=%s',d,t.x,t.y,t.z,tostring(t.name)) or '') end
@@ -5111,6 +6007,149 @@ function K.script(plan,start,tools)
       if i==limit then walk.release();return 'ends' end
       return walk.step(i) end}
     end
+  -- The elevator tests: {tick,'walk_ship',SHIP,X,Z[,metres[,limit]]}: this client's walking player walks to (X, Z) in the
+  -- frame of that ship (K.ship_digits) as walk_point walks in a station's: its own place there from the simulation
+  -- (gate.pilot_foot_place), K.foot_walk's steering ('there ...').
+  elseif op=='walk_ship' then
+    local limit=e[7] or 1800
+    local T=setmetatable({foot_pose=function(k)   -- the ship looked up when the walk runs (made by a fixture later)
+      local ok,digits=pcall(K.ship_digits,tools,e[3])
+      if not ok then return nil end
+      local x,y,z=tools.gate.pilot_foot_place(k,tonumber(digits))
+      if x and y and z then return {x=x,y=y,z=z} end
+    end},{__index=tools})
+    local walk=K.foot_walk(T,function() return {x=e[4],y=0,z=e[5]} end,e[6] or 0.4)
+    call=walk.start
+    for i=1,limit do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,call=function()
+      if i==limit then walk.release();return 'ends' end
+      return walk.step(i) end}
+    end
+  -- The closed-loop walk (K.walker). {tick,'walk_to',SPACE,X,Z[,tol[,limit[,FX,FZ]]]}: this client's walking player walks
+  -- to (X, Z) in SPACE's frame (K.walk_io: 'station' / nil, a ship key 'elev:K' or a slot, decimal digits), within tol
+  -- (K.WALK.TOL), then faces (FX, FZ) when given. {tick,'walk_route',SPACE,{X1,Z1,X2,Z2,...}[,tol[,limit[,FX,FZ[,pass]]]]}:
+  -- through each point within pass (K.WALK.PASS) to the last one within tol; a row 'leg n=I/N ... steps= stops= taps=
+  -- recover= off=' per point (off: the farthest the body got from the leg's straight line; 'rough': it needed a recovery):
+  -- the route check. Ends 'there after=...' or, at once, an error 'walk_failed why=...' (a chain stops: why=NAME:error).
+  -- limit: steps (K.WALK.LIMIT).
+  elseif op=='walk_to' or op=='walk_route' then
+    local route=op=='walk_route'
+    local legs={}
+    if route then
+     local pts=e[4] or {}
+     assert(#pts>=2 and #pts%2==0,'ui replay script: walk_route needs X Z pairs')
+     for j=1,#pts,2 do legs[#legs+1]={x=pts[j],z=pts[j+1]} end
+    else legs[1]={x=e[4],z=e[5]} end
+    local base=route and 4 or 5
+    local tol,limit,fx,fz,pass=e[base+1],e[base+2] or K.WALK.LIMIT,e[base+3],e[base+4],route and e[base+5] or nil
+    local W
+    call=function()
+      W=K.walker(K.walk_io(tools,e[3]),legs,{tol=tol,pass=pass,face=fx and fz and {x=fx,z=fz} or nil,model=K.walk_model(tools.own_slot),name=op})
+      return W.start()
+    end
+    local proxy={}
+    setmetatable(proxy,{__index=function(_,k) return W and W[k] end})
+    K.walk_entries(by,at,op,proxy,limit)
+  -- {tick,'walk_trail'[,metres[,limit]]}: walk_guided with the closed-loop walker: this client's walking player follows its
+  -- own figure's trail (X4's NPC walk, after avatar_guide) to the transporter the guide picked (tools.transporter_guided),
+  -- within metres (0.5); the figure is let go when it has stood still (K.foot_follow's rule).
+  elseif op=='walk_trail' then
+    local limit,pick=e[4] or 5400,nil
+    local W
+    call=function()
+      local T={crumbs={},still=0,tick=0}
+      local figure=function() return tools.figure_pose(tools.own_slot) end
+      local final=function()
+        if not pick then pick=tools.transporter_guided and tools.transporter_guided() or nil end
+        return pick end
+      local io=K.walk_io(tools,'station')
+      local pose=io.pose
+      local function arrived()
+        if T.still<K.TRAIL_STILL then return false end
+        if T.still>=K.TRAIL_GIVE_UP then return true end
+        local goal,last=final(),T.last
+        return goal and last and math.sqrt((goal.x-last.x)^2+(goal.z-last.z)^2)<=K.TRAIL_ARRIVED or false
+      end
+      io.pose=function()
+        T.tick=T.tick+1
+        if T.tick%K.TRAIL_EVERY==0 and not T.released then
+          local f=figure()
+          if f then
+            local last=T.crumbs[#T.crumbs] or T.last
+            if not last or math.sqrt((f.x-last.x)^2+(f.z-last.z)^2)>=K.TRAIL_STEP then
+              T.crumbs[#T.crumbs+1]={x=f.x,z=f.z};T.last=T.crumbs[#T.crumbs];T.still=0
+            else T.still=T.still+K.TRAIL_EVERY end
+          end
+        end
+        local p=pose()
+        T.me=p
+        return p
+      end
+      local function leg()
+        local me=T.me
+        if not T.released and arrived() then
+          T.released=true
+          pcall(tools.env.SignalObject,tools.galaxy_lua(),'x4lan_avatar_guide',tools.own_slot*10)
+          local at=T.last
+          while at and T.crumbs[#T.crumbs] and math.sqrt((T.crumbs[#T.crumbs].x-at.x)^2+(T.crumbs[#T.crumbs].z-at.z)^2)<=K.TRAIL_FIGURE do table.remove(T.crumbs) end
+        end
+        while me and T.crumbs[1] and math.sqrt((T.crumbs[1].x-me.x)^2+(T.crumbs[1].z-me.z)^2)<=K.TRAIL_NEAR do table.remove(T.crumbs,1) end
+        if T.crumbs[1] then return {x=T.crumbs[1].x,z=T.crumbs[1].z,last=false} end
+        if T.released then local f=final();if f then return {x=f.x,z=f.z,last=true} end end
+        return nil
+      end
+      W=K.walker(io,leg,{tol=e[3] or 0.5,pass=K.TRAIL_NEAR,model=K.walk_model(tools.own_slot),name='trail'})
+      return 'follows its figure (closed loop) to '..tostring(e[3] or 0.5)..' m'
+    end
+    local proxy={}
+    setmetatable(proxy,{__index=function(_,k) return W and W[k] end})
+    K.walk_entries(by,at,op,proxy,limit)
+  -- {tick,'face_ship',SHIP,X,Z[,tilt[,limit]]}: this client's walking player turns where it stands to face (X, Z) in that
+  -- ship's frame (its facing from gate.pilot_foot_place, the turn keys as K.foot_walk turns), then tilts its view by
+  -- `tilt` pulses of the FP_PITCH axis (above 0 down, about K.UI_PITCH_RATE each); 'faced ...' at the end (the elevator
+  -- clips: a player watching the other ride). Both are walking inputs of the slot (recorded, replayed everywhere).
+  elseif op=='face_ship' then
+    local limit=e[7] or 600
+    local F={stage='turn',ticks=0,held={},turns=0,tilt=e[6] or 0}
+    local function key(id,on)
+     on=on and true or false
+     if (F.held[id] or false)~=on then F.held[id]=on;tools.gate.pilot_stock_inject('state',id,on and 1 or 0) end
+    end
+    local function wrap(a) return (a+math.pi)%(2*math.pi)-math.pi end
+    local function facing()
+     local ok,digits=pcall(K.ship_digits,tools,e[3])
+     if not ok then return nil end
+     local x,y,z,fx,fz=tools.gate.pilot_foot_place(tools.own_slot,tonumber(digits))
+     if not (x and fx and fz) then return nil end
+     return math.atan2(fx,fz),x,z
+    end
+    call=function() return 'face_ship towards '..tostring(e[4])..'/'..tostring(e[5])..' tilt='..tostring(F.tilt) end
+    for i=1,limit do
+     by[at+i]=by[at+i] or {};by[at+i][#by[at+i]+1]={op=op,quiet=true,call=function()
+      if F.stage=='done' then return nil end
+      F.ticks=F.ticks+1
+      if i==limit then key(28,false);key(29,false);tools.gate.pilot_stock_inject('range',K.UI_FP_PITCH,0);F.stage='done';return string.format('faced out_of_time err=%.2f turns=%d',F.err or 0,F.turns) end
+      if F.stage=='turn' then
+       local yaw,x,z=facing()
+       if not yaw then return i%150==0 and 'face_ship waits for the place' or nil end
+       local err=wrap(math.atan2(e[4]-x,e[5]-z)-yaw)
+       F.err=err
+       if math.abs(err)<0.12 or F.turns>=12 then F.stage='tilt';F.ticks=0;F.left=math.abs(F.tilt);return nil end
+       F.need=math.max(1,math.floor(math.abs(err)/K.FOOT_TURN+0.5));F.turns=F.turns+1
+       key(29,err>0);key(28,err<=0);F.stage='turning';F.ticks=0;return nil
+      elseif F.stage=='turning' then
+       if F.ticks>F.need then key(28,false);key(29,false);F.stage='settle';F.ticks=0 end
+      elseif F.stage=='settle' then
+       if F.ticks>=6 then F.stage='turn';F.ticks=0 end
+      elseif F.stage=='tilt' then
+       if F.on then tools.gate.pilot_stock_inject('range',K.UI_FP_PITCH,0);F.on=false;F.ticks=0;return nil end
+       if F.ticks<K.UI_PULSE_GAP then return nil end
+       if F.left>0 then F.left=F.left-1;tools.gate.pilot_stock_inject('range',K.UI_FP_PITCH,F.tilt>0 and 1 or -1);F.on=true;F.ticks=0;return nil end
+       F.stage='done'
+       return string.format('faced err=%.2f turns=%d tilt=%d',F.err or 0,F.turns,F.tilt)
+      end
+      return nil end}
+    end
   -- {tick,'transporter_ui',ROOM[,limit]}: this client's player on a transporter's pad travels to ROOM as a person does
   -- (K.transporter_ui: look round until the crosshair names the transporter, click, X4's TransporterMenu, its row,
   -- "Travel to"); 'there pressed travel ...' when the button was pressed (2400 ticks).
@@ -5139,6 +6178,15 @@ function K.script(plan,start,tools)
     end
   -- Where this client's player is: tools.foot_where() (the probe's text: the player's room and place in it).
   elseif op=='foot_where' then call=function() return tools.foot_where() end
+  -- {tick,'room_mark'}: notes the room this client's walking player is in (foot_where's room=); {tick,'room_changed'}: 'room_changed
+  -- from=A to=B' once it is in another room, else 'room_same A' (a chain's poll on '^room_changed': a transporter ride that
+  -- moved nobody ends the chain loudly instead of a later step waiting for people who are not there).
+  elseif op=='room_mark' then call=function()
+    local room=tostring(tools.foot_where()):match('room=(%d+)');tools.walk_room_mark=room;return 'room_mark room='..tostring(room) end
+  elseif op=='room_changed' then call=function()
+    local room=tostring(tools.foot_where()):match('room=(%d+)')
+    if room and tools.walk_room_mark and room~=tools.walk_room_mark then return 'room_changed from='..tools.walk_room_mark..' to='..room end
+    return 'room_same '..tostring(room) end
   -- {tick,'effect_distance',V}: this client's own "Effect distance" as the options menu's slider sets it
   -- (menu.callbackGfxEffectDistance: SetGfxQualityOption(0), SetEffectDistanceOption(V)), read back. A player's local
   -- setting, never captured: the simulation must not see it (lockstep_region_camera.h 'Effect distance').
@@ -6011,7 +7059,8 @@ function K.script(plan,start,tools)
   -- of FACTION (xenon, MACRO ship_xen_s_fighter_02_a_macro) with their pilots and X4's Patrol order (ORDER 'recon':
   -- Recon), METRES (3000) ahead of slot SLOT's ship, called NAME 1..COUNT (NAME '' or nil: X4's own names); PURPOSE 1: they look for trade ships only; WARP: a sector macro the slot's
   -- ship is first put in (100 km, 0, -56 km; its protectors wait where they were); FLOOR: the slot ship's minimum hull
-  -- percentage.
+  -- percentage; ORDER 'wait': X4's Wait (they hold still); DISARM (a hull percentage): every turret and gun wrecked, no
+  -- shield, the hull at DISARM (a boarding target as a player leaves it before the pods go).
   elseif op=='hostile' then call=function()
     -- macros travel without 'ship_'/'cluster_' and '_macro' (MD puts them back), defaults not at all
     local function short(m) return type(m)=='string' and (m:gsub('^ship_',''):gsub('^cluster_',''):gsub('_macro$','')) or m end
@@ -6025,6 +7074,7 @@ function K.script(plan,start,tools)
     if e[10] and e[10]~='' then t.w=short(e[10]) end   -- '': no warp (a FLOOR after it)
     if e[11] then t.k=e[11] end
     if e[12] and e[12]~='patrol' then t.o=e[12] end
+    if e[13] then t.x=e[13] end
     tools.env.AddUITriggeredEvent('X4LAN_UiReplay','Hostile',t);return 'lua' end
   -- Test fixture (MD Tide, canonical by its UI event: the same row in every client's plan at the same tick; the chat's
   -- death lines, 27 Nov): {tick,'tide'}: Tides of Avarice's Tide comes now. The celestial body of its systems
@@ -6346,7 +7396,9 @@ function K.script(plan,start,tools)
   --     owner the 'hostile' op gave it) for the player faction with both thresholds (20, 50), SHIP (a slot number: that
   --     slot's ship, or a saved ID) as its attacker with every marine of every tier aboard it, the start. Whoever makes it:
   --     the pilot, or a player at a post or on foot (a menu call, no flight input).
-  --   {tick,'board_look',NAME,FACTION}: read only, the operation's phase for the player faction ('none'), the target's owner.
+  --   {tick,'board_look',NAME,FACTION[,SHIP]}: read only, the operation's phase for the player faction ('none'), the
+  --     target's owner; with SHIP (a slot or a saved ID): 'marines=N' still aboard it, 'dist=M' to the target, the target's
+  --     hull and shield.
   -- The boarding menu as a person uses it (playtest 7 Dec: the right-click board menu was suspected of a desync), by the
   -- stock menus' own handlers, in this client's presentation scope as a click:
   --   {tick,'board_menu','open',NAME,FACTION,SHIP}: the map, the interact menu on the ship called NAME of FACTION with SHIP
@@ -6432,12 +7484,28 @@ function K.script(plan,start,tools)
     if not target then return 'no_target' end
     local id=env.ConvertIDTo64Bit(target)
     local phase=ffi.string(C.GetCurrentBoardingPhase(id,'player'))
-    if op=='board_look' then return 'phase='..(phase~='' and phase or 'none')..' owner='..tostring(env.GetComponentData(target,'owner')) end
+    local function marines(ship)
+     local buf=ffi.new('RoleTierData[8]')
+     local n=tonumber(C.GetRoleTiers2(buf,8,ship,'marine',false))
+     local total=0
+     for i=0,n-1 do total=total+buf[i].amount end
+     return total,n,buf
+    end
+    if op=='board_look' then
+     local text='phase='..(phase~='' and phase or 'none')..' owner='..tostring(env.GetComponentData(target,'owner'))
+     if e[5] then   -- SHIP: its marines still aboard, its distance to the target (centres, m); the target's hull and shield
+      pcall(ffi.cdef,'float GetDistanceBetween(UniverseID component1id, UniverseID component2id);')
+      local ship=tools.ship_id(e[5])
+      local hull,shield=env.GetComponentData(target,'hullpercent','shieldpercent')
+      text=text..' marines='..marines(ship)..' dist='..math.floor(tonumber(C.GetDistanceBetween(id,ship)) or -1)..
+       ' hull='..tostring(hull)..' shield='..tostring(shield)..' '
+     end
+     return text
+    end
     local ship=tools.ship_id(e[3])
-    local buf=ffi.new('RoleTierData[8]')
-    local n=tonumber(C.GetRoleTiers2(buf,8,ship,'marine',false))
-    local amounts,skills,total=ffi.new('uint32_t[8]'),ffi.new('int32_t[8]'),0
-    for i=0,n-1 do amounts[i]=buf[i].amount;skills[i]=buf[i].skilllevel;total=total+buf[i].amount end
+    local total,n,buf=marines(ship)
+    local amounts,skills=ffi.new('uint32_t[8]'),ffi.new('int32_t[8]')
+    for i=0,n-1 do amounts[i]=buf[i].amount;skills[i]=buf[i].skilllevel end
     if total==0 then return 'no_marines tiers='..n end
     local created=C.CreateBoardingOperation(id,'player',e[6] or 20,e[7] or 50)
     local added=C.AddAttackerToBoardingOperation(id,ship,'player','maintaindistance',amounts,skills,n)
@@ -6955,6 +8023,13 @@ function K.script(plan,start,tools)
   -- {tick,'own_look'} (read only, scoped): this client's player as its own screens show it (K.own_look).
   elseif op=='own_look' then call=function()
     return K.own_look(tools)
+  end
+  -- {tick,'mis_mine'} (read only, scoped): this client's own missions as its mission menus list them (IDs) and its active
+  -- mission as its HUD shows it (scenario boardmission: another player's boarding mission is in neither).
+  elseif op=='mis_mine' then call=function()
+    local ids={}
+    for _,m in ipairs(tools.missions.missions_now()) do ids[#ids+1]=tostring(m.id):match('%d+') or tostring(m.id) end
+    return 'n='..#ids..' active='..(tostring(tools.C.GetActiveMissionID()):gsub('ULL$',''))..' ids='..(#ids>0 and table.concat(ids,',') or '-')
   end
   elseif op=='mis_list' then call=function()
     local parts={}
@@ -7513,6 +8588,7 @@ function T.attach(S,p,refuse)
     if S.replaying or gate.ui_replay_local()~=1 then return prev(...) end
     local args,n={...},select('#',...)
     if name=='SetVirtualCargoMode' then   -- the mode an exchange menu waits for (T.exchange_wait), once it is sent
+     S.plan_ledger=nil   -- a planning copy made or freed (everywhere at the apply): the sliders' changes start again
      local sent=R.captured
      capture(id,name,args,n)
      if args[2] and R.captured>sent then T.exchange_wait(R,S,p) end
@@ -7522,6 +8598,7 @@ function T.attach(S,p,refuse)
      if not T.SIGNALS[args[2]] then return prev(...) end
      args[1]=nil   -- the player entity: the apply names X4's own
     elseif name=='AddTradeToShipQueue' then
+     T.plan_undo(S,log)   -- the menu's Confirm: its planning copy as the open made it, as on every other client
      local ref,why=T.offer_ref(env,args[1],args[2])
      if not ref then R.refused=R.refused+1;return refuse(name,why) end
      args[1]=ref
@@ -7727,6 +8804,30 @@ function T.exchange_redraw(R,S,p,w)
   tostring(before),tostring(type(c.waredatalist)=='table' and #c.waredatalist or -1),tostring(ok),c.wareexchange and 'exchange' or 'trade',
   cargo_before,T.ware_count(c.currentcargo),ok and '' or ' why='..tostring(why):sub(1,120)))
 end
+-- The trade menu's Confirm in its ware exchange mode (the game of 9 Dec 2026: player 2 could not trade, nor transfer
+-- wares with a build storage; every player, every partner: a ship, a station, a build storage). The menu's sliders plan
+-- on both containers' virtual cargo (AddCargo / RemoveCargo / AddAmmo / RemoveAmmo virtual: the inventory core runs them
+-- here at once, this client only), and the exchange's offers are X4's list GetWareExchangeTradeList(ship, partner)
+-- [F 9.00: 0x72e920, one list per universe], made again from that virtual cargo on every call: an offer whose amount the
+-- sliders took to 0 (a ware moved out whole, a partner filled up) is not made again, and X4 deletes it. The capture looks
+-- the Confirm's offer up in that list (T.offer_ref), so the offer the menu holds was gone: refused offer_unlisted, and
+-- nothing was queued (a log row only). Where it was found (a part moved), the apply still listed it on this client from
+-- the sliders' cargo and on the others from the plain one. Now the first trade of a Confirm takes this client's slider
+-- changes back first (the inventory core's ledger R.plan_ledger, backwards, X4's own virtual calls): the list is the one
+-- the menu showed, and the one every other client makes at the apply. The menu closes in the same click (its
+-- SetVirtualCargoMode false frees the copy everywhere). Row UI_TRADE_PLAN_UNDONE (calls run/kept).
+function T.plan_undo(S,log)
+ local ledger=S.plan_ledger
+ S.plan_ledger=nil
+ if type(ledger)~='table' or #ledger==0 then return 0 end
+ local done=0
+ for i=#ledger,1,-1 do
+  local ok,ran=pcall(ledger[i])
+  if ok and ran then done=done+1 end
+ end
+ log(string.format('UI_TRADE_PLAN_UNDONE tick=%s calls=%d/%d',tostring(S.menus and S.menus.tick or S.tick),done,#ledger))
+ return done
+end
 -- Scripted use for runs without people (native_gate_ui_replay_script): the stock entries as the menus call them, captured as
 -- a person's click is. A ship argument is a slot number or a saved ID; without one, this client's own slot ship.
 function T.script_call(e,tools)
@@ -7925,11 +9026,18 @@ function F.attach(S,p)
  local gate,env,log=p.gate,p.env,p.log
  local R={applied=0,skipped=0,parts=0,dropped=0,refused=0,views=0}
  -- A stock function inside the view (an error inside still closes it).
+ -- Not needed (coop, slot 1: 0), refused (-1) or open already (2: the outer call closes it): the stock function as a tail
+ -- call, so no frame of ours is under it (X4's restricted functions check every frame: X4LAN_UI_REPLAY_CORE.RESTRICTED).
+ -- Open: the restricted functions answer the cover's value while it runs (a frame of ours stays to close the view).
  local function viewed(fn)
   return function(...)
    local opened=gate.ui_faction_view(1)
+   if opened~=1 then return fn(...) end
+   local inside=env.X4LAN_RESTRICTED_INSIDE
+   env.X4LAN_RESTRICTED_INSIDE=true
    local r=F.pack(pcall(fn,...))
-   if opened==1 then R.views=R.views+1;gate.ui_faction_view(0) end
+   env.X4LAN_RESTRICTED_INSIDE=inside
+   R.views=R.views+1;gate.ui_faction_view(0)
    if not r[1] then error(r[2],0) end
    return unpack(r,2,r.n)
   end
@@ -8859,9 +9967,11 @@ M.LANDED_MAX=32
 M.WAIT_KEEP=10        -- seconds a page waits for its own call before it is drawn anyway
 -- The other stock menus that read the world back after their own calls (a sweep of 9.00's menus, 7 Dec) and how each is
 -- drawn again: 'field' = their own refresh field, which their onUpdate takes (the dock menu, research, diplomacy,
--- terraforming); a function name = called after their own onUpdate (the player information: rules, accounts, standing
--- orders, themes, personnel; crafting). The map has its own part (wrap_map).
-M.CATCHUP={DockedMenu='field',ResearchMenu='field',DiplomacyMenu='field',TerraformingMenu='field',PlayerInfoMenu='refreshInfoFrame',
+-- terraforming; the player information: rules, accounts, standing orders, themes, personnel, inventory); a function name =
+-- called after their own onUpdate (crafting). The player information's redraw is its own field since 9 Dec: called from
+-- a frame of ours, its inventory page's OnlineGetUserItems was refused by X4 (a restricted function checks every frame:
+-- X4LAN_UI_REPLAY_CORE.RESTRICTED) and the menu failed. The map has its own part (wrap_map).
+M.CATCHUP={DockedMenu='field',ResearchMenu='field',DiplomacyMenu='field',TerraformingMenu='field',PlayerInfoMenu='field',
  CraftingMenu='refreshInfoFrame'}
 M.STATUS_EVERY=1800
 -- An object's runtime ID as decimal digits, from a number, a 64-bit cdata, a Lua ID or a string; nil for anything else.
@@ -9047,13 +10157,15 @@ function M.session(p)
   if type(update)~='function' or type(menu[fn])~='function' then return end
   menu.x4lan_menus=true
   menu.onUpdate=function(...)
-   local out={update(...)}
+   if not menu.x4lan_draw then return update(...) end   -- nothing asked: X4's own, no frame of ours under it
+   local out=K.held(env,update,...)
    if menu.x4lan_draw and not menu.noupdate and not menu.contextMenuMode then
     menu.x4lan_draw=nil
-    local ok=pcall(menu[fn])
-    if ok then U.draws=U.draws+1 else U.errors=U.errors+1 end
+    local r=K.held(env,menu[fn])
+    if r[1] then U.draws=U.draws+1 else U.errors=U.errors+1 end
    end
-   return unpack(out)
+   if not out[1] then error(out[2],0) end
+   return unpack(out,2,out.n)
   end
  end
  wrap_map=function(m)
@@ -9074,12 +10186,14 @@ function M.session(p)
      local ok,r=pcall(ask)
      if ok then right=r else U.errors=U.errors+1 end
     end
-    local out={update(...)}
-    if right and type(m.refreshInfoFrame2)=='function' then
-     local ok=pcall(m.refreshInfoFrame2)
-     if not ok then U.errors=U.errors+1 end
-    end
-    return unpack(out)
+    -- nothing to draw after it: X4's own as a tail call (the map's crew tab and property list read the venture items,
+    -- which X4 refuses under a frame of ours); else through K.held
+    if not (right and type(m.refreshInfoFrame2)=='function') then return update(...) end
+    local out=K.held(env,update,...)
+    local r=K.held(env,m.refreshInfoFrame2)
+    if not r[1] then U.errors=U.errors+1 end
+    if not out[1] then error(out[2],0) end
+    return unpack(out,2,out.n)
    end
   end
   local new=m.buttonNewOrder
@@ -9087,7 +10201,9 @@ function M.session(p)
   if type(new)=='function' and not (p.page_owner and p.page_owner()) then
    m.buttonNewOrder=function(orderid,default,instance,...)
     local object=m.infoSubmenuObject
-    local out={new(orderid,default,instance,...)}
+    local r=K.held(env,new,orderid,default,instance,...)
+    if not r[1] then error(r[2],0) end
+    local out={unpack(r,2,r.n)}
     if default and type(orderid)=='string' and orderid~='loop' and orderid~='TradePerform' and object and object~=0 then
      U.plan={o=M.id_text(env,object),orderid=orderid,instance=instance or 'left',at=now()}
      U.plans=U.plans+1

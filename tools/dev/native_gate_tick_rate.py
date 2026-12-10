@@ -43,7 +43,21 @@ STEP_DOWN = 0.35
 STEP_UP = 0.1
 UP_WAIT_S = 5.0
 UP_WAIT_MAX_S = 80.0
+# Back up fast (9 Dec, asked for: the rate back up faster): with room FAST_SHARE above the rate and the session making the rate it
+# has, after FAST_SETTLE looks with room and FAST_WAIT of the up wait, straight to the rate every PC has room for. Close to the
+# limit the slow steps above keep it from hunting; an up that did not hold still doubles the wait.
+FAST_SHARE = 1.2
+FAST_SETTLE = 3
+FAST_WAIT = 0.4
 FLIP_S = 20.0            # a step down this soon after a step up takes it back
+# The floor (9 Dec, asked for: no step rate below 25): no rate below FLOOR_HZ unless the session cannot make it:
+# for FLOOR_SLOW_S in a row the slowest PC's step took over FLOOR_BUSY_MS (25 a second cannot fit it) or the session made
+# less than BEHIND of the rate; then the range's MIN for FLOOR_HOLD_S at least. A PC that cannot make the rate is no stall
+# storm: every PC waits a little each step and the game runs that much slower than real time; the exception keeps that short.
+FLOOR_HZ = 25
+FLOOR_BUSY_MS = 39.0      # 9 Dec game: 40 ms / 5 s held 25 but ran 3-7 % slower than real time 15 % of the time; 39 / 3 s: 3 %
+FLOOR_SLOW_S = 3.0
+FLOOR_HOLD_S = 60.0
 PLAN_HZ = 25             # protocol 5: the input window is planned for at least this rate (native_gate_adaptive.plan)
 START_STEPS = 100        # the session's first steps (the load's end) are no load
 
@@ -113,7 +127,7 @@ class RateSchedule:
 class RatePolicy:
     """When and where the rate moves (module docstring). Pure: fed loads and the session's progress, asked for a decision."""
     def __init__(self, lo, hi, keep=KEEP, up=UP, interval=INTERVAL_S, down_settle=DOWN_SETTLE, up_settle=UP_SETTLE,
-                 settle_s=SETTLE_S, step_down=STEP_DOWN, step_up=STEP_UP, behind=BEHIND, up_wait=UP_WAIT_S):
+                 settle_s=SETTLE_S, step_down=STEP_DOWN, step_up=STEP_UP, behind=BEHIND, up_wait=UP_WAIT_S, floor=FLOOR_HZ):
         if not 0 < up <= keep <= 1.5:
             raise ValueError('the step-up share must not lie above the step-down one (0 < up <= keep <= 1.5)')
         if interval <= 0 or settle_s < 0 or down_settle < 1 or up_settle < 1 or not 0 < step_down < 1 or step_up <= 0 or not 0 < behind <= 1:
@@ -129,8 +143,12 @@ class RatePolicy:
         self.down_runs = self.up_runs = self.behind_runs = 0
         self.up_target = None                 # the lowest rate the running up_runs had room for
         self.last_up = self.last_down = float('-inf')
+        self.last_down_why = None
         self.last = None                      # the last look's numbers (summary, notices, the players' panel)
         self.loads_seen = 0
+        self.floor = floor if floor and lo < floor <= hi else None   # the soft floor (FLOOR_HZ), None: the range's MIN only
+        self.slow_since = None                # since when the session cannot make the floor (FLOOR_SLOW_S)
+        self.floor_off_until = float('-inf')  # the floor is off (the range's MIN) until then
 
     def load(self, slot, now, tick, busy_us, steps, max_us, hz, frame_us=0):
         step = (busy_us*steps-max_us)/(steps-1) if steps >= 4 and max_us >= busy_us else busy_us
@@ -181,6 +199,9 @@ class RatePolicy:
         room = [h for h in rates if h <= hz or (h <= net and self.fits(rows, h, room_frames(h), self.up))] if rows else []
         best = max(room, default=hz)
         behind = measured_hz is not None and measured_hz < self.behind*hz
+        least = self.floor_now(now, rows, slot, behind)
+        if least:
+            rates = [h for h in rates if h >= least] or rates[-1:]
         # What holds the rate where it is: a PC ('a', the slot), the connection ('b'), the range's top ('c'); 'd': it rises.
         above = [h for h in rates if h > hz]
         limit = ('c' if not above else 'a' if rows and not self.fits(rows, above[0], room_frames(above[0]), self.up) else
@@ -204,6 +225,11 @@ class RatePolicy:
             floor = [h for h in below if h >= hz*(1-self.step_down)] or below[-1:]
             self.last['why'] = 'down' if heavy else 'behind'
             return self.chosen(now, max(want, floor[0]))
+        # Up to the floor at once when it is back on (the session made its rate for FLOOR_HOLD_S), room or not: a PC at its limit
+        # there makes the game a little slower than real time, and the floor goes off again if it cannot make it.
+        if least and hz < least and not behind and least <= net:
+            self.last['why'] = 'floor'
+            return self.chosen(now, least)
         # Up, when every PC has had room for it and the connection covers it.
         if heavy or behind or best <= hz:
             self.up_runs, self.up_target = 0, None
@@ -212,23 +238,42 @@ class RatePolicy:
         self.up_target = best if self.up_target is None else min(self.up_target, best)
         if now-self.last_down > 60:
             self.up_wait = self.up_wait_least
-        if self.up_runs < self.up_settle or now-self.last_down < self.up_wait:
+        # Fast only after a PC's load took it down ('down'): after 'behind' the limit is not in the loads (the connection, a
+        # PC's frames) and the room they show says nothing.
+        fast = (self.up_target >= FAST_SHARE*hz and measured_hz is not None
+                and (self.last_down_why != 'behind' or now-self.last_down > 60))
+        if (self.up_runs < (FAST_SETTLE if fast else self.up_settle)
+                or now-self.last_down < (FAST_WAIT if fast else 1.0)*self.up_wait):
             return None
-        step = self.step_up*(2 if self.up_target >= 1.25*hz else 1)
-        most = hz+max(1, int(hz*step))
-        target = max((h for h in above if h <= min(most, self.up_target)), default=above[0] if above[0] <= self.up_target else None)
+        if fast:
+            most = self.up_target
+        else:
+            step = self.step_up*(2 if self.up_target >= 1.25*hz else 1)
+            most = min(hz+max(1, int(hz*step)), self.up_target)
+        target = max((h for h in above if h <= most), default=above[0] if above[0] <= self.up_target else None)
         if target is None:
             return None
         self.last['why'] = 'up'
         return self.chosen(now, target)
 
+    def floor_now(self, now, rows, slot, behind):
+        """The lowest rate allowed now: the floor, unless the session could not make it for FLOOR_SLOW_S (then None for
+        FLOOR_HOLD_S at least)."""
+        if self.floor is None:
+            return None
+        slow = behind or bool(rows) and rows[slot]['step_us'] > 1000*FLOOR_BUSY_MS
+        self.slow_since = (self.slow_since if self.slow_since is not None else now) if slow else None
+        if self.slow_since is not None and now-self.slow_since >= FLOOR_SLOW_S:
+            self.floor_off_until = now+FLOOR_HOLD_S
+        return None if now < self.floor_off_until else self.floor
+
     def chosen(self, now, target):
-        if self.last['why'] == 'up':
+        if self.last['why'] in ('up', 'floor'):
             self.last_up = now
         else:
             if now-self.last_up <= FLIP_S:    # the last step up did not hold: the next one waits longer
                 self.up_wait = min(UP_WAIT_MAX_S, 2*self.up_wait)
-            self.last_down = now
+            self.last_down, self.last_down_why = now, self.last['why']
         self.down_runs = self.up_runs = self.behind_runs = 0
         self.up_target = None
         self.hold_until = now+self.settle_s

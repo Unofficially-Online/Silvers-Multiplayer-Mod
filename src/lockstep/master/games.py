@@ -52,6 +52,8 @@ class Player:
     seen: float              # monotonic time of the last request with this ticket
     ready: bool = False
     ready_at: float = 0.0    # wall time of the readiness (the load second is 30 s after the last one)
+    page: bool = False       # its ready (the host: its start) said its X4 shows the page: the load needs no long margin
+    name: str = ''           # its chat name as its join said it (9 Dec; '' from an older launcher): the lobby's rows
     tick: int = 0            # the last heartbeat's tick and state (shown, never trusted for anything)
     pings: dict = field(default_factory=dict)   # {region: ms} this player measured to the relay sites (sites.py)
     state: str = ''
@@ -101,6 +103,10 @@ class Game:
     gamestart: str = ''      # the session's start (a gamestart id) as the host named it, for the list; '' unknown
     adaptive: bool = False   # the host's session can run the adaptive window (relay mode: the master's relay runs it)
     slot_keys: dict = field(default_factory=dict)    # a continued game: slot -> key of its saved player's chat name
+    # A continued game (9 Dec, slot select): slot -> the chat name of the player who last played it (the host's saved
+    # names), and the slots that are new players (a continue with more players than the save has): the lobby shows them.
+    slot_names: dict = field(default_factory=dict)
+    new_slots: tuple = ()
     # The host's slot: 1, or in a continued game hosted by another of its players that player's slot (hostslot, 7 Dec:
     # whoever continues a save plays its own player); slot 1 is then given by its name key like any other.
     host_slot: int = 1
@@ -125,11 +131,16 @@ class Game:
         """The slot a new player gets now, or None: before the start the slots of the common load first, then the open
         ones (their players join the running game); after the start only open slots nobody has had. A continued game
         (slot_keys) gives a player whose name key is a slot's that slot when it is free (the player's own ship back);
-        anyone else gets the first free one, as before."""
+        anyone else gets the first free slot no saved player's name holds (a new player's place: a save continued by more
+        players than it has, add-player 9 Dec), else the first free one, as before."""
         taken = set(self.players) | self.gone_slots
         if self.state == 'lobby' and name_key and self.slot_keys:
             for slot in self.present_slots:
                 if slot not in taken and self.slot_keys.get(slot) == name_key:
+                    return slot
+        if self.state == 'lobby' and self.slot_keys:
+            for slot in self.present_slots:
+                if slot not in taken and not self.slot_keys.get(slot):
                     return slot
         if self.state == 'lobby':
             for slot in self.present_slots + list(self.open_slots):
@@ -234,7 +245,41 @@ def parse_new_game(body):
     return {'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
-            'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot)}
+            'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot),
+            'slot_names': parse_slot_names(body.get('slot_names'), players_max),
+            'new_slots': parse_new_slots(body.get('new_slots'), players_max)}
+
+
+def parse_slot_names(value, players_max):
+    """A continued game's slot_names ({"2": "Ben", ...}: the chat name of the player who last played each slot, as the
+    host's save says; shown in the lobby, never used to give a slot): {slot: name}; {} without it."""
+    if value is None:
+        return {}
+    require(isinstance(value, dict) and len(value) <= PLAYERS_MAX, 'slot_names: {slot: name}')
+    out = {}
+    for key, name in value.items():
+        require(isinstance(key, str) and key.isdigit() and 1 <= int(key) <= players_max,
+                f'slot_names: slots 1..{players_max}')
+        out[int(key)] = clean_name(name)
+    return out
+
+
+def parse_new_slots(value, players_max):
+    """A continued game's new_slots ([3, ...]: slots the save has no player for yet): a sorted tuple; () without it."""
+    if value is None:
+        return ()
+    require(isinstance(value, list) and all(is_int(slot) and 1 <= slot <= players_max for slot in value)
+            and len(set(value)) == len(value), f'new_slots: slots 1..{players_max}, each once')
+    return tuple(sorted(value))
+
+
+def clean_player_name(value):
+    """A joiner's chat name (join's name): the printable text, at most NAME_MAX characters; '' when it is not one (a
+    name is only shown, so a bad one is left out instead of refusing the join)."""
+    try:
+        return clean_name(value) if value is not None else ''
+    except BadRequest:
+        return ''
 
 
 def parse_continues(value):
@@ -329,13 +374,20 @@ def lobby_answer(game, player, pending_joins=None, now=None):
     for slot in sorted(game.players):
         member = game.players[slot]
         row = {'slot': slot, 'ready': member.ready, 'host': member.host}
+        if member.name:
+            row['name'] = member.name
         if player.host and game.mode == 'direct':
             row['ip'] = member.ip
         if member.step is not None and not member.host:
             row['step'] = step_row(member.step, member.step_at, now)
         rows.append(row)
     answer = {'ok': True, 'stamp': game.stamp, 'state': game.state, 'slot': player.slot, 'players': rows,
-              'start': game.start, 'host_starts': game.host_starts}
+              'start': game.start, 'host_starts': game.host_starts,
+              'slot_choice': True}   # 9 Dec: POST .../slot moves a joiner to a free slot before the start
+    if game.slot_names:
+        answer['slot_names'] = {str(slot): name for slot, name in sorted(game.slot_names.items())}
+    if game.new_slots:
+        answer['new_slots'] = list(game.new_slots)
     away = [{'slot': slot, 'step': step_row(step, at, now)} for slot, (step, at) in sorted(game.away.items())
             if slot not in game.players and now - at < AWAY_S]
     if away:

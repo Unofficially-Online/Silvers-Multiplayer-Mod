@@ -5000,7 +5000,7 @@ static void join_admit_code(const join_tables *s) {
     join_code_session_counter=s->code[0].counter;join_code_session_seed=s->code[0].seed;
     (void)join_read(X4P(JOIN_CODE_COUNTER),&join_code_own_counter,4);(void)join_read(X4P(JOIN_CODE_SEED),&join_code_own_seed,4);
     join_code_own_seed&=0xffffffu;
-    if(join_code_on && join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)),&s->code[0].counter,4)) join_code_written=1;
+    if(join_code_on && join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)),&s->code[0].counter,4)) {join_code_written=1;uicode_canon_set();}   /* canonical (lockstep_ui_codes.h) */
 }
 /* The in-window resume (lockstep_pilot_join.h pjoin_resume, at T+1) rebuilds the slots' players, seats and modules: objects the
  * session made at its window start, before T, so their codes are already counted in the session's counter of T [w1z168: every ship
@@ -5017,6 +5017,7 @@ static void join_code_hold(int begin) {
     if(!join_code_resume_open) return;
     join_code_resume_open=0;join_code_resume_draws=(c-join_code_resume_held)&0xffffffu;
     if(c!=join_code_resume_held) (void)join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)),&join_code_resume_held,4);
+    uicode_canon_set();   /* the held value is canonical (lockstep_ui_codes.h) */
 }
 /* ENGR (v13, section 70; the admission opt-in, native_gate_join_engr): every engine's boost ramp [F: w1z43..w1z48, the window's fight
  * at 840: the destroyer 79009's braking distance at its boost refresh of 794 is 1337.98 on the session and 1394.08 on the joiner

@@ -86,14 +86,19 @@ static void test_step_watch(void) {
     assert(swatch_open && swatch_hangs==2 && swatch_lines==4);
     test_swatch_read(note,text,sizeof(text));assert(strstr(text," where=loop loading=0 teardown=1 held=2 "));
     *(uint32_t*)(X4P(MT_APP_FLAGS))=0;mt_region.held=0;
-    stats.active=0;swatch_poll();assert(!swatch_open && swatch_lines==5);
+    /* Waiting for X4's own pass to park between two steps is this client's time: where=pass. */
+    swatch_wait();swatch_poll();assert(!swatch_open && swatch_lines==5);   /* the loop stretch ends: ended=wait */
+    swatch_mark(SWATCH_PASS,0);swatch_poll();assert(!swatch_open);
+    test_swatch_back(TEST_SWATCH_MS+20);InterlockedExchange(&swatch_where,SWATCH_PASS);swatch_poll();   /* back() sets frame */assert(swatch_open && swatch_hangs==3 && swatch_lines==6);
+    test_swatch_read(note,text,sizeof(text));assert(strstr(text," where=pass loading=0 ") && !strcmp(swatch_name(SWATCH_PASS),"pass"));
+    stats.active=0;swatch_poll();assert(!swatch_open && swatch_lines==7);
     test_swatch_read(note,text,sizeof(text));assert(strstr(text,"ended=stopped\r\n"));
     stats.active=1;
     /* A thread the watch cannot open is named, never sampled: frame=none. */
     ui_thread=0;swatch_threads[1].id=0;if(swatch_threads[1].handle) CloseHandle(swatch_threads[1].handle);swatch_threads[1].handle=NULL;
     InterlockedExchange64(&swatch_since,0);swatch_poll();test_swatch_back(TEST_SWATCH_MS+20);swatch_poll();
-    test_swatch_read(note,text,sizeof(text));assert(strstr(text," frame=none\r\n") && swatch_lines==6);
-    swatch_mark(SWATCH_GATE,0);swatch_poll();assert(swatch_lines==7);   /* the next stretch (the frame came back to the gate) */
+    test_swatch_read(note,text,sizeof(text));assert(strstr(text," frame=none\r\n") && swatch_lines==8);
+    swatch_mark(SWATCH_GATE,0);swatch_poll();assert(swatch_lines==9);   /* the next stretch (the frame came back to the gate) */
     test_swatch_read(note,text,sizeof(text));assert(test_swatch_count(text,"Z ended=gate\r\n")==1);
     ui_thread=ui_id;
     /* Past SWATCH_HANGS hangs: counted, no lines. */

@@ -239,6 +239,9 @@ static int (*event_order_scope_enter)(void *source);
 static void (*event_order_scope_leave)(int scope);
 static void (*event_order_scope_forward)(int scope,void *event,double time);   /* inside that scope, after the delivery */
 static void (*event_order_catch_up)(void *source);   /* before a delivery, outside every scope (lockstep_anim_clock.h: the owner's units) */
+/* The due event being delivered now (its source and the event; NULL between deliveries): the script frames its
+ * listeners run inside the delivery read whose event it is (lockstep_mission_owners.h, a player's own deeds). */
+static void *event_order_now_source,*event_order_now_event;
 static void event_order_deliver_with(event_order_deliver_fn native,unsigned char *batch,const volatile uint64_t *count_slot,
                                      void *source,void *event,double time) {
     /* After any failure the remaining calls stay native until the gate stops (80). */
@@ -257,8 +260,11 @@ static void event_order_deliver_with(event_order_deliver_fn native,unsigned char
     if(e.source) {
         if(event_order_catch_up) event_order_catch_up(e.source);
         const int scope=event_order_scope_enter?event_order_scope_enter(e.source):0;
+        void *const source_was=event_order_now_source,*const event_was=event_order_now_event;
+        event_order_now_source=e.source;event_order_now_event=e.event;
         event_rng_deliver(native,e.source,e.event,due); /* native unless native_gate_event_rng is armed */
         if(scope && event_order_scope_forward) event_order_scope_forward(scope,e.event,due);
+        event_order_now_source=source_was;event_order_now_event=event_was;
         if(scope && event_order_scope_leave) event_order_scope_leave(scope);
     }
 }

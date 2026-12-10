@@ -284,6 +284,232 @@ static int ppar_map_get(const unsigned char *agent,uint32_t *task) {
     }
     return 0;
 }
+/* ---- dock paths in one group: native_gate_dock_path_group = true (a session default) | 'observe' | false ----
+ * Why (pb1 replays on kit p5q, 9 Dec, RESHAPE/state/rid-4.md and rid-5.md): five job ships parked in the bays of one wharf's build
+ * module (1b5c5 of 1b5af, zone 72b) undock a few steps apart. Two of them (717ab, 717db; pilots 717b0, 717e0) run move.undock in
+ * the same step (4101), in the same script order and with the same events (DetachShipFromDock at 4101, TriggerAnimation at 4102)
+ * on both clients, and both appear at the undock path's start point in step 4102; on one client 717db already moves in that step
+ * (velocity 0.0445) and 717ab rests, on the other the reverse; about one replay in two, and which client gets which is not tied
+ * to the slot (rq1 against rw3): a race, not a client's view. The undock flight is the Steering model's U::Path::
+ * UndockPathBehaviour (0x2c4e0b0; DockPathBehaviourBase step 0xed2fb0, its step 0xed4320), run by the agents' pathing update in
+ * this module's pass, where agents of different groups run on different threads at the same time. Those behaviours share state
+ * through their dock object, not through the pathing read banks: the dock object's path slots (0x8111d0: a set per path under
+ * the dock's critical section +0x460, map +0x490, the first caller takes the first free slot; released in 0xed2b50) and the dock
+ * frame they read through 0x3dde10 (the published view caches, whose bank the thread without a view switches between batches).
+ * So two ships undocking from one module in one pass is order dependent, and the order was the threads'.
+ * What: an agent whose Steering model (agent +0xf10, vtable 0x2c4e9c8) has a dock or undock behaviour active or as its default
+ * (+0x70 / +0x78: U::Path::UndockPathBehaviour 0x2c4e0b0, DockPathBehaviour 0x2c4d850, DockBehaviour 0x2c4dff0, UndockBehaviour
+ * 0x2c4df30) joins ONE group with every other such agent of the pass: they run on one thread, one after another, in the group's
+ * order (task order, or with native_gate_path_keyed by portable key): a function of the batches and the keys, the same on every
+ * client. Read in the key stage (each task's own model); a few dozen agents a pass at most, so the cost is one thread's serial
+ * run of them. 'observe': no merge; every such agent's update takes a sequence number, and after the pass the module counts the
+ * passes where two of them ran in another order than the merged group would run them (order_differs=: the native order differs
+ * from the keyed one), and agents in other groups than the first one's (at_risk=). On: the same counters (order_differs stays 0).
+ * Rows (diagnostic, native_gate_dock_path_rows = {from, to}, at most PDOCK_ROWS_PASS a pass): DOCK_PATH_ROW per such agent and
+ * pass: its key, batch, place, group, sequence, thread (own: the pathing thread), the behaviour's class and, before and after
+ * its update, the dock ID +0x18, path +0x20, slot +0x24, progress +0x28 / +0x2c / +0x90, phase +0xd0 and the dock frame's origin
+ * +0x50..+0x58 (exact bits): two clients' rows of one step name the field and the order where they part.
+ * Status: PATH_PARALLEL dock=mode:passes:flagged:groups_merged:at_risk:order_differs:last_differs_tick:rows:dropped:asked:late:
+ * last_late_tick.
+ *
+ * The first pass of a fresh behaviour (tc1 replay on kit p5t, 10 Dec, RESHAPE/state/rid-6.md): with the group on, the split at
+ * 4102 stayed: in that pass 717ab and 717db ran in groups of their own (flagged=0, the behaviour all zero before their update)
+ * and each took the launch slot (+0x24) in its own update: 0 on one client, -1 on the other, and the reverse on the other client;
+ * both were merged from 4103, a pass too late. The behaviour does not exist before that update: the Agent update 0xe8f250 moves
+ * the pending waypoints (+0x6c0, 0x90-byte entries, the main thread's orders put them there) into its waypoints (+0x6a8), and the
+ * waypoint follower 0xe8c380 asks the model for the first waypoint's behaviour type (+0x60, model slot 9 at 0xe8d7d9, the factory
+ * 0xec54b0: type 0xc DockBehaviour, 0xd DockPathBehaviour, 0x32 UndockBehaviour, 0x33 UndockPathBehaviour); the behaviour's step
+ * in the same update then takes the slot (0x8111d0). So an agent with a Steering model also joins when one of the first
+ * PDOCK_WP_SCAN entries of its waypoints or its pending waypoints asks for one of those four types (asked=: such agents without
+ * the behaviour yet, summed over passes). late=: agents that were not flagged and came out of their update with a dock or undock
+ * behaviour (the rule missed one; 0 is the proof that no first pass escapes), the last such step last_late_tick. Pins: the
+ * follower's read of +0x6a8 / +0x60 and its slot 9 call, the update's move of +0x6c0 with its 0x90 stride, the factory's head
+ * (types 1..0x33); the same bytes in 9.00 and the hotfix. */
+#define PDOCK_STEER 0x2c4e9c8u          /* U::Path::SteeringFlightControlModel */
+#define PDOCK_MODEL 0xf10u              /* Agent: its flight model */
+#define PDOCK_ACTIVE 0x70u              /* model: the active behaviour */
+#define PDOCK_DEFAULT 0x78u             /* model: the default behaviour */
+#define PDOCK_WAYPOINTS 0x6a8u          /* Agent: its waypoints {begin, end}; the follower flies the first */
+#define PDOCK_PENDING 0x6c0u            /* Agent: the pending waypoints {begin, end}, taken over by its next full update */
+#define PDOCK_WP_SIZE 0x90u             /* a waypoint */
+#define PDOCK_WP_TYPE 0x60u             /* waypoint: the behaviour type the follower asks for (int) */
+#define PDOCK_WP_SCAN 16u               /* waypoints read per vector */
+#define PDOCK_FLAGGED_MAX 256u          /* such agents a pass the order check follows */
+#define PDOCK_ROWS_PASS 64u
+#define PDOCK_RING 512u
+static const uint32_t pdock_classes[4]={0x2c4e0b0u,0x2c4d850u,0x2c4dff0u,0x2c4df30u};
+static const int32_t pdock_types[4]={0xc,0xd,0x32,0x33};   /* the factory's types of those four classes (its case = type - 1) */
+enum {PDOCK_OFF,PDOCK_ON,PDOCK_OBSERVE};
+enum {PDOCK_FLAG_ACTIVE=1,PDOCK_FLAG_ASKED=2};
+static int pdock_mode;
+static uint64_t pdock_rows_from=1,pdock_rows_to=0;
+static unsigned char pdock_flag[PPAR_MAX_TASKS];   /* the key stage: 1 the behaviour is there, 2 a waypoint asks for it, 0 neither */
+static unsigned char pdock_steer[PPAR_MAX_TASKS];  /* the key stage: a Steering model (only such an agent can have one) */
+static uint32_t pdock_seq[PPAR_MAX_TASKS];
+static volatile LONG pdock_seq_next;
+static _Thread_local int pdock_own_thread;
+static uint64_t pdock_passes,pdock_flagged,pdock_merged,pdock_at_risk,pdock_order_differs,pdock_last_differs,pdock_rows,pdock_dropped;
+static uint64_t pdock_asked_sum;static volatile LONG64 pdock_late,pdock_late_tick;
+typedef struct {uint32_t vt;uint64_t dock;uint32_t path,slot,p28,p2c,p90,fx,fy,fz;unsigned char phase,ok;} pdock_fields;
+typedef struct {pdock_fields before,after;unsigned char own,used;} pdock_trace;
+static pdock_trace *pdock_traces;   /* PPAR_MAX_TASKS of them, made when rows are asked for */
+static char pdock_ring[PDOCK_RING][400];
+static volatile LONG pdock_ring_write,pdock_ring_read;
+/* The agent's Steering model (NULL: none or another model). */
+static unsigned char *pdock_model(const unsigned char *agent) {
+    unsigned char *model=NULL;uintptr_t vt=0;
+    if(!agent || !read_local(agent+PDOCK_MODEL,&model,8) || !model || !read_local(model,&vt,8) || vt!=(uintptr_t)X4P(PDOCK_STEER)) return NULL;
+    return model;
+}
+/* A Steering model's dock or undock behaviour, active or default (NULL: none). Reads the model's two behaviours only. */
+static unsigned char *pdock_model_behaviour(const unsigned char *model) {
+    unsigned char *beh=NULL;uintptr_t vt=0;
+    if(!model) return NULL;
+    for(unsigned s=0;s<2;s++) {
+        if(!read_local(model+(s?PDOCK_DEFAULT:PDOCK_ACTIVE),&beh,8) || !beh || !read_local(beh,&vt,8)) continue;
+        for(unsigned c=0;c<4;c++) if(vt==(uintptr_t)X4P(pdock_classes[c])) return beh;
+    }
+    return NULL;
+}
+/* The behaviour of a dock path agent (NULL: none). */
+static unsigned char *pdock_behaviour(const unsigned char *agent) {return pdock_model_behaviour(pdock_model(agent));}
+/* 1: one of the first PDOCK_WP_SCAN entries of the agent's waypoints or pending waypoints asks for a dock or undock behaviour. */
+static int pdock_asked(const unsigned char *agent) {
+    for(unsigned v=0;v<2;v++) {
+        const unsigned char *at=NULL,*end=NULL;const unsigned field=v?PDOCK_PENDING:PDOCK_WAYPOINTS;
+        if(!read_local(agent+field,&at,8) || !read_local(agent+field+8,&end,8) || !at || end<=at) continue;
+        for(unsigned n=0;n<PDOCK_WP_SCAN && (size_t)(end-at)>=PDOCK_WP_SIZE;n++,at+=PDOCK_WP_SIZE) {
+            int32_t type=0;
+            if(!read_local(at+PDOCK_WP_TYPE,&type,4)) break;
+            for(unsigned c=0;c<4;c++) if(type==pdock_types[c]) return 1;
+        }
+    }
+    return 0;
+}
+/* The follower's read of the first waypoint's type and its slot 9 call (0xe8d7b7..0xe8d7dc), the Agent update's move of the
+ * pending waypoints (0xe8fc51..0xe8fc84: +0x6c0 / +0x6c8, the 0x90 stride) and the factory's head (0xec54c9: dec edx, cmp 0x32).
+ * The same bytes in 9.00 and the hotfix (no rel32 inside). */
+static int pdock_pins(void) {
+    return hash_ok(X4P(0xe8d7b7),0x25,"33c6462e4bb484b65bd46b961eaeb63367881aa4ce5a9db2d091328495bc1a7b") &&
+        hash_ok(X4P(0xe8fc51),0x33,"c2001c51e2caa9d8d2cefbad0a03f08ff4d18ece292e4a9d8f3ea29f106f7e86") &&
+        hash_ok(X4P(0xec54c9),0xe,"637eafafb9f71e5bde4b4d98769c704f9d3e8b710dd92f317acad9591dd0dda0");
+}
+static void pdock_read(const unsigned char *beh,pdock_fields *f) {
+    memset(f,0,sizeof(*f));uintptr_t vt=0;
+    if(!beh || !read_local(beh,&vt,8)) return;
+    f->vt=(uint32_t)X4R((const void*)vt);
+    f->ok=read_local(beh+0x18,&f->dock,8) && read_local(beh+0x20,&f->path,4) && read_local(beh+0x24,&f->slot,4) &&
+          read_local(beh+0x28,&f->p28,4) && read_local(beh+0x2c,&f->p2c,4) && read_local(beh+0x50,&f->fx,4) &&
+          read_local(beh+0x54,&f->fy,4) && read_local(beh+0x58,&f->fz,4) && read_local(beh+0x90,&f->p90,4);
+    if(f->vt==pdock_classes[0]) f->ok=f->ok && read_local(beh+0xd0,&f->phase,1);   /* UndockPathBehaviour's phase byte */
+}
+/* gate.dock_path_group(mode, from, to): 0 off, 1 on, 2 observe; rows of steps [from, to] (to < from: none). Before the first
+ * admitted frame (the pass reads it on the pathing thread). */
+static int pdock_arm(int mode,uint64_t from,uint64_t to) {
+    if(mode<PDOCK_OFF || mode>PDOCK_OBSERVE) return 0;
+    if(mode && to>=from && !pdock_traces &&
+       !(pdock_traces=VirtualAlloc(NULL,sizeof(*pdock_traces)*PPAR_MAX_TASKS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE))) return 0;
+    pdock_mode=mode;pdock_rows_from=from;pdock_rows_to=to;return 1;
+}
+static int pdock_rows_now(void) {return pdock_mode && pdock_traces && stats.issued>=pdock_rows_from && stats.issued<=pdock_rows_to;}
+/* The key stage, task i (any thread of the pass): the behaviour already there, or asked for by a waypoint (its first pass). */
+static void pdock_key(uint32_t i,const unsigned char *agent) {
+    if(!pdock_mode) {pdock_flag[i]=0;pdock_steer[i]=0;return;}
+    const unsigned char *model=pdock_model(agent);
+    pdock_steer[i]=model!=NULL;
+    pdock_flag[i]=!model?0:pdock_model_behaviour(model)?PDOCK_FLAG_ACTIVE:pdock_asked(agent)?PDOCK_FLAG_ASKED:0;
+}
+/* The group order the merged group runs its tasks in: by key with keyed turns (keyless last, in task order), else task order. */
+static int pdock_before(uint32_t a,uint32_t b) {
+    if(ppar_now) {const uint64_t p=ppar_ids[a]-1u,q=ppar_ids[b]-1u;if(p!=q) return p<q;}
+    return a<b;
+}
+/* After the formations, before the groups (the pathing thread): every flagged task with the first flagged one (on), or only
+ * counted (observe). */
+static void pdock_merge(uint32_t t) {
+    if(!pdock_mode) return;
+    uint32_t first=UINT32_MAX,count=0;
+    for(uint32_t i=0;i<t;i++) {
+        if(!pdock_flag[i]) continue;
+        ++count;pdock_seq[i]=0;pdock_asked_sum+=pdock_flag[i]==PDOCK_FLAG_ASKED;
+        if(first==UINT32_MAX) {first=i;continue;}
+        if(ppar_find(i)!=ppar_find(first)) {++pdock_at_risk;if(pdock_mode==PDOCK_ON) {ppar_union(first,i);++pdock_merged;}}
+    }
+    pdock_flagged+=count;++pdock_passes;
+}
+/* Around one agent's update (its group's thread). */
+static void pdock_enter(uint32_t i,const unsigned char *agent) {
+    if(!pdock_mode) return;
+    const int rows=pdock_rows_now();
+    if(!pdock_flag[i] && !rows) return;
+    if(pdock_flag[i]) pdock_seq[i]=(uint32_t)InterlockedIncrement(&pdock_seq_next);
+    if(rows) {pdock_trace *r=&pdock_traces[i];r->used=0;r->own=(unsigned char)pdock_own_thread;pdock_read(pdock_behaviour(agent),&r->before);}
+}
+static void pdock_leave(uint32_t i,const unsigned char *agent) {
+    if(!pdock_mode) return;
+    const int rows=pdock_rows_now();
+    if(!pdock_flag[i] && !pdock_steer[i] && !rows) return;   /* no Steering model: no dock behaviour can appear in its update */
+    const unsigned char *beh=pdock_flag[i] && !rows?NULL:pdock_behaviour(agent);
+    if(!pdock_flag[i] && beh) {InterlockedIncrement64(&pdock_late);InterlockedExchange64(&pdock_late_tick,(LONG64)stats.issued);}
+    if(!rows) return;
+    pdock_trace *r=&pdock_traces[i];
+    if(!pdock_flag[i] && !beh) return;   /* a row for an agent that is a dock path agent before or after its update */
+    if(!pdock_flag[i]) {r->own=(unsigned char)pdock_own_thread;}
+    pdock_read(beh,&r->after);r->used=1;
+}
+static void pdock_row_push(const char *text,int n) {
+    if(n<=0) return;
+    const LONG w=pdock_ring_write;
+    if(w-InterlockedCompareExchange(&pdock_ring_read,0,0)>=(LONG)PDOCK_RING) {++pdock_dropped;return;}
+    memcpy(pdock_ring[w%PDOCK_RING],text,(size_t)n+1u);MemoryBarrier();InterlockedExchange(&pdock_ring_write,w+1);++pdock_rows;
+}
+static int pdock_fields_text(char *out,size_t cap,const char *tag,const pdock_fields *f) {
+    return snprintf(out,cap," %s=%d:%x:%016llx:%x:%d:%08x:%08x:%08x:%u:%08x,%08x,%08x",tag,f->ok,f->vt,(unsigned long long)f->dock,
+                    f->path,(int)f->slot,f->p28,f->p2c,f->p90,f->phase,f->fx,f->fy,f->fz);
+}
+/* After every group is done (the pathing thread): the order check and the rows. */
+static void pdock_after_pass(uint32_t t) {
+    if(!pdock_mode) return;
+    static uint32_t list[PDOCK_FLAGGED_MAX];uint32_t n=0;
+    for(uint32_t i=0;i<t && n<PDOCK_FLAGGED_MAX;i++) if(pdock_flag[i]) {
+        uint32_t at=n++;   /* insertion into the merged group's order */
+        while(at && pdock_before(i,list[at-1])) {list[at]=list[at-1];--at;}
+        list[at]=i;
+    }
+    int differs=0;
+    for(uint32_t k=1;k<n;k++) if(pdock_seq[list[k]]<pdock_seq[list[k-1]]) differs=1;
+    if(differs) {++pdock_order_differs;pdock_last_differs=stats.issued;}
+    if(!pdock_rows_now()) return;
+    unsigned written=0;
+    for(uint32_t i=0;i<t;i++) {
+        pdock_trace *r=&pdock_traces[i];
+        if(!r->used) continue;
+        r->used=0;
+        if(written>=PDOCK_ROWS_PASS) {++pdock_dropped;continue;}
+        const ppar_task *k=&ppar_tasks[i];char row[400];
+        int at=snprintf(row,sizeof(row),"tick=%llu key=%016llx batch=%u place=%u group=%u seq=%u own=%u flagged=%u differs=%d",
+                        (unsigned long long)stats.issued,(unsigned long long)ppar_ids[i],(unsigned)k->batch,
+                        (unsigned)(i-ppar_jobs[k->batch].first),ppar_find(i),pdock_seq[i],(unsigned)r->own,(unsigned)pdock_flag[i],differs);
+        if(at>0 && (size_t)at<sizeof(row)) at+=pdock_fields_text(row+at,sizeof(row)-(size_t)at,"before",&r->before);
+        if(at>0 && (size_t)at<sizeof(row)) at+=pdock_fields_text(row+at,sizeof(row)-(size_t)at,"after",&r->after);
+        if(at>0 && (size_t)at<sizeof(row)) {pdock_row_push(row,at);++written;}
+    }
+}
+/* gate.dock_path_group_row(): the next DOCK_PATH_ROW (without its tag) or 0. */
+static int pdock_row_next(char *out,size_t cap) {
+    const LONG r=pdock_ring_read;
+    if(r==InterlockedCompareExchange(&pdock_ring_write,0,0)) return 0;
+    const int n=snprintf(out,cap,"%s",pdock_ring[r%PDOCK_RING]);InterlockedExchange(&pdock_ring_read,r+1);
+    return n>0 && (size_t)n<cap?n:0;
+}
+static int pdock_status(char *out,size_t cap) {
+    static const char *const names[3]={"off","on","observe"};
+    return snprintf(out,cap," dock=%s:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%lld:%lld",names[pdock_mode>=0 && pdock_mode<3?pdock_mode:0],
+                    (unsigned long long)pdock_passes,(unsigned long long)pdock_flagged,(unsigned long long)pdock_merged,
+                    (unsigned long long)pdock_at_risk,(unsigned long long)pdock_order_differs,(unsigned long long)pdock_last_differs,
+                    (unsigned long long)pdock_rows,(unsigned long long)pdock_dropped,(unsigned long long)pdock_asked_sum,
+                    (long long)InterlockedCompareExchange64(&pdock_late,0,0),(long long)InterlockedCompareExchange64(&pdock_late_tick,0,0));
+}
 /* UpdateBatch's visit order: from the cursor (+0x18), the sentinel (+0x10) skipped, for the member count (+8); a node's
  * next at +8, its agent at +0x10. N full updates, then cheap (a kind 1 batch: never before index 0x65); the cursor goes to
  * the agent after the one where the rule turned.
@@ -372,6 +598,7 @@ static int ppar_keys_range(uint32_t lo,uint32_t hi) {
                 k->mapped=id!=0;ppar_ids[i]=id;ppar_klass[i]=ppar_identity_override?UINT32_MAX:klass;   /* path_lean: no hand-over of a test's stand-in ID */
                 ppar_leaders[i]=ring_begin[r]?ring_begin[r][0]:NULL;
                 ppar_node *h=&ppar_task_heads[i];h->next=h->prev=h;k->list.head=h;k->list.size=0;
+                pdock_key(i,k->agent);
                 if(ppass_manager) ppass_agent(k);
             }
         }
@@ -435,6 +662,7 @@ static int ppar_walk_finish(void) {
         full+=!ppar_tasks[i].cheap;
     }
     ppar_last_members=members;ppar_last_full=full;
+    pdock_merge(t);   /* the dock path agents in one group (native_gate_dock_path_group) */
     /* Groups: each root's tasks in the inline order (task index order), linked first..last. */
     uint32_t g=0;
     for(uint32_t i=0;i<t;i++) {
@@ -475,7 +703,9 @@ static void ppar_run_group(const ppar_group *G,unsigned char *tls) {
             uint64_t word=carries?j->chain:lockstep_seed(TRAVEL_DOMAIN,stats.issued,j->ordinal,0,0,0);
             memcpy(tls+0x318,&word,8);
             if(lean_mode && k->mapped && ppar_klass[i]!=UINT32_MAX) {actor_all_hint_agent=k->agent;actor_all_hint_id=ppar_ids[i];actor_all_hint_klass=ppar_klass[i];++hinted;}
+            pdock_enter(i,k->agent);
             update(k->agent,&k->list,ppar_dt,ppar_time,k->cheap);
+            pdock_leave(i,k->agent);
             actor_all_hint_agent=NULL;
             if(carries) memcpy(&j->chain,tls+0x318,8);
         }
@@ -663,7 +893,7 @@ static int ppar_pass(unsigned char *manager) {
     QueryPerformanceCounter(&t1);
     ppar_readers_enter();
     InterlockedExchange(&t->total,(LONG)ppar_ngroups);MemoryBarrier();InterlockedExchange(&t->phase,PPAR_PHASE_GROUPS);
-    unsigned own=ppar_work(t);InterlockedExchangeAdd64(&ppar_own_groups,own);
+    pdock_own_thread=1;unsigned own=ppar_work(t);pdock_own_thread=0;InterlockedExchangeAdd64(&ppar_own_groups,own);
     QueryPerformanceCounter(&t2);
     for(unsigned spins=0;InterlockedCompareExchange(&t->done,0,0)<(LONG)ppar_ngroups;spins++) {
         if(spins<256) YieldProcessor();else SwitchToThread();
@@ -671,6 +901,7 @@ static int ppar_pass(unsigned char *manager) {
     QueryPerformanceCounter(&t3);
     ppar_last_joined=(uint64_t)(InterlockedCompareExchange64(&ppar_helper_starts,0,0)-starts);
     ppar_readers_leave();
+    pdock_after_pass(ppar_ntasks);
     if(!ppar_walk_check()) ppar_fail("batch_changed");
     ppar_splice_all();
     ppar_deal_write();
@@ -829,12 +1060,13 @@ static size_t ppar_keyed_status(char *out,size_t capacity) {
 }
 static int ppar_status(char *out,size_t capacity) {
     char keyed[512];ppar_keyed_status(keyed,sizeof(keyed));
+    char dock[256];if(pdock_status(dock,sizeof(dock))<=0) dock[0]=0;
     int n=snprintf(out,capacity,"armed=%ld installed=%d wait=%d helpers=%u order=%s tick=%llu passes=%llu batches=%llu "
         "agents=%u groups=%u largest=%u members=%llu unmapped=%llu pass_us=%llu job_us=%llu walk_us=%llu splice_us=%llu wait_us=%llu "
         "max_pass_us=%llu queued=%u joined=%llu sum_pass_us=%llu sum_job_us=%llu sum_walk_us=%llu sum_splice_us=%llu sum_wait_us=%llu "
         "own_groups=%lld helper_groups=%lld helper_starts=%lld helper_late=%lld queue_refused=%lld no_token=%u order_hash=%016llx "
         "inline=%llu lists_us=%llu keys_us=%llu groups_us=%llu sum_lists_us=%llu sum_keys_us=%llu sum_groups_us=%llu restored=%d stage=%s "
-        "lean=%d hints=%lld hint_bad=%lld%s failures=%lld",
+        "lean=%d hints=%lld hint_bad=%lld%s%s failures=%lld",
         ppar_active,ppar_installed,ppar_wait_installed,ppar_helpers,ppar_order_names[ppar_order>=0 && ppar_order<3?ppar_order:0],
         (unsigned long long)ppar_last_tick,(unsigned long long)ppar_passes,(unsigned long long)ppar_batches,
         ppar_ntasks,ppar_last_groups,ppar_last_largest,(unsigned long long)ppar_last_members,(unsigned long long)ppar_last_unmapped,
@@ -847,6 +1079,6 @@ static int ppar_status(char *out,size_t capacity) {
         (unsigned long long)ppar_last_hash,(unsigned long long)ppar_inline_passes,(unsigned long long)ppar_last_lists_us,
         (unsigned long long)ppar_last_keys_us,(unsigned long long)ppar_last_groups_us,(unsigned long long)ppar_sum_lists_us,
         (unsigned long long)ppar_sum_keys_us,(unsigned long long)ppar_sum_groups_us,ppar_restored,ppar_stage,
-        lean_mode,(long long)ppar_hints,(long long)lean_hint_bad,keyed,(long long)(ppar_failures+lean_hint_bad));
+        lean_mode,(long long)ppar_hints,(long long)lean_hint_bad,keyed,dock,(long long)(ppar_failures+lean_hint_bad));
     return n>0 && (size_t)n<capacity?n:0;
 }

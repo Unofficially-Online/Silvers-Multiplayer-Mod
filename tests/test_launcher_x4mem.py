@@ -2,6 +2,7 @@
 +0x220, as -seed: sets them; reports/INPLACE-STUDY-20261126.txt section 3), on a fake process memory and a small fake
 X4.exe: written only for the pinned build (its headers and pinned code equal the file's), read back, refused otherwise.
 No X4 runs here (a real X4's write is a live check)."""
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -87,8 +88,8 @@ class ForceSeed(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.exe = Path(self.tmp.name) / 'X4.exe'
         self.exe.write_bytes(fake_exe())
-        patches = [mock.patch.object(x4mem, 'SEED_PINS', ((CODE_RVA, len(CODE)),)),
-                   mock.patch.object(x4mem, 'RVA_GAMECLIENT', CLIENT_RVA)]
+        table = {STAMP: ('fake', CLIENT_RVA, ((CODE_RVA, len(CODE), hashlib.sha256(CODE).hexdigest()),))}
+        patches = [mock.patch.object(x4mem, 'SEED_BUILDS', table)]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -98,15 +99,15 @@ class ForceSeed(unittest.TestCase):
 
     def test_the_pinned_build_takes_the_seed_as_minus_seed_gives_it(self):
         memory = FakeMemory(self.exe.read_bytes())
-        self.assertEqual(x4mem.seed_of(memory), (276944566, '276944566'))
+        self.assertEqual(x4mem.seed_of(memory, CLIENT_RVA), (276944566, '276944566'))
         logs = []
         x4mem.force_seed(4242, self.exe, 12345, memory=memory, log=logs.append)
-        self.assertEqual(x4mem.seed_of(memory), (12345, '12345'))
+        self.assertEqual(x4mem.seed_of(memory, CLIENT_RVA), (12345, '12345'))
         self.assertTrue(memory.closed)
         self.assertIn('takes the seed 12345', logs[0])
         long_string = FakeMemory(self.exe.read_bytes(), seed_text=b'276944566', capacity=31)   # the text on the heap
         x4mem.force_seed(4242, self.exe, 4000000000, memory=long_string)
-        self.assertEqual(x4mem.seed_of(long_string), (4000000000, '4000000000'))
+        self.assertEqual(x4mem.seed_of(long_string, CLIENT_RVA), (4000000000, '4000000000'))
 
     def test_anything_else_is_refused_before_a_write(self):
         other_code = FakeMemory(self.exe.read_bytes(), code=bytes(64))       # patched or another build's code
@@ -118,13 +119,34 @@ class ForceSeed(unittest.TestCase):
             x4mem.force_seed(1, self.exe, 12345, memory=other_stamp)
         for memory in (other_code, other_stamp):
             self.assertEqual(memory.writes, [])
-            self.assertEqual(x4mem.seed_of(memory)[0], 276944566)
+            self.assertEqual(x4mem.seed_of(memory, CLIENT_RVA)[0], 276944566)
         tight = FakeMemory(self.exe.read_bytes(), seed_text=b'1', capacity=3)
         with self.assertRaisesRegex(x4mem.Refused, 'does not fit'):
             x4mem.force_seed(1, self.exe, 12345, memory=tight)
         for seed in (0, 1 << 32, -5):
             with self.assertRaises(x4mem.Refused):
                 x4mem.force_seed(1, self.exe, seed, memory=FakeMemory(self.exe.read_bytes()))
+
+    def test_a_build_is_known_by_its_own_pins_not_by_the_running_file(self):
+        """9 Dec: the pins were 9.00 RVAs compared with the running file only, which any unpatched build passes (on the
+        hotfix they are other code). Now a build must be in SEED_BUILDS, and its pinned code the bytes named there."""
+        unknown = FakeMemory(self.exe.read_bytes())
+        with mock.patch.object(x4mem, 'SEED_BUILDS', {}):
+            with self.assertRaisesRegex(x4mem.Refused, 'not one whose seed fields are known'):
+                x4mem.force_seed(1, self.exe, 12345, memory=unknown)
+        other = bytes(64)   # the file and the running image agree, but it is other code than the table names
+        exe = bytearray(self.exe.read_bytes())
+        exe[0x400 + CODE_RVA - 0x1000:0x400 + CODE_RVA - 0x1000 + 64] = other
+        self.exe.write_bytes(bytes(exe))
+        same_as_file = FakeMemory(bytes(exe), code=other)
+        with self.assertRaisesRegex(x4mem.Refused, 'not the pinned build'):
+            x4mem.force_seed(1, self.exe, 12345, memory=same_as_file)
+        for memory in (unknown, same_as_file):
+            self.assertEqual(memory.writes, [])
+        moved = {STAMP: ('moved', CLIENT_RVA, ((CODE_RVA + 0x40, 0x20, hashlib.sha256(bytes(0x20)).hexdigest()),))}
+        with mock.patch.object(x4mem, 'SEED_BUILDS', moved):   # another build's own place of the same code
+            x4mem.force_seed(1, self.exe, 777, memory=same_as_file)
+        self.assertEqual(x4mem.seed_of(same_as_file, CLIENT_RVA), (777, '777'))
 
     def test_the_pe_layout(self):
         stamp, size, sections = x4mem.pe_layout(self.exe.read_bytes())
@@ -134,6 +156,16 @@ class ForceSeed(unittest.TestCase):
             x4mem.file_bytes(self.exe.read_bytes(), (stamp, size, sections), 0x9000, 4)
         with self.assertRaises(x4mem.Refused):
             x4mem.pe_layout(b'not a PE file')
+
+
+class Table(unittest.TestCase):
+    def test_the_real_table(self):
+        """Both builds x4_builds names (9.00, the hotfix) are in SEED_BUILDS, by their PE TimeDateStamp."""
+        from lockstep.launcher import x4_builds
+        self.assertEqual(sorted(x4mem.SEED_BUILDS), sorted(build['timestamp'] for build in x4_builds.BUILDS))
+        for name, gameclient, pins in x4mem.SEED_BUILDS.values():
+            self.assertEqual(gameclient, 0x6cf1520)
+            self.assertTrue(all(len(sha) == 64 for _rva, _length, sha in pins))
 
 
 if __name__ == '__main__':

@@ -64,6 +64,127 @@ class ExplainTests(unittest.TestCase):
         self.assertIn('first step whose parts differ: 1501; parts: rid', text)
         self.assertIn('shared runtime IDs:', text)
 
+    def test_same_work_later_on_the_other_pc(self):
+        # shaped as the elevator take d7b (9 Dec): PC 2 started an NPC ship's default orders at 4322/4323, PC 1 the same
+        # at 4324/4325; the rid part parted at 4323 and was equal again at 4352
+        caller = '[X4LAN] NATIVE_GATE RUNTIME_IDS_CALLER tick=50 phase=play thread=moveworker route=shared count=1 frames=caab18 cue=%s key=%s'
+        row = '[X4LAN] NATIVE_GATE RUNTIME_IDS_ROW index=%d tick=%d next=0 count=1 first=0 last=0 threads=1/0/0 seq=0 sum=0 keys=%s'
+        parts = '[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d sample=11 rid=%s hash=%s'
+        common = [caller % ('ai.order.restock.subordinates', 'c4c16ed3'), caller % ('ai.order.trade.routine', '151f638d'),
+                  parts % (4322, '44', '01'), parts % (4352, '99', '02')]
+        early = common + [row % (1, 4322, 'c4c16ed3:1'), row % (2, 4323, '151f638d:1'), parts % (4323, '55', 'a3')]
+        late = common + [row % (1, 4324, 'c4c16ed3:1'), row % (2, 4325, '151f638d:1'), parts % (4323, '66', 'b3')]
+        with tempfile.TemporaryDirectory() as d:
+            for name, lines in (('pc1', late), ('pc2', early)):
+                (Path(d) / name).mkdir()
+                (Path(d) / name / 'engine-output.log').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            text = desync_explain.explain(Path(d) / 'pc1', Path(d) / 'pc2')
+        self.assertIn('first step with a differing digest in both logs: 4323; parts: rid', text)
+        self.assertIn('step 4322: only PC 1 made -; only PC 2 made ai.order.restock.subordinates x1', text)
+        self.assertIn('the same on PC 1 2 steps later: ai.order.restock.subordinates', text)
+        self.assertIn('rid part equal again at step 4352', text)
+        self.assertIn('likely cause: the same shared work ran on both PCs, on PC 1 2 step(s) later', text)
+        self.assertNotIn('not on PC 1 within 60 steps', text)
+
+    def test_one_sided_work_is_not_a_shift(self):
+        caller = '[X4LAN] NATIVE_GATE RUNTIME_IDS_CALLER tick=50 phase=play thread=moveworker route=shared count=1 frames=caab18 cue=LastSpeak_Update key=0badf00d'
+        lines = lambda keys, rid: [caller, f'[X4LAN] NATIVE_GATE RUNTIME_IDS_ROW index=1 tick=100 next=0 count=1 first=0 last=0 threads=1/0/0 seq=0 sum=0 keys={keys}',
+                                   f'[X4LAN] NATIVE_GATE DIGEST_PARTS tick=100 sample=11 rid={rid} hash={rid}']
+        with tempfile.TemporaryDirectory() as d:
+            for name, rows in (('pc1', lines('0badf00d:2', '44')), ('pc2', lines('', '45'))):
+                (Path(d) / name).mkdir()
+                (Path(d) / name / 'engine-output.log').write_text('\n'.join(rows) + '\n', encoding='utf-8')
+            text = desync_explain.explain(Path(d) / 'pc1', Path(d) / 'pc2')
+        self.assertIn('not on PC 2 within 60 steps: LastSpeak_Update', text)
+        self.assertIn('likely cause: not named by these rows', text)
+
+    @staticmethod
+    def motion_logs(d, pc1, pc2):
+        for name, rows in (('pc1', pc1), ('pc2', pc2)):
+            (Path(d) / name).mkdir()
+            (Path(d) / name / 'engine-output.log').write_text('\n'.join(rows) + '\n', encoding='utf-8')
+        return desync_explain.explain(Path(d) / 'pc1', Path(d) / 'pc2')
+
+    @staticmethod
+    def motion_pc(states, first=4321, last=4330, other='00000000000000ee'):
+        """One PC's rows shaped as the motion part's record of take d7b: ship 717ab (a medium ship in the players' zone 72b)
+        at states[t] (its x position) each step, ship 717bb unchanged; the parts differ from `first` on."""
+        import struct
+        rows = ['[X4LAN] NATIVE_GATE SYNCVIEW_OUT first=%d compared=%d mismatches=1 diverged=false digests=1:aa,2:bb' % (first, first)]
+        h = lambda x: '%016x' % (round(x * 1000000) * 0x9e3779b1 & 0xffffffffffffffff)
+        for t in range(first - 2, last + 1):
+            x = states[t]
+            motion = h(x)[:16] if t >= first else 'aaaa'
+            rows.append('[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d sample=11 pilot=22 rid=44 motion=%s world=77 hash=%s' % (t, motion, motion))
+            scope = 'all' if first - 1 <= t <= first + 1 else 'near'
+            rows.append('[X4LAN] NATIVE_GATE MOTION_STEP tick=%d hash=%s near=2 slice=0 spaces=1 rows=2 scope=%s' % (t, h(x), scope))
+            rows.append('[X4LAN] NATIVE_GATE MOTION_HASHES tick=%d i=0 717ab:72b:%s:1 717bb:72b:%s:1' % (t, h(x), other))
+            if first - 1 <= t <= first + 2:
+                words = struct.pack('<3f', x, 2.0, -1.0) + bytes(36) + struct.pack('<3f', x / 10, 0, 0) + bytes(12)
+                rows.append('[X4LAN] NATIVE_GATE MOTION_SHIP tick=%d key=00000000000717ab space=000000000000072b type=2b82440 '
+                            'ctl=2c51158 flags=1 count=0 hash=%s w=%s' % (t, h(x), ''.join('%08x' % v for v in struct.unpack('<18I', words))))
+        return rows
+
+    def test_motion_ship_ahead_is_named_at_its_first_step(self):
+        # take d7b (9 Dec) as the motion part would have seen it: PC 2's ship two steps ahead of PC 1's from 4321 on
+        pc1 = {t: 100.0 + max(0, t - 4320) * 0.5 for t in range(4300, 4340)}
+        pc2 = {t: pc1[t + 2] if t >= 4321 else pc1[t] for t in range(4300, 4335)}
+        with tempfile.TemporaryDirectory() as d:
+            text = self.motion_logs(d, self.motion_pc(pc1), self.motion_pc(pc2))
+        self.assertIn('first step with a differing digest in both logs: 4321; parts: motion', text)
+        self.assertIn('motion: first step with a differing ship: 4321; 1 ship(s) or space(s) differ:', text)
+        self.assertIn('ship M 00000000000717ab in space 72b: position, velocity differs; position PC 1 (100.5, 2, -1) '
+                      'PC 2 (101.5, 2, -1), 1 m apart', text)
+        self.assertIn('ahead by 2 steps on PC 2 (PC 1 reaches the same state 2 steps later)', text)
+        self.assertIn('likely cause: ship M 00000000000717ab (space 72b) is 2 step(s) ahead on PC 2 from step 4321', text)
+
+    def test_motion_that_parts_for_good_is_not_a_shift(self):
+        pc1 = {t: 100.0 + max(0, t - 4320) * 0.5 for t in range(4300, 4340)}
+        pc2 = {t: pc1[t] + (0.001 if t >= 4321 else 0) for t in range(4300, 4340)}
+        with tempfile.TemporaryDirectory() as d:
+            text = self.motion_logs(d, self.motion_pc(pc1), self.motion_pc(pc2))
+        self.assertIn('ship M 00000000000717ab in space 72b: position, velocity differs', text)
+        self.assertNotIn('ahead by', text)
+        self.assertIn('likely cause: ship M 00000000000717ab (space 72b) parted in position, velocity at step 4321', text)
+
+    def test_a_docked_ship_names_its_bay_and_platform(self):
+        # pb1 (9 Dec): job ship 717db parked in bay 1b5de of a build module; the motion part's docked row (flag 0x40) carries
+        # the bay as its space and the bay's platform hash as aux
+        pc1 = {t: 100.0 for t in range(4300, 4340)}
+
+        def docked(rows, aux):
+            out = []
+            for r in rows:
+                r = r.replace('717ab:72b:', '717ab:1b5de:').replace(':1 717bb', ':41 717bb')
+                if 'MOTION_SHIP' in r:
+                    r = r.replace('space=000000000000072b', 'space=000000000001b5de').replace('flags=1 ', 'flags=41 ')
+                    r += ' aux=%016x' % aux
+                out.append(r)
+            return out
+        import re
+        rows1 = docked(self.motion_pc(pc1), 1)
+        rows2 = []
+        for r in docked(self.motion_pc(pc1), 2):   # PC 2's platform differs from 4321 on: its row hash too
+            m = re.search(r'(MOTION_HASHES|DIGEST_PARTS) tick=(\d+) ', r)
+            if m and int(m.group(2)) >= 4321:
+                r = re.sub(r'717ab:1b5de:[0-9a-f]{16}', '717ab:1b5de:' + 'f' * 16, r)
+                r = re.sub(r'motion=[0-9a-f]+ world=77 hash=[0-9a-f]+', 'motion=cccc world=77 hash=cccc', r)
+            rows2.append(r)
+        with tempfile.TemporaryDirectory() as d:
+            text = self.motion_logs(d, rows1, rows2)
+        self.assertIn('ship M 00000000000717ab docked in bay 1b5de: ', text)
+        self.assertIn("its bay's platform", text)
+
+    def test_a_ship_on_one_pc_only(self):
+        pc1 = {t: 100.0 for t in range(4300, 4340)}
+        rows2 = [r.replace(' 717bb:72b:00000000000000ee:1', '') if 'MOTION_HASHES tick=4321' in r else r for r in self.motion_pc(pc1)]
+        import re
+        rows2 = [re.sub(r'motion=[0-9a-f]+ world=77 hash=[0-9a-f]+', 'motion=bbbb world=77 hash=bbbb', r)
+                 if 'DIGEST_PARTS tick=4321 ' in r else r for r in rows2]
+        with tempfile.TemporaryDirectory() as d:
+            text = self.motion_logs(d, self.motion_pc(pc1), rows2)
+        self.assertIn('ship 00000000000717bb in space 72b: in the rows of PC 1 only', text)
+
     def test_no_rows(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ('pc1', 'pc2'):

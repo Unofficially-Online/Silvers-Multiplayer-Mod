@@ -784,13 +784,19 @@ def story_config(session):
     ready = session_start.plot_copies.first_plots(session)
     if ready:   # player 1's plots begun with their result: the story MD's PlotReady, signalled once by the probe
         lines.append('X4LAN_CONFIG.native_gate_plot_ready = {' + ','.join(str(j) for j in range(1, len(ready) + 1)) + '}')
-    if (stories or plots) and not (session or {}).get('continue'):   # a continued session's stories run on from the save
+    block = (session or {}).get('continue')
+    # A continued session's stories run on from the save; only its new players' (the block's late slots) begin, and those
+    # of slots that were open in the session that saved and never joined (fresh).
+    begin = set(stories) | set(plots)
+    if block:
+        begin &= set(block.get('late') or ()) | set(block.get('fresh') or ())
+    if begin:
         def story_value(k):
             story = f"'{stories[k]['script']}.{stories[k]['cue']}'" if k in stories else 'false'
             if k not in plots:
                 return story
             return '{' + ','.join([story] + [f"'{e['copy']}.{e['cue']}'" for e in plots[k]]) + '}'
-        lines.append('X4LAN_CONFIG.native_gate_story = {' + ','.join(f'[{k}]={story_value(k)}' for k in sorted(set(stories) | set(plots))) + '}')
+        lines.append('X4LAN_CONFIG.native_gate_story = {' + ','.join(f'[{k}]={story_value(k)}' for k in sorted(begin)) + '}')
     # The stock script of a plot that slots run as copies is player 1's own (lockstep_mission_owners.h mpp_first):
     # the scripts nobody owns hear every player, and without this player 2's steps would also advance player 1's plot.
     # So is the stock script of a start's story another slot plays as its copy (the base start's runs for slot 1), unless
@@ -824,7 +830,7 @@ def build_overlay(args):
     milestone_rows = milestones.watches(milestone_session) if milestone_session else []
     if milestone_session:   # every session overlay: its saves (milestones, a person's, the periodic ones) can be continued
         lines += (milestones.config_lines(milestone_rows, args.milestone_saves == 'on') + milestones.continue_lines(milestone_session)
-                  + milestones.owned_lines(milestone_session))
+                  + milestones.owned_lines(milestone_session) + session_start.late_config_lines(milestone_session))
     stripped = strip_own(config.read_text())
     # A session base (native_gate_test, slot, port, token) runs the session defaults (native_gate_defaults.lua): its checks
     # read the effective base, and the overlay writes only the lines that differ from the defaults.
@@ -878,6 +884,8 @@ def build_overlay(args):
                                                                      milestone_session['players']), encoding='utf-8')
         # a continued session: the MD that points the saved references to players 2..N at their new player objects
         player_refs.write_md(out, milestone_session)
+        # ...and the MD that makes its new players' hulls (milestone.py late_slots), raised by the probe's late module
+        session_start.write_late_md(out, milestone_session)
     elif any(line.startswith('X4LAN_CONFIG.native_gate_milestones ') for line in lines):
         # A test rig's --set native_gate_milestones={save=true,...} without --session: the probe asks for saves (the page's
         # Save, the mp_save op, a host-left or desync save) and the UI replay replays the ask on every client, but without

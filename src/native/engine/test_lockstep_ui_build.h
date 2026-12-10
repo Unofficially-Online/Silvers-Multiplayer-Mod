@@ -78,6 +78,7 @@ static void tub_describe(const uibuild_claim *c,const uint64_t a[UIBUILD_ARGS],c
     }
 }
 static const char tub_ok_reason[]="",tub_no_reason[]="NotPossible";
+static uint64_t tub_board_answer=0x101;   /* CreateBoardingOperation's answer (a bool in al) */
 static uint64_t tub_record(unsigned claim,uint64_t a0,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5,uint64_t a6,uint64_t a7,uint64_t a8,uint64_t a9,uint64_t a10,uint64_t a11) {
     const uibuild_claim *c=&uibuild_claims[claim];uint64_t a[UIBUILD_ARGS]={a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11};
     const char *k=strchr(c->spec,'k');unsigned query=k && (a[k-c->spec]&0xff);
@@ -86,6 +87,7 @@ static uint64_t tub_record(unsigned claim,uint64_t a0,uint64_t a1,uint64_t a2,ui
     if(!strcmp(c->name,"AddBuildTask6")) return tub_bt6_answer;
     if(!strcmp(c->name,"ReserveBuildPlot")) return tub_plot_answer;
     if(!strcmp(c->name,"ExtendBuildPlot")) return tub_extend_answer;
+    if(!strcmp(c->name,"CreateBoardingOperation")) return tub_board_answer;
     if(c->ret==UIBUILD_RET_REASON) return (uint64_t)(uintptr_t)(query?tub_no_reason:tub_ok_reason);
     if(c->ret==UIBUILD_RET_STRUCT_REASON) {const char *r=query?tub_no_reason:tub_ok_reason;memcpy((void*)(uintptr_t)a0,&r,8);return a0;}
     return c->ret==UIBUILD_RET_VOID?0xdeadbeefu:0x101;   /* a bool in al */
@@ -360,10 +362,21 @@ static void test_ui_build(void) {
         assert(strstr(want_create,"7001;'player';1e;3c;") && strstr(want_add,"7001;7002;'player';'boardingaction';W3:2,1,0,;w3:20,40,60,;") &&
                strstr(want_start,"7001;'player';"));
         tub_reset_counts();assert(uibuild_flush("test"));tub_take_queue();memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));
+        /* missions per player armed: the replayed CreateBoardingOperation expects its operation's mission root for its slot
+         * (lockstep_mission_owners.h mpp_expect_push; 9 Dec, player 2's boarding mission became player 1's active one) */
+        const int armed_was=mpp_armed;mpp_armed=1;mpp_expect_count=0;mpp_expect_pushed=mpp_expect_dropped=0;
         assert(tub_apply(1,506,NULL,NULL)==1);
+        assert(mpp_expect_count==1 && mpp_expect[0].slot==1 && mpp_expect_pushed==1 && !mpp_expect_dropped);   /* only the create */
         assert(!strcmp(tub_seen[tub_claim("CreateBoardingOperation")],want_create) && !strcmp(tub_seen[tub_claim("AddAttackerToBoardingOperation")],want_add) &&
                !strcmp(tub_seen[tub_claim("StartBoardingOperation")],want_start));
         assert(strstr(tub_rows,"CreateBoardingOperation=1|AddAttackerToBoardingOperation=1|StartBoardingOperation=1|done|"));
+        /* a create that made nothing (false in al, other bits set) drops its expectation; the older one stays */
+        tub_reset_counts();tub_capture_phase(1);tub_board_answer=0x100;
+        assert(((tub_board_op_fn)tub_entry("CreateBoardingOperation"))(0x7001,"player",30,60)==1);   /* the capture answers true */
+        tub_capture_phase(0);assert(uibuild_flush("test"));tub_take_queue();memset(uibuild_rx_slot,0,sizeof(uibuild_rx_slot));
+        assert(tub_apply(1,508,NULL,NULL)==1 && strstr(tub_rows,"CreateBoardingOperation=0|"));
+        assert(mpp_expect_count==1 && mpp_expect[0].slot==1 && mpp_expect_pushed==2 && mpp_expect_dropped==1);
+        tub_board_answer=0x101;mpp_expect_count=0;mpp_expect_pushed=mpp_expect_dropped=0;mpp_armed=armed_was;
         /* an attacker with no marines: empty arrays and a 0 count */
         tub_reset_counts();tub_capture_phase(1);
         assert(((tub_board_attacker_fn)tub_entry("UpdateAttackerOfBoardingOperation"))(0x7001,0x7002,"player","boardingaction",NULL,NULL,0)==1);

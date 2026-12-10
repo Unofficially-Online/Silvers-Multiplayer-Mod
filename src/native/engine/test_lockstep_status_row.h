@@ -15,14 +15,14 @@
     X(own_throttle_status) X(own_solver_status) X(pilot_inputs_status) X(pilot_fire_status) X(pilot_aim_status) \
     X(pilot_aim_present_status) X(hud_weapons_status) X(pilot_bomb_status) X(anim_clock_status) X(anim_load_status) X(present_rng_status) \
     X(sample_profile_status) X(nav_local_hold_status) X(nav_stores_status) X(seta_status) X(attention_all_status) \
-    X(view_points_status) X(swarm_seed_status) X(zone_pending_status) X(anark_watch_status) X(anim_listeners_status) \
+    X(view_points_status) X(swarm_seed_status) X(ui_codes_status) X(zone_pending_status) X(anark_watch_status) X(anim_listeners_status) \
     X(undock_screen_status) X(faction_present_status) X(company_accounts_status) X(escort_present_status) \
     X(player_colours_status) X(hud_boxes_status) X(view_cameras_status) X(player_sound_status) X(scan_long_status) \
     X(scan_mode_status) X(region_camera_status) X(runtime_ids_status) X(runtime_ids_ui_elements_status) \
     X(guidance_local_status) X(tempzone_local_status) X(weapon_fire_rng_status) X(physics_trace_status) \
     X(body_order_status) X(shape_order_status) X(character_play_status) X(nav_octree_status) X(nav_mesh_status) \
     X(mass_traffic_status) X(ship_sound_rng_status) X(death_all_status) X(view_events_status) X(map_specs_status) X(map_fresh_status) \
-    X(local_audio_status) X(fpc_base_status) X(head_own_status) X(timed_sweep_status) X(ui_holds_status) X(move_rng_status) X(player_timer_status) \
+    X(local_audio_status) X(fpc_base_status) X(fpc_seat_status) X(talk_look_status) X(head_own_status) X(timed_sweep_status) X(ui_holds_status) X(motion_digest_status) X(move_rng_status) X(player_timer_status) \
     X(hazard_check_status) X(island_order_status) X(contact_orient_status) X(unwind_status) X(warp_rng_status) \
     X(tempzone_order_status) X(command_order_status) X(region_pass_status) X(gravidar_deadlines_status) \
     X(gravidar_posts_status) X(gravidar_wide_status) X(gravidar_overlap_status) X(gravidar_players_status) X(field_scan_status) X(quiet_cells_status) X(path_determinism_status) \
@@ -30,7 +30,7 @@
     X(path_transforms_status) X(body_pose_status) X(path_budget_status) X(worker_layout_status) \
     X(render_rng_split_status) X(render_frames_status) X(parked_status) X(render_present_status) \
     X(render_pace_status) X(render_midstep_status) X(render_smooth_status) X(render_wide_status) X(crowd_watch_status) X(ui_frames_status) \
-    X(render_display_status) X(render_radar_status) X(render_shots_status) X(render_foot_status) X(foot_predict_status) X(pilot_early_status) X(input_times_status) \
+    X(render_display_status) X(render_radar_status) X(render_shots_status) X(render_foot_status) X(foot_predict_status) X(walk_smooth_status) X(pilot_early_status) X(input_times_status) \
     X(bullet_cadence_status) X(cutscene_ready_status) X(speak_timer_status) X(speech_local_status) \
     X(md_media_status) X(md_fullscreen_status) X(speech_clock_status) X(world_nav_status) X(nav_cadence_status) \
     X(nav_player_status) X(camera_anchor_status) X(camera_offset_status) X(camera_perturb_status) \
@@ -38,7 +38,7 @@
     X(ui_cargo_status) X(ui_lazy_status) X(ui_lazy_callers) X(ui_exports_status) X(script_rng_status) X(scope_flags_status) X(traffic_signal_status) X(radar_walk_status) X(texture_find_status) \
     X(md_timed_rng_status) X(boot_hold_status) X(md_resume_rng_status) X(ai_wait_rng_status) \
     X(economy_load_rng_status) X(find_order_status) X(region_rng_status) X(spawn_rng_status) \
-    X(created_identities_status) X(actor_rng_all_status) X(actor_rng_ml_status) X(cpu_home_status) X(physics_calls_status)
+    X(created_identities_status) X(actor_rng_all_status) X(actor_rng_ml_status) X(cpu_home_status) X(physics_calls_status) X(ctl_setpoint_status) X(speech_language_status)
 
 #define TEST_SROW_FAULTS 0u   /* methods known to fault while their module is not armed */
 static uint64_t test_srow_strings,test_srow_nils;static size_t test_srow_length;static char test_srow_text[96];

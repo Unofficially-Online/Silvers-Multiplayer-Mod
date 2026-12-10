@@ -25,6 +25,7 @@ import hmac
 import http.server
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -78,6 +79,19 @@ def pings_of(value):
         return sites.parse_pings(value)
     except ValueError as error:
         raise ApiError(400, 'bad_request', str(error)) from None
+
+
+def load_second(players, now, limits):
+    """The common load's UTC second of a game started now. Every player's ready (the host's: its start) said its X4
+    shows the Multiplayer page (page: true, a launcher since 9 Dec): page_lead_s ahead, a whole second (the start
+    reaches every player through its long poll, a direct game's joiners check in at the host, each page reads its
+    state: a few seconds). Else, a player of an older launcher among them (its X4 may still be starting its page):
+    load_wait_s after the last ready player, at least start_wait_s after now, as before."""
+    players = list(players)
+    if players and all(player.ready and player.page for player in players):
+        return int(math.ceil(now + limits.page_lead_s))
+    last_ready = max((player.ready_at for player in players), default=now)
+    return int(max(now + limits.start_wait_s, last_ready + limits.load_wait_s))
 
 
 class ApiError(Exception):
@@ -349,7 +363,7 @@ class Master:
             game = games.Game(game_id=game_id, code=code, secret=secrets.token_hex(16), host_ip=ip, created=time.time(),
                               heartbeat=now, changed=threading.Condition(self.lock), **fields)
             host = games.Player(slot=game.host_slot, ticket=secrets.token_hex(16), host=True, ip=ip, joined=time.time(),
-                                seen=now, pings=host_pings)
+                                seen=now, pings=host_pings, name=games.clean_player_name(body.get('host_name')))
             game.players[game.host_slot] = host
             self.games[game_id] = game
             self.codes[code] = game_id
@@ -426,7 +440,8 @@ class Master:
                     raise ApiError(409, 'started', 'the game has started and takes no more players')
                 raise ApiError(409, 'full', 'every slot of the game is taken')
             now = time.monotonic()
-            player = games.Player(slot=slot, ticket=secrets.token_hex(16), host=False, ip=ip, joined=time.time(), seen=now)
+            player = games.Player(slot=slot, ticket=secrets.token_hex(16), host=False, ip=ip, joined=time.time(), seen=now,
+                                  name=games.clean_player_name(body.get('name')))
             game.players[slot] = player
             game.touch()
             self.saw(game, player, ip)
@@ -662,6 +677,7 @@ class Master:
                 player.pings = pings_of(body.get('pings'))
             player.ready = ready
             player.ready_at = time.time()
+            player.page = ready and body.get('page') is True   # a launcher since 9 Dec: its X4 shows the page
             game.touch()
             starts = self.auto_start_due(game)
         if starts:
@@ -710,6 +726,8 @@ class Master:
             if not host.ready:
                 host.ready = True   # the host's click says it is ready
                 host.ready_at = time.time()
+            if body.get('page') is True:   # the host's X4 shows the page (a launcher since 9 Dec)
+                host.page = True
             # A continued game may start without some saved players (stand_in: slots nobody joined): its relay stands in for
             # them from tick 0, the host's own in a direct game, this server's in relay mode (7 Dec: the relay's adaptive
             # window stands in too); those slots are given out no more.
@@ -789,8 +807,7 @@ class Master:
             else:
                 alive = True
                 now = time.time()
-                last_ready = max(player.ready_at for player in game.players.values())
-                load_at = int(max(now + self.limits.start_wait_s, last_ready + self.limits.load_wait_s))
+                load_at = load_second(game.players.values(), now, self.limits)
                 game.start = {'load_at': load_at, 'relay': relay_info, 'mode': mode}
                 game.state = 'started'
                 game.mode = mode
@@ -935,6 +952,39 @@ class Master:
         else:
             self.log(f'master: game {game.game_id}: slot {player.slot} left')
         return {}
+
+    def api_slot(self, handler, route, query):
+        """POST .../slot {ticket, slot} (9 Dec, slot select): before the start a joiner moves to another free slot of the
+        common load (a continued game's: any saved player's, or a new one; the lobby says whose it was). First come:
+        a slot taken meanwhile is 409 'taken'. The host's slot is fixed at its create (it picks its player there)."""
+        body = handler.read_json()
+        slot = body.get('slot')
+        if type(slot) is not int or not 1 <= slot <= games.PLAYERS_MAX:
+            raise ApiError(400, 'bad_request', 'slot is a player slot 1..8')
+        with self.lock:
+            game = self.game_or_404(route['game'])
+            player = self.find_player(game, self.credentials(handler, body))
+            if player is None:
+                raise ApiError(403, 'forbidden', 'a slot is taken with a ticket of the game')
+            self.saw(game, player, handler.ip)
+            if player.host:
+                raise ApiError(409, 'host', 'the host plays the slot it hosted as')
+            if game.state != 'lobby' or game.starting:
+                raise ApiError(409, 'started', 'the game has started: the slots are fixed')
+            if slot not in game.present_slots:
+                raise ApiError(400, 'bad_request', f'slot {slot} is not a slot of the common load')
+            old = player.slot
+            if slot != old:
+                if slot in game.players or slot in game.gone_slots:
+                    raise ApiError(409, 'taken', f'slot {slot} is taken')
+                del game.players[old]
+                player.slot = slot
+                game.players[slot] = player
+                game.away.pop(slot, None)
+                game.touch()
+        if slot != old:
+            self.log(f'master: game {game.game_id}: a player moved from slot {old} to slot {slot}')
+        return {'slot': slot}
 
     def api_kick(self, handler, route, query):
         """The host removes a player (playtest 7 Dec item 17): before the start the slot is free again; after it the
@@ -1134,7 +1184,7 @@ class Master:
                     ending.append((game, f'no heartbeat for {self.limits.heartbeat_s:g} s'))
                     continue
                 if game.state == 'lobby':
-                    host = game.players.get(1)
+                    host = game.players.get(game.host_slot)
                     if host is None or now - host.seen > self.limits.player_idle_s:
                         ending.append((game, f'the host sent nothing for {self.limits.player_idle_s:g} s'))
                         continue
@@ -1262,6 +1312,7 @@ ROUTES = (
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/step'), 'step'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/leave'), 'leave'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/kick'), 'kick'),
+    ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/slot'), 'slot'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/resync'), 'resync'),
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),

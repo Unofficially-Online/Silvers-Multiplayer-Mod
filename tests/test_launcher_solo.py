@@ -2,6 +2,7 @@
 (session.solo_check, relay_command; the run with every process start mocked: no X4 and no relay is started here)."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -187,6 +188,40 @@ class SoloCliTests(unittest.TestCase):
             o = seen['o']
             self.assertEqual((o.clients, o.solo, o.lookahead, o.ticks, o.stall_drop_ms), (4, 3, 1, 72041, 15000))
             self.assertNotIn('--join', session.relay_command(o, 1, 'b' * 32, Path('run')))
+
+    def test_play_continues_the_resync_save_with_the_same_settings(self):
+        """10 Dec (the owner's hand test: no resync in an x4ls play launch): a round that ended for the host's /resync
+        (its result's rejoin names the save) is continued and played again by x4ls play itself, as often as it is pressed."""
+        from lockstep.launcher import rejoin
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = write_overlay(Path(tmp) / 'ov', players=2), write_overlay(Path(tmp) / 'run/resync-t9100/overlay', players=2)
+            runs, made = [], []
+
+            def run(o, log=print):
+                runs.append(o)
+                if len(runs) == 1:
+                    return {'outcome': 'restart after a desync', 'run_dir': str(Path(tmp) / 'run'),
+                            'rejoin': {'role': 'host', 'save': str(Path(tmp) / 'run/saves/player/desync-t9100.xml.gz'), 'tick': 9100}}
+                return {'outcome': 'played'}
+
+            def play_continue(result, gate_dll, log=print, prepare=None):
+                made.append((result['rejoin']['tick'], Path(gate_dll)))
+                return second, second.parent / 'session-save.xml.gz'
+            seen_env = []
+            first_run = run
+
+            def run(o, log=print):   # (a rig's forced split and scripted press: the first round's only)
+                seen_env.append(os.environ.get('X4LS_TEST_DESYNC'))
+                return first_run(o, log)
+            with mock.patch.object(cli.session, 'run', run), mock.patch.object(rejoin, 'play_continue', play_continue), \
+                    mock.patch.dict(os.environ, {'X4LS_TEST_DESYNC': '2:600'}), mock.patch('builtins.print'):
+                self.assertEqual(cli.main(['play', '--overlay', str(first), '--snapshot', 's.xml.gz', '--net-delay', '95',
+                                           '--borderless', '--display', '2']), 0)
+            self.assertEqual(made, [(9100, first / 'native/x4lan_gate_64.dll')])
+            self.assertEqual([(o.overlay, o.snapshot.name) for o in runs], [(first, 's.xml.gz'), (second, 'session-save.xml.gz')])
+            self.assertTrue(all(o.resync and o.borderless and o.display == 2 and o.net_delay_ms == 95 for o in runs))
+            self.assertIsNone(runs[1].rejoin)
+            self.assertEqual(seen_env, ['2:600', None])
 
 
 if __name__ == '__main__':

@@ -45,7 +45,9 @@ class MasterLimits:
     probe_valid_s: float = 3600            # a passed probe counts for the direct/relay decision this long (one lease)
     probe_timeout_s: float = 3             # the probe's TCP connect
     load_wait_s: float = 30                # the load second: 30 s after the last ready player ...
-    start_wait_s: float = 20               # ... and at least 20 s after the start
+    start_wait_s: float = 20               # ... and at least 20 s after the start;
+    page_lead_s: float = 5                 # but this long after the start, a whole second, when every player's ready
+                                           # said its X4 shows the page (page: true, a launcher since 9 Dec)
     relay_ready_s: float = 10              # a relay that is not listening this long after its start has failed
     idle_end: int = 420                    # serve's: a relay without a step for this long is over (the load takes minutes)
     idle_left: int = 60                    # ... once it has stepped: every player has left

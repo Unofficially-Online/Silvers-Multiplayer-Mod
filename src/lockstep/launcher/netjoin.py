@@ -29,10 +29,75 @@ ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across 
 HOST_OPEN_WAIT_S = 300
 HOST_OPEN_EVERY_S = 5
 CHECK_IN_WAIT_S = 60          # direct mode: the host's lobby takes the check-in; asked again for this long
-JOIN_FILE_TRIES = 5           # a join right after the host registered may come before its uploads
-JOIN_FILE_PAUSE_S = 3
+# A join right after the host registered its game comes before its uploads: the master names the game but not yet all of
+# its session files. The join waits for them, asking every UPLOAD_EVERY_S (a join and a leave at the master each time),
+# for at most UPLOAD_WAIT_S; the page says so and Cancel ends it. 9 Dec (row 88): after the host's Resync the joiner's
+# automatic join gave up after 5 tries in 15 s; the host's save and upload took about a minute more (a manual join a
+# minute later loaded the right game). A large save on a slow line takes several minutes.
+UPLOAD_WAIT_S = 600
+UPLOAD_EVERY_S = 5
 LOOP_S = 0.2
+# A new player of a continued game given a returning player's place (a master before the add-player rule): it leaves that
+# place at once and asks again every PLACE_EVERY_S, at most PLACE_WAIT_S, until a new player's place is free (the returning
+# players are in, or the game runs and a place for players who join while it runs is free). Cancel ends the wait.
+PLACE_EVERY_S = 10
+PLACE_WAIT_S = 1800
 
+
+class PlaceTaken(netplay.JobFailed):
+    """The place given is a returning player's and this PC is a new player of the game (returning_place_refusal)."""
+
+
+
+def known_games(runs):
+    """The ids of the saved games this PC has (savedgames.games), or an empty set."""
+    from . import savedgames
+    try:
+        return {g['id'] for g in savedgames.games(runs)} if runs else set()
+    except OSError:
+        return set()
+
+
+def returning_place_refusal(session_json, slot, games):
+    """A continued game with new players (add-player, 9 Dec; session.json's continue block 'late': the new places): a
+    master before the add-player rule gives a player it cannot match by name the first free place, which may be a
+    returning player's who has not joined yet. A PC that has never played this game (no save of its id, games() the ids
+    this PC has) given such a place leaves at once with (line, hint); None otherwise (a new place, a returning player, a
+    game without new places, a session.json this cannot read: the join goes on)."""
+    import json
+    try:
+        session = json.loads(Path(session_json).read_text(encoding='utf-8'))
+        late = [int(k) for k in (session.get('continue') or {}).get('late') or []]
+        game_id = str((session.get('saved_game') or {}).get('id') or '')
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    if not late or slot in late or not game_id or game_id in games():
+        return None
+    return (f"This place is player {slot}'s, who played this game before and has not joined yet; you are a new player "
+            f"of it (the new places: {', '.join(map(str, late))}).",
+            'Join again once the returning players are in: you then get a new place.')
+
+
+def start_label(flow, start):
+    """A start's name for the page's lines: the Host form's label (this PC's game text), else its short id; '' for none."""
+    if not start:
+        return ''
+    from . import hoststarts
+    row = hoststarts.find(getattr(getattr(flow, 'host_starts', None), 'rows', None), start)
+    return str((row or {}).get('label') or hoststarts.short(start))
+
+
+def joined_full_line(error):
+    """The master's refusal of a join when no place is left, in plain words (line, hint), or None for any other."""
+    code = str(getattr(error, 'code', '') or '')
+    why = netplay.error_why(error)
+    if code == 'started' or 'takes no more players' in why:
+        return ('This game is running and takes no new players.',
+                'The host can continue it again with more players, some of them joining while it runs.')
+    if code == 'full' or 'every slot of the game is taken' in why:
+        return ('Every place in this game is taken: no place is open for you.',
+                'The host can continue it again with more players.')
+    return None
 
 class JoinJob(netplay.Job):
     """One joined game, from the code or address to the end of its session."""
@@ -70,26 +135,43 @@ class JoinJob(netplay.Job):
 
     # ---- a game of the master server ----
     def join_master(self, code=None, game_id=None, listed=None, hint=()):
-        master, game, files = self.master_files(code, game_id, listed)
+        began = time.monotonic()
+        while True:
+            try:
+                master, game, files = self.master_files(code, game_id, listed)
+                break
+            except PlaceTaken as taken:   # a new player on a returning player's place: wait for a new place
+                waited = time.monotonic() - began
+                if waited >= PLACE_WAIT_S:
+                    raise netplay.JobFailed(*taken.lines) from None
+                self.flow.log(f'netplay: a returning player\'s place was given to this new player: asked again in '
+                              f'{PLACE_EVERY_S} s ({int(waited)} s so far)')
+                self.show('joining', 'Waiting for a new player\'s place: the places of the players who played this game '
+                          'before are kept for them.',
+                          'You get your place once they are in, or once the game runs (when the host lets new players join '
+                          f'while it runs). Asking again every {PLACE_EVERY_S} s; Cancel stops waiting.')
+                self.sleep(PLACE_EVERY_S)
         if not game['late']:
             self.install(files)   # a drop-in joiner's X4 is started by the hot join, with the join save
         self.ready(game)
         start = self.wait_for_master_start(game, files, hint)
-        self.flow.session_info['rejoin'] = self.rejoin_info(start, game)   # a restart after a desync (rejoin.py)
+        self.flow.session_info['rejoin'] = self.rejoin_info(start, game, files)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game)
 
-    def rejoin_info(self, start, game):
+    def rejoin_info(self, start, game, files=None):
         """What this PC's next round needs to join the game again after a restart after a desync (rejoin.next_round): the
         game's code (a master game), the host's address this PC reached and its lobby port (direct, LAN), a LAN game's
-        token (the host keeps it), the old game's id (a lookup that still finds it is too early)."""
+        token (the host keeps it), the old game's id (a lookup that still finds it is too early) and its session save's
+        SHA-256 (the next round never joins that session again: master_join)."""
         lan = start.mode == 'lan'
         info = game.get('info') if isinstance(game.get('info'), dict) else {}
         lan_info = info.get('lan') if isinstance(info.get('lan'), dict) else {}
         tcp_port = game.get('tcp_port') or lan_info.get('tcp_port') or (start.port + 1)
         return {'role': 'join', 'mode': start.mode, 'slot': start.slot, 'code': '' if lan else str(game.get('code') or ''),
                 'token': str(game.get('token') or '') if lan else '', 'game_id': str(game.get('game_id') or ''),
-                'address': start.relay_host if start.mode in ('direct', 'lan') else '', 'tcp_port': int(tcp_port or 0)}
+                'address': start.relay_host if start.mode in ('direct', 'lan') else '', 'tcp_port': int(tcp_port or 0),
+                'save_sha256': str(getattr(files, 'sha256', '') or '')}
 
     def master_files(self, code=None, game_id=None, listed=None):
         """The game at the master joined (a ticket and a slot; left again when the job ends) and its session here: the
@@ -119,6 +201,8 @@ class JoinJob(netplay.Job):
             raise netplay.JobFailed(f'The master server gave slot {game["slot"]}, which this session does not have.')
         game['open'] = tuple(sorted(int(slot) for slot in files.recipe.get('open') or ()))
         game['late'] = game['slot'] in game['open']   # a drop-in slot: joined while the game runs (hotjoin)
+        from . import nethost
+        game['new_rows'] = nethost.new_slot_rows(files)   # a continued game's new players: their starts (add-player 3)
         return master, game, files
 
     def look_up(self, master, code, game_id, listed):
@@ -143,6 +227,11 @@ class JoinJob(netplay.Job):
                 self.sleep(HOST_OPEN_EVERY_S)
                 continue
             break
+        stale = self.rejoin_game_id()
+        if code and stale and isinstance(info, dict) and str(info.get('game_id') or '') == stale:
+            # the wait is over and the code still names the game of the round before: never joined again
+            raise netplay.JobFailed('The host\'s continued game did not open in time (the code still names the game '
+                                    'before the resync).', 'Press Try again once the host says its game is ready.')
         if not isinstance(info, dict) or not netplay.GAME_ID.fullmatch(str(info.get('game_id') or '')):
             raise netplay.JobFailed('The master server sent no game for this code.')
         return info
@@ -163,27 +252,67 @@ class JoinJob(netplay.Job):
                                     'Every player needs the same release: install the host\'s.')
 
     def master_join(self, master, game_id, code):
-        """The master's join (a ticket, a slot, the session files); again when the host has not uploaded them all."""
+        """The master's join (a ticket, a slot, the session files); again while the host has not uploaded them all (its
+        game is registered before its uploads; after a Resync the host saves, prepares and uploads the continued game),
+        every UPLOAD_EVERY_S for at most UPLOAD_WAIT_S. A round after a restart never takes the session of the round
+        before (old_session: the same session save): that is waited past as a session not uploaded yet."""
         errors = netplay.master_error_types(self.net)
         self.show('joining', 'Joining the game...')
-        for attempt in range(JOIN_FILE_TRIES):
+        began, attempt, old = time.monotonic(), 0, self.old_session()
+        while True:
             self.check()
+            attempt += 1
             try:
                 key = self.flow.name_key()
-                joined = (master.join(game_id, self.config.release, code=code, name_key=key) if key
-                          else master.join(game_id, self.config.release, code=code))
+                extra = {'name_key': key} if key else {}
+                name = netplay.clean_name(self.flow.chat_name())
+                if name:   # shown in every player's lobby (9 Dec; an older master ignores it)
+                    extra['name'] = name
+                joined = master.join(game_id, self.config.release, code=code, **extra)
             except errors as error:
+                full = joined_full_line(error)
+                if full:
+                    raise netplay.JobFailed(*full) from None
                 raise netplay.JobFailed('The game cannot be joined:', netplay.error_why(error)) from None
             ticket = str((joined or {}).get('ticket') or '')
             slot = (joined or {}).get('slot')
             files = (joined or {}).get('files')
             if not netplay.HEX32.fullmatch(ticket) or not isinstance(slot, int) or not isinstance(files, dict):
                 raise netplay.JobFailed('The master server\'s answer to the join is not one this launcher understands.')
-            if all(isinstance(files.get(name), dict) for name in netkit.SESSION_FILES):
+            whole = all(isinstance(files.get(name), dict) for name in netkit.SESSION_FILES)
+            stale = whole and bool(old) and str(files[netkit.SESSION_SAVE].get('sha256') or '') == old
+            if whole and not stale:
+                if attempt > 1:
+                    self.flow.log(f'netplay: the host\'s session is uploaded: joined after {int(time.monotonic() - began)} s')
                 return {'ticket': ticket, 'slot': slot, 'files': files}
             self.leave({'master': master, 'game_id': game_id, 'ticket': ticket})
-            self.sleep(JOIN_FILE_PAUSE_S)
-        raise netplay.JobFailed('The host has not uploaded its session yet: try again in a moment.')
+            waited = time.monotonic() - began
+            if attempt == 1 or int(waited) % 30 < UPLOAD_EVERY_S:
+                self.flow.log(f'netplay: the host\'s session is not uploaded yet ({int(waited)} s'
+                              + (', the game names the session of the round before' if stale else
+                                 f', {sum(isinstance(files.get(name), dict) for name in netkit.SESSION_FILES)} of '
+                                 f'{len(netkit.SESSION_FILES)} files') + '): waiting for it')
+            if waited >= UPLOAD_WAIT_S:
+                raise netplay.JobFailed(f'The host\'s game is open, but its save did not arrive within {UPLOAD_WAIT_S // 60} '
+                                        'minutes.', 'Press Try again once the host says its game is ready, or ask the host '
+                                        'whether its upload failed.')
+            left = max(1, int((UPLOAD_WAIT_S - waited) // 60) + 1)
+            self.show('joining', 'Waiting for the host\'s save: the host is still uploading the game...',
+                      f'Asking again every {UPLOAD_EVERY_S} s, for at most {left} more minute{"s" if left != 1 else ""}. '
+                      'Cancel stops waiting.')
+            self.sleep(UPLOAD_EVERY_S)
+
+    def rejoin_game_id(self):
+        """The round after a restart after a desync: the id of the game the round before played ('' otherwise)."""
+        info = getattr(self.config, 'rejoin', None)
+        return str(info.get('game_id') or '') if isinstance(info, dict) else ''
+
+    def old_session(self):
+        """The round after a restart after a desync: the SHA-256 of the session save the round before played (rejoin_info's
+        save_sha256), which this round never joins again; '' otherwise."""
+        info = getattr(self.config, 'rejoin', None)
+        sha = str(info.get('save_sha256') or '') if isinstance(info, dict) else ''
+        return sha if netkit.HEX64.fullmatch(sha) else ''
 
     def master_session(self, master, game, files):
         """The session's files downloaded (or found from an earlier game), checked, and the overlay built here."""
@@ -205,6 +334,11 @@ class JoinJob(netplay.Job):
                 except errors as error:
                     raise netplay.JobFailed(f'The download of {name} failed:', netplay.error_why(error)) from None
             before += size
+            if name == netkit.SESSION_JSON:   # before the save's download: a place this player may not take is said now
+                why = returning_place_refusal(dest, game['slot'], lambda: known_games(self.flow.saved_games_folder()))
+                if why:
+                    self.leave(game)   # the place is free again at once for the player it belongs to
+                    raise PlaceTaken(*why)
         return self.checked_session(folder, files)
 
     def have_already(self, name, spec, dest):
@@ -261,14 +395,23 @@ class JoinJob(netplay.Job):
                                     'Every player needs the same DLC versions: let Steam update X4, then join again.')
 
     def install(self, files):
+        """X4 with the session, then its Multiplayer page: this player is ready only once the page is up (or the wait
+        for it is over: the ready then says page false, and the load keeps the long wait; netplay.LOAD_LEAD_S)."""
         self.show('preparing', 'X4 starts with the session (about a minute)...', progress={'what': 'session', 'done': 0.0})
         self.flow.backend.install_session(files, lambda done: self.progress('session', done))
+        self.check()
+        self.show('preparing', 'X4 starts with the session: waiting for its Multiplayer page...',
+                  progress={'what': 'session', 'done': 1.0})
+        self.page = self.page_up(netplay.PAGE_UP_WAIT_S)
         self.check()
 
     def ready(self, game):
         try:
-            game['master'].ready(game['game_id'], game['ticket'],
-                                 pings=netplay.site_pings(game['master'], self.net, self.flow.log))
+            pings = netplay.site_pings(game['master'], self.net, self.flow.log)
+            if getattr(self, 'page', False):   # a master since 9 Dec sets the load second soon after the start
+                game['master'].ready(game['game_id'], game['ticket'], pings=pings, page=True)
+            else:
+                game['master'].ready(game['game_id'], game['ticket'], pings=pings)
         except netplay.master_error_types(self.net) as error:
             raise netplay.JobFailed('The master server did not take this player as ready:', netplay.error_why(error)) from None
         self.tell_step('ready')
@@ -292,6 +435,8 @@ class JoinJob(netplay.Job):
             start = (answer or {}).get('start')
             players = netplay.player_rows(answer)
             game['host_slot'] = netplay.host_slot_of(players, game.get('host_slot', 1))
+            if isinstance((answer or {}).get('slot'), int) and 1 <= answer['slot'] <= files.players:
+                game['slot'] = answer['slot']   # this player's slot (it may have taken another one: SLOT)
             if start:
                 break
             command = self.command()
@@ -299,14 +444,19 @@ class JoinJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'READY':
                 self.ready(game)
+            if command is not None and command.kind == 'SLOT':
+                self.take_master_slot(game, command.slot)
             ready = sum(1 for row in players if row['ready'])
-            last = ('You join the game once it runs (a drop-in slot).' if game.get('late')
+            last = (late_line(game, self.flow) if game.get('late')
                     else waiting_line(players, files.players - len(game.get('open') or ())))
             self.show('waiting', f'Joined {game["name"]} as player {game["slot"]} of {files.players}.',
                       f'{len(players)} of {files.players} players here, {ready} ready.',
-                      last, code=game['code'] or None, host=False,
+                      last, *new_player_lines(game, self.flow), code=game['code'] or None, host=False,
                       network=game['network'], players=players, slot=game['slot'],
-                      game={'name': game['name'], 'players_max': int(files.players)})
+                      game={'name': game['name'], 'players_max': int(files.players), 'open': list(game.get('open') or ())},
+                      **slot_fields(game, netplay.merged_slot_info(netplay.answer_slot_info(answer, files.players),
+                                                                   game.get('new_rows'), files.players),
+                                    (answer or {}).get('slot_choice') is True and not game.get('late')))
             self.sleep(LOOP_S)
         start = netplay.checked_start(start)
         game['network'] = dict(game['network'], mode=start['mode'])
@@ -321,6 +471,24 @@ class JoinJob(netplay.Job):
                                     snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')),
                                     adaptive=not game.get('late') and netplay.start_adaptive(start, files.overlay),
                                     window=start.get('window'), host_slot=game.get('host_slot', 1))
+
+    def take_master_slot(self, game, slot):
+        """The page's Take this slot (SLOT|K) before the start: the master moves this player (first come). An older
+        master has no such call: the page says so."""
+        try:
+            answer = game['master'].take_slot(game['game_id'], game['ticket'], slot)
+        except netplay.master_error_types(self.net) as error:
+            why = netplay.error_why(error)
+            older = getattr(error, 'status', 0) == 404 or getattr(error, 'code', '') == 'not_found'   # no such call
+            game['slot_note'] = ('This server cannot change slots yet (it needs an update).' if older
+                                 else f'Player {slot} could not be taken: {why}'[:netplay.LINE_MAX_CHARS])
+            self.flow.log(f'netplay: the master did not move this player to slot {slot}: {why}')
+            return
+        moved = (answer or {}).get('slot')
+        if isinstance(moved, int):
+            game['slot'] = moved
+            game['slot_note'] = ''
+            self.flow.log(f'netplay: this player takes slot {moved}')
 
     def relay_address(self, start, game, hint):
         """Relay mode: the master's relay. Direct mode: the host's address that takes this PC's check-in."""
@@ -384,8 +552,12 @@ class JoinJob(netplay.Job):
             players = netplay.player_rows(latest, game.get('players') or [])
             first = ('You left the session; it goes on for the others.' if game.get('left')
                      else f'You are player {start.slot} of {start.clients}' + (', joined while it runs.' if start.late else '.'))
+            left = netplay.load_in(start.arm_at) if isinstance(start.arm_at, int) and not start.late else 0
+            extra = {'load_in': left} if left > 0 else {}   # before the load: the page counts 3, 2, 1 ('session' too)
+            if start.late:   # the progress window says what a join into the running game does (progress.LATE_LOADING)
+                extra['late'] = True
             self.show('session', first, session_line(start), code=game.get('code') or None, host=False,
-                      network=game['network'], players=players, slot=start.slot, arm_at=start.arm_at)
+                      network=game['network'], players=players, slot=start.slot, arm_at=start.arm_at, **extra)
             self.sleep(1.0)
 
     def send_joins(self, game):
@@ -417,12 +589,12 @@ class JoinJob(netplay.Job):
             return
         sock, lines, game, files = joined
         self.install(files)
-        lobby.send(sock, {'ready': True})
+        lobby.send(sock, {'ready': True, 'page': bool(getattr(self, 'page', False))})   # page: netplay.LOAD_LEAD_S
         self.tell_step('ready')
         start = self.wait_for_lan_start(lines, game, files)
         sock.close()
         game['tcp_port'] = self.lan_port
-        self.flow.session_info['rejoin'] = self.rejoin_info(start, game)   # a restart after a desync (rejoin.py)
+        self.flow.session_info['rejoin'] = self.rejoin_info(start, game, files)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game)
 
@@ -466,6 +638,9 @@ class JoinJob(netplay.Job):
         key = self.flow.name_key()
         if key:   # a continued game's host gives this player its saved slot (netlan.GameHost.admit)
             hello['name_key'] = key
+        name = netplay.clean_name(self.flow.chat_name())
+        if name:   # shown in every player's lobby (9 Dec; an older host ignores it)
+            hello['name'] = name
         try:
             lines, answer = netlan.ask(sock, hello, ANSWER_WAIT_S)
         except OSError as error:
@@ -565,7 +740,11 @@ class JoinJob(netplay.Job):
         return self.checked_session(folder, files)
 
     def wait_for_lan_start(self, lines, game, files):
+        from . import nethost
         players = []
+        new_rows = nethost.new_slot_rows(files)   # a continued game's new players and their starts (add-player 3)
+        info, choice = netplay.slot_info({}, (), files.players, new_rows), False
+        game['new_rows'] = new_rows
         while True:
             self.check()
             for message in lines.poll():
@@ -575,18 +754,36 @@ class JoinJob(netplay.Job):
                     return self.lan_start(message['start'], game, files)
                 if message.get('removed') is True:
                     raise netplay.JobFailed('The host removed you from this game.')
+                if isinstance(message.get('moved'), int) and 1 <= message['moved'] <= files.players:
+                    game['slot'], game['slot_note'] = message['moved'], ''   # SLOT: the host moved this player
+                    self.flow.log(f'netplay: this player takes slot {game["slot"]}')
+                if isinstance(message.get('slot_refused'), str):
+                    note = f'That slot could not be taken: {message["slot_refused"]}'
+                    game['slot_note'] = note[:netplay.LINE_MAX_CHARS]
                 if 'here' in message:
                     players = netplay.player_rows(message, players)
                     game['players'] = players
+                    rows = [row for row in message.get('slot_info') or [] if isinstance(row, dict)]
+                    info = netplay.slot_info({str(row.get('slot')): row.get('last') for row in rows if row.get('last')},
+                                             [row.get('slot') for row in rows if row.get('new') is True], files.players,
+                                             new_rows)
+                    choice = message.get('slot_choice') is True
             if lines.closed:
                 raise netplay.JobFailed('The host closed the game.')
             command = self.command()
             if command is not None and command.kind == 'LEAVE':
                 raise netplay.Cancelled()
+            if command is not None and command.kind == 'SLOT' and choice:
+                try:
+                    lobby.send(lines.sock, {'take': command.slot})   # the host answers moved or slot_refused
+                except OSError as error:
+                    self.flow.log(f'netplay: the take of slot {command.slot} was not sent: {error}')
             here = len(players) or '?'
             self.show('waiting', f'Joined the host\'s game as player {game["slot"]} of {files.players}.',
                       f'{here} of {files.players} players are here.', waiting_line(players, files.players),
-                      host=False, network=game['network'], players=players, slot=game['slot'])
+                      *new_player_lines(game, self.flow),
+                      host=False, network=game['network'], players=players, slot=game['slot'],
+                      game={'players_max': int(files.players)}, **slot_fields(game, info, choice))
             self.sleep(LOOP_S)
 
     def lan_start(self, start, game, files):
@@ -622,6 +819,37 @@ def byte_progress(job, what, before, total, size):
         job.progress(what, (before + done) / total)
         job.check()
     return report
+
+
+def slot_fields(game, info, choice):
+    """The waiting page's slot list fields (9 Dec, slot select): slot_info (whose player each slot was), slot_choice (the
+    host or master takes SLOT|K: the page offers Take this slot) and a notice when a take failed."""
+    fields = {'slot_info': info or None, 'slot_choice': True if choice else None}
+    if game.get('slot_note'):
+        fields['notice'] = {'level': 'warning', 'text': game['slot_note']}
+    return fields
+
+
+def late_line(game, flow):
+    """A drop-in joiner's line while it waits for the start: what happens when the game runs."""
+    row = (game.get('new_rows') or {}).get(game.get('slot')) or {}
+    start = start_label(flow, row.get('start'))
+    if row:
+        return ('You are a new player of this game' + (f', starting with {start}' if start else '') + '. You join it '
+                'while it runs: once it has started, it is saved for you and X4 loads it; the others play on.')
+    return 'You join the game while it runs: once it has started, it is saved for you and X4 loads it.'
+
+
+def new_player_lines(game, flow):
+    """A continued game with new players (add-player 3): this player's own start when its place is a new one (a place
+    that loads with everyone; a drop-in place says it in late_line), and the free places for new players."""
+    rows = game.get('new_rows') or {}
+    own = rows.get(game.get('slot'))
+    lines = []
+    if own and not own.get('open'):
+        start = start_label(flow, own.get('start'))
+        lines.append('You are a new player of this game' + (f', starting with {start}.' if start else '.'))
+    return lines
 
 
 def waiting_line(players, present):

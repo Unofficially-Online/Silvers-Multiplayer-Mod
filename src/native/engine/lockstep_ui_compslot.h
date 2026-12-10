@@ -148,11 +148,47 @@
  *             while the key worked (game of 7 Dec: player 2's three InteractMenu performs in scan mode did nothing). Now the
  *             menu's click runs X4's own perform on the clicking client, as the key does (no event of this module; slot 1
  *             and slots 2..N alike: X4's own tests in the start decide at the apply). Status scans=<clicks passed>.
+ *   parts     a part pressed to move it: a ship's lift (the Eclipse's, the Boron ships' cockpit lifts that work only while
+ *             docked, the Envoy's lift between its decks, the Odachi's), a locker, a hatch, a button, a press-to-open door
+ *             (9 Dec 2026, asked for: the lifts that some ships have must work for every
+ *             player; the class had no row, so nobody could use one in a session, player 1 included). [F 9.00] The
+ *             crosshair on such a part (connection tags trigger_interact, ui) offers U::TriggerPartAction (vtable
+ *             0x2b458c8; U::OpenDoorAction 0x2b45980 only names it otherwise), an instant action. Its possible (vtable +8,
+ *             35c330) reads X4's player: the frame pick on the part, within 4 m, the player's entry for the part not
+ *             moving, the part not locked, and with the tag require_docked the ship docked. Its execute (35c9a0) then calls
+ *             the toggle 73c440(X4's player, component, the action's connection record +0x18): the player's own entry of
+ *             the part (its list of interactables +0x8a698; 73ad30, or 73b060 for a tag above the part) has a state, 2 at
+ *             rest one way, 4 at rest the other, 3 and 1 on the way: from 2 it starts the animation of every part of the
+ *             group on the ship (73a9e0: U::TriggerAnimationEvent, and an Animation::ActivationStateListener that takes a
+ *             new runtime ID) and goes to 3 (4 when nothing animates), from 4 to 1 (or 2) the same way, and posts
+ *             U::PlatformTriggerActivatedEvent / ...DeactivatedEvent (MD event_player_activated_platform_trigger) on the
+ *             player it is given. The listener's start (count +0x18, start time +0x58, length +0x60) and end (count down;
+ *             3 -> 4, 1 -> 2) look the entry up on X4's universe player only, which outside a slot's scope is player 1's
+ *             on every client, and player 1's list holds only what is near player 1.
+ *             Here, for slot 1 and for a walking slot 2..N (the switch native_gate_ui_compslot_parts, a session default):
+ *             the click is this module's event (its class, the part's component and connection, the action's index); at
+ *             the apply on every client, slot k inside its scope, neither X4's export nor the action's execute runs (the
+ *             export's container for that connection holds the ship's menu, not the part's action, which is its UI
+ *             message's; the execute's possible reads each client's own crosshair): the part's connection record is
+ *             found by its name in the component's template as the export finds it (X4's hash of the name, the records in
+ *             the order of their hashes). The toggle runs on the part's record of the moving state: player 1's
+ *             entry when player 1 has one (X4 completes only that one), else the presser's own, whose end nobody else
+ *             sees, so a press finds it at its end state (the part's animation is the ship's either way). That state is
+ *             copied onto the presser's entry, X4's toggle runs on the presser's player (its events go to that player),
+ *             what the toggle left in the presser's entry is the record's again, and the presser's entry is set to the
+ *             state the part comes to rest in (its client's own possible test reads it: never "moving" for good), as is
+ *             every other player's entry of the part. So a
+ *             second player's press sends the part the way it is not, as X4 would for its one player. A press while the
+ *             part moves (the record 1 or 3 with player 1 there) does nothing on any client, as the stock check refuses it;
+ *             a require_docked part of a ship that is not docked (no docking bay, class 0x28, above it) neither. The toggle
+ *             and its new runtime ID come at the same tick, in the same order, on every client. No list entry for the
+ *             presser at the part but one for player 1: the toggle runs on player 1 (counted p1=). Status parts=.
  * Status UI_REPLAY rows: compslot=on:claimed:captured:refused:applied:stale:passed last=<class RVA of the last peek>
  * seat=<clicks of slots 2..N on their own seat>:<slot 1's seat applies with the check answered>:<as X4 has it>
  * instant=<PerformAction calls decided here> terminal=<claimed>:<menus opened by X4's own>:<spacesuit asked through
  * the menu> hack=<claimed>:<question menus opened>:<refused>:<hacks captured>:<applied>:<stale>
- * goto=<claimed>:<captured>:<refused>:<applied>:<stale>. */
+ * goto=<claimed>:<captured>:<refused>:<applied>:<stale>
+ * parts=<on>:<pressed at an apply>:<toggled>:<moving: refused>:<ended here (no player 1 entry)>:<undocked>:<no entry>:<p1>. */
 #define UICS_SINGLE_PERFORM 0x3508e0u
 #define UICS_MULTI_PERFORM 0x350d60u
 #define UICS_NAME_MAX 60u
@@ -218,6 +254,37 @@ typedef struct {uint32_t klass;unsigned slots;const char *name;} uics_verdict_ro
 static int uics_is_bomb(uint32_t klass) {
     return klass==UICS_CLASS_BOMB_TRIGGER || klass==UICS_CLASS_BOMB_TRIGGER_ALL || klass==UICS_CLASS_BOMB_DEFUSE || klass==UICS_CLASS_BOMB_DETACH;
 }
+/* A part pressed to move it (header, parts): the action, its execute (pinned: the record it passes is the action's +0x18),
+ * X4's toggle and the two lookups of a player's entry of a part. */
+#define UICS_CLASS_TRIGGER 0x2b458c8u     /* U::TriggerPartAction */
+#define UICS_CLASS_DOOR 0x2b45980u        /* U::OpenDoorAction: the same possible and execute */
+#define UICS_TRIGGER_EXECUTE 0x35c9a0u
+#define UICS_TRIGGER_EXECUTE_SIZE 99u
+#define UICS_TRIGGER_EXECUTE_SHA "c84a67f8a6cd1509697b6883875ccb347df19e6282143f7a20ffe83786b6dcd1"
+#define UICS_TRIGGER_RECORD 0x18u         /* the action: its part's connection record */
+#define UICS_PART_TOGGLE 0x73c440u        /* (player, component, record) */
+#define UICS_PART_TOGGLE_SIZE 710u
+#define UICS_PART_TOGGLE_SHA "59f50a350f9d6b8a1043dde3c4006814a5f634887d838b400df9bec50a6657b5"
+#define UICS_PART_ENTRY 0x73ad30u         /* (player, component, record) -> the player's entry of the part */
+#define UICS_PART_ENTRY_SIZE 381u
+#define UICS_PART_ENTRY_SHA "d18e78d3cf1c1ac5098864dc41103c2fdf974a5cd746f20486b2b99ebc86b52f"
+#define UICS_PART_ENTRY_ABOVE 0x73b060u   /* the same for a record whose tag is above the part */
+#define UICS_PART_ENTRY_ABOVE_SIZE 382u
+#define UICS_PART_ENTRY_ABOVE_SHA "fa5631f96b5699005ebe22e866e044f036e67955ff2809c5b9c5dd69aed1acb1"
+#define UICS_RECORD_FLAGS 0xf0u           /* the record's flags: the bit below picks the lookup, as the toggle does */
+#define UICS_RECORD_ABOVE 0x800000000ull
+#define UICS_ENTRY_STATE 0x10u            /* an entry: state (2, 3, 4, 1), queued request, count of running animations */
+#define UICS_ENTRY_QUEUED 0x14u
+#define UICS_ENTRY_COUNT 0x18u
+#define UICS_ENTRY_TIMES 0x58u            /* start time and length of the running animation (doubles; -1 none) */
+#define UICS_REQUIRE_DOCKED_TAG 0x395cdf4u   /* image: the tag require_docked (runtime value) */
+#define UICS_DOCK_CLASS 0x28              /* a docking bay */
+#define UICS_TEMPLATE 0x58u               /* a component: its template, whose connection records lie at +0x170..+0x178 */
+#define UICS_TEMPLATE_RECORDS 0x170u
+#define UICS_RECORD_SIZE 0x160u           /* a record: the hash of its connection's name at +8 (the order of the array) */
+#define UICS_RECORD_HASH 0x8u
+static int uics_is_part(uint32_t klass) {return klass==UICS_CLASS_TRIGGER || klass==UICS_CLASS_DOOR;}
+static int uics_parts_on,uics_parts_wanted=1,uics_parts_pinned;
 static const uics_verdict_row uics_verdicts[]={
     {UICS_CLASS_AIRLOCK,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"CycleAirlockAction"},
     {UICS_CLASS_CONTROL,UICS_SLOT_ONE,"ControlPositionAction"},
@@ -227,7 +294,9 @@ static const uics_verdict_row uics_verdicts[]={
     {UICS_CLASS_BOMB_TRIGGER,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TriggerBombAction"},          /* a placed bomb's menu: as the */
     {UICS_CLASS_BOMB_TRIGGER_ALL,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TriggerAllBombsAction"},  /* slot's player (uics_run) */
     {UICS_CLASS_BOMB_DEFUSE,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"DefuseBombAction"},
-    {UICS_CLASS_BOMB_DETACH,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"DetachBombAction"}};
+    {UICS_CLASS_BOMB_DETACH,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"DetachBombAction"},
+    {UICS_CLASS_TRIGGER,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"TriggerPartAction"},   /* a lift, a locker, a hatch (header, parts): */
+    {UICS_CLASS_DOOR,UICS_SLOT_ONE|UICS_SLOT_OTHERS,"OpenDoorAction"}};        /* with native_gate_ui_compslot_parts */
 #define UICS_VERDICTS (sizeof(uics_verdicts)/sizeof(*uics_verdicts))
 typedef struct {uint64_t component;const char *connection;} uics_slot_arg;
 typedef unsigned char (*uics_export_fn)(const uics_slot_arg *,uint32_t);
@@ -274,7 +343,7 @@ static volatile LONG64 uics_seat_forced,uics_seat_plain;
 static unsigned char uics_possible_yes(void *action,void *component) {(void)action;(void)component;return 1;}
 static int uics_hooks_wanted(void) {return uics_on;}
 static unsigned uics_verdict(unsigned slot,uint32_t klass) {
-    if(!klass) return 0;
+    if(!klass || (uics_is_part(klass) && !uics_parts_on)) return 0;
     for(unsigned i=0;i<UICS_VERDICTS;i++)
         if(uics_verdicts[i].klass==klass) return uics_verdicts[i].slots&(slot==1?UICS_SLOT_ONE:UICS_SLOT_OTHERS);
     return 0;
@@ -381,6 +450,117 @@ static unsigned char uics_perform_seat(uics_perform_fn original,unsigned char *c
     uics_shadow_restore();
     InterlockedIncrement64(&uics_seat_forced);return done;
 }
+/* ---- parts (header, parts) ---- */
+typedef unsigned char *(*uics_entry_fn)(void *player,void *component,void *record);
+typedef void (*uics_toggle_fn)(void *player,void *component,void *record);
+static uics_entry_fn uics_entry_fns[2];   /* 73ad30, 73b060 (with the pins) */
+static uics_toggle_fn uics_toggle_x4;     /* 73c440 */
+static uics_entry_fn uics_entry_test;     /* tests: in place of X4's lookups */
+static uics_toggle_fn uics_toggle_test;   /* tests: in place of X4's toggle */
+static int (*uics_docked_test)(unsigned char *component,unsigned char *record);   /* tests: in place of the dock test */
+static volatile LONG64 uics_part_pressed,uics_part_toggled,uics_part_moving,uics_part_ended,uics_part_undocked,uics_part_none,uics_part_p1;
+/* X4's player of a slot: slot 1's (the universe's outside a scope), slot k's own. */
+static unsigned char *(*uics_slot_player_test)(unsigned);   /* tests: in place of the slots' players */
+static unsigned char *uics_slot_player(unsigned k) {
+    unsigned char *universe=NULL,*player=NULL;
+    if(uics_slot_player_test) return uics_slot_player_test(k);
+    if(k>=2 && k<=PILOT_SLOTS) return pslots[k].player;
+    if(pslot_p1) return pslot_p1;
+    if(!pnat_base || !read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) || !universe || !read_local(universe+VPS_SINGLETON,&player,8)) return NULL;
+    return player;
+}
+/* A player's entry of the part, as X4's toggle looks it up; NULL none. */
+static unsigned char *uics_part_entry(unsigned char *player,unsigned char *component,unsigned char *record) {
+    uint64_t flags=0;unsigned char *entry=NULL;int fault=0;
+    if(!player || !component || !record) return NULL;
+    if(uics_entry_test) return uics_entry_test(player,component,record);
+    if(!uics_parts_pinned || !read_local(record+UICS_RECORD_FLAGS,&flags,8)) return NULL;
+    __try {entry=uics_entry_fns[(flags&UICS_RECORD_ABOVE)?1:0](player,component,record);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {InterlockedIncrement64(&uics_faults);return NULL;}
+    return entry;
+}
+/* A require_docked part may be pressed now: no such tag, or a docking bay above the component (X4's possible). */
+static int uics_part_docked(unsigned char *component,unsigned char *record) {
+    int tag=0,has=0,fault=0;
+    if(uics_docked_test) return uics_docked_test(component,record);
+    if(!pnat_base || !pfslot_fn.tag_has || !read_local(X4B(pnat_base,UICS_REQUIRE_DOCKED_TAG),&tag,4)) return 0;
+    __try {has=pfslot_fn.tag_has(record+PFSLOT_RECORD_TAGS,&tag)!=0 && !pfslot_ancestor(component,UICS_DOCK_CLASS);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {InterlockedIncrement64(&uics_faults);return 0;}
+    return !has;
+}
+static int uics_entry_int(const unsigned char *entry,unsigned at) {int v=0;memcpy(&v,entry+at,4);return v;}
+static void uics_entry_set(unsigned char *entry,unsigned at,int v) {memcpy(entry+at,&v,4);}
+static int uics_part_rest(int state) {return state==3?4:state==1?2:state;}   /* where a moving part comes to rest */
+/* An entry at rest in `state`: no request queued, no animation counted, no times. */
+static void uics_entry_rest(unsigned char *entry,int state) {
+    const double none=-1.0;
+    uics_entry_set(entry,UICS_ENTRY_STATE,state);uics_entry_set(entry,UICS_ENTRY_QUEUED,0);uics_entry_set(entry,UICS_ENTRY_COUNT,0);
+    memcpy(entry+UICS_ENTRY_TIMES,&none,8);memcpy(entry+UICS_ENTRY_TIMES+8,&none,8);
+}
+/* The press of `presser` (X4's player of the event's slot) at the apply: NULL toggled, else why not (header, parts). */
+static const char *uics_part_press(unsigned char *presser,unsigned char *p1,unsigned char *component,unsigned char *record) {
+    InterlockedIncrement64(&uics_part_pressed);
+    if(!uics_part_docked(component,record)) {InterlockedIncrement64(&uics_part_undocked);return "undocked";}
+    unsigned char *own=uics_part_entry(presser,component,record);
+    unsigned char *const first=!p1?NULL:p1==presser?own:uics_part_entry(p1,component,record);   /* player 1's: X4 ends it */
+    if(!own && first) {own=first;presser=p1;InterlockedIncrement64(&uics_part_p1);}   /* no entry of its own there: as player 1 */
+    if(!own) {InterlockedIncrement64(&uics_part_none);return "no_entry";}
+    unsigned char *const rec=first?first:own;
+    int state=uics_entry_int(rec,UICS_ENTRY_STATE);
+    if(state==1 || state==3) {
+        if(first) {InterlockedIncrement64(&uics_part_moving);return "moving";}
+        state=uics_part_rest(state);InterlockedIncrement64(&uics_part_ended);   /* nobody ends the presser's own (not reached: below) */
+    }
+    if(state!=2 && state!=4) {InterlockedIncrement64(&uics_part_none);return "state";}
+    uics_toggle_fn toggle=uics_toggle_test?uics_toggle_test:uics_toggle_x4;
+    if(!toggle) {InterlockedIncrement64(&uics_part_none);return "toggle";}
+    if(own!=rec || !first) uics_entry_rest(own,state);
+    int fault=0;
+    __try {toggle(presser,component,record);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) {InterlockedIncrement64(&uics_faults);return "fault";}
+    const int now=uics_entry_int(own,UICS_ENTRY_STATE);
+    if(own!=rec) {memcpy(rec+UICS_ENTRY_STATE,own+UICS_ENTRY_STATE,12);memcpy(rec+UICS_ENTRY_TIMES,own+UICS_ENTRY_TIMES,16);}
+    if(own!=rec || !first) uics_entry_rest(own,uics_part_rest(now));   /* X4 ends only player 1's: the others at their end now */
+    /* Every other player's entry of the part at the state it comes to rest in: whoever presses next sends it the other way. */
+    for(unsigned k=1;k<=PILOT_SLOTS;k++) {
+        unsigned char *const player=k==1?p1:uics_slot_player(k),*const entry=player?uics_part_entry(player,component,record):NULL;
+        if(entry && entry!=rec && entry!=own) uics_entry_rest(entry,uics_part_rest(now));
+    }
+    InterlockedIncrement64(&uics_part_toggled);return NULL;
+}
+/* The connection record of a component's connection by its name, as X4's PerformCompSlotPlayerAction finds a template's:
+ * the name's hash (X4's: 0x811c9dc5, then times 0x1000193 xor each byte, 64 bits) in the template's records, which are
+ * in the order of their hashes. NULL none. The press's event names the part by its connection (the UI message's). */
+static unsigned char *uics_part_record(unsigned char *component,const char *name) {
+    uint64_t hash=0x811c9dc5u;unsigned char *template_=NULL,*begin=NULL,*end=NULL;
+    for(const char *c=name;c && *c;c++) hash=hash*0x1000193u^(uint64_t)(int64_t)(signed char)*c;
+    if(!component || !name || !*name || !read_local(component+UICS_TEMPLATE,&template_,8) || !template_ ||
+       !read_local(template_+UICS_TEMPLATE_RECORDS,&begin,8) || !read_local(template_+UICS_TEMPLATE_RECORDS+8,&end,8) || !begin || end<begin) return NULL;
+    size_t lo=0,hi=(size_t)(end-begin)/UICS_RECORD_SIZE;
+    while(lo<hi) {
+        const size_t mid=lo+(hi-lo)/2;uint64_t at=0;
+        if(!read_local(begin+mid*UICS_RECORD_SIZE+UICS_RECORD_HASH,&at,8)) return NULL;
+        if(at<hash) lo=mid+1;else hi=mid;
+    }
+    uint64_t found=0;
+    return lo<(size_t)(end-begin)/UICS_RECORD_SIZE && read_local(begin+lo*UICS_RECORD_SIZE+UICS_RECORD_HASH,&found,8) && found==hash?begin+lo*UICS_RECORD_SIZE:NULL;
+}
+static unsigned char *(*uics_part_record_test)(unsigned char *,const char *);   /* tests: in place of the template's records */
+/* A part's press at the apply (uics_run): slot 1 canonical, slot k only inside its own scope while it walks, so X4's toggle
+ * runs on slot k's player while X4's universe player is slot k's: the PlatformTrigger events it posts there at once
+ * (EventSource::PostEvent, immediate) reach the listeners on slot k's player, and MD's event_player_*_platform_trigger
+ * handlers take them (their source is the universe's player inside the scope): the missions and the story copies slot
+ * k owns hear its press as player 1's hear player 1's. NULL toggled, else why not ("scope": outside the slot's scope). */
+static const char *uics_part_run(unsigned slot,unsigned char *component,const char *name) {
+    unsigned char *const record=uics_part_record_test?uics_part_record_test(component,name):uics_part_record(component,name);
+    if(!record || (slot>=2 && (pstk_scope_slot!=slot || !pfslot_walking_fpc(slot)))) {InterlockedIncrement64(&uics_stale);return record?"scope":"record";}
+    const char *refused=uics_part_press(uics_slot_player(slot),uics_slot_player(1),component,record);
+    InterlockedIncrement64(refused?&uics_stale:&uics_applied);
+    return refused;
+}
 static unsigned char uics_perform(unsigned which,unsigned char *container,unsigned index) {
     uics_perform_fn original=uics_perform_test[which]?uics_perform_test[which]:
         (uics_perform_fn)(void *)uirep_stride(which?UIREP_H_CS_MULTI:UIREP_H_CS_SINGLE);
@@ -441,7 +621,7 @@ static int uics_capture(unsigned index,uint64_t *ret,uint64_t ok,uint64_t compon
         InterlockedIncrement64(&uics_other_seats);return uics_refuse(index,ret);
     }
     /* A slot 2..N: its ship's airlock class, or the transporter's command to a place (uics_transport_decide). */
-    if(pstk_capture_slot>=2 && klass!=UICS_CLASS_TRANSPORT && !uics_is_bomb(klass) &&
+    if(pstk_capture_slot>=2 && klass!=UICS_CLASS_TRANSPORT && !uics_is_bomb(klass) && !(uics_is_part(klass) && pfslot_own_walking()) &&
        !uics_slot_airlock(pstk_capture_slot,klass,uirep_component(component_id))) return uics_refuse(index,ret);
     if(!length || length>UICS_NAME_MAX || action>255u) return uics_refuse(index,ret);
     unsigned char data[UIREP_REF+1+4+1+UICS_NAME_MAX];unsigned n=0;
@@ -752,6 +932,13 @@ static int uics_run(unsigned slot,const unsigned char *data,const char **why) {
         return 1;
     }
     if(slot>=2 && uics_is_bomb(klass)) return uics_bomb_run(slot,runtime,name,data[UIREP_REF],klass,why);
+    if(uics_is_part(klass)) {
+        /* A part pressed (header, parts): slot 1 canonical, slot k while it walks, in its scope only (outside it: nothing). */
+        /* Not X4's export: a part's action is its UI message's (the crosshair's), which the export's container does not
+         * hold; the record by the connection's name, the toggle on it (uics_part_press). */
+        (void)uics_part_run(slot,component,name);
+        return 1;
+    }
     if(slot>=2) {   /* never X4's action for another player than its own: the slot's way out is the death module's */
         InterlockedIncrement64(uics_slot_airlock(slot,klass,component) && pvehk_ask(slot,stats.issued)?&uics_applied:&uics_stale);
         return 1;
@@ -823,6 +1010,17 @@ static int uics_arm(void) {
     uics_seat_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_CONTROL_POSSIBLE),UICS_CONTROL_POSSIBLE_SIZE,UICS_CONTROL_POSSIBLE_SHA) &&
         hash_ok(X4B(pnat_base,UICS_CONTROL_EXECUTE),UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
     uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;
+    /* Parts (header, parts): with the switch and the execute, the toggle and both lookups pinned; else the class stays refused. */
+    uics_parts_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_TRIGGER_EXECUTE),UICS_TRIGGER_EXECUTE_SIZE,UICS_TRIGGER_EXECUTE_SHA) &&
+        hash_ok(X4B(pnat_base,UICS_PART_TOGGLE),UICS_PART_TOGGLE_SIZE,UICS_PART_TOGGLE_SHA) &&
+        hash_ok(X4B(pnat_base,UICS_PART_ENTRY),UICS_PART_ENTRY_SIZE,UICS_PART_ENTRY_SHA) &&
+        hash_ok(X4B(pnat_base,UICS_PART_ENTRY_ABOVE),UICS_PART_ENTRY_ABOVE_SIZE,UICS_PART_ENTRY_ABOVE_SHA);
+    if(uics_parts_pinned) {
+        uics_toggle_x4=(uics_toggle_fn)(void *)(X4B(pnat_base,UICS_PART_TOGGLE));
+        uics_entry_fns[0]=(uics_entry_fn)(void *)(X4B(pnat_base,UICS_PART_ENTRY));uics_entry_fns[1]=(uics_entry_fn)(void *)(X4B(pnat_base,UICS_PART_ENTRY_ABOVE));
+    }
+    uics_parts_on=uics_parts_wanted && uics_parts_pinned;
+    uics_part_pressed=uics_part_toggled=uics_part_moving=uics_part_ended=uics_part_undocked=uics_part_none=uics_part_p1=0;
     uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;uics_talk=0;uics_talks=uics_talks_taken=0;
     InterlockedExchange(&uics_mode,UICS_PASS);uics_on=1;uics_armed=1;return 1;
 }
@@ -841,5 +1039,7 @@ static int uics_status(char *out,size_t capacity) {
             uics_teleport_index<UIGUARD_MAX && uiguard_claimed[uics_teleport_index] && uiguard_claim_by[uics_teleport_index]==uics_teleport_decide,
             (long long)uics_goto_captured,(long long)uics_goto_refused,(long long)uics_goto_applied,(long long)uics_goto_stale);
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts_aboard=%lld talk=%lld:%lld scans=%lld",(long long)uics_posts_aboard,(long long)uics_talks,(long long)uics_talks_taken,(long long)uics_scans);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," parts=%d:%lld:%lld:%lld:%lld:%lld:%lld:%lld",uics_parts_on,(long long)uics_part_pressed,(long long)uics_part_toggled,
+        (long long)uics_part_moving,(long long)uics_part_ended,(long long)uics_part_undocked,(long long)uics_part_none,(long long)uics_part_p1);
     return n>0 && (size_t)n<capacity?n:0;
 }

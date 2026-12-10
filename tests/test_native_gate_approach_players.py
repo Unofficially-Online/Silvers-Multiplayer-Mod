@@ -48,7 +48,8 @@ class FormTests(unittest.TestCase):
         self.assertEqual([c.tag for c in self.diff[0]], ['cue'])
 
     def test_only_the_worlds_named_steps_on_player_1s_object(self):
-        checks = [c.get('value') for c in self.cue.find('conditions')]
+        checks = [c.get('value') for c in self.cue.find('conditions').findall('check_value')]
+        self.assertEqual([c.tag for c in self.cue.find('conditions')], ['check_value'] * 3 + ['check_any'])
         self.assertEqual(len(checks), 3)
         self.assertIn('not $Invert and global.$X4LAN_Players? and global.$X4LAN_Players.count gt 1', checks[0])
         names = re.findall(r"ApproachObject_Handler\.name == '(\w+)'", checks[1])
@@ -60,6 +61,25 @@ class FormTests(unittest.TestCase):
         # once, in the same update, without end (both clients hung at the load, 7 Dec)
         self.assertEqual(self.cue.get('instantiate'), 'true')
         self.assertEqual([e for e in self.cue.iter('reset_cue')], [])
+
+    def test_an_instance_only_while_a_player_is_within_reach(self):
+        """9 Dec (ids-1): every instance takes a shared runtime ID, which a session has only so many of; the check made one
+        every second for every pending world step whether anyone was near or not (about 1 % of a busy session's IDs). A
+        player within reach, any slot, is now a condition: the same reach test as the actions', slot by slot."""
+        any_ = self.cue.find('conditions').find('check_any')
+        checks = [' '.join(c.get('value').split()) for c in any_]
+        self.assertEqual([c.tag for c in any_], ['check_value'] * 8)
+        for k, check in enumerate(checks, 1):
+            e = f'global.$X4LAN_Players.{{{k}}}'
+            want = ('' if k == 1 else f'global.$X4LAN_Players.count ge {k} and ') + (
+                f'@{e}.exists and @{e}.sector.exists and {e}.sector == $ApproachTarget.sector and '
+                f'(if $ApproachOffset then {e}.distanceto.[$ApproachTarget, $ApproachOffset] else {e}.distanceto.{{$ApproachTarget}}) '
+                f'le $ApproachDistance')
+            self.assertEqual(check, want)
+        # the actions' own test is the same one (they pick the lowest slot within reach)
+        loop = ET.tostring(self.cue.find('actions').find('do_all'), encoding='unicode')
+        self.assertIn('@$X4LAN_E.exists and @$X4LAN_E.sector.exists and $X4LAN_E.sector == $ApproachTarget.sector', loop)
+        self.assertIn('$X4LAN_E.distanceto.[$ApproachTarget, $ApproachOffset] else $X4LAN_E.distanceto.{$ApproachTarget}) le $ApproachDistance', loop)
 
     def test_the_lowest_slot_within_reach_player_1_too(self):
         actions = self.cue.find('actions')

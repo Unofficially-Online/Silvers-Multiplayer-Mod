@@ -169,6 +169,49 @@ def game_of(runs, any_id):
     return None
 
 
+RUN_DESYNC = (re.compile(r'first desync at tick (\d+)'), re.compile(r'the desync at step (\d+) was seen'))
+
+
+def run_first_desync(run):
+    """The first step a run's game went out of sync at (None: it did not, or this PC cannot tell): its relay's
+    desync-status.json or native-barrier.json (the PC that ran the relay), else its launcher.log's row of the split (every
+    PC of a netplay game: saves.py's 'first desync at tick T', netplay's 'the desync at step T was seen')."""
+    run = Path(run)
+    for name, key in (('desync-status.json', 'first_mismatch'), ('native-barrier.json', 'first_digest_mismatch')):
+        try:
+            value = json.loads((run / name).read_text(encoding='utf-8')).get(key)
+        except (OSError, ValueError, AttributeError):
+            continue
+        if type(value) is int:
+            return value
+    try:
+        text = (run / 'launcher.log').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    found = [int(m.group(1)) for pattern in RUN_DESYNC for m in pattern.finditer(text)]
+    return min(found) if found else None
+
+
+def in_sync_save(runs, game_id):
+    """The newest save of a game made while its session was still in sync (its tick before its run's first desync, or a
+    run that never split), else None: what a game to host again starts from after it went out of sync right after a
+    restart (9 Dec: a game continued from a desync save split 6 s in; the desync saves of that line are the host's world
+    after a split, an older save of before it is not)."""
+    firsts = {}
+    for e in scan(runs):
+        if e['game'] != game_id:
+            continue
+        run = next((p.parent for p in Path(e['sidecar']).parents if p.name == 'saves'), None)
+        if run is None:
+            continue
+        if run not in firsts:
+            firsts[run] = run_first_desync(run)
+        first = firsts[run]
+        if first is None or e['tick'] < first:
+            return e
+    return None
+
+
 def played_text(seconds):
     hours, rest = divmod(max(0, int(seconds)), 3600)
     return f'{hours}:{rest // 60:02d}'

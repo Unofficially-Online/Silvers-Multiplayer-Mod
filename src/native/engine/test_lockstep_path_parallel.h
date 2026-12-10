@@ -264,6 +264,121 @@ static void test_path_pass(unsigned char *manager,const test_ppar_world *referen
     for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) for(unsigned i=0;i<test_ppar_b[b].members;i++) *(unsigned char**)(test_ppar_b[b].ships[i].agent+PPASS_MODEL)=NULL;
     printf("path pass: RunPass's walks in the stages, events, counts, lock, the steps left to RunPass, late helpers PASS\n");
 }
+/* Dock paths in one group (native_gate_dock_path_group): two ships of batch 4 (no formation, keyed, separate groups natively) fly
+ * an undock path (a Steering model whose active behaviour is an UndockPathBehaviour) and share one launch slot: the first of
+ * the two to run takes it and moves (+0xf60), as 0x8111d0's first caller takes a dock path's first free slot. On: the slot goes
+ * to the one first in the group's order (task order here), for either ship first, whatever the helpers and the schedule.
+ * Observe: no merge; a reversed schedule gives the slot to the second ship and the pass is counted (order_differs). Off:
+ * nothing read, nothing counted. The rest of the world stays the inline mode's. Then the first pass of a fresh behaviour, made
+ * in the update from a waypoint's type: on, flagged as asked and merged; observe, counted; a missed one counted as late. */
+static volatile LONG tdock_slot;static unsigned char *tdock_ship[2];
+static void tdock_agent(void *agent,void *list,float dt,double time,unsigned char cheap) {
+    test_ppar_agent(agent,list,dt,time,cheap);
+    if(agent==tdock_ship[0] || agent==tdock_ship[1]) ((unsigned char*)agent)[0xf60]=InterlockedCompareExchange(&tdock_slot,1,0)==0;
+}
+/* The first pass: the update makes the behaviour (the follower, from the waypoint) and its step takes the slot. */
+static unsigned char *tdock_model[2],*tdock_beh[2];
+static void tdock_fresh_agent(void *agent,void *list,float dt,double time,unsigned char cheap) {
+    test_ppar_agent(agent,list,dt,time,cheap);
+    for(unsigned s=0;s<2;s++) if(agent==tdock_ship[s]) {
+        assert(!*(unsigned char**)(tdock_model[s]+PDOCK_ACTIVE));*(unsigned char**)(tdock_model[s]+PDOCK_ACTIVE)=tdock_beh[s];
+        ((unsigned char*)agent)[0xf60]=InterlockedCompareExchange(&tdock_slot,1,0)==0;
+    }
+}
+static void tdock_fresh_reset(void) {for(unsigned s=0;s<2;s++) *(unsigned char**)(tdock_model[s]+PDOCK_ACTIVE)=NULL;}
+static void tdock_run(test_ppar_batch *batches,unsigned cursor,unsigned helpers,int order,const test_ppar_world *reference) {
+    test_ppar_reset();*(unsigned char**)(batches[4].batch+0x18)=batches[4].ships[cursor].node;
+    tdock_ship[0][0xf60]=tdock_ship[1][0xf60]=0xff;InterlockedExchange(&tdock_slot,0);
+    test_ppar_calls=0;test_ppar_pass(40,helpers,order);test_ppar_join_threads();
+    test_ppar_world w;test_ppar_take(&w);
+    assert(!ppar_failures && !ppar_inline_passes && test_ppar_calls==34);
+    for(unsigned b=0;b<TEST_PPAR_BATCHES;b++) if(b!=4) assert(!memcmp(w.flags[b],reference->flags[b],sizeof(w.flags[b])));
+}
+static void test_dock_path_group(test_ppar_batch *batches,const test_ppar_world *reference) {
+    static unsigned char model[2][0x80],beh[2][0x100];
+    tdock_ship[0]=batches[4].ships[2].agent;tdock_ship[1]=batches[4].ships[4].agent;
+    for(unsigned s=0;s<2;s++) {
+        memset(model[s],0,sizeof(model[s]));memset(beh[s],0,sizeof(beh[s]));
+        *(void**)model[s]=X4P(PDOCK_STEER);*(unsigned char**)(model[s]+PDOCK_ACTIVE)=beh[s];*(void**)beh[s]=X4P(pdock_classes[0]);
+        *(unsigned char**)(tdock_ship[s]+PDOCK_MODEL)=model[s];
+    }
+    assert(pdock_behaviour(tdock_ship[0])==beh[0] && !pdock_behaviour(batches[4].ships[0].agent));
+    *(void**)beh[1]=X4P(0x2c4e0b8u);assert(!pdock_behaviour(tdock_ship[1]));   /* another class: not a dock path */
+    *(unsigned char**)(model[1]+PDOCK_DEFAULT)=beh[0];assert(pdock_behaviour(tdock_ship[1])==beh[0]);   /* the default behaviour */
+    *(unsigned char**)(model[1]+PDOCK_DEFAULT)=NULL;*(void**)beh[1]=X4P(pdock_classes[0]);
+    ppar_agent_override=tdock_agent;
+    /* Off: nothing flagged. */
+    assert(pdock_arm(PDOCK_OFF,1,0));tdock_run(batches,1,0,PPAR_ORDER_REVERSE,reference);assert(!pdock_passes && !pdock_flagged);
+    assert(!pdock_arm(3,1,0));
+    /* On: (4,2) first in task order (the cursor at ship 1: 1,2,3,4,5,0), then (4,4) first (the cursor at ship 3: 3,4,5,0,1,2). */
+    static const struct {unsigned helpers;int order;} runs[]={{0,PPAR_ORDER_REVERSE},{0,PPAR_ORDER_FORWARD},{8,PPAR_ORDER_SIZE},{3,PPAR_ORDER_REVERSE}};
+    assert(pdock_arm(PDOCK_ON,1,0));
+    for(unsigned r=0;r<sizeof(runs)/sizeof(*runs);r++) {
+        tdock_run(batches,1,runs[r].helpers,runs[r].order,reference);assert(tdock_ship[0][0xf60]==1 && tdock_ship[1][0xf60]==0);
+        tdock_run(batches,3,runs[r].helpers,runs[r].order,reference);assert(tdock_ship[0][0xf60]==0 && tdock_ship[1][0xf60]==1);
+    }
+    assert(pdock_passes==8 && pdock_flagged==16 && pdock_merged==8 && pdock_at_risk==8 && !pdock_order_differs);
+    {char row[2048];assert(ppar_status(row,sizeof(row)) && strstr(row," dock=on:8:16:8:8:0:0:0:0:0:0:0 "));}
+    /* Observe: no merge; the reversed schedule runs (4,4)'s group first: it takes the slot, the pass is counted. Forward: the
+     * inline order, nothing counted. */
+    assert(pdock_arm(PDOCK_OBSERVE,40,40));
+    tdock_run(batches,1,0,PPAR_ORDER_REVERSE,reference);
+    assert(tdock_ship[0][0xf60]==0 && tdock_ship[1][0xf60]==1 && pdock_order_differs==1 && pdock_last_differs==40 && pdock_merged==8);
+    tdock_run(batches,1,0,PPAR_ORDER_FORWARD,reference);
+    assert(tdock_ship[0][0xf60]==1 && tdock_ship[1][0xf60]==0 && pdock_order_differs==1 && pdock_at_risk==10);
+    /* The rows of step 40: one per ship and pass, the behaviour's class and fields before and after. */
+    {
+        char row[400];unsigned rows=0;
+        while(pdock_row_next(row,sizeof(row))) {
+            assert(strstr(row,"tick=40 ") && strstr(row," flagged=1 ") && strstr(row," before=1:2c4e0b0:") && strstr(row," after=1:2c4e0b0:"));
+            ++rows;
+        }
+        assert(rows==4 && pdock_rows==4 && !pdock_dropped);
+    }
+    pdock_passes=pdock_flagged=pdock_merged=pdock_at_risk=pdock_order_differs=pdock_last_differs=pdock_rows=0;
+    /* The first pass (tc1, 10 Dec): no behaviour before the update; a waypoint asks for one (ship 0's in its pending waypoints, ship
+     * 1's in its waypoints, behind a first one of another type), and the update makes it and takes the slot in one go, as the
+     * follower and the step do. On: flagged as asked, merged, the slot to the first in the group's order for either ship first and
+     * every schedule; late stays 0. */
+    static unsigned char waypoints[2][2*PDOCK_WP_SIZE];
+    memset(waypoints,0,sizeof(waypoints));
+    *(int32_t*)(waypoints[0]+PDOCK_WP_TYPE)=0x33;   /* UndockPathBehaviour's type */
+    *(int32_t*)(waypoints[1]+PDOCK_WP_TYPE)=0x1;*(int32_t*)(waypoints[1]+PDOCK_WP_SIZE+PDOCK_WP_TYPE)=0xd;   /* DockPathBehaviour's, second */
+    for(unsigned s=0;s<2;s++) {
+        const unsigned field=s?PDOCK_WAYPOINTS:PDOCK_PENDING;
+        *(unsigned char**)(tdock_ship[s]+field)=waypoints[s];*(unsigned char**)(tdock_ship[s]+field+8)=waypoints[s]+2*PDOCK_WP_SIZE;
+        *(unsigned char**)(model[s]+PDOCK_ACTIVE)=NULL;
+    }
+    assert(!pdock_behaviour(tdock_ship[0]) && pdock_asked(tdock_ship[0]) && pdock_asked(tdock_ship[1]) && !pdock_asked(batches[4].ships[0].agent));
+    *(unsigned char**)(tdock_ship[1]+PDOCK_WAYPOINTS+8)=waypoints[1]+PDOCK_WP_SIZE;assert(!pdock_asked(tdock_ship[1]));   /* only the first */
+    *(unsigned char**)(tdock_ship[1]+PDOCK_WAYPOINTS+8)=waypoints[1]+2*PDOCK_WP_SIZE;
+    tdock_model[0]=model[0];tdock_model[1]=model[1];tdock_beh[0]=beh[0];tdock_beh[1]=beh[1];
+    ppar_agent_override=tdock_fresh_agent;
+    assert(pdock_arm(PDOCK_ON,1,0));
+    for(unsigned r=0;r<sizeof(runs)/sizeof(*runs);r++) {
+        tdock_fresh_reset();tdock_run(batches,1,runs[r].helpers,runs[r].order,reference);assert(tdock_ship[0][0xf60]==1 && tdock_ship[1][0xf60]==0);
+        tdock_fresh_reset();tdock_run(batches,3,runs[r].helpers,runs[r].order,reference);assert(tdock_ship[0][0xf60]==0 && tdock_ship[1][0xf60]==1);
+    }
+    assert(pdock_passes==8 && pdock_flagged==16 && pdock_asked_sum==16 && pdock_merged==8 && !pdock_order_differs && !pdock_late);
+    {char row[2048];assert(ppar_status(row,sizeof(row)) && strstr(row," dock=on:8:16:8:8:0:0:0:0:16:0:0 "));}
+    /* Observe: the reversed schedule gives the slot to the second ship, counted. The rule's own check: a waypoint of another type
+     * (not asked, not flagged) whose update still makes a dock behaviour is late. */
+    assert(pdock_arm(PDOCK_OBSERVE,1,0));
+    tdock_fresh_reset();tdock_run(batches,1,0,PPAR_ORDER_REVERSE,reference);
+    assert(tdock_ship[0][0xf60]==0 && tdock_ship[1][0xf60]==1 && pdock_order_differs==1 && pdock_last_differs==40 && !pdock_late);
+    *(int32_t*)(waypoints[0]+PDOCK_WP_TYPE)=0x2;
+    tdock_fresh_reset();tdock_run(batches,1,0,PPAR_ORDER_FORWARD,reference);
+    assert(pdock_late==1 && pdock_late_tick==40 && pdock_order_differs==1);
+    assert(pdock_arm(PDOCK_OFF,1,0));
+    for(unsigned s=0;s<2;s++) {
+        *(unsigned char**)(tdock_ship[s]+PDOCK_MODEL)=NULL;
+        memset(tdock_ship[s]+PDOCK_WAYPOINTS,0,16);memset(tdock_ship[s]+PDOCK_PENDING,0,16);
+    }
+    tdock_ship[0][0xf60]=tdock_ship[1][0xf60]=0;
+    pdock_passes=pdock_flagged=pdock_merged=pdock_at_risk=pdock_order_differs=pdock_last_differs=pdock_rows=pdock_asked_sum=0;
+    pdock_late=pdock_late_tick=0;
+    ppar_agent_override=test_ppar_agent;
+}
 static void test_path_parallel(void) {
     static test_ppar_batch batches[TEST_PPAR_BATCHES];static ppar_node queue_sentinel;
     test_ppar_b=batches;
@@ -398,6 +513,7 @@ static void test_path_parallel(void) {
             memcpy(ppar_ids,kept,sizeof(kept));
         }
     }
+    test_dock_path_group(batches,reference);
     /* Late helpers: their jobs start after the pass; they find the token spent, run nothing and give it back. */
     test_ppar_reset();test_ppar_hold=1;test_ppar_held_count=0;test_ppar_calls=0;
     test_ppar_pass(40,4,PPAR_ORDER_SIZE);
@@ -463,6 +579,7 @@ static void test_path_parallel(void) {
 static void test_path_parallel_image(const char *path) {
     unsigned char *prior=image;image=test_pmath_map(path);
     assert(ppar_pins());
+    assert(pdock_pins());   /* the dock group's waypoint rule: the follower, the pending move, the factory's head */
     unsigned char *page=ppar_page_near();assert(page);
     assert(ppar_prepare(page));
     const unsigned char *w=(const unsigned char*)&ppar_wait_patched;int32_t d;memcpy(&d,w+2,4);

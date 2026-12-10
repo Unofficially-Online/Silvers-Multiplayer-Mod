@@ -68,10 +68,11 @@ static int lua_render_pacing(lua_State *L) {
         length==6 && !memcmp(mode,"frames",6)?RF_PACING_FRAMES:length==5 && !memcmp(mode,"front",5)?RF_PACING_FRONT:-1;
     p_lua_pushnumber(L,m>=0 && rf_pacing_arm(m,background,display,used));return 1;
 }
-/* gate.render_wide(on), gate.render_wide_status() (lockstep_render_display.h, stage 3 beyond the camera's zone: on in the gate). */
+/* gate.render_wide(on), gate.render_wide_status() (lockstep_render_display.h, stage 3 beyond the camera's zone): 0 off, 1 the
+ * other zones and the camera chain's children, 2 the other zones only (the gate's own since 9 Dec). */
 static int lua_render_wide(lua_State *L) {
     const double on=p_lua_tonumber(L,1);
-    p_lua_pushnumber(L,(on==0 || on==1) && rdisp_wide_arm((int)on,used));return 1;
+    p_lua_pushnumber(L,(on==0 || on==1 || on==2) && rdisp_wide_arm((int)on,used));return 1;
 }
 static int lua_render_wide_status(lua_State *L) {
     char out[512];out[0]=0;int n=srow_done("render_wide_status",out,sizeof(out),accept_ui()?rdisp_wide_status(out,sizeof(out)):0);
@@ -103,6 +104,11 @@ static int lua_render_foot(lua_State *L) {
     p_lua_pushnumber(L,rfoot_arm(rfoot_mode_of(mode,length),used));return 1;
 }
 static int lua_render_foot_rows(lua_State *L) {p_lua_pushnumber(L,rfoot_rows_arm(used));return 1;}
+/* gate.foot_figure_pivot(mode) 'on' (lockstep_render_foot.h, "The pivot"). */
+static int lua_foot_figure_pivot(lua_State *L) {
+    size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
+    p_lua_pushnumber(L,rfoot_pivot_arm(mode && length==2 && !memcmp(mode,"on",2),used));return 1;
+}
 static int lua_render_foot_figure(lua_State *L) {
     double slot=p_lua_tonumber(L,1),id=p_lua_tonumber(L,2);
     p_lua_pushnumber(L,accept_ui() && isfinite(slot) && floor(slot)==slot && slot>=1 && slot<=PILOT_SLOTS && isfinite(id) && id>=0 &&

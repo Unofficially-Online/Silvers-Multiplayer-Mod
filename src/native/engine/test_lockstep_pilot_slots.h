@@ -675,8 +675,12 @@ static void test_pilot_slots_absent(unsigned char *region,unsigned char *input,u
     test_pslot_reset();test_pslot3_made=0;for(unsigned i=0;i<2;i++) memset(test_pslot3_ship[i]+0x200,0,8);
     pilot_slots[2].resolved=1;pilot_slots[2].object=test_pslot3_ship[1];pilot_slots[2].player=0;pilot_slots[2].dead=0;
     for(unsigned i=0;i<PILOT_SLOTS;i++) pilot_from[i]=pilot_until[i]=pilot_enroll[i]=UINT64_MAX;
-    /* native_gate_pilot_seat_live_pose: the late seat (slot 3) takes with its ship's view parents cleared and gets them back;
-     * slot 2's seat at take-1 keeps its own. */
+    /* native_gate_pilot_seat_live_pose: the late seat (slot 3) takes with its ship's view parents cleared and gets them back.
+     * Slot 2's start seat at take-1 takes the same way under native_gate_pilot_seat_settle (seat-2: a view cache is what this
+     * PC drew, so the start seat had the late seat's split too) and keeps its own view parents with the switch off. The
+     * settle is the start seat's only: slot 2 counted (its ship has no controller before its take: left), slot 3 not. */
+    const int settle_was=pslot_seat_settle;pslot_seat_settle=1;   /* the session default */
+    const LONG64 settle_done=pslot_settled,settle_left=pslot_settle_left,settle_restamped=pslot_settle_restamped;
     void *views[2][2]={{(void*)0x1110,(void*)0x2220},{(void*)0x3330,(void*)0x4440}};
     for(unsigned i=0;i<2;i++) {memcpy(test_pslot3_ship[i]+0xe0,&views[i][0],8);memcpy(test_pslot3_ship[i]+0x160,&views[i][1],8);}
     memset(test_pslot3_view_at_take,0xcc,sizeof(test_pslot3_view_at_take));
@@ -710,16 +714,21 @@ static void test_pilot_slots_absent(unsigned char *region,unsigned char *input,u
     assert(pslots[3].first_length && pslots[3].first[sim_at]==sim_was && pslot_first_absent==firsts+1);
     pnat_base[sim_offset]=(unsigned char)(sim_was^0x5a);
     pslot_update_tick=take-1;assert(pslot_pass(take) && pslots[3].seated && !strcmp(pslot_stage,"live"));
-    assert(test_pslot3_view_at_take[0][0]==views[0][0] && test_pslot3_view_at_take[0][1]==views[0][1] &&
+    assert(!test_pslot3_view_at_take[0][0] && !test_pslot3_view_at_take[0][1] &&    /* the start seat: live, as the late one */
            !test_pslot3_view_at_take[1][0] && !test_pslot3_view_at_take[1][1]);
-    {   void *v0=NULL,*v1=NULL;memcpy(&v0,test_pslot3_ship[1]+0xe0,8);memcpy(&v1,test_pslot3_ship[1]+0x160,8);
-        assert(v0==views[1][0] && v1==views[1][1] && pslot_seat_live_seats==live_seats+1 && pslot_seat_live_cleared==live_cleared+2);
-        char row[1024];assert(pslot_status(row,sizeof(row)) && strstr(row," seat_live=1:") && strstr(row," first_stores=1:") && strstr(row," post=0:0:0:0:0:0"));}
+    for(unsigned i=0;i<2;i++) {   /* both ships have their view parents back */
+        void *v0=NULL,*v1=NULL;memcpy(&v0,test_pslot3_ship[i]+0xe0,8);memcpy(&v1,test_pslot3_ship[i]+0x160,8);
+        assert(v0==views[i][0] && v1==views[i][1]);
+    }
+    {   assert(pslot_seat_live_seats==live_seats+2 && pslot_seat_live_cleared==live_cleared+4 && pslot_seat_live_pose==1);
+        assert(pslot_settled==settle_done && pslot_settle_restamped==settle_restamped && pslot_settle_left==settle_left+1);
+        char row[1024];assert(pslot_status(row,sizeof(row)) && strstr(row," seat_live=1:") && strstr(row," first_stores=1:") && strstr(row," post=0:0:0:0:0:0") &&
+                              strstr(row," seat_settle=1/"));}
     assert(pslots[3].first[sim_at]==sim_was);pnat_base[sim_offset]=sim_was;pslot_first_stores=0;
     assert(pslots[2].store[flight_at]==1 && pslots[3].store[flight_at]==1 && !test_take_input[PSLOT_TAKE_FLIGHT_FLAG] &&
            pslot_take_flags==flags+2);   /* both takes held the flag at 1 and gave the 0 back */
     *PNAT_U8(PNAT_FLIGHT)=flight_was;memset(pnat_base+PSLOT_TAKE_INPUT,0,8);
-    pslot_seat_live_pose=0;for(unsigned i=0;i<2;i++) {memset(test_pslot3_ship[i]+0xe0,0,8);memset(test_pslot3_ship[i]+0x160,0,8);}
+    pslot_seat_live_pose=0;pslot_seat_settle=settle_was;for(unsigned i=0;i<2;i++) {memset(test_pslot3_ship[i]+0xe0,0,8);memset(test_pslot3_ship[i]+0x160,0,8);}
     assert(pslot_release_all() && !pslots[2].seated && !pslots[3].seated);
     pilot_absent=0;for(unsigned i=0;i<PILOT_SLOTS;i++) pilot_from[i]=pilot_until[i]=pilot_enroll[i]=0;pilot_absent_skips=0;
     memset(&pilot_slots[2],0,sizeof(pilot_slots[2]));memset(pstk_ring,0,sizeof(pstk_ring));memset(pstk_slot_frames,0,sizeof(pstk_slot_frames));
@@ -786,7 +795,89 @@ static void test_phud_pass_started(void *e,void *l,void *s,double t) {(void)e;(v
 static void test_phud_pass_stopped(void *e,void *l,void *s,double t) {(void)e;(void)l;(void)s;(void)t;++test_phud_passed[0];}
 static void test_phud_on_started(void *l,void *s,double t,void *ship) {(void)l;(void)s;(void)t;(void)ship;++test_phud_handled[1];}
 static void test_phud_on_stopped(void *l,void *s,double t,void *ship) {(void)l;(void)s;(void)t;(void)ship;++test_phud_handled[0];}
+/* The start seat's settle (frames-1): a parked slot ship's NavigationController, refreshed by a reader at another moment on
+ * one client, is in the same state on both before the take. Fake X4: the refresh runs when the thread's time is past the
+ * stamp and the cursor is not the read bank, and then takes the stamp, the cursor and the bank's pose (as 0xea2a20). */
+static double test_settle_now;static uint32_t test_settle_bank;static unsigned char test_settle_vtable[8];
+static float test_settle_pose[2][4];   /* each bank's pose of the ship (its cached pose: +0x60) */
+static void test_settle_refresh(void *controller) {
+    unsigned char *c=controller;double stamp;uint32_t cursor;memcpy(&stamp,c+PSLOT_NAV_STAMP,8);memcpy(&cursor,c+PSLOT_NAV_CURSOR,4);
+    if(!(test_settle_now>stamp) || cursor==test_settle_bank) return;
+    memcpy(c+PSLOT_NAV_STAMP,&test_settle_now,8);memcpy(c+PSLOT_NAV_CURSOR,&test_settle_bank,4);
+    memcpy(c+0x60,test_settle_pose[test_settle_bank],sizeof(test_settle_pose[0]));
+}
+static void test_settle_controller(unsigned char *c,double stamp,uint32_t cursor) {
+    memset(c,0,0x100);const void *vt=test_settle_vtable;memcpy(c,&vt,8);memcpy(c+PSLOT_NAV_STAMP,&stamp,8);memcpy(c+PSLOT_NAV_CURSOR,&cursor,4);
+    memcpy(c+0x60,test_settle_pose[cursor&1u],sizeof(test_settle_pose[0]));
+}
+static void test_pslot_seat_settle(void) {
+    static const unsigned slots[]={2,3,8};
+    unsigned char *saved_objects[PILOT_SLOTS];for(unsigned i=0;i<PILOT_SLOTS;i++) saved_objects[i]=pilot_slots[i].object;
+    const int saved_on=pslot_seat_settle;
+    pslot_nav_refresh_test=test_settle_refresh;pslot_nav_time_test=&test_settle_now;pslot_nav_bank_test=&test_settle_bank;
+    pslot_nav_vtable_test=test_settle_vtable;
+    for(unsigned b=0;b<2;b++) for(unsigned j=0;j<4;j++) test_settle_pose[b][j]=(float)(b*10+j)+0.25f;
+    for(unsigned i=0;i<sizeof(slots)/sizeof(*slots);i++) {
+        const unsigned k=slots[i];
+        /* Two clients' copies of slot k's parked ship at the seat (thread time 100.0, read bank 1):
+         *   A: its own view read it after the flip at 99.98 (current: cursor 1, stamp 99.98, the bank's pose);
+         *   B: nobody read it since the last flip (cursor 0, stamp 99.95, the other bank's pose). */
+        static unsigned char ship_a[0x300],ship_b[0x300],nav_a[0x100],nav_b[0x100];
+        memset(ship_a,0,sizeof(ship_a));memset(ship_b,0,sizeof(ship_b));
+        unsigned char *pa=nav_a,*pb=nav_b;memcpy(ship_a+PSLOT_NAV_CONTROLLER,&pa,8);memcpy(ship_b+PSLOT_NAV_CONTROLLER,&pb,8);
+        test_settle_controller(nav_a,99.98,1);test_settle_controller(nav_b,99.95,0);
+        assert(memcmp(nav_a,nav_b,0x100));
+        test_settle_now=100.0;test_settle_bank=1;pslot_seat_settle=1;
+        const LONG64 settled=pslot_settled,restamped=pslot_settle_restamped,left=pslot_settle_left;
+        pilot_slots[k-1].object=ship_a;pslot_nav_settle(k);
+        pilot_slots[k-1].object=ship_b;pslot_nav_settle(k);
+        assert(!memcmp(nav_a,nav_b,0x100));                                   /* stamp, cursor and pose the same */
+        double stamp;memcpy(&stamp,nav_a+PSLOT_NAV_STAMP,8);assert(stamp==100.0);
+        assert(pslot_settled==settled+2 && pslot_settle_restamped==restamped+1 && pslot_settle_left==left);
+        /* A player's controller (another vtable) and a missing controller are left alone. */
+        unsigned char other[0x100];memcpy(other,nav_a,sizeof(other));const void *vt=(void*)1;memcpy(other,&vt,8);
+        unsigned char *po=other;memcpy(ship_a+PSLOT_NAV_CONTROLLER,&po,8);unsigned char before[0x100];memcpy(before,other,sizeof(before));
+        pilot_slots[k-1].object=ship_a;test_settle_now=101.0;pslot_nav_settle(k);
+        assert(!memcmp(before,other,sizeof(before)) && pslot_settle_left==left+1);
+        memset(ship_a+PSLOT_NAV_CONTROLLER,0,8);pslot_nav_settle(k);assert(pslot_settle_left==left+2);
+        /* Off: nothing touched. */
+        pslot_seat_settle=0;memcpy(ship_b+PSLOT_NAV_CONTROLLER,&pb,8);test_settle_controller(nav_b,99.95,0);memcpy(before,nav_b,sizeof(before));
+        pilot_slots[k-1].object=ship_b;pslot_nav_settle(k);assert(!memcmp(before,nav_b,sizeof(before)));
+        /* The start seat's path (pslot_seat_start, seat-2): on, the settle and the live take (both view parents cleared
+         * around the take and put back, the late seat's option left as it was); off, the seat as before (no settle, no
+         * clearing). The seat itself stops at no_player here (no player built), before it touches anything; undone. */
+        {   void *views[2]={(void*)0x5550,(void*)0x6660};
+            memcpy(ship_a+0xe0,&views[0],8);memcpy(ship_a+0x160,&views[1],8);
+            memcpy(ship_a+PSLOT_NAV_CONTROLLER,&pa,8);test_settle_controller(nav_a,99.95,0);test_settle_now=102.0;test_settle_bank=1;
+            unsigned char *player=pslots[k].player;pslots[k].player=NULL;
+            const int failed=pslot_failed;const char *why=pslot_why,*stage=pslot_stage;
+            const LONG64 seats=pslot_seat_live_seats,cleared=pslot_seat_live_cleared,done=pslot_settled,missed=pslot_settle_left;
+            pilot_slots[k-1].object=ship_a;
+            for(int on=1;on>=0;on--) {
+                pslot_seat_settle=on;const int live_was=pslot_seat_live_pose;
+                assert(!pslot_seat_start(k) && pslot_seat_live_pose==live_was);
+                void *v0=NULL,*v1=NULL;memcpy(&v0,ship_a+0xe0,8);memcpy(&v1,ship_a+0x160,8);
+                assert(v0==views[0] && v1==views[1]);
+                pslot_failed=failed;pslot_why=why;pslot_stage=stage;
+            }
+            assert(pslot_seat_live_seats==seats+1 && pslot_seat_live_cleared==cleared+2 && pslot_settled==done+1 && pslot_settle_left==missed);
+            double seated_stamp;memcpy(&seated_stamp,nav_a+PSLOT_NAV_STAMP,8);assert(seated_stamp==102.0);
+            pslots[k].player=player;memset(ship_a+0xe0,0,8);memset(ship_a+0x160,0,8);
+        }
+    }
+    /* The core's edges: no bank past 1, a time that is no number, a refresh that does not make it current. */
+    unsigned char c[0x100];test_settle_controller(c,5.0,0);
+    assert(!pslot_nav_settle_at(c,6.0,2,test_settle_refresh) && !pslot_nav_settle_at(c,NAN,1,test_settle_refresh));
+    test_settle_now=4.0;test_settle_bank=1;assert(!pslot_nav_settle_at(c,4.0,1,test_settle_refresh));   /* time not past the stamp */
+    test_settle_now=6.0;assert(pslot_nav_settle_at(c,6.0,1,test_settle_refresh)==1);
+    assert(pslot_nav_settle_at(c,6.0,1,test_settle_refresh)==1);                                           /* current, same stamp */
+    pslot_nav_refresh_test=NULL;pslot_nav_time_test=NULL;pslot_nav_bank_test=NULL;pslot_nav_vtable_test=NULL;
+    pslot_seat_settle=saved_on;for(unsigned i=0;i<PILOT_SLOTS;i++) pilot_slots[i].object=saved_objects[i];
+    puts("pilot slots: the start seat settles a parked slot ship's navigation state (slots 2, 3, 8: a reader's earlier refresh "
+         "and none give the same stamp, cursor and pose before the take) PASS");
+}
 static void test_pilot_slots(void) {
+    test_pslot_seat_settle();
     pstk_focus_forced=1;
     unsigned char *saved_image_base=pnat_base;pnat_fns saved_fns=pnat_fn;pstk_fns saved_pstk=pstk_fn;pslot_fns saved_slots=pslot_fn;
     uint64_t saved_issued=stats.issued;unsigned saved_slot=stats.slot;DWORD saved_ui_thread=ui_thread;

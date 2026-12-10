@@ -36,6 +36,7 @@
 /* Personal missions per player (lockstep_mission_owners.h, after this file): slots 2+ capture and apply the missions family
  * inside their own scope when it is armed; conversations stay slot 1's (one conversation manager per process). */
 static int mpp_armed;
+static unsigned mpp_local_slot(void);   /* this client's own player's slot */
 static int mpp_call_enter(unsigned k);
 static int mpp_call_leave(unsigned k);
 #define UIMIS_OP_MISSION UIREP_OP_MISSION
@@ -43,7 +44,18 @@ static int mpp_call_leave(unsigned k);
 static int cvo_armed;static int cvo_may(unsigned slot);   /* lockstep_conversation_owner.h, behind this file: a conversation's owner slot */
 #define UIMIS_FAMILIES (UIREP_FAMILY_MISSIONS|UIREP_FAMILY_CONVERSATION)
 #define UIMIS_REF 12u
-#define UIMIS_TEXTURE_MAX 48u
+/* The briefing's texture: the stock briefing menu passes its widget render target's texture name, a path of 98 bytes
+ * in 9.00 (the widget system's detail monitor render target). Up to 1 November the cap was 48 and every real briefing was
+ * refused ("texture"; the tests used a fixture name of 8 bytes): the story never heard event_briefing_started, the
+ * picture stayed empty and the player read "StartBriefing is not shared". 128 fits the event beside a tick's keys. */
+#define UIMIS_TEXTURE_MAX 128u
+_Static_assert(1u+UIMIS_REF+2u+UIMIS_TEXTURE_MAX<=UIREP_EVENT_FIT,"a briefing's start with the longest texture fits a tick");
+/* The picture is the opening player's: its client starts the briefing with the texture its menu named, every other client
+ * with a texture name of our own without the GFX system's "-rendertarget" suffix, which it never renders (as
+ * lockstep_md_media.h mdv_hidden_name). MD's event is the same event at the same tick everywhere; only where the
+ * briefing's cutscene or holomap draws differs, and the cutscene's readiness is on the game clock
+ * (native_gate_cutscene_ready, a session default). Without it another player's open map showed the briefing's picture. */
+static const char uimis_hidden_texture[]="x4lan\\briefing\\hidden";
 #define UIMIS_MISSION_MANAGER 0x6cf1658u      /* pointer: X4::GameClient's mission manager (0x3d0 bytes, ctor 0x1137710) */
 #define UIMIS_OFFERS 0x48u                    /* +0x48..+0x50 offers of 0x350 bytes, +0x60..+0x68 missions of 0x5d0, ID at +0 */
 #define UIMIS_OFFER_SIZE 0x350u
@@ -241,6 +253,14 @@ static int uimis_event_ok(unsigned slot,unsigned op,const unsigned char *data,un
     *why="ui_op";return 0;
 }
 
+/* A briefing start's texture on this client (own = this client's player): the one the event names when the event is
+ * this client's own player's (it opened the briefing), else the hidden one. data is a whole start event (checked). */
+static const char *uimis_briefing_texture(unsigned slot,unsigned own,const unsigned char *data,char out[UIMIS_TEXTURE_MAX+1]) {
+    const unsigned at=1u+UIMIS_REF;
+    if(slot!=own) {memcpy(out,uimis_hidden_texture,sizeof(uimis_hidden_texture));return out;}
+    memcpy(out,data+at+2,data[at+1]);out[data[at+1]]=0;
+    return out;
+}
 /* ---- apply: one mission event, every client, the probe's frame (Lua: gate.ui_missions_run) ----
  * 1 and X4's answer, 0 and why nothing ran (gone: the same everywhere), -1 = stop (a reference that differs, a decode). */
 static int uimis_run(unsigned slot,const unsigned char *data,unsigned n,char *what,size_t capacity) {
@@ -254,9 +274,8 @@ static int uimis_run(unsigned slot,const unsigned char *data,unsigned n,char *wh
     if(!resolved) {InterlockedIncrement64(&uimis_gone);InterlockedIncrement64(&uirep_stale);snprintf(what,capacity,"%s:gone",uimis_exports[k].name);return 0;}
     if(!uimis_fn[k]) {snprintf(what,capacity,"no_function");return -1;}
     static char texture[UIMIS_TEXTURE_MAX+1];uint64_t a1=0,a2=0,result;
-    if(k==UIMIS_BRIEFING_START) {
-        unsigned at=1u+UIMIS_REF;a2=data[at];memcpy(texture,data+at+2,data[at+1]);texture[data[at+1]]=0;a1=(uint64_t)(uintptr_t)texture;
-    } else if(k==UIMIS_BRIEFING_STOP) a1=data[1u+UIMIS_REF];
+    if(k==UIMIS_BRIEFING_START) {a2=data[1u+UIMIS_REF];a1=(uint64_t)(uintptr_t)uimis_briefing_texture(slot,mpp_local_slot(),data,texture);}
+    else if(k==UIMIS_BRIEFING_STOP) a1=data[1u+UIMIS_REF];
     /* Slot k's call in slot k's scope (missions per player, C5): MD's player is P_k in what it reaches. */
     if(slot!=1 && !mpp_call_enter(slot)) {snprintf(what,capacity,"mpp_scope");return -1;}
     result=uimis_fn[k](id,a1,a2);

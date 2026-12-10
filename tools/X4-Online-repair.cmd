@@ -114,7 +114,14 @@ function Get-SteamLeftovers($root) {
     return $found
 }
 
+function Get-ChosenFolder {   # the X4 folder the player chose in X4 Online (repo\.local\launcher-settings.json), or $null
+    try { $game = (Get-Content -LiteralPath (Join-Path $kit 'repo\.local\launcher-settings.json') -Raw | ConvertFrom-Json).game } catch { return $null }
+    if (($game -is [string]) -and $game.Trim()) { return $game }
+    return $null
+}
+
 Say 'X4 Online repair'
+$chosen = Get-ChosenFolder   # read before the uninstaller runs: it may take the file away
 Stop-Kit
 foreach ($code in Get-Products) {
     Say "removing the installed X4 Online ($code) ..."
@@ -158,14 +165,17 @@ if (-not (Test-Path (Join-Path $kit 'python\pythonw.exe'))) {
     }
     $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     if ((Get-ItemProperty $run -ErrorAction SilentlyContinue).X4Online) { Remove-ItemProperty $run -Name X4Online; Say 'removed the start-with-Windows entry' }
+    $x4s = @()
     if ($root) {
         $libraries = @($root) + @(Select-String -Path (Join-Path $root 'steamapps\libraryfolders.vdf') -Pattern '"path"\s+"([^"]+)"' -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Matches[0].Groups[1].Value.Replace('\\', '\') })
-        foreach ($library in $libraries) {
-            $menu = Join-Path $library 'steamapps\common\X4 Foundations\extensions\x4online_menu'
-            if ((Test-Path (Join-Path $menu 'content.xml')) -and ((Get-Content (Join-Path $menu 'content.xml') -Raw) -match 'id="x4online_menu"')) {
-                Remove-Item -LiteralPath $menu -Recurse -Force; Say "removed X4 Online's menu from $menu" }
-        }
+        $x4s += @($libraries | ForEach-Object { Join-Path $_ 'steamapps\common\X4 Foundations' })
+    }
+    if ($chosen) { $x4s += $chosen }   # an X4 outside Steam's libraries, chosen in X4 Online ("Choose the X4 folder")
+    foreach ($x4 in $x4s) {
+        $menu = Join-Path $x4 'extensions\x4online_menu'
+        if ((Test-Path (Join-Path $menu 'content.xml')) -and ((Get-Content (Join-Path $menu 'content.xml') -Raw) -match 'id="x4online_menu"')) {
+            Remove-Item -LiteralPath $menu -Recurse -Force; Say "removed X4 Online's menu from $menu" }
     }
 }
 Say 'done.'

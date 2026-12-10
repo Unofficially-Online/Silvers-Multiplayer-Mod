@@ -42,7 +42,33 @@
  * 0xd89840 and 0x9828a0 whole), the hooks checked every gate tick (lost: stop reason 263), restored at stop. A pin of these
  * functions by another module sees X4's own bytes (hown_pin_view, through fpcb_pin_hash).
  * Status HEAD_OWN installed= on= mode= asked= made= skipped= dropped= kept= plain= swept= head=<the camera's head links' slots,
- * 0 none, ? not a player's> foreign= (rows whose camera held another slot's head) why=. */
+ * 0 none, ? not a player's> foreign= (rows whose camera held another slot's head) why=.
+ *
+ * The camera's check in a player's Move is this client's own player's too (the judge; 9 Dec, the owner's Boron prelude scene
+ * as player 1, player 2 in another sector: the scene looked broken, and while it ran X4 logged "AddContextRequest already
+ * ... CAMERA_COCKPIT" about 40 times a second).
+ * What X4 does [F, X4 9.00 pinned]: U::Player's Move (0x7113e0, r15 the player all through) checks this client's camera
+ * (Universe+0x3d0) on every frame, 0x71301f..0x713099: when the camera is in a mode other than cockpit, or a cutscene's
+ * camera is live (0x10f2110 on the cutscene manager) and is not the player camera, and the camera has an anchor (+0x770),
+ * the anchor must pass the view rule 0x9fa960 for X4's player (Universe+0x230): its own object or ship, or something in
+ * its sector. Otherwise, with no cinematic cutscene (manager +0x48 zero), it puts the camera back to the cockpit view
+ * (0x9f9fe0(?, 1, 1) at 0x71308c: SetMode, and SetAnchor to the player's ship, whose 0x71abd0 asks for the
+ * CAMERA_COCKPIT input context again and makes or drops the head). In a game of one only the one player's Move asks that.
+ * In a session X4 runs the Move of every slot's player, slot k's in its scope, where Universe+0x230 is P_k. So on client 1,
+ * during player 1's full-screen scene, player 2's Move judged client 1's camera (anchored on player 1's ship, in another
+ * sector than P_2) by player 2's sector and reset it to P_2's cockpit at every step, and player 1's Move put it back at the
+ * next one: two resets a step, each with its input context request, while the scene ran. The same on client k during a
+ * scene of player 1 (P_1's Move outside the scopes), and for any external, target or map view of one player while another
+ * player is in another sector.
+ * Here: the two instructions before that call (mov r8b,1; movzx edx,r8b: seven bytes in one 16-byte block, 0x713085) become
+ * a call of a stub on this module's page, which does them and then, when the Move's player (r15) is not this client's own
+ * player, returns past the call (the reset is skipped: kept as X4 leaves it otherwise). This client's own player is a cell
+ * the frame thread keeps every gate tick outside the scopes (hown_judge_refresh: client 1 X4's own player, client k P_k);
+ * while it is empty (no player yet, observe, the module off) every Move judges as before. The stub uses rax and r11 (free
+ * there: rax is not read again, r11 is volatile across the call) and the flags (not read before the call). The camera is
+ * this client's only; the reset's event and context are this client's presentation (each client's camera differs anyway).
+ * Pinned with the whole check (0x71301f, 0x7a bytes). Status judge=<installed>/<skipped>/<kept> (resets skipped: another
+ * player's Move; kept: this client's own player's). */
 #define HOWN_STOP_REASON 263u
 #define HOWN_MAKE 0xd895a0u             /* (controller): a cockpit head on the camera for it, when the camera has none */
 #define HOWN_MAKE_PIN 0x40u             /* its first bytes (0x40 of 0x29a; a pinned allocation site lies further in) */
@@ -64,7 +90,21 @@
 #define HOWN_MAKE_STUB 0x00u            /* on this module's own near page */
 #define HOWN_MAKE_TRAMPOLINE 0x20u      /* d895a0's first instruction, then on at +5 */
 #define HOWN_DROP_STUB 0x40u
+#define HOWN_JUDGE 0x71301fu            /* Player::Move: the camera's check, up to the call after the reset */
+#define HOWN_JUDGE_SIZE 0x7au
+#define HOWN_JUDGE_SHA "2262656a95ac6e03d4e0d13f481e7e451ffa0fc1b2a58526a03fc2474a25379a"
+#define HOWN_JUDGE_SITE 0x713085u       /* mov r8b,1; movzx edx,r8b; then call 0x9f9fe0 at 0x71308c */
+#define HOWN_JUDGE_SITE_SIZE 7u
+#define HOWN_JUDGE_CALL 0x71308cu
+#define HOWN_JUDGE_RESET 0x9f9fe0u      /* the cockpit view's setter */
+#define HOWN_JUDGE_STUB 0x60u
+#define HOWN_JUDGE_STUB_SIZE 47u
 enum {HOWN_OFF=0,HOWN_ON=1,HOWN_OBSERVE=2};
+static const unsigned char hown_judge_head[HOWN_JUDGE_SITE_SIZE]={0x41,0xb0,0x01,0x41,0x0f,0xb6,0xd0};
+static unsigned char hown_judge_patched[HOWN_JUDGE_SITE_SIZE];
+/* The stub's cell: this client's own player (NULL: every Move judges), resets skipped, resets kept. */
+static volatile struct {void *own;LONG64 skipped,kept;} __attribute__((aligned(16))) hown_judge;
+static int hown_judge_installed;static const char *hown_judge_why="-";
 typedef void (*hown_make_fn)(void *controller);
 typedef void *(*hown_unlink_fn)(void *camera,void *link);
 typedef unsigned char (*hown_isa_fn)(void *link,int cls);
@@ -149,6 +189,37 @@ static void hown_sweep(void) {
         link=next;
     }
 }
+/* The judge's stub (header, the judge) at p for the cell: X4's two instructions, then past the reset's call (the return
+ * address + 5) when the cell names a player and the Move's (r15) is another. */
+static unsigned hown_judge_write(unsigned char *p,volatile void *cell) {
+    static const unsigned char tail[]={
+        0x49,0x8b,0x03,                 /* mov rax,[r11]: this client's own player */
+        0x48,0x85,0xc0,                 /* test rax,rax */
+        0x74,0x10,                      /* je keep: nobody named, X4's own check */
+        0x4c,0x39,0xf8,                 /* cmp rax,r15: the Move's player */
+        0x74,0x0b,                      /* je keep */
+        0xf0,0x49,0xff,0x43,0x08,       /* lock inc qword [r11+8]: skipped */
+        0x48,0x83,0x04,0x24,0x05,       /* add qword [rsp],5: back after the call of the reset */
+        0xc3,                           /* ret */
+        0xf0,0x49,0xff,0x43,0x10,       /* keep: lock inc qword [r11+16] */
+        0xc3};                          /* ret: on to the call */
+    const uint64_t at=(uint64_t)(uintptr_t)cell;unsigned n=0;
+    memcpy(p+n,hown_judge_head,HOWN_JUDGE_SITE_SIZE);n+=HOWN_JUDGE_SITE_SIZE;
+    p[n++]=0x49;p[n++]=0xbb;memcpy(p+n,&at,8);n+=8;   /* mov r11,&cell */
+    memcpy(p+n,tail,sizeof(tail));n+=(unsigned)sizeof(tail);
+    return n;
+}
+/* Every gate tick (frame thread, no scope open): the judge's cell is this client's own player, client 1 X4's own (outside
+ * the scopes Universe+0x230 is slot 1's), client k its slot's P_k; NULL while there is none or the module observes. */
+static void hown_judge_refresh(void) {
+    unsigned char *universe=hown_universe?*hown_universe:NULL;void *own=NULL;const unsigned k=hown_own();
+    if(!hown_judge_installed || pstk_scope_slot || GetCurrentThreadId()!=ui_thread) return;
+    if(hown_mode==HOWN_ON) {
+        if(k==1) {if(!universe || !read_local(universe+0x230,&own,8)) own=NULL;}
+        else if(k<=PILOT_SLOTS) own=pslots[k].player;
+    }
+    hown_judge.own=own;
+}
 /* A pin of d895a0 or 0xd89840 by another module (lockstep_pilot_walk_camera.h pins 0xd89840; armed earlier, asked again at a
  * UI reload) sees X4's own bytes through these hooks. 1: answered into *ok. */
 static int hown_pin_view(const unsigned char *base,unsigned rva,unsigned size,const char *sha,int *ok) {
@@ -162,6 +233,7 @@ static int hown_entry(unsigned rva,unsigned stub,const unsigned char head[5],uns
     patched[0]=0xe9;memcpy(patched+1,&rel,4);
     return pview_cas(rva,head,patched,5);
 }
+static int hown_judge_arm(void);
 /* gate.head_own(1) on, (2) observe: before the first tick, on the frame thread. */
 static int hown_arm(int mode) {
     DWORD old,ignored;
@@ -177,6 +249,7 @@ static int hown_arm(int mode) {
     memcpy(hown_page+HOWN_MAKE_TRAMPOLINE,hown_make_head,5);
     pview_abs_jump(hown_page+HOWN_MAKE_TRAMPOLINE+5,X4B(pnat_base,HOWN_MAKE)+5);
     pview_abs_jump(hown_page+HOWN_DROP_STUB,(void*)hown_drop);
+    (void)hown_judge_write(hown_page+HOWN_JUDGE_STUB,&hown_judge);
     if(!VirtualProtect(hown_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {hown_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),hown_page,PVIEW_PAGE);
     hown_make_original=(hown_make_fn)(void*)(hown_page+HOWN_MAKE_TRAMPOLINE);
@@ -188,14 +261,35 @@ static int hown_arm(int mode) {
     if(!hown_entry(HOWN_DROP,HOWN_DROP_STUB,hown_drop_head,hown_drop_patched)) {
         pview_cas(HOWN_MAKE,hown_make_patched,hown_make_head,5);hown_mode=HOWN_OFF;hown_why="drop_entry";return 0;
     }
-    hown_installed=1;hown_why="-";return 1;
+    hown_installed=1;hown_why="-";
+    (void)hown_judge_arm();   /* the camera's check (header, the judge): without its pin the heads alone, as before */
+    return 1;
 }
-/* Every gate tick: both entries still jump to us (0: lost, stop 263). */
+/* The judge's site (header, the judge), after the entries: 1 installed. Refused (named in judge_why): another build's bytes,
+ * a page out of a call's reach, a site that changed under the swap. */
+static int hown_judge_arm(void) {
+    if(hown_judge_installed) return 1;
+    if(!hash_ok(X4B(pnat_base,HOWN_JUDGE),HOWN_JUDGE_SIZE,HOWN_JUDGE_SHA) ||
+       memcmp(X4B(pnat_base,HOWN_JUDGE_SITE),hown_judge_head,HOWN_JUDGE_SITE_SIZE) || X4B(pnat_base,HOWN_JUDGE_CALL)[0]!=0xe8) {hown_judge_why="pins";return 0;}
+    {int32_t rel;memcpy(&rel,X4B(pnat_base,HOWN_JUDGE_CALL)+1,4);if(X4REL(HOWN_JUDGE_CALL+5u,rel)!=HOWN_JUDGE_RESET) {hown_judge_why="call";return 0;}}
+    const intptr_t d=(intptr_t)(hown_page+HOWN_JUDGE_STUB)-(intptr_t)(X4B(pnat_base,HOWN_JUDGE_SITE)+5);
+    if(d<=INT32_MIN || d>=INT32_MAX) {hown_judge_why="reach";return 0;}
+    const int32_t rel=(int32_t)d;
+    hown_judge_patched[0]=0xe8;memcpy(hown_judge_patched+1,&rel,4);hown_judge_patched[5]=0x66;hown_judge_patched[6]=0x90;   /* call stub; nop */
+    hown_judge.own=NULL;hown_judge.skipped=hown_judge.kept=0;
+    if(!pview_cas(HOWN_JUDGE_SITE,hown_judge_head,hown_judge_patched,HOWN_JUDGE_SITE_SIZE)) {hown_judge_why="site";return 0;}
+    hown_judge_installed=1;hown_judge_why="-";return 1;
+}
+/* Every gate tick: both entries (and the judge's site) still jump to us (0: lost, stop 263). */
 static int hown_intact(void) {
-    return !hown_installed || (!memcmp(X4B(pnat_base,HOWN_MAKE),hown_make_patched,5) && !memcmp(X4B(pnat_base,HOWN_DROP),hown_drop_patched,5));
+    return !hown_installed || (!memcmp(X4B(pnat_base,HOWN_MAKE),hown_make_patched,5) && !memcmp(X4B(pnat_base,HOWN_DROP),hown_drop_patched,5) &&
+                               (!hown_judge_installed || !memcmp(X4B(pnat_base,HOWN_JUDGE_SITE),hown_judge_patched,HOWN_JUDGE_SITE_SIZE)));
 }
 static void hown_restore(void) {
-    if(hown_installed && pview_cas(HOWN_DROP,hown_drop_patched,hown_drop_head,5) && pview_cas(HOWN_MAKE,hown_make_patched,hown_make_head,5))
+    hown_judge.own=NULL;
+    if(hown_judge_installed && pview_cas(HOWN_JUDGE_SITE,hown_judge_patched,hown_judge_head,HOWN_JUDGE_SITE_SIZE)) hown_judge_installed=0;
+    if(hown_installed && !hown_judge_installed && pview_cas(HOWN_DROP,hown_drop_patched,hown_drop_head,5) &&
+       pview_cas(HOWN_MAKE,hown_make_patched,hown_make_head,5))
         hown_installed=0;
     hown_mode=HOWN_OFF;
 }
@@ -224,8 +318,10 @@ static int hown_status(char *out,size_t capacity) {
     char heads[40];
     if(hown_heads_now(heads,sizeof(heads))) InterlockedIncrement64(&hown_foreign);
     const int n=snprintf(out,capacity,"installed=%d on=%d mode=%s asked=%lld made=%lld skipped=%lld dropped=%lld kept=%lld plain=%lld "
-        "swept=%lld head=%s foreign=%lld own=%u why=%s",hown_installed,hown_mode!=HOWN_OFF,hown_mode==HOWN_ON?"on":hown_mode==HOWN_OBSERVE?"observe":"off",
+        "swept=%lld head=%s foreign=%lld own=%u why=%s judge=%d/%lld/%lld judge_why=%s",hown_installed,hown_mode!=HOWN_OFF,
+        hown_mode==HOWN_ON?"on":hown_mode==HOWN_OBSERVE?"observe":"off",
         (long long)hown_asked,(long long)hown_made,(long long)hown_skipped,(long long)hown_dropped,(long long)hown_kept,(long long)hown_plain,
-        (long long)hown_swept,heads,(long long)hown_foreign,hown_own(),hown_why);
+        (long long)hown_swept,heads,(long long)hown_foreign,hown_own(),hown_why,hown_judge_installed,(long long)hown_judge.skipped,
+        (long long)hown_judge.kept,hown_judge_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

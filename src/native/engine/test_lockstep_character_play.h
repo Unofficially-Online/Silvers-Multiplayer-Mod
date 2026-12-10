@@ -95,7 +95,7 @@ static void test_character_play(void) {
     memset(test_cp_limits,0,sizeof(test_cp_limits));test_cp_limits[5]=test_cp_limits[6]=0x100000;
     uintptr_t table5=(uintptr_t)test_cp_entries[0]-0x123u*SORDER_ENTRY_SIZE,table6=(uintptr_t)test_cp_entries[1]-0x456u*SORDER_ENTRY_SIZE;
     memcpy(test_cp_manager+(SORDER_ENTRY_TABLE+5u)*24u,&table5,8);memcpy(test_cp_manager+(SORDER_ENTRY_TABLE+6u)*24u,&table6,8);
-    const sorder_loader loader={test_cp_queue,test_cp_manager,&test_cp_lock,test_cp_done,(const unsigned char *)test_cp_limits};
+    const sorder_loader loader={test_cp_queue,test_cp_manager,&test_cp_lock,test_cp_done,(const unsigned char *)test_cp_limits,NULL};
     const uint64_t frame=0x2e818130e22bee84ULL; /* frame 22's word before the play (any value) */
     char text[1024];
 

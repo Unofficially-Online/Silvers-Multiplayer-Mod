@@ -242,11 +242,13 @@ class MenusTest(unittest.TestCase):
           local K=X4LAN_UI_REPLAY_CORE
           U.applied(2,0x5a,true,'SetTradeRule',70)
           U.frame(70);info.onUpdate()                 -- a slider of it held: not yet
-          local held=table.concat(drawn,',')..'/'..tostring(research.refresh~=nil);drawn={}
+          local held=table.concat(drawn,',')..'/'..tostring(research.refresh~=nil)..'/'..tostring(info.refresh~=nil);drawn={}
           info.noupdate=false;U.frame(71);info.onUpdate();info.onUpdate()
-          return held..'|'..table.concat(drawn,',')
+          return held..'|'..table.concat(drawn,',')..'|'..tostring(info.refresh~=nil)..'|'..tostring(info.x4lan_menus)
         ''')
-        self.assertEqual(out, 'update/true|update,info,update')
+        # the player information is drawn by its own field too (its onUpdate takes it): a redraw called from a frame of
+        # ours made X4 refuse its inventory page's OnlineGetUserItems (9 Dec), so its onUpdate is not wrapped either
+        self.assertEqual(out, 'update/true/false|update,update|true|nil')
 
     def test_a_wait_opened_at_the_apply_waits_for_its_world_read_alone(self):
         out = self.run_lua(r'''

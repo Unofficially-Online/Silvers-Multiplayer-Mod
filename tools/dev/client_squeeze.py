@@ -1,4 +1,5 @@
 """client_squeeze.py PROFILE [--cap MB] [--stall MS] [--every MS] [--which any|main|others] [--after S] [--seconds S]
+client_squeeze.py PROFILE --hang MS [--when FILE=TEXT] [--after S]
 
 Puts ONE X4 test client under the kind of pressure a PC short of memory gives it, without starving the PC: a check
 that a session stays in sync when one client is slow in odd places (docs/PLAYTEST.md, 17 Nov).
@@ -8,6 +9,10 @@ that a session stays in sync when one client is slow in odd places (docs/PLAYTES
   --stall MS   every --every milliseconds one of its threads is suspended for up to MS milliseconds (a thread that
                waits for a page stands still like that); --which picks the oldest thread (X4's main thread), the
                others, or any
+  --hang MS    once: X4's main thread (the oldest) suspended for exactly MS milliseconds, then resumed (a long step:
+               the gate answers the relay's pings on that thread, its own other threads and the launcher go on;
+               stall-1, 9 Dec: the host's 22.7 s cold read at step 2). --when FILE=TEXT first waits until FILE holds
+               TEXT (e.g. the host's relay.log and 'NATIVE_GATE PLAN': the first steps), then --after seconds
 
 The client is found by its -personalfolderid (the launcher's disposable profiles; a normal game has none and cannot be
 named). Waits for the process, then --after seconds (the load), runs for --seconds or until the process ends, and
@@ -99,6 +104,8 @@ def main():
     p.add_argument('--seconds', type=float, default=400.0)
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--which', choices=('any', 'main', 'others'), default='any', help='which threads stall: the oldest (the main thread), the others, any')
+    p.add_argument('--hang', type=int, default=0, metavar='MS', help="once: X4's main thread suspended exactly MS ms")
+    p.add_argument('--when', default='', metavar='FILE=TEXT', help='with --hang: wait until FILE holds TEXT, then --after seconds')
     a = p.parse_args()
     if a.profile < 45800:
         sys.exit('a disposable test profile (45800 and up), not a player profile')
@@ -111,6 +118,8 @@ def main():
     if not pid:
         sys.exit('no client of profile %d' % a.profile)
     print('client pid', pid, flush=True)
+    if a.hang:
+        return hang(pid, a)
     time.sleep(a.after)
     process = k32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_INFORMATION | SYNCHRONIZE, False, pid)
     if not process:
@@ -146,6 +155,44 @@ def main():
         print('cap lifted', flush=True)
     print('stalls', stalls, flush=True)
     k32.CloseHandle(process)
+
+
+def appeared(path, text, poll=0.2, limit=1800):
+    """Waits until the file at path holds text (read whole each time: a relay log of the first minutes is small)."""
+    end = time.time() + limit
+    while time.time() < end:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                if text in f.read():
+                    return True
+        except OSError:
+            pass
+        time.sleep(poll)
+    return False
+
+
+def hang(pid, a):
+    """--hang: once, X4's main thread suspended for exactly a.hang ms (after --when and --after), then resumed."""
+    if a.when:
+        path, _, text = a.when.partition('=')
+        if not text or not appeared(path, text):
+            sys.exit('--when: %r never held %r' % (path, text))
+        print('seen %r' % text, flush=True)
+    time.sleep(a.after)
+    main_thread = oldest(threads(pid))
+    handle = k32.OpenThread(THREAD_SUSPEND_RESUME, False, main_thread) if main_thread else None
+    if not handle:
+        sys.exit('main thread of %d not opened (%d)' % (pid, ctypes.get_last_error()))
+    try:
+        if k32.SuspendThread(handle) == 0xFFFFFFFF:
+            sys.exit('suspend failed %d' % ctypes.get_last_error())
+        at = time.time()
+        print('hang thread %d from %s' % (main_thread, time.strftime('%H:%M:%S')), flush=True)
+        time.sleep(a.hang / 1000.0)
+    finally:
+        k32.ResumeThread(handle)
+        k32.CloseHandle(handle)
+    print('resumed after %.1f s' % (time.time() - at), flush=True)
 
 
 if __name__ == '__main__':

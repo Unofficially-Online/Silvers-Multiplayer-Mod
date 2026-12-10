@@ -4,7 +4,10 @@ One JSON line comes in on each connection (lobby.send / lobby.Lines, as x4ls lob
 - a join of a game hosted without a master server: {'join': 1, 'release': R, 'kit': K or None, 'token': T or None}.
   A public game takes anyone of the same release; a private one only with the invite code's token. The answer
   names the slot, the relay token and the session files the host's file service offers (TCP, the relay's port);
-  the joiner says {'ready': true} once it has built its overlay. The start goes to every player on the connection.
+  the joiner says {'ready': true} once it has built its overlay (since 9 Dec: and its X4 shows the page, 'page': true).
+  The start goes to every player on the connection. Before it (9 Dec, slot select) a joiner may say {'take': K}: it
+  moves to that free slot (first come), the answer {'moved': K} or {'slot_refused': why}; the 'here' lines carry
+  every player's chat name (the hello's name) and slot_info (whose player each slot was) with slot_choice true.
 - a check-in of a master game's player in direct mode: {'checkin': GAME_ID, 'slot': K}, once, before the load. The
   address the host sees it from (public, LAN, VLAN or VPN) is what the relay allows (docs/NETPLAY.md "VLANs": who may
   send to a relay is learned, never claimed).
@@ -54,6 +57,8 @@ class Player:
     legacy: bool           # an older launcher: no ready message, the start in the fields it knows
     step: dict | None = None   # the joiner's step ({'step': ...} lines, netplay.clean_step), for the host's page
     step_at: float = 0.0       # monotonic time it last changed
+    page: bool = False         # its ready said its X4 shows the page (a launcher since 9 Dec): the short lead
+    name: str = ''             # its chat name (the hello's name, 9 Dec; '' from an older launcher)
 
 
 AWAY_S = 180   # a joiner who left for X4's restart or with an error is shown this long on the host's page
@@ -85,6 +90,8 @@ class GameHost:
         self.slot_keys = {}        # a continued game: slot -> key of its saved player's chat name (savedgames.name_key)
         self.pending = []          # (Lines, ip, local, since)
         self.away = {}             # slot -> (step, monotonic time): left for X4's restart or with an error
+        self.host_name = ''        # the host's chat name, and a continued game's slot_info (netplay.slot_info): the
+        self.slot_info = []        # 'here' lines and the host's page show whose player each slot was (9 Dec)
         self.told = None
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -116,13 +123,22 @@ class GameHost:
     def all_ready(self):
         return len(self.ready_slots()) == self.clients - 1
 
+    def all_on_page(self):
+        """Every joiner's ready said its X4 shows the Multiplayer page (netplay.LOAD_LEAD_S): the load second may be a
+        few seconds after the start. An older joiner (no page in its ready, a legacy one) keeps the long wait."""
+        return all(player.ready and player.page for player in self.players.values())
+
     def rows(self):
         """The players as the state's players list: the host first."""
         rows = [{'slot': getattr(self, 'host_slot', 1), 'ready': True, 'host': True}]
+        if getattr(self, 'host_name', ''):
+            rows[0]['name'] = self.host_name
         now = time.monotonic()
         for slot in sorted(self.players):
             player = self.players[slot]
             row = {'slot': slot, 'ready': player.ready, 'host': False}
+            if player.name:
+                row['name'] = player.name
             if player.step is not None:
                 row['step'] = dict(player.step, age_s=max(0, int(now - player.step_at)))
             rows.append(row)
@@ -143,6 +159,9 @@ class GameHost:
             for message in player.lines.poll():
                 if isinstance(message, dict) and message.get('ready'):
                     player.ready = True
+                    player.page = message.get('page') is True
+                if isinstance(message, dict) and 'take' in message:
+                    slot = self.take(slot, message.get('take'))   # the slot it holds from now on
                 if isinstance(message, dict) and 'step' in message:
                     from . import netplay
                     step = netplay.clean_step(message['step'])
@@ -221,14 +240,14 @@ class GameHost:
 
     def slot_for(self, hello):
         """A joiner's slot: in a continued game the one its chat name had (the hello's name_key), when free; else the
-        first free one."""
+        first free slot no saved player's name holds (a new player's place: add-player, 9 Dec), else the first free one."""
         free = self.free_slots()
         key = hello.get('name_key') if isinstance(hello, dict) else None
         if isinstance(key, str) and key:
             for slot in free:
                 if self.slot_keys.get(slot) == key:
                     return slot
-        return free[0]
+        return next((slot for slot in free if not self.slot_keys.get(slot)), free[0])
 
     def admit(self, lines, ip, local, hello):
         slot = self.slot_for(hello)
@@ -238,9 +257,37 @@ class GameHost:
             answer['files'] = self.files
             answer['file_port'] = self.file_port
         if self.answer(lines, answer):
-            self.players[slot] = Player(lines, ip, local, ready=legacy, legacy=legacy)
+            name = netplay_name(hello.get('name')) if not legacy else ''
+            self.players[slot] = Player(lines, ip, local, ready=legacy, legacy=legacy, name=name)
             self.allow.add(ip)
             self.log(f'netplay: player {slot} joined from {ip}')
+
+    def take(self, slot, wanted):
+        """The joiner of `slot` takes the free slot `wanted` before the start (9 Dec, slot select): first come (the polls
+        take one message at a time), any slot of the session but the host's; a continued game's saved player's slot too
+        (the page says whose it was). Answered {'moved': K} or {'slot_refused': why}; every page hears the new rows.
+        Returns the slot it holds now."""
+        player = self.players.get(slot)
+        if player is None:
+            return slot
+        why = None
+        if type(wanted) is not int or not 1 <= wanted <= self.clients:
+            why = 'not a slot of this game'
+        elif wanted == getattr(self, 'host_slot', 1):
+            why = "that is the host's slot"
+        elif wanted != slot and wanted in self.players:
+            why = f'player {wanted} is taken'
+        if why:
+            self.answer(player.lines, {'slot_refused': why, 'slot': slot})
+            return slot
+        if wanted != slot:
+            del self.players[slot]
+            self.players[wanted] = player
+            self.away.pop(wanted, None)
+            self.log(f'netplay: player {slot} ({player.ip}) took slot {wanted}')
+        self.answer(player.lines, {'moved': wanted})
+        self.tell_here()
+        return wanted
 
     def kick(self, slot):
         """The host removes the player of `slot` before the start (its page's Remove): told so, its connection closed."""
@@ -274,12 +321,13 @@ class GameHost:
 
     def tell_here(self):
         """Every player's page says how many are here and who is ready."""
-        here = (len(self.players) + 1, tuple(self.ready_slots()))
+        here = (len(self.players) + 1, tuple(self.ready_slots()), tuple(sorted(self.players)))
         if here == self.told:
             return
         self.told = here
         for player in self.players.values():
-            self.answer(player.lines, {'here': here[0], 'clients': self.clients, 'players': self.rows()})
+            self.answer(player.lines, {'here': here[0], 'clients': self.clients, 'players': self.rows(),
+                                       'slot_info': list(getattr(self, 'slot_info', []) or []), 'slot_choice': True})
 
     def start(self, arm_at, token):
         """Tell every player the load second; the joiners' source addresses (the relay allows them)."""
@@ -289,6 +337,14 @@ class GameHost:
                 start['host_slot'] = self.host_slot   # a continued game hosted by its player K (older joiners ignore it)
             self.answer(player.lines, {'start': start})
         return tuple(dict.fromkeys(player.ip for player in self.players.values()))
+
+
+def netplay_name(value):
+    """A joiner's chat name as its hello said it (shown only): printable, at most 40 bytes; '' for anything else."""
+    if not isinstance(value, str):
+        return ''
+    from . import netplay
+    return netplay.clean_name(value)
 
 
 # ---- the joiner's side ----

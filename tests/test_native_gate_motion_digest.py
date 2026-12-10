@@ -1,0 +1,83 @@
+"""The motion part of the per-step digest on the probe's side (tools/dev/native_gate_probe.lua: ticklog.motion_part,
+ticklog.motion_rows, frame's part 'motion' after 'rid'; lockstep_motion_digest.h is the gate's side): with
+native_gate_motion_digest (a session default) every step's declared state carries the gate's MOTION_1 part, the DIGEST_PARTS
+row names it, the status row MOTION_DIGEST comes every 600 steps, a gate without the part refuses loudly, and at the first
+desync the gate ring's rows go out behind a DESYNC_MOTION header (then each step until DESYNC.after).
+
+LuaJIT under lupa with a stand-in gate: this proves the Lua paths, not the gate's walk (the C test does that)."""
+from pathlib import Path
+import re
+import sys
+import unittest
+
+from lupa.luajit21 import LuaRuntime
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_native_gate_probe as probe_tests  # noqa: E402
+
+SOURCE = probe_tests.SOURCE
+
+GATE = '''
+  local gate=package.loadlib('gate')();digests={};asked={}
+  gate.motion_digest=function(tick) return string.format('MOTION_1:%016x:3:%d',tick*7,tick%64==0 and 5 or 0) end
+  gate.motion_digest_status=function() return 'armed=1 us=9 max_us=40 avg_us=11' end
+  gate.motion_digest_rows=function(a,b,c,d,e,f)
+    asked[#asked+1]=table.concat({a,b,c,d,e,f},',')
+    return 'MOTION_STEP tick='..b..' hash=01 near=1 slice=0 spaces=1 rows=1 scope=near\\nMOTION_HASHES tick='..b..' i=0 107007:107004:00000000000000aa:1\\n'
+  end
+  X4LAN_SHA256.digest=function(data) digests[#digests+1]=data;return string.rep('b',64) end
+'''
+
+
+class MotionPartTests(unittest.TestCase):
+    setUp = probe_tests.SnapshotProbeTests.setUp
+
+    def run_ticks(self, last, config):
+        self.lua.execute(config + GATE + 'state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE)
+        self.lua.execute(f'for tick=1,{last} do state.issued=tick;update() end')
+        return [line for call in self.lua.globals().logs.values() for line in call.split('\n')]
+
+    def test_the_part_joins_every_step_after_rid_and_is_named(self):
+        lines = self.run_ticks(600, 'X4LAN_CONFIG.native_gate_motion_digest=true;X4LAN_CONFIG.native_gate_digest_parts={1,5}\n')
+        digests = [d for d in self.lua.globals().digests.values() if d.startswith('CLOCK_ONLY_1|')]
+        self.assertEqual(len(digests), 600)
+        for tick, d in enumerate(digests, 1):
+            self.assertTrue(d.endswith('|MOTION_1:%016x:3:%d' % (tick * 7, 5 if tick % 64 == 0 else 0)), (tick, d))
+        parts = [line for line in lines if 'DIGEST_PARTS tick=' in line]
+        self.assertEqual(len(parts), 5)
+        self.assertTrue(all(re.search(r' sample=[0-9a-f]{16} motion=[0-9a-f]{16} hash=', p) for p in parts), parts)
+        self.assertTrue(any('MOTION_DIGEST tick=600 armed=1 us=9' in line for line in lines))
+        self.assertFalse(any('MOTION_DIGEST tick=599' in line for line in lines))
+
+    def test_off_leaves_the_digest_as_it_was(self):
+        self.run_ticks(3, 'X4LAN_CONFIG.native_gate_motion_digest=false\n')
+        digests = [d for d in self.lua.globals().digests.values() if d.startswith('CLOCK_ONLY_1|') or d == 'CLOCK_ONLY_1']
+        self.assertTrue(digests and not any('MOTION_1' in d for d in digests))
+
+    def test_a_gate_without_the_part_refuses(self):
+        self.lua.execute('X4LAN_CONFIG.native_gate_motion_digest=true\n' + GATE +
+                         'gate.motion_digest=nil;state.boot_phase=3;state.issued=1;is_menu=false')
+        self.lua.execute(SOURCE)
+        self.lua.execute('state.issued=1;update()')
+        lines = [line for call in self.lua.globals().logs.values() for line in call.split('\n')]
+        self.assertTrue(any('motion digest refused' in line for line in lines), lines[-5:])
+
+    def test_the_first_desync_writes_the_ring_then_each_step(self):
+        self.run_ticks(40, 'X4LAN_CONFIG.native_gate_motion_digest=true;X4LAN_CONFIG.native_gate_desync_record=true\n')
+        self.lua.execute('X4LAN_SYNCVIEW={out_first=37};X4LAN_STATUS_ROWS("desync")')
+        asked = list(self.lua.globals().asked.values())
+        self.assertEqual(asked, ['35,40,36,38,36,39'])     # steps first-2..now; all rows 36..38; raw 36..39
+        lines = [line for call in self.lua.globals().logs.values() for line in call.split('\n')]
+        self.assertTrue(any(line.endswith('DESYNC_MOTION first=37 from=35 to=40') for line in lines))
+        self.assertTrue(any(line.endswith('MOTION_HASHES tick=40 i=0 107007:107004:00000000000000aa:1') for line in lines))
+        self.lua.execute('for tick=41,43 do state.issued=tick;update() end')
+        self.assertEqual(list(self.lua.globals().asked.values())[1:], ['41,41,36,38,36,39', '42,42,36,38,36,39', '43,43,36,38,36,39'])
+
+    def test_the_probe_still_loads_in_luajit(self):
+        why = LuaRuntime().eval('function(s) local f, e = loadstring(s, "=native_gate_probe.lua") return e end')(SOURCE)
+        self.assertIsNone(why)
+
+
+if __name__ == '__main__':
+    unittest.main()

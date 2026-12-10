@@ -49,6 +49,19 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             journal_replay.prepare(self.run, self.session, out)   # never into an existing folder
 
+    def test_a_newer_ui_file_goes_over_the_overlays_before_the_manifest(self):
+        newer = Path(self.tmp.name) / 'config.lua.append'
+        newer.write_text('X4LAN_CONFIG.port = 1' + chr(10))
+        out = Path(self.tmp.name) / 'out_ui'
+        info = journal_replay.prepare(self.run, self.session, out, None, ['X4LAN_CONFIG.native_gate_ctl_flip_script = {{1,220,1}}'], [newer])
+        self.assertTrue((out / 'overlay/ui/config.lua.append').read_text().startswith('X4LAN_CONFIG.port = 1' + chr(10)))
+        self.assertEqual(len(extension.verify_overlay(out / 'overlay')), 3)
+        self.assertEqual(info['ui'], [str(newer)])
+        stray = Path(self.tmp.name) / 'nothing_like_it.lua'
+        stray.write_text('')
+        with self.assertRaises(SystemExit):
+            journal_replay.prepare(self.run, self.session, Path(self.tmp.name) / 'out_stray', None, (), [stray])
+
     def test_absent_slots_start_no_client(self):
         from lockstep.launcher import session
         self.assertEqual(session.replay_absent(['--replay-journal', 'j', '--replay-absent', '2']), {2})

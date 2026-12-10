@@ -77,8 +77,9 @@ is chosen in X4's main menu.
 - **Join a game:** the launcher takes the invite code from the clipboard, connects to the host and proves the token
   and that it holds the same overlay and snapshot. The host refuses another kit, a wrong code and a full game, and
   the page says why.
-- When every slot is taken the host starts the relay for the joiners' addresses, picks the load second
-  (`--load-wait`, 30 s) and tells every launcher. Each one writes the session into its `config.lua` and its game runs
+- When every slot is taken the host starts the relay for the joiners' addresses, picks the load second (4-5 s
+  ahead when every player's page is up, a player is ready only then since 9 Dec; else `--load-wait`, 30 s) and tells
+  every launcher. Each one writes the session into its `config.lua` and its game runs
   the overlay's files. From here on it is the session `play` and `join` make: the same relay, gate and overlay.
 - The session's end closes X4 (there is no way back into the lobby yet). A second X4 on the same PC takes `--lane 2`.
 - X4's UI Lua has no `io` library and refuses the Win32 calls of LuaJIT's `ffi` ("Access to FFI function ... is
@@ -199,6 +200,11 @@ page (`netlobby.py`, what the Steam helper and the "X4 Online" shortcuts run). N
 `--page-preview`, unless `X4LS_OWN_PROFILE` names the source), not for `x4ls play`/`join` lanes and not for the
 capture X4.
 
+X4's UI memory (`uidata.xml`: the help windows shown and dismissed, such as the map's default behaviour / priority
+orders one, menu layouts, map filters; `profile.UI_MEMORY`) is kept from one start of a player path to the next (9 Dec:
+it went with the profile at every start, so those windows came back, most visibly after each install). A profile that
+has none takes the player's own once (only read). Test lanes keep none.
+
 - **Which profile.** `X4LS_OWN_PROFILE=DIR` if set; else the logged-on Steam user's folder (Steam's `ActiveUser` is
   X4's personal folder id); else the numeric folder under `Egosoft\X4` with the newest `config.xml`/`inputmap*.xml`,
   searched in the shell's Documents, `%USERPROFILE%\Documents` and `%USERPROFILE%\OneDrive\Documents`. Folders
@@ -210,7 +216,11 @@ capture X4.
   (fullscreen/borderless), vsync, present mode, frame limit, graphics quality and every graphics option, upscalers,
   gamma, FOV, HUD (UI) scale, cockpit camera scale, volumes, subtitles, mouse steering style, confine mouse, radar and
   HUD display options, rumble, Tobii. `inputmap*.xml` (byte for byte but SESSION_PARAMS): key, mouse and
-  joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone. Language follows Steam's (X4 takes it from Steam).
+  joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes (the stick's and direct mouse steering's roll
+  since 9 Dec), sensitivities, dead zone, adaptive steering. Language follows Steam's (X4 takes it from Steam), and
+  players may differ: X4 timed a spoken line by its text in the PC's language, so each start writes
+  `x4ls-speech-lengths.bin` into the profile (`speechlengths.py`: the line lengths of the game's own English text, numbers
+  only, made on the PC from its catalogs) and the gate times every line by it (`native_gate_speech_language`).
   Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
 - **Timelines progress (5 Dec, `timelines.py`).** Of the own `userdata.xml` only the keys of X4's main-game Timelines
   rewards are read: `<scenario>_best_rating` of the eleven scenarios whose rewards the main game gives (Signal Strength,
@@ -239,16 +249,20 @@ capture X4.
   cursor reader, `lockstep_pilot_device.h`, is off by default and asks `GetClientRect` at every sample); whether X4
   itself mismaps the cursor after a fullscreen to borderless switch at a resolution below the display's in single
   player has not been checked.
-- **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave` and
-  `uisafemode` are then forced false): autosave and its interval, protected UI mode; `effectdistance`,
+- **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave`,
+  `uisafemode`, `stopshipinmenu` and, since 9 Dec, `speaktargetname` are then forced false: X4 queues the target name
+  line only on a PC whose own input steers by mouse, so with X4's default (on) the line and what its end starts were
+  on one PC only): autosave and its interval, protected UI mode; `effectdistance`,
   `chardensity`, `trafficdensity`, `gamespeed` (what the simulation does); `nosound`, `speaktargetname` (speech
   timing); the flight and combat options the replayed control path or the death path reads: `autoroll`,
   `stopshipinmenu`, `aimassist`, `collisionassist`, `toggleboost2`, `forceshootatcursor`, `emergencyeject`,
-  `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`, `orderqueue`; `configversion`.
-  In `inputmap*.xml` (`ownsettings.SESSION_PARAMS`, their lines taken out): `stick_steering_adaptive`,
-  `yaw_into_roll`, `invert_steering_roll`, `invert_mouse_roll`, `invert_direct_mouse_steering_roll` (the probes below);
-  since 6 Dec `invert_mouse_yaw` and `bidirectionalthrottle`, which the probes left out: X4's simulation reads both
-  (`input+0x905b`, `+0x8e20`) and they are in the fingerprint, so a player who had changed one was out of sync at once.
+  `fpusecameraforward`, `orderqueue`; `configversion` (`togglemouselook`, `gamepadmode`, `improvedcontrollermode`
+  until 9 Dec).
+  In `inputmap*.xml` (`ownsettings.SESSION_PARAMS`, their lines taken out):
+  `yaw_into_roll`, `invert_mouse_roll` (the probes below; the stick's and direct mouse steering's roll inversions were
+  taken out too until 9 Dec);
+  since 6 Dec `invert_mouse_yaw`, which the probes left out: X4's simulation reads it (`input+0x905b`) and it is in the
+  fingerprint, so a player who had changed it was out of sync at once (`bidirectionalthrottle` too from 6 to 9 Dec).
 - **Adaptive mouse steering is each player's own (6 Dec).** Until then `mouse_steering_adaptive` was taken out too, so X4's
   default (on) held whatever the player had set: the sideways mouse rolled the ship instead of turning it whenever X4's
   adaptive rule said so (whole hand-test games of 6 Dec). X4 reads the switch (`input+0x912a`) only where the mouse becomes
@@ -257,6 +271,56 @@ capture X4.
   2 switched it off in the options menu while player 1 had it on; the record changed from roll to yaw and the game stayed
   in sync over the 3,600 steering steps after it. It is not in the settings fingerprint (the 1 Dec probe below turned it
   over together with yaw into roll, which is).
+- **Adaptive joystick steering is each player's own (9 Dec).** Until then `stick_steering_adaptive` was taken out, and
+  X4's loader (`InputMapping::LoadContextsAndProfile` `0x1250770`) turns it ON for a file without the line, while X4's own
+  input profiles (`libraries/inputmap_defaults_*.xml`) write it off: so every multiplayer player had it on, and a pad player
+  with X4's own setting (or his own choice, off) found the sideways stick rolling the ship where his single player yawed
+  whenever the ship's steering mode equalled his axis toggle (a pad player's report of 9 Dec). X4 reads the switch (`input+0x9129`, and the
+  tutorial's forced flag `+0x912b`) in its range handler `d87f70` only, in the cases of a pad's `STEERING_PRIMARY` (0x15)
+  and `STEERING_SECONDARY` (0x16), which pick yaw or roll (`d88151`, `d881b0`) from it, the ship's steering mode and the
+  player's axis toggle. Since 6 Dec those two ranges never reach the wire: the player's own PC makes the same choice with
+  its own switch and records the yaw (1) or roll (3) axis it gave (`lockstep_pilot_stock.h` `pstk_axis_dispatch`; a record
+  holding 0x15 or 0x16 is refused), and every PC replays that axis, whose case reads no switch. It is not in the settings
+  fingerprint nor held. Its only other reader is the script property `input.adaptivesticksteering`, which only the flight
+  school's adaptive steering tutorial (a start of its own) asks. A start whose stamp is from before (no `session_params`
+  in it) took the line out, so the value the last game's file holds is X4's default or one the player was told would not be
+  kept: not an override, the own value comes over (`ownsettings.FORMER_SESSION_PARAMS`). Not run live yet.
+- **Roll inversion is each player's own (9 Dec).** Until then `invert_steering_roll` and `invert_direct_mouse_steering_roll`
+  were taken out, X4's loader reads a missing line as NOT inverted, and X4's own input profiles say inverted (all of them
+  for direct mouse steering; for the stick all but the two VKB ones): so for nearly every player a stick, pad or direct
+  mouse steering roll went the other way in a multiplayer game than in his single player. Both are members of X4's set
+  of inverted ranges (`input+0x6340`: `STEERING_ROLL` 3, `DIRECT_MOUSE_STEERING_ROLL` 0x1f), which only the player's own PC
+  reads, before anything is recorded: a joystick, pad or mouse axis bound to the range is flipped by X4's device layer
+  (`1253910`) before the dispatch, so the record holds the flipped value; a pad's steering axis that becomes roll is
+  flipped in `d87d00`, which `pstk_axis_dispatch` does with the same set for the record; direct mouse steering's roll
+  (`d87f70` cases 0x1f and 0x20, local ids) reaches the ship only through `d88a10`, whose results are recorded. The
+  replayed roll (`d87f70` case 3) reads no set, the set is in no fingerprint and not held; keys roll without it, mouse
+  steering (the cursor) by `invert_mouse_roll`. Its script property is asked by the flight school tutorial alone.
+  `invert_mouse_roll` stays the session's: X4's default for a missing line is inverted, as in X4's own profiles (so it
+  was not reversed), and it is in the fingerprint (`d95180` reads it with yaw into roll). Old stamps as above
+  (`FORMER_SESSION_PARAMS`). Not run live yet.
+- **Toggle mouse look, gamepad mode and controller mode are each player's own (9 Dec).** Until then `togglemouselook`,
+  `gamepadmode` and `improvedcontrollermode` were left out of the import (X4's defaults then: gamepad mode 1 and
+  controller mode 0 from the input object's constructor `0xd4150`), so a pad player's own choices were gone in every
+  multiplayer game. X4 reads them only on the
+  player's own PC, where his input becomes what is recorded, or in the UI (X4 9.00, config loader `0x121df00`): toggle
+  mouse look (`0x38f52d6`) only in the mouse look state's handler `0x122d740` (state 0x51, a local id: the look camera);
+  gamepad mode (`input+0x8fd4`) in X4's device layer (how a pad's input becomes ranges and states, before the dispatch
+  that records them), the HUD's initialisation and GameClient's controller-mode change `0x122dbb0` (UI callbacks);
+  controller mode (`input+0x8fd8`) in the map and construction behaviours' controller cursor and the radar and map mouse
+  position. None is in the settings fingerprint or held. A start whose stamp kept them the session's (its
+  `session_config`, or a stamp older than that list) left X4's default or a change the player was told would not be
+  kept in the multiplayer config: neither an override nor carried (`ownsettings.FORMER_SESSION_CONFIG`). Not run live yet.
+- **The throttle lever's mode is each player's own (9 Dec, gate and launcher).** `bidirectionalthrottle` was taken out from
+  6 Dec, X4's default for a missing line is two-way, and six of X4's own HOTAS and stick profiles say one-way: a one-way
+  lever at rest (the end of its travel) asked for full reverse and its middle for a stop. X4 reads the switch
+  (`input+0x8e20`) only in its range handler's throttle case (`d87f70` case 4, replayed on every PC: one-way makes the
+  value `(v+1)/2`). Now the capturing PC turns the value into what its own switch makes of it before the record
+  (`lockstep_pilot_stock.h` `pstk_throttle_record`, X4's own float operation; a scripted axis too), and every PC replays
+  the throttle axis with its switch at two-way around the handlers, put back after (`pstk_throttle_two_way`, also in the
+  death path's release). The switch left the settings fingerprint and the held settings (the probe's poke count is 27);
+  a change in the options menu acts on the player's next lever move. Old stamps as above (`FORMER_SESSION_PARAMS`).
+  Needs a gate build; not run live yet.
 - **Detail settings (read from X4 9.00, 1 Dec; a player 2 saw less detail than in single player).** `lodfactor` comes
   over since 1 Dec: higher is more detail. `Lua::SetLODOption` stores it at `[0x6cf1910]+0x18` and derives
   `+0x1c = x^2 - 2.5x + 2` (0.25: 1.44, X4's 0.5: 1.0, 1.0: 0.5), and the only readers of either are the draw: the
@@ -298,7 +362,7 @@ capture X4.
   one own profile (another player's or source's start ignores them); 0.25.2's whole-file inputmap override is read
   as bindings plus params.
   In the game itself the options the simulation reads (6 Dec: auto roll, stop ship in menus, aim assist, collision
-  avoidance, toggle boost, shoot at the cursor, the throttle axis, inverted steering, yaw into roll, emergency eject,
+  avoidance, toggle boost, shoot at the cursor, the throttle axis (until 9 Dec), inverted steering, yaw into roll, emergency eject,
   speak target name) go back to the session's value before the next step, with a notice on that player's screen
   (`lockstep_pilot_stock.h` `pstk_settings_hold`, the probe's `settings_held`; rows `SETTINGS_HELD`).
   The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
@@ -892,8 +956,13 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     no other slot's; neither is refused with that reason. That ship starts at rest with the others. The suit stays in the
     copy (the players' groups, the story's `$suit` and MD keys name it) at its place, without its player movement like
     every vessel but player 1's. The console says `slot k: ... was out in its spacesuit <id>: seated in the ship again`,
-    `continued-from.json` keeps `suit` per slot. Player 1 in the suit at the save is still refused (`X4's own player is
-    not in a ship there`).
+    `continued-from.json` keeps `suit` per slot.
+  - **Player 1 on foot outside any ship starts where it stood** (10 Dec; the owner's desync save of 9 Dec: player 1 in a
+    station's corridor, its corvette docked there; the continue refused it, `X4's own player is not in a ship there`).
+    X4 loads its own player in the room it stood in; slot 1's ship is the one the player object names as
+    `lastcontrolled` (`native_gate_scenarios.snapshot_header`: `aboard` false, `room`), and the gate starts walking
+    (`pfoot_walking_start` needs a room only). The console says `slot 1 walks where it stood (room <id>), its ship ...`.
+    A player with neither a ship around it nor a `lastcontrolled` ship is refused (`X4's own player has no ship there`).
   - **Every player's active mission comes back** (25 Nov; live rk15: player 2 had no course and Shift+A did nothing
     until the player chose the mission again). The save holds the mission manager's active mission, which is slot 1's;
     slot k's (2..N) is the gate's (lockstep_mission_owners.h 'active': client k's HUD course and Shift+A's target). Each

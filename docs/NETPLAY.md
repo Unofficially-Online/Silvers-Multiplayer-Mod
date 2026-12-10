@@ -129,10 +129,11 @@ JSON body or in the header `X-X4MP-Auth`.
 | `POST /api/v1/games/{id}/join` | `{release, code?, name_key?}` | `{ticket, slot, files: {name: {size, sha256}}}`; 409 `incompatible`/`full`/`started`. `name_key` (1 Dec, 32 hex): the key of the joiner's chat name; a continued game registered with `slot_keys` gives the slot of that key when it is free, else the first free one (LAUNCHER.md "Saved games") |
 | `GET /api/v1/games/{id}/files/{name}` | header `X-X4MP-Auth: <ticket>` | raw bytes (Range supported) |
 | `GET /api/v1/games/{id}/lobby?ticket=T&since=N` | | long poll (at most 25 s): `{stamp, state, players: [{slot, ready, host}], start: {load_at, relay: {host, port, token}, mode} \| null}` |
-| `POST /api/v1/games/{id}/ready` | `{ticket, ready: true}` | `{}`: the player has the session files and its overlay is built |
-| `POST /api/v1/games/{id}/start` | `{secret, stand_in?}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
+| `POST /api/v1/games/{id}/ready` | `{ticket, ready: true, page?}` | `{}`: the player has the session files and its overlay is built; `page: true` (9 Dec): its X4 shows the Multiplayer page already (see the load second) |
+| `POST /api/v1/games/{id}/start` | `{secret, stand_in?, page?}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
+| `POST /api/v1/games/{id}/slot` | `{ticket, slot}` (9 Dec, slot select) | `{slot}`: before the start a joiner moves to a free slot of the common load; 409 `taken` (first come), `started`, `host` (the host's slot is fixed at create); 400 for a drop-in or unknown slot. An older master answers 404 |
 | `POST /api/v1/games/{id}/kick` | `{secret, slot}` (0.26.3: the host removes the player of slot 2..8) | `{}`; the removed player's lobby polls answer 403 `removed`; before the start the slot is free again, after it the slot is gone and a relay-mode game's relay drops it at once (`relays.kick`: its control file) |
 | `POST /api/v1/games/{id}/resync` | `{secret, info?}` (0.26.3: the host restarts the game after a desync; `info` matches `[0-9a-f:,-]{0,120}`) | `{}`; a relay-mode game's relay hears `resync <info>` in its control file (`relays.resync`); 403 for anything but the host's secret |
 | `DELETE /api/v1/games/{id}` | `{secret}` | `{}` |
@@ -155,7 +156,14 @@ On start the master decides `mode`:
 - `want: "auto"`: `direct` if the probe passed, else `relay`.
 Players behind one NAT share a public IP; the relay tells them apart by port as it does today.
 
-The load second is `now + load_wait` (30 s after the last ready player, at least 20 s after start), as `serve` does.
+The load second (`server.load_second`): when every player's ready said `page: true` (the host in its start; a
+launcher since 9 Dec reports ready only once its X4 shows the page), `page_lead_s` (5 s) after the start, a whole
+second; else, with any player of an older launcher, `now + load_wait` (30 s after the last ready player, at least 20 s
+after start), as `serve` does: that margin was for a player's page, which comes 10-20 s after its X4's start menu (a
+config written before the page leaves the player at X4's own menu until the load). An older master ignores `page`
+(the long margin; a launcher since 9 Dec shows it as "Starting the game..." and 3, 2, 1 all the same). A LAN host
+does the same (`nethost.common_load`: `netplay.LOAD_LEAD_S`, 4 s, when every joiner's `{'ready': true, 'page': true}`
+and its own page say so, else `--load-wait`).
 Drop-in joins of a running game (open slots) follow `serve`'s join flow: the saver's launcher uploads the join files
 to the master (`PUT .../files/j<T>.x4join`, `j<T>.xml.gz`, caps 512 MiB), the joiner fetches them. In `direct` mode
 the host's launcher plays the server's part.
@@ -973,7 +981,17 @@ and code made.
 
 A release ships no session. What a player's PC does instead (`src/lockstep/launcher/netprep.py`, `netkit.py`):
 
-- **The first game, prepared in the background.** The helper (`steamplay.NetHelper`, which runs while Windows runs)
+- **Nothing is prepared ahead of need (9 Dec).** Installing or updating X4 Online, the helper's start (with Windows,
+  after the installer) and Steam's X4 make no session, start no second X4 and build no overlay. A session or save is
+  made only when a player presses the button that needs it: Host (the session of that start, players and company; see
+  "On demand"), Continue (`netkit.milestone_session`, no X4 runs) or a join (the host's files, the joiner's overlay).
+  Each is kept and taken again the next time (the same start, players, company and gate DLL), so only the first time
+  waits. Until 0.26.5 the helper made the 2-player Discover shared-company session beforehand, 45 s after every start
+  (`netprep.Preparer`: a second X4 for about 2 minutes, about 45 MB); `steamplay.NetHelper` no longer builds it
+  (`prepare=False`), and `tools/dev/netplay_live_check.py` is the only one that still drives it. The rest of this list
+  describes the Preparer's rules, still used by `netprep.before_host`/`stop` should an older helper of the kit still run
+  one.
+- **The first game, prepared in the background (until 0.26.5).** The helper (`steamplay.NetHelper`, which runs while Windows runs)
   makes the most common session beforehand: 2 players, Discover, one shared company (`netprep.PLAYERS`, `START`,
   `MODE`). After X4 Online's first start, and after an update with another gate DLL (kept sessions are the gate DLL's),
   it starts when the kit keeps no such session; the helper has run 45 s; nobody hosts, joins or plays (the helper's
@@ -1013,7 +1031,7 @@ A release ships no session. What a player's PC does instead (`src/lockstep/launc
   back those of their gate DLL (`netkit.restore_kept_sessions`) and delete the rest. An older release built its
   sessions' overlays with its own Lua and scripts: a kept session not marked as built by this release
   (`built-with.json` beside it) has its overlay built again from its recipe and save, as a joiner builds it
-  (`netkit.current_session`, about 5 s; the helper does it at its start, a Host before it hosts), so host and joiners run
+  (`netkit.current_session`, about 5 s; a Host before it hosts, never at the helper's start since 9 Dec), so host and joiners run
   the same code. A 0.23.0 session rebuilt with that release's own code gave the identical overlay (its manifest).
 
 ## Sync view (1 Dec)
@@ -1035,7 +1053,7 @@ simulation, the wire or the declared state reads it.
   before any permit parsing: a malformed one is counted and dropped) and `gate.sync_view()` returns
   `age_ms=.. count=.. refused=.. view=<fields>` (nil before the first). Windows and Linux gates alike.
 - **The lines** (`tools/dev/native_gate_syncview.lua`, `ui/native_gate_syncview.lua` in every session overlay):
-  IN SYNC / OUT OF SYNC since step N (mismatches M) / IN SYNC again / no word from the relay for N s / SYNC UNKNOWN
+  IN SYNC / OUT OF SYNC since step N (mismatches M; never "in sync" again once a step differed) / no word from the relay for N s / SYNC UNKNOWN
   (an older relay); the current step, the compared step and the game time; the digests of every client side by side and
   this PC's; steps per second against the target and frames per second (measured over a second); the window, the input
   delay and the connection (relay, direct, LAN, region from the lobby's state); every player with its slot, its chat
@@ -1122,6 +1140,36 @@ word and no save. Now a netplay game ends with its host, after the others saved 
 - **Deploy:** the master's relays take `--end-with-host` only after the master is redeployed with this commit; a relay of
   an older master plays on for the others as before (their probe then ends their session at its own 100 s, saved).
 
+## A busy player is not a gone player (9 Dec, stall-1)
+
+9 Dec (jb1, a continued game through the LAN lobby on the second test PC): the host's X4 held its main loop 22.7 s at
+step 2 (3.1 GB read and 6 million page faults: a fresh game folder, a cold disk), the relay's 15 s stall drop dropped
+the host (`HOST_LEFT`) and the game ended. Healthy games hold a step that long too: the first steps after a load, a save
+of a busy game (13 s on a friend's PC), entering a busy sector, a shader compile. The gate answers the relay's pings on
+X4's main thread, so the relay cannot tell such a step from a crash by its own datagrams.
+
+- **The launcher** (`session.Alive`, every play session's `monitor_play`: netplay host and joiners, `x4ls lobby`, `join`,
+  `play`) says `NGALIVE|5|<token>|<slot>|1` to the relay every 2 s, from its own thread and socket, while its X4 process
+  lives, its gate has not stopped, its session has not ended and its crash note has no new `CRASH` line.
+  `X4LS_ALIVE=0` turns it off (a rig's stand-in for an older launcher).
+  A test option, `X4LS_HANG_STACKS=1` (or `=dump`), makes it take evidence when the relay says a client is `BUSY`:
+  that client's `x4lan-crash.txt` as it is then and every thread's stack of its X4 (`hangstacks.py`, read-only; with
+  `dump` a minidump too) into `RUN/client<k>/`. A busy X4 that never comes back leaves nothing in its own log otherwise
+  (10 Dec: a test client stopped at step 4915, alive and silent until it was dropped).
+- **The relay** (`--stall-busy-ms`, default 120000 with a stall drop; `--stall-grace-ms`, default 60000): a slot whose
+  launcher spoke within 10 s is waited for up to 120 s (`NATIVE_GATE BUSY slot=S tick=T ... why=busy` once past 15 s;
+  dropped after 120 s with `DROP ... why=busy`); one whose launcher went quiet (X4 exited or crashed) after the 15 s as
+  before (`why=silent`); a slot that never spoke (an older launcher) gets the 120 s too when its stall began within 60 s
+  of the plan (`why=grace`: the first steps after a load), else the 15 s. The host is no different (its own relay hears
+  its launcher on 127.0.0.1). A clean leave (`NGLEAVE`) still drops at once. The 120 s stay well inside every waiting
+  client's own wait for a permit (300 s).
+- **What the players see:** the game stands still while it waits (no step runs on any PC), and then goes on. The host's
+  launcher log says "waiting for player S: its game is busy ...". There is no in-game notice while the game waits:
+  X4's UI (Lua) runs only in steps, or between steps only while a fullscreen menu is open. A notice would need the gate
+  to draw it or to let the HUD's UI run in the frames between steps.
+- **Deploy:** direct and LAN games (the host's own relay) get this with a build. Relay-mode games need the master
+  redeployed: until then the master's relays ignore `NGALIVE` and keep the 15 s drop.
+
 ## Continued by any player (7 Dec, 0.26.3)
 
 A player who joined a game (slot 2..N) and later continues that game's save from its own PC hosts it as its own player,
@@ -1137,6 +1185,84 @@ a late join into a saved slot, slot 1 included).
   game hosted by player K on it falls back to the host as player 1 (the page says the server is older).
 - **Probe:** `native_gate_host_slot` (written by the launcher when the host's slot is not 1) moves the host-left watch,
   the host's desync save and the Remove buttons to that slot. A stand-in slot 1 from the start is no host leaving.
+
+## Continued by more players (9 Dec, add-player)
+
+A saved game of N players can be hosted again with N+k players (at most 8): a third player can join a game saved by two.
+The page's Continue row has a Players choice (the save's count up to 8) and, with more players, "New players start" (the
+game's own start by default, or any start the Host form offers). CONTINUE carries `|players=N[|start=<gamestart>]`.
+Everyone joins before the start, as for any continued game; no hot join.
+
+- **The save is used as it is** (`milestone.prepare`, the same copy as a plain continue): the old players continue exactly
+  where they were. Slots N+1..N+k are *late slots*: session.json `slots[k]` is the start's own slot of a fresh game
+  (`session_start.build_spec`, ship-only form, set apart by slot) with `late: true` and its `hull`; `hulls[k]` is a
+  placeholder (`7f4c4154450000kk`, no save holds it); the continue block's `late` lists them.
+- **What a new player gets:** in coop the start's ship and loadout at its place, its money (into the shared wallet) and
+  its inventory; the company keeps its standings, research, blueprints and map (`COOP_LATE_OMIT`). In factions its own
+  company `x4lan_player<k>` with the start's whole kit (refused when the save has no such faction). Its own story copy
+  when the start has a story; no missions or HQ of its own (coop: the company's HQ). Starts that begin docked or on foot
+  are refused (their ship would need a safe-place search, which draws randomness).
+- **In the session** (every PC, the same ticks): the probe's late module (`native_gate_late_slots`) raises the generated
+  MD `X4LAN_LateHulls` (the capture's hull form, fixed seed, no search) at tick 4; at tick 12 it gives each hull to the
+  gate (`gate.pilot_slot_made`: the respawn's form of a ship without a saved ID) and to the identity plan by its
+  placeholder; the slot is seated at the take like any other. Needs a gate DLL with `pilot_slot_made`.
+- **Afterwards:** the session's saves record N+k slots (each SAVE_SLOT row names the hull), so the next Continue is an
+  ordinary one for N+k. A new player absent at the start: its hull is made anyway and parked like any missing player's.
+- **Joined while the game runs** (stage 2, CLI only so far): `x4ls continue --players N+k --open K[,K]` makes new
+  players' slots open for a hot join (`x4ls play ... --open K`, `x4ls join --slot K`); only new players' slots can be open
+  (the save's own players load together). The hull is made at tick 12 as above; the joiner gets the hull map in its
+  join package (provider `hulls_late`, restored before `identity`) and the gate adopts the hull as a ship built after
+  the load (`pjoin_m5_adopt_ships`); its start's money and inventory come at its handover, its story 30 ticks later.
+  The same package line lets any player of a game with new players rejoin after a drop. Each new player can have its
+  own start (`--new-start 3=GAMESTART,4=GAMESTART`; a slot not named: the game's own start), so a joiner picks its start
+  by taking the open slot that plays it (`x4ls join --start GAMESTART`, `--starts` lists them).
+- **A save of a game with open slots** continues with every slot loading together. A slot that was open and never
+  joined (its SAVE_SLOT row names its ship, no player object) keeps that ship and its start's kit, and its story begins
+  in the new session (the continue block's `fresh`), as a new player's would.
+- **Places:** returning players get their own place by their chat name; a player whose name is no saved player's gets
+  a new place first (master `free_slot`, LAN lobby `slot_for`: the first free slot without a saved name). **Needs the
+  master redeployed** for that rule on join codes; until then a new player who joins before a returning player may get
+  the returning player's place, and its launcher (it has no save of this game) leaves at once with a line to join again
+  once the returning players are in (`netjoin.returning_place_refusal`). The page says "Returning players join first".
+- **From the page (add-player 3, 9 Dec):** CONTINUE also carries `|starts=3:GAMESTART,4:GAMESTART` (each new player's
+  own start; a new slot not named: `start=`, else the game's own) and `|open=3,4` (those new players join while the game
+  runs; the others load with everyone). `nethost.continue_plan` turns the request into the session's `new_start` and
+  drop-in slots; `x4ls host --continue ID --players 4 --new-start 3=A,4=B --open 4` does the same. A drop-in place needs
+  the master's relay (as a new game's drop-in slots) and, with the master as deployed (`games.parse_new_game`: drop-in
+  games are hosted as slot 1), player 1 of the save as the host: otherwise the new players load with everyone and the
+  host's page says why in a notice (`nethost.OPEN_NOTES`). Such a game is never stood in for on its drop-in places
+  (`missing_slots`), is not started alone on this PC, and is not restarted after a desync (as every drop-in game). It
+  starts only with every returning player: the relay cannot stand in for a missing player beside drop-in places
+  (`native_gate_relay.py`: `--stand-in` and `--join` exclude each other; the master answers 409 `stand_in`), so the host's
+  Start waits for them and the page says so (`OPEN_NEEDS_ALL`). The relay's `--host-slot` other than 1 needs the adaptive
+  window, which drop-in games do not run: hence player 1 as the host.
+- **The slots on every page:** `netplay.slot_info` rows of new players carry `start` (gamestart) and `open`; a joiner
+  takes them from its own copy of the session (`nethost.new_slot_rows`, `netplay.merged_slot_info`), so they show with
+  the master as deployed; the names come from the LAN host, or from the master once it sends `slot_names`.
+- **A new player on a returning player's place** (a master before the add-player rule) no longer fails: its launcher
+  leaves that place at once and asks again every 10 s (at most 30 minutes, Cancel stops it) until it is given a new
+  player's place: once the returning players are in, or once the game runs and a drop-in place is free. A join the master
+  refuses for want of a place says so plainly (`netjoin.joined_full_line`). A drop-in joiner's status window says what
+  its load does (`progress.LATE_LOADING`).
+
+## Slot select (9 Dec)
+
+The lobby lists every slot of the game: its number, the chat name of the player who last played it (a continued game's
+saved names), who sits in it now (each join's chat name), and "New player" for a slot the save has no player for yet
+(a continue with more players than the save: the slots after the save's count). The host's page has the saved names
+from its own save whatever the master; the joiners get them from the master (`slot_names`, `new_slots` at create; the
+lobby answer's `slot_names`, `new_slots`, each row's `name`, `slot_choice: true`) or from the LAN host's `here` lines
+(`slot_info`, rows with `name`, `slot_choice`).
+
+- A joiner gets its own slot by its name key as before, and can take any other free slot of the common load before the
+  start (the page's Take: `SLOT|K`; `POST .../slot`, or the LAN line `{'take': K}` answered `{'moved': K}` or
+  `{'slot_refused': why}`). First come: the master's lock and the LAN host's poll take one at a time; the loser's page
+  says why. Its own row then says "This was <name>'s player." when the slot was another player's.
+- Never the host's slot, a drop-in slot, or after the start (the slots are fixed then; a missing player is parked as
+  before). The host picks its own player on the Continue row ("Play as": CONTINUE's `slot=K`; its own one by default).
+- Mixed versions: an un-redeployed master ignores the names and has no `/slot`: the host still sees its saved names,
+  joiners see none and no Take (no `slot_choice`); a SLOT that reaches it anyway says "This server cannot change slots
+  yet". An older LAN host sends no `slot_choice` (no Take); an older joiner sends no name and never takes a slot.
 
 ## The host removes a player (7 Dec, 0.26.3)
 
@@ -1159,38 +1285,75 @@ in-session page (Escape, Multiplayer session). The first press asks ("Sure?"), t
 - **Deploy:** the master's kick needs the master redeployed with this commit (an older master answers `not_found`: the
   host's relay still drops the player in a direct game).
 
-## Restart after a desync (7 Dec, 0.26.4)
+## Restart after a desync (7 Dec, 0.26.4; manual by default since 9 Dec)
 
-When a netplay game goes out of sync it is saved, ended for everyone, continued by the host's launcher and joined again
-by every other launcher, with no click: a few minutes later every player plays the same game again, in sync, where they
-were (the continue gives every player its ship, place, seat or walk, inventory and mission back). On by default, in every
-mode (the master's relay, direct, LAN). `src/lockstep/launcher/rejoin.py`; the full design (reloading only the odd player,
-or a pause inside the running session) is "Full resync" on the resync branch.
+When a netplay game goes out of sync, the host resyncs it: the game is saved, ended for everyone, continued by the host's
+launcher and joined again by every other launcher; a few minutes later every player plays the same game again, in sync,
+where they were (the continue gives every player its ship, place, seat or walk, inventory and mission back). In every
+mode (the master's relay, direct, LAN). `src/lockstep/launcher/rejoin.py`; the full design (reloading only the odd
+player, or a pause inside the running session) is "Full resync" on the resync branch.
 
-- **The trigger** (the host's launcher, `rejoin.Watch` role `host`): the game's first desync (its client's sync view,
-  `SYNCVIEW_OUT`, or its own relay's `DESYNC`), or the host's Resync on the session page (`RESYNC`; its Cancel is
-  `RESYNC|cancel`). An automatic one is not made with `X4MP_AUTO_RESTART=0`, in a session's first 2 minutes
-  (`X4LS_RESTART_FIRST_S` for rigs) or after 2 restarts in 30 minutes (this launcher's rounds); the host's Resync always
-  is. Refused, the page says why and the game goes on as before (out of sync, the desync save kept).
-- **The save:** the desync save of "When the host leaves" (the host's probe asks it at the first desync, every client
-  at one tick; X4 refusing it during a call or cutscene is placed again by the probe). The host's launcher waits for its
-  own file to be collected (`RUN/saves/player/desync-t<T>.xml.gz` and its sidecar: never a log row), at most 180 s; the
-  host's Resync without a desync asks it itself. Not made in time: no restart.
+- **Manual by default (9 Dec, the owner's choice: restarts only when the host presses a button).** A split restarts
+  nothing: no save-and-restart, no fall-back to an earlier save, no session end; the game goes on. Every player is told
+  at once, on screen and in the chat, and again every 2 minutes for as long as the session runs (the probe's
+  `mp_menu.oos_watch`, row `OOS_NOTICE`): "OUT OF SYNC since step N: the players' games differ and will not come back
+  together by themselves." The host's line adds how to resync in the words of what that game has (10 Dec,
+  `mp_menu.resync_how`): the installed app's game "Escape, Multiplayer session, Resync; or type /resync in the chat", an
+  `x4ls play` game (no session page with a button) "type /resync in the chat: the / key, then Enter"; every other
+  player's says "Waiting for the host to resync.", and both what a resync does: "A resync saves the game and restarts it
+  for everyone, about 4 minutes; X4 closes and comes back by itself." A game nothing can resync (another launch) says
+  so ("This game cannot be resynced from inside it: stop it and continue its desync save") and the host's press sends
+  nothing (`RESYNC_REFUSED why=no_resync`). The sync view never says
+  "in sync" again once a first differing step is known. The host's session page (Escape, Multiplayer session, section
+  Resync) says "Out of sync since step N ... Nothing restarts by itself: press Resync when you are ready" next to the
+  **Resync** button; another player's says "only the host can resync. Ask the host" and has no button.
+- **The host's Resync** (`RESYNC` to its launcher; only the host's page has the button, a joiner's launcher ignores the
+  request): the host's probe asks a desync save at the press (row `RESYNC_PRESSED`; every client at one tick), the
+  launcher tells the relay `1`, waits for a desync save newer than any it had (not the split's: the game continues
+  where the players are) and restarts as below. The loop guard does not apply to a press. Its Cancel is `RESYNC|cancel`.
+  The same from the chat: **`/resync`** (host only; a player is told to ask the host; only while out of sync). While X4
+  refuses the save (a call or cutscene: the probe retries every 20 steps and every player sees what it waits for) no
+  earlier save is taken by itself: after 60 s the host's page offers the newest earlier save of the run (the split's
+  save, a periodic or milestone save) with a **Restart from that save** button (`RESYNC|offer`; chat: `/resync
+  earlier`; the host's chat hears of the offer once), else the wait goes on; no save within 180 s: the game goes on
+  and the host may press again.
+- **In an `x4ls play` game** (10 Dec; a hand-test launch of this kind offered no way to resync): with
+  every player on that PC (no `--remote-slots`, `--open` or `--solo`) and its relay's control file (an adaptive game),
+  `x4ls play` is the host's launcher itself (`rejoin.play_watch`, config line `native_gate_play_resync = true`, which
+  the probe names `/resync` by): the host's `/resync` (its request row in the X4 log; the Multiplayer session page there
+  is the text form, whose last line says out of sync and how to resync) saves the game, ends the session through the
+  relay's control file, and `x4ls play` continues that save (`RUN/resync-t<T>`, `x4ls continue`) and plays it again with
+  the same settings, every player where the save has them. X4 closes and comes back, as in the installed app.
+  `X4LS_PLAY_RESYNC=0` turns it off (the notice then offers no resync).
+- **Automatic mode (opt-in): `X4MP_AUTO_RESTART=1`** in the host's launcher's environment (rigs: `X4LS_AUTO_RESTART=1`).
+  The 0.26.4 behaviour: the game's first desync (its client's sync view, `SYNCVIEW_OUT`, or its own relay's `DESYNC`)
+  restarts it with no click, not within 10 minutes of this launcher's previous restart (`X4LS_RESTART_RECENT_S` for
+  rigs; a game that splits at once is restarted) and at most 2 in 30 minutes (this launcher's rounds); without a desync
+  save after 60 s the newest earlier save of the run is continued instead. Refused, failed or cancelled, the game goes
+  on out of sync and the host's page says what to do (Resync, or stop and continue a save; a game that split again soon
+  after a restart: the newest save of the game made before a split, `savedgames.in_sync_save`).
+- **Mixed releases:** a player whose X4 Online is older plays on with it: it shows the older notice (or none) and still
+  follows the host's restart (the relay's word); only the host's release decides whether a split restarts by itself.
+- **The save:** the desync save of "When the host leaves" (the host's probe asks it at the first desync, in either
+  mode, and again at the host's Resync; every client at one tick; X4 refusing it during a call or cutscene is placed
+  again by the probe). The host's launcher waits for its own file to be collected (`RUN/saves/player/desync-t<T>.xml.gz`
+  and its sidecar: never a log row), at most 180 s. Not made in time: no restart.
 - **The relay's word** (`--control-file` line `resync W`; this PC's relay in direct and LAN games, the master's relay
   through `POST .../resync` when the master answered `rejoin: 1`): `1` the game is being saved, `0` none any more,
   `2:<code hex>:<lobby port hex>:<IPv4s hex>` saved, every client ends its session now. Every NGSYNC carries it last
   (`SYNC_RESYNC`, `|ee:5e5c:<W>`, in the sync view's characters: no gate change). After `2` the relay has no host-left
   phase and ends (`resync_tick_T`, row `RESYNC_END ... why=left|time`) once every client left or 30 s after the word.
-- **Every client** (the probe's `mp_menu.resync_watch`, every frame of the session watch): `1` a notice "Out of sync.
-  The game is saved and restarted for everyone, about 3 minutes."; `1` taken away: "The restart was called off"; `2`:
-  row `RESYNC_END_SEEN slot=K where=<...>`, its gate stops and its session ends with cause `resync` ("Out of sync. The
-  game is saved and restarted for everyone, about 3 minutes: X4 closes and comes back into the game by itself.").
+- **Every client** (the probe's `mp_menu.resync_watch`, every frame of the session watch): `1` a notice "Resync: the
+  game is saved and restarted for everyone, about 4 minutes. X4 closes and comes back by itself."; `1` taken away: "The
+  restart was called off"; `2`: row `RESYNC_END_SEEN slot=K where=<...>`, its gate stops and its session ends with cause
+  `resync` ("Resync. The game is saved and restarted for everyone, about 4 minutes: X4 closes and comes back into the
+  game by itself.").
 - **The host's launcher** then waits for its relay's end (at most 40 s), closes X4 and starts its next round itself
   (`netlobby.run`, as Back to the Multiplayer page does): `CONTINUE|<public>|<save id>|<name>|slot=<its player>` of the
   desync save, on the same port, a LAN game with the same invite token, a master game registered with `continues` (the
   old code, "Restart after a desync (master)"). The continued game starts by itself once every player of the old session
   is back (auto start) or 90 s after its lobby opened with whoever is there and ready (the missing ones parked), a LAN
-  game loading 20 s after that instead of 30 (a joiner is ready once its X4 runs; its page comes 10-20 s later); its page says "Restarting after the desync: waiting for <names>". A first CONTINUE starts X4 straight with the
+  game loading 4-5 s after that when every player's page is up (9 Dec), else 20 s instead of 30 (an older joiner is ready once its X4 runs; its page comes 10-20 s later); its page says "Restarting after the desync: waiting for <names>". A first CONTINUE starts X4 straight with the
   session, as HOST does (no page X4 first). A game with drop-in slots is not restarted (a continue has none).
 - **Every other launcher** (role `join`): once its session ended for the restart and its own desync save is collected
   (at most 30 s), it closes X4 and joins again (`rejoin.join_text`): a LAN game by its invite (this PC's reached
@@ -1203,6 +1366,88 @@ or a pause inside the running session) is "Full resync" on the resync branch.
 - **Tests:** `tests/test_launcher_rejoin.py` (the word, the guard, both roles' watch, the next round's request),
   `tests/test_native_gate_adaptive.py` (the relay's word and end). Rigs: `X4LS_TEST_DESYNC` applies to a launcher's
   first session only (`X4LS_TEST_DESYNC_KEEP=1` keeps it).
+
+## Progress window (9 Dec, after 0.26.4)
+
+While a restart after a desync runs, every player's X4 is closed for a minute or more. The launcher therefore shows a
+window of its own (`progress.py` follows the wait, `progresswin.py` draws it in its own `pythonw` process with GDI). It is
+on by default, and `X4MP_PROGRESS=0` turns it off.
+
+- **What it shows:** a title in plain words, a bar that moves, the current step and what it does now, the time left (the
+  measured lengths of real restarts; "Taking longer than usual" plus a reason once a step overruns), the steps done and to
+  come, the players (back, not back yet, still loading, by the lobby's names) and, on a failure, the step that failed with
+  what to do ("Continue a game" for the host, joining again by the code for the others).
+- **Where and when:** on top, in the middle of the screen X4 was on (at that screen's scale), and never activated: it takes
+  neither the keyboard nor the focus. A restart's window appears when the session ends (not while X4 still runs the
+  game). While X4's own window is up it becomes a banner at the top of that screen. It closes by itself once the game's
+  first steps run (a gate row at tick 45 or later, or this PC's relay's tick). The other waits (a first hosted game,
+  a join, Continue) use the same window, but only while no X4 window is up. Closing it (x) keeps it closed for that
+  wait. If the launcher stops, the window says so; it never stays up over a running X4.
+- **Steps and their events:** saving and closing (`rejoin.Watch`'s phases), the next round (`netlobby.run`), the
+  continued session's parts (its own log lines `continue:`, `missions:`, `player references:`, `one player:`,
+  `slot K: ship`, `continued session`), X4 started and its menu up (`LobbyGame.start`), the page's phases
+  (preparing with its progress, joining, hosting and waiting with the players' rows, loading with its second), X4's
+  log (`Loading saved game ... first pass` and `second pass`), the relay's `STALL slot=K tick=0` (who still loads) and
+  the first game steps. Time fills a step only up to its next real event.
+- **Tests:** `tests/test_launcher_progress.py`, `tests/test_launcher_status_window.py`; the simulation
+  `tools/dev/restart_progress_sim.py --out DIR [--live]` (every flow below, a picture of each stage; `--live` also runs
+  the real window off screen, for a restart and for X4 Online's own start with its hand-over).
+
+### From the X4 Online icon on (status window, 9 Dec)
+
+The same window is there from the click on the X4 Online icon until X4's own window shows its main menu, and at every
+later moment when no X4 window is up (exactly one window: the old message boxes are folded into it; with
+`X4MP_PROGRESS=0` they come back).
+
+- **At once:** `helper.pyw --play` (the icon) and `second.pyw` open it before the rest of the launcher loads
+  (`progress.icon_stage`: the window process paints within about half a second of the starter's start). Its file is
+  `repo\.local\x4ls\progress-start-<pid>.json`.
+- **The launch's steps** (kind `launch`): opening X4 Online; checking Steam, X4 and the installed files (`x4ls doctor`,
+  the running X4s); setting up X4's multiplayer profile (the game view, `profile.prepare`, the player's own settings);
+  starting X4 (its process); X4 opens its main menu (its window is up: the window becomes the banner at the top); the
+  Multiplayer page (`Entering startmenu`: done, the window closes). Measured on 9 Dec: about 30 to 40 s from the click.
+- **The hand-over:** the starter runs `x4ls lobby` with `X4MP_PROGRESS_FILE`, `_WINDOW`, `_KIND`, `_T0`, `_WAIT` and
+  `_STEP` in its environment; the lobby writes the same file (`progress.feed_for`, `progress.go_on`), adopts the window
+  (no second one), and goes on with the same wait, counted from the click. The starter pauses meanwhile and, when the
+  lobby ends with a problem before X4 was ready, shows it in the window (`progress.stage_failed`: the reason in plain
+  words, `progress.plain_reason`, and the log's last line) unless the lobby showed its own failure already.
+- **How often X4 starts** is said up front, from each flow's own step list (`progress.starts_text`: its `x4` steps):
+  "X4 starts once now. When you host, continue or join a game, X4 may close and open once more to load it." A flow
+  that loses its restart loses the sentence with its step.
+- **Never a silent wait:** a step with no event for three times its measured length (at least 60 s) says "This is taking
+  too long: X4 Online is waiting for <what>. <what you can do>" (`progress.STUCK`). Waiting for players never counts.
+  Every state has a "Details for support" line with the log's path.
+- **Every end short of X4 stays and has a way on** (9 Dec, after the live install on a PC without Steam's X4): a failure
+  of X4 Online's own start stays until the player closes it (`keep_s` 0); its buttons are "Try again" (the installed
+  icon, through Explorer), "Close", and "Choose the X4 folder..." when X4 was not found. Never a message box at a start.
+- **Where X4 is** (`game.locate`): Steam's libraries first, then the folder the player chose, kept in
+  `repo\.local\launcher-settings.json` (`{"game": ...}`, kept across updates). "Choose the X4 folder..." opens Windows'
+  folder dialog, writes `repo\.local\x4ls\game-choice.json` and starts the icon again; that start checks the folder
+  (`game.take_choice`: X4.exe there or in its "X4 Foundations" below, of a build the gate accepts; the window names the
+  supported builds) and keeps it. A kept folder that has gone (or whose X4 changed build) is asked for again. The helper
+  that starts with Windows says nothing when it finds no X4 (only `helper.log`); the installer's end window says once
+  that X4 was not found yet.
+- **The X4 found is passed down** (9 Dec, live: a continue with a new player said "this PC's game data could not be
+  read"): the lobby (`x4ls lobby`: its `--game`, else the finder) and the helper (its start) hand their X4 folder to
+  what reads its files: the continue (`netkit.milestone_session(game=...)`, `milestone.ContinueOptions.game`),
+  new-session, the host starts, the DLC list. The continue's game data (`milestone.game_data_root`) is the tree the
+  launcher unpacked for that X4 (`.local\x4ls\gamedata\<key>`, found by its catalogs: nothing is unpacked twice),
+  unpacked once when there is none; with no X4 found, the tree unpacked before. When none can be read, the page says why
+  and what the player can do (start X4 Online from its icon, which finds X4 or asks for its folder; or let Steam check
+  X4's files).
+- **Other X4s at the click** (`steamplay.sort_x4s`): X4 Online's own X4 (a pid of its lobby's or session's record, run
+  from that record's game view) gives "X4 Online is already open" (or "already starting" while its lobby runs);
+  another launcher's X4 (a test tool's, another folder's: a launcher profile id) is no reason to stop (the lobby takes a
+  free lane and frees their instance mutex); the player's own X4 is no reason either: X4 Online's X4 starts beside it
+  when 6 GB are free and its instance mutex is freed (as the Steam helper's Host does), else the window says which.
+- **Other moments:** the Steam-Play hand-over (`NetHelper.session`: from the moment the Steam-started X4 closes
+  until the lobby's X4 is up, the session made with X4 closed included, where the small Windows message box was); a game
+  over with Back to the Multiplayer page (kind `page`: X4 opens once more).
+- **The installer's end** (`helper.pyw --installed <version> --upgrade <older product>`, see "Install, upgrade and
+  uninstall"): "X4 Online 0.26.5 is installed" or "X4 Online is updated: 0.26.4 to 0.26.5", where the icon is (an update
+  writes the desktop icon again, so it may move), and a "Start X4 Online now" button that opens the desktop's "X4 Online"
+  icon (else the Start menu's "X4 Online (play)"; the Start menu's "X4 Online" is the helper alone) through Explorer, as
+  a click on the icon. The version shown last is kept in `repo\.local\installed-version.txt`.
 
 ## Restart after a desync (master) (7 Dec, 0.26.3)
 
@@ -1282,7 +1527,7 @@ second one (contrib/ferrite-restart-notice).
   background to prepare and save a new game for 3 players (about 2 minutes, 6-8 GB of memory)." and that it closes
   itself, with the bar; the restart notice after it starts with "The game is ready.". With X4 closed ('alone') the notice
   says why X4 closes first, and the small window says "X4 Online has started a second X4 ... It closes itself."
-- **The first game in the background** (`netprep.Preparer`): its state is `running` with `stage: announced` for
+- **The first game in the background** (`netprep.Preparer`, no longer run by the helper since 9 Dec): its state is `running` with `stage: announced` for
   `ANNOUNCE_S` (10 s) before the capture X4 starts (a stop then starts nothing), then `stage: capture`. The pages show
   `netprep.LINES` as a notice of their own (state field `background`, under the status line of the start view, with the
   bar) and, for `READY_SHOW_S` (10 minutes) after it ended well, "The game is ready. Hosting 2 players with one shared
@@ -1308,9 +1553,12 @@ started first when none runs):
   program is updated, never doubled). Its program is the kit's `pythonw.exe`, its options `"<kit>\helper.pyw" --play`,
   the overlay allowed, X4's own icon. X4 started that way gets Steam's app id from the launcher
   (`steam.client_environment`: `SteamAppId=392160`), as every launcher client does;
-- the last step of an install: Explorer opens the installed shortcut "X4 Online (first start)" (`--play --first`), so
-  that neither the launcher nor X4 is a child of the installer (the redirection guard); nothing opens when an X4 runs
-  already, and nothing on an uninstall;
+- the last step of an install with a window (`UILevel > 2`: a double-clicked install has the basic UI, level 3, as
+  `LIMITUI` makes it; the older condition `UILevel > 3` never held, so up to 0.26.5 the install ended without a word):
+  Explorer opens the installed shortcut "X4 Online (installed)" (`helper.pyw --installed [ProductVersion] --upgrade
+  [OLDPRODUCTS]`), so that neither the window nor the X4 its button starts is a child of the installer (the redirection
+  guard). The window says the version and where the X4 Online icon is, and offers "Start X4 Online now"; nothing starts
+  X4 by itself, a silent install (`msiexec /qn`) shows nothing, and an uninstall nothing;
 - Steam's own Play, when the player turns on **"Steam's Play starts X4 Online"** on the Multiplayer page (off by default:
   an install never changes how someone's Steam starts X4 by itself). X4's launch options (app 392160,
   `userdata/<id>/config/localconfig.vdf`) become `"<kit>\python\pythonw.exe" "<kit>\helper.pyw" --steam-play %command%`:
@@ -1342,10 +1590,15 @@ which started this X4 itself, only when the running image is the pinned build an
 the file's; read back). **What still forces X4 to start again:**
 - a patch path the running X4 did not have when it started (`starts_late_ok`: not an MD file, not a new AI script): an
   AI or library patch of a session made by another release, a story session's patches of DLC scripts
-  (`extensions/<dlc>/md/...`). The page alone (an X4 that started with no session's files) lacks the release's AI
-  patches, so it starts again for any real session; a kit has a kept session once it shipped, made or joined one;
+  (`extensions/<dlc>/md/...`). The release's own AI patch paths (`netlobby.release_patch_paths`: the session defaults'
+  `MD_PATCHES` that are not MD) are in every lobby X4's extension from its start, as an empty `<diff/>` where the form
+  has none (`netlobby.add_placeholders`, 9 Dec): until then the page alone (an X4 that started with no session's files)
+  started again for any real session (the first Host and Continue of a new install, for `aiscripts/build.shiptrader.xml`);
 - a story session's load order: its content.xml loads the extension after the DLCs (read at X4's start), so a story
-  session and a session without one do not take each other's place;
+  session and a session without one do not take each other's place. Since 9 Dec the kit notes the game it played last
+  (`sessions/last-played.json`: its kept folder and whether it is a story session, `LobbyBackend.note_played`), and the
+  next X4 waits with that game, else with a kept game of its kind (host, joined or continued, `netkit.continued_sessions`),
+  so a player who keeps playing a story start no longer pays this restart each time (four of six on 9 Dec);
 - a seed it cannot be told: another X4 build (the pin checks), a string X4 keeps too short for the text;
 - a file X4 holds open (a loaded DLL): only after a session ran, and a lobby ends with its session;
 - a drop-in join that is not an early join (more than one candidate slot, or a session without a seed in its recipe).
@@ -1364,14 +1617,15 @@ was asked of the relay), the page X4 closes and the hot join starts its own as b
 | "X4 Online" (desktop, Start menu, Steam library), Host or Join, the kit has a kept session | 0 (Start menu "(play)" only; no desktop shortcut, no Steam entry) | 0 |
 | ... Host with drop-in slots | 1 (its start-time files differed) | 0 |
 | ... Join a drop-in slot | 1 (the page X4 closed for the hot join's own) | 0 |
-| ... the kit has no session at all (a CI release, nothing hosted or joined yet) | 1 | 1, then 0 (a joined game counts) |
+| ... the kit has no session at all (a CI release, nothing hosted or joined yet) | 1 | 0 since 9 Dec (the release's patch paths as empty `<diff/>` from X4's start); 1 before |
 | Steam's Play, the switch off (default), Host or Join from its Multiplayer page | 1 | 1; the first notice says that X4 Online skips it |
 | Steam's Play, the switch on | - | 0 (X4 opens in the multiplayer profile); Single-player 1 |
 | The installer | - | X4 opens on the Multiplayer page when it finishes (then 0) |
 
 **Uninstall** (not an upgrade: MSI `UPGRADINGPRODUCTCODE` unset): `helper.pyw --remove --uninstall` takes the library
 entry out, puts X4's launch options back (Steam is closed first when they are X4 Online's, so that it does not write
-them back at its exit), and removes the game views in `<game drive>\x4ls-lanes` with the launcher's own
+them back at its exit), takes the menu out of X4 and removes the game views in `<game drive>\x4ls-lanes` (for Steam's
+X4 and for the folder the player chose, also when X4 has gone from it: `game.known_folders`) with the launcher's own
 `game.remove_view` (links unlinked, never entered; a view an X4 runs from stays). The desktop and Start menu shortcuts
 go with the installer's files. An upgrade only stops the old helper, so the switch and the library entry stay.
 

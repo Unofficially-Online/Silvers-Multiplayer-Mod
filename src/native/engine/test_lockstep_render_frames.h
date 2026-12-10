@@ -295,12 +295,63 @@ static void test_rf_admit_adaptive(void) {
     wire_version=2;wire_clients=2;wire_lookahead=0;stats.issued=stats.completed=0;stats.active=0;stats.slot=0;stats.game=0;
     ui_thread=saved_ui;boot_mode=saved_boot;boot_phase=saved_phase;dt_installed=saved_dt;fixed_dt_bits=saved_fixed;
 }
+/* The MoveWorker's thread time at a step's pathing kick, with 0, 1 and 3 render-only frames between the steps (frames-1):
+ * a fake TLS block run through X4's frame order (FrameTick advances the global time at a step only; every MoveWorker frame
+ * runs SyncThreadGameTime after the kick; a render-only frame has no kick). Every kick must see the same two words (the
+ * thread's time and its previous) whatever the number of frames: the words are thread state, the same for slots 1, 2, 3
+ * and 8 (no slot reads them differently), so one run per frame count covers them. */
+static void test_rf_tls_sync(unsigned char *tls,double global) {   /* TimerBase::SyncThreadGameTime 0x14b8e20 */
+    memcpy(tls+RF_TLS_PREVIOUS,tls+RF_TLS_TIME,8);memcpy(tls+RF_TLS_TIME,&global,8);
+}
+static void test_rf_tls_run(unsigned frames,unsigned steps,double seen[][2]) {
+    static unsigned char tls[0x400];memset(tls,0,sizeof(tls));
+    rf_tls_set=0;rf_tls_last=0.0;rf_tls_steps=rf_tls_fixed=0;
+    const double dt=1.0/30.0;double global=100.0;
+    test_rf_tls_sync(tls,global);test_rf_tls_sync(tls,global);   /* the loaded game's first frames */
+    for(unsigned s=0;s<steps;s++) {
+        global+=dt;                                               /* FrameTick of the step: time advances */
+        rf_tls_step_at(tls);                                      /* the step's pathing kick */
+        memcpy(&seen[s][0],tls+RF_TLS_TIME,8);memcpy(&seen[s][1],tls+RF_TLS_PREVIOUS,8);
+        test_rf_tls_sync(tls,global);                             /* X4's sync after the kick, then the slots */
+        double now,previous;memcpy(&now,tls+RF_TLS_TIME,8);memcpy(&previous,tls+RF_TLS_PREVIOUS,8);
+        assert(now==global);
+        for(unsigned f=0;f<frames;f++) test_rf_tls_sync(tls,global);   /* render-only frames: dt 0, no kick */
+    }
+}
+static void test_rf_tls(void) {
+    const unsigned saved_fps=rf_fps;
+    /* The pure rule. */
+    assert(rf_tls_previous(2.0,2.0,1.9,1)==1.9);                  /* a render-only frame made them equal: put back */
+    assert(rf_tls_previous(2.0,1.9,1.9,1)==1.9);                  /* none ran: as it is */
+    assert(rf_tls_previous(2.0,2.0,1.9,0)==2.0);                  /* no step before: as it is */
+    assert(rf_tls_previous(2.0,2.0,2.0,1)==2.0);                  /* time stood still (a pause): as it is */
+    assert(rf_tls_previous(5.0,5.0,1.0,1)==5.0);                  /* a load or a long stop between: as it is */
+    assert(rf_tls_previous(1.0,1.0,2.0,1)==1.0);                  /* time went back (another session): as it is */
+    /* Off: nothing read or written. */
+    rf_fps=0;unsigned char block[0x400];memset(block,0x5a,sizeof(block));unsigned char copy[0x400];memcpy(copy,block,sizeof(copy));
+    rf_tls_steps=0;rf_tls_step_at(block);assert(!memcmp(block,copy,sizeof(block)) && !rf_tls_steps);
+    rf_tls_step_at(NULL);
+    /* On: 0, 1 and 3 render-only frames between steps give bit-equal words at every kick. */
+    rf_fps=60;
+    enum {STEPS=40};static double none[STEPS][2],one[STEPS][2],three[STEPS][2];
+    test_rf_tls_run(0,STEPS,none);assert(rf_tls_steps==STEPS && rf_tls_fixed==0);
+    test_rf_tls_run(1,STEPS,one);assert(rf_tls_steps==STEPS && rf_tls_fixed==STEPS-1);   /* the first kick has no step before */
+    test_rf_tls_run(3,STEPS,three);assert(rf_tls_fixed==STEPS-1);
+    for(unsigned s=1;s<STEPS;s++) {
+        assert(!memcmp(none[s],one[s],sizeof(none[s])) && !memcmp(none[s],three[s],sizeof(none[s])));
+        assert(none[s][0]>none[s][1]);                            /* a step of 1/hz, not 0 */
+    }
+    /* Without the fix the kick after a render-only frame saw a step of 0: the case this closes. */
+    rf_fps=0;test_rf_tls_run(1,STEPS,one);assert(one[5][0]==one[5][1] && none[5][0]!=none[5][1]);
+    rf_fps=saved_fps;rf_tls_set=0;rf_tls_last=0.0;rf_tls_steps=rf_tls_fixed=0;
+}
 static void test_render_frames(void) {
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
-    test_rf_plan();test_rf_config();test_rf_frame();test_rf_admit();test_rf_admit_adaptive();
+    test_rf_plan();test_rf_config();test_rf_frame();test_rf_admit();test_rf_admit_adaptive();test_rf_tls();
     stats=saved;memcpy(secret,saved_secret,sizeof(secret));
     puts("render-only frames: plan and pace peek, configuration and X4's frame limit, one frame on fake engine memory (protocols 4 and 5) "
-         "(dt 0, slots masked, passes held, no pathing kick), checks and restore, admission against a loopback relay PASS");
+         "(dt 0, slots masked, passes held, no pathing kick), checks and restore, admission against a loopback relay, "
+         "the MoveWorker's thread time at a step's kick equal with 0, 1 and 3 render-only frames PASS");
 }
 static void test_render_frames_native_image(const char *path) {
     unsigned char *prior=image;int saved=rf_pins_checked;

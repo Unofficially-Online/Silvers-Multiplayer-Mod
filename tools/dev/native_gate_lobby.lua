@@ -622,12 +622,13 @@ end
 
 -- The session page's Resync section (playtest 7 Dec item 21; the resync module's state and trigger, docs/NETPLAY.md "When
 -- the host leaves"): info.resync = {host, state() -> {flagged, running, phase, slot, why}, start()}. Shown while a desync
--- is flagged or a resync runs or just ended. The host's Resync button is there only while a desync is flagged and active
--- only while no resync runs; every player sees what the resync does (a resync pauses every player's game).
-UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 3 minutes)"
+-- is flagged, a resync runs or just ended, or the session is long (state().long: the share of the runtime IDs used, the
+-- probe's mp_menu.ids_watch). The host's Resync button is there only while a desync is flagged or the session is long, and
+-- active only while no resync runs; every player sees what the resync does (a resync pauses every player's game).
+UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 4 minutes)"
 UI.RESYNC_COLORS = {saving = 'text_warning', restarting = 'text_warning', waiting = 'text_warning', back = 'text_positive',
   failed = 'text_error', cancelled = 'text_warning'}
-function UI.resync_text(s)
+function UI.resync_text(s, host)
   if type(s) ~= 'table' then
     return nil
   end
@@ -649,7 +650,17 @@ function UI.resync_text(s)
     return 'Resync running...', 'text_warning'
   end
   if s.flagged then
-    return 'Out of sync: the host can resync the game.', 'text_warning'
+    -- nothing restarts by itself (rejoin.py): the host presses Resync when ready, the others ask the host
+    return host and 'Out of sync: press Resync when you are ready (the game is saved and restarted for everyone, about 4 minutes).'
+      or 'Out of sync: only the host can resync. Ask the host to resync when ready (about 4 minutes for everyone).', 'text_warning'
+  end
+  if tonumber(s.long) then
+    -- a long session (the probe's mp_menu.ids_watch): the runtime IDs one session can hand out run low; a resync starts afresh
+    local left = s.long_left and (', ' .. tostring(s.long_left) .. ' left at this pace') or ''
+    local head = 'A long game: ' .. math.floor(tonumber(s.long)) .. ' % of the object IDs one session can hand out are used' .. left .. '. '
+    return head .. (host and 'Press Resync at a convenient moment: the game is saved and goes on for everyone from a fresh load (about 4 minutes).'
+      or 'The host can resync at a convenient moment (about 4 minutes for everyone).'),
+      tonumber(s.long) >= 95 and 'text_error' or 'text_warning'
   end
   return nil
 end
@@ -659,27 +670,35 @@ function UI.resync_rows(ftable, cols, resync)
     return ok and type(s) == 'table' and s or {}
   end
   local s = state()
-  if not (s.flagged or s.running or s.phase) then
+  if not (s.flagged or s.running or s.phase or s.long) then
     return
   end
   UI.section(ftable, cols, 'Resync', nil, 2)
   local row = ftable:addRow(resync.host and {id = 'x4lan_mp_resync'} or false, resync.host and {} or {interactive = false})
   UI.text(row, 2, resync.host and 1 or (cols - 1), function()
-    local text = UI.resync_text(state())
+    local text = UI.resync_text(state(), resync.host)
     return text or ''
   end, 'label', {color = function()
-    local _, color = UI.resync_text(state())
+    local _, color = UI.resync_text(state(), resync.host)
     return UI.color(color or 'text_normal')
   end})
   if resync.host and s.running and type(resync.cancel) == 'function' then
     UI.button(row, 3, 3, 'Cancel the resync', function() resync.cancel() end, true,
       'End the running resync: every game goes on at once, the parted player stays out of sync')
-  elseif resync.host and s.flagged then
+  elseif resync.host and (s.flagged or s.long) then
     UI.button(row, 3, 3, 'Resync', function()
       if not state().running then
         resync.start()
       end
     end, not s.running, UI.RESYNC_TIP, nil, 'text_positive')
+  end
+  -- X4 refuses the resync's save for a minute (a call or cutscene): the launcher offers the last earlier save, the host's choice
+  if resync.host and s.running and type(s.offer) == 'table' and type(resync.offer) == 'function' then
+    local offer_row = ftable:addRow({id = 'x4lan_mp_resync_offer'}, {})
+    UI.text(offer_row, 2, 1, "Or restart from the last save ('" .. tostring(s.offer.label or '?') .. "', step " ..
+      tostring(s.offer.tick or '?') .. '): play since then is lost.', 'label')
+    UI.button(offer_row, 3, 3, 'Restart from that save', function() resync.offer() end, true,
+      'The resync goes on from this earlier save instead of waiting for the save of now')
   end
 end
 
@@ -909,6 +928,8 @@ end
 
 -- Requests --------------------------------------------------------------------------------------------------------------
 
+local log_place, RETRIED, request   -- set in the block below, read after it
+do   -- the requests: their locals end with the block (the chunk is at LuaJIT's 200 locals)
 local MAX_REQUEST_BYTES = 200   -- a spelled request: at most 400 opens of a digit pipe
 local OPEN_TRIES = 100          -- a busy pipe (all its instances serving) is opened again at once
 -- The marks around a spelled request's digits (-t0 .. -tf). Not -tb and -te: those are the digits b and e.
@@ -948,7 +969,7 @@ local function open_pipe(name)
 end
 
 -- Where the helper's log is (state.log, from the helper), for the page's lines.
-local function log_place()
+function log_place()
   local where = lobby.state.log
   if type(where) == 'string' and where ~= '' then
     return where
@@ -1011,9 +1032,9 @@ local function send_spelled(text)
 end
 
 -- What the page asks to host or join (Try again sends it once more), and when Copy was pressed (Copied for a moment).
-local RETRIED = {HOST = true, JOIN = true, JOINCODE = true, JOINGAME = true, JOINLAN = true}
+RETRIED = {HOST = true, JOIN = true, JOINCODE = true, JOINGAME = true, JOINLAN = true}
 
-local function request(text)
+function request(text)
   note('REQUEST ' .. text)
   local kind = text:match('^[A-Z]+')
   if RETRIED[kind] then
@@ -1034,6 +1055,7 @@ local function request(text)
   end
 end
 lobby.request = request
+end
 
 -- The Problem report section's functions on this page (UI.report_section): the request goes as every other one.
 local function report_info(why)
@@ -1616,6 +1638,32 @@ function SAVES.players(save)
   local names = field(save.names, 160)
   return names ~= '' and names or (tostring(tonumber(save.players) or '?') .. ' players')
 end
+-- 9 Dec (slot select): the host's "Play as" of a save: {slot, text} for each of its players ("Player 2 (Ben)"), from the
+-- save's names in slot order ("Ana, Ben"; "Player K" for a slot without one); the save's own player (save.slot) first
+-- in meaning: SAVES.play_as(game) is nil until the host picks another one.
+function SAVES.slot_choices(save)
+  local out, index = {}, 0
+  local count = tonumber(save.players) or 0
+  for part in (field(save.names, 160) .. ','):gmatch('%s*([^,]*),') do
+    index = index + 1
+    if index > count then
+      break
+    end
+    local label = 'Player ' .. index
+    if part ~= '' and part ~= label then
+      label = label .. ' (' .. part .. ')'
+    end
+    out[#out + 1] = {id = tostring(index), text = label, icon = '', displayremoveoption = false}
+  end
+  for slot = index + 1, count do
+    out[#out + 1] = {id = tostring(slot), text = 'Player ' .. slot, icon = '', displayremoveoption = false}
+  end
+  return out
+end
+SAVES.picked = {}   -- game id -> the slot the host plays (its "Play as"), when it is not the save's own
+function SAVES.play_as(game)
+  return SAVES.picked[tostring(game.id)]
+end
 -- "Autosave", "Saved: Before the gate", "Milestone: cadet part 1".
 function SAVES.kind_name(save)
   local kind = SAVES.KINDS[save.kind] or SAVES.KINDS.periodic
@@ -1704,6 +1752,199 @@ function SAVES.note(game, save)
   local text = (type(save.note) == 'string' and save.note ~= '') and save.note or game.note
   return type(text) == 'string' and field(text, 200) or ''
 end
+-- New players for a saved game (add-player, 9 Dec): a game continues with its saved players or more, up to MAX_PLAYERS;
+-- the players past the save's are new and start with the start chosen here (default the game's own: id OWN_START).
+-- CONTINUE gets |players=N and |start=<id> (netplay.parse_continue). form.add_players / form.add_start by the game's id.
+SAVES.ADD = {OWN_START = 'own',
+  TIP = 'More players than the save has: the new players join this game as new players of its company, each in the ship '
+    .. 'of the start chosen below',
+  START_TIP = 'Where the new players start: the ship, place, money and inventory of that start (the company keeps its '
+    .. 'standings, research and blueprints)',
+  NOTE = 'New players start in their own ship at the chosen start. Anyone new joins with the same code.',
+  -- add-player 3 (9 Dec): when the new players join (CONTINUE's open=K,..): with everyone at the start (the default: it
+  -- works on every network, a missing returning player can stay parked, and the host's Resync works), or while the game
+  -- runs (on the X4 Online server's relay; such a game is not restarted after a desync)
+  JOIN_CHOICES = {{id = 'start', text = 'At the start, with everyone'}, {id = 'running', text = 'While the game runs'}},
+  OPEN_DEFAULT = 'start',
+  JOIN_TIP = 'At the start: the new players load the game with everyone. While the game runs: they join later with the '
+    .. 'code; the game plays on the X4 Online server, the host must be player 1 of this save and every returning player '
+    .. 'must be there at the start',
+  SAME = 'same',
+  SLOT_TIP = "This new player's own start; 'Same as above' takes the start chosen for every new player"}
+lobby.add = SAVES.ADD
+do
+local ADD = SAVES.ADD
+function ADD.saved(game)
+  local save = SAVES.chosen(game)
+  local n = tonumber(type(save) == 'table' and save.players) or tonumber(game.players) or 0
+  return (n >= MIN_PLAYERS and n <= MAX_PLAYERS and n % 1 == 0) and n or 0
+end
+function ADD.players(game)
+  local saved = ADD.saved(game)
+  local n = type(form.add_players) == 'table' and tonumber(form.add_players[game.id]) or nil
+  return (n and n >= saved and n <= MAX_PLAYERS) and n or saved
+end
+function ADD.choices(game)
+  local saved, out = ADD.saved(game), {}
+  for n = saved, saved > 0 and MAX_PLAYERS or -1 do
+    out[#out + 1] = {id = tostring(n), icon = '', displayremoveoption = false,
+      text = n == saved and (n .. ' players (as saved)') or (n .. ' players (' .. (n - saved) .. ' new)')}
+  end
+  return out, tostring(ADD.players(game))
+end
+function ADD.choose_players(game, choice)
+  local n = tonumber(choice)
+  if n and n >= ADD.saved(game) and n <= MAX_PLAYERS then
+    form.add_players = type(form.add_players) == 'table' and form.add_players or {}
+    form.add_players[game.id] = n
+    return true
+  end
+  return false
+end
+function ADD.start(game)
+  local id = type(form.add_start) == 'table' and form.add_start[game.id] or nil
+  for _, entry in ipairs(host_starts()) do
+    if entry.id == id then
+      return id
+    end
+  end
+  return ADD.OWN_START
+end
+function ADD.start_choices(game)
+  local out = {{id = ADD.OWN_START, text = "The game's own start", icon = '', displayremoveoption = false}}
+  for _, entry in ipairs(host_starts()) do
+    out[#out + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false}
+  end
+  return out, ADD.start(game)
+end
+function ADD.choose_start(game, choice)
+  if type(choice) ~= 'string' then
+    return false
+  end
+  form.add_start = type(form.add_start) == 'table' and form.add_start or {}
+  form.add_start[game.id] = choice
+  return true
+end
+-- When the new players join: 'start' or 'running' (form.add_join by the game's id).
+-- While drop-in joins are off (lobby.drop_in, as the Host form's drop-in slots) every new player joins at the start.
+function ADD.join(game)
+  if not drop_in_on() then
+    return 'start'
+  end
+  local id = type(form.add_join) == 'table' and form.add_join[game.id] or nil
+  return (id == 'start' or id == 'running') and id or ADD.OPEN_DEFAULT
+end
+function ADD.join_tip()
+  return drop_in_on() and ADD.JOIN_TIP or DROP_IN_OFF
+end
+function ADD.join_free()
+  return drop_in_on() and free()
+end
+function ADD.join_choices(game)
+  local out = {}
+  for _, choice in ipairs(ADD.JOIN_CHOICES) do
+    out[#out + 1] = {id = choice.id, text = choice.text, icon = '', displayremoveoption = false}
+  end
+  return out, ADD.join(game)
+end
+function ADD.choose_join(game, choice)
+  if choice ~= 'start' and choice ~= 'running' then
+    return false
+  end
+  form.add_join = type(form.add_join) == 'table' and form.add_join or {}
+  form.add_join[game.id] = choice
+  return true
+end
+-- One new player's own start (2 or more new players): SAME (the start above) or a start id (form.add_slot_start).
+function ADD.slot_start(game, k)
+  local chosen = type(form.add_slot_start) == 'table' and form.add_slot_start[game.id .. ':' .. k] or nil
+  if chosen == ADD.OWN_START then
+    return chosen
+  end
+  for _, entry in ipairs(host_starts()) do
+    if entry.id == chosen then
+      return chosen
+    end
+  end
+  return ADD.SAME
+end
+function ADD.slot_start_choices(game, k)
+  local out = {{id = ADD.SAME, text = 'Same as above', icon = '', displayremoveoption = false}}
+  local starts = ADD.start_choices(game)
+  for _, choice in ipairs(starts) do
+    out[#out + 1] = choice
+  end
+  return out, ADD.slot_start(game, k)
+end
+function ADD.choose_slot_start(game, k, choice)
+  if type(choice) ~= 'string' then
+    return false
+  end
+  form.add_slot_start = type(form.add_slot_start) == 'table' and form.add_slot_start or {}
+  form.add_slot_start[game.id .. ':' .. k] = choice
+  return true
+end
+-- The new players' slots: saved + 1 .. players.
+function ADD.new_slots(game)
+  local out = {}
+  for k = ADD.saved(game) + 1, ADD.players(game) do
+    out[#out + 1] = k
+  end
+  return out
+end
+-- The save's players by slot with the name of who last played each, then the new ones: "Player 1: Ana (you) ·
+-- Player 2: Ben · Player 3: new, joins while the game runs".
+function ADD.who(game, save)
+  local parts, index = {}, 0
+  local own = tonumber(SAVES.play_as(game)) or tonumber(save.slot) or 1
+  local count = ADD.saved(game)
+  for part in (field(save.names, 160) .. ','):gmatch('%s*([^,]*),') do
+    index = index + 1
+    if index > count then
+      break
+    end
+    local name = (part ~= '' and part ~= ('Player ' .. index)) and part or 'nobody named'
+    parts[#parts + 1] = 'Player ' .. index .. ': ' .. name .. (index == own and ' (you)' or '')
+  end
+  for k = index + 1, count do
+    parts[#parts + 1] = 'Player ' .. k .. (k == own and ' (you)' or '')
+  end
+  local later = ADD.join(game) == 'running'
+  for _, k in ipairs(ADD.new_slots(game)) do
+    parts[#parts + 1] = 'Player ' .. k .. ': new' .. (later and ', joins while the game runs' or '')
+  end
+  return table.concat(parts, ' · ')
+end
+-- The request's tail: '' for the saved players.
+function ADD.fields(game)
+  local n, saved = ADD.players(game), ADD.saved(game)
+  if saved == 0 or n <= saved then
+    return ''
+  end
+  local start = ADD.start(game)
+  local own, slots = {}, ADD.new_slots(game)
+  if #slots > 1 then
+    for _, k in ipairs(slots) do
+      local mine = ADD.slot_start(game, k)
+      if mine ~= ADD.SAME and mine ~= ADD.OWN_START then
+        own[#own + 1] = k .. ':' .. mine
+      end
+    end
+  end
+  local tail = '|players=' .. n .. (start ~= ADD.OWN_START and ('|start=' .. start) or '')
+  if #own > 0 then
+    tail = tail .. '|starts=' .. table.concat(own, ',')
+  end
+  if ADD.join(game) == 'running' then
+    local list = {}
+    for _, k in ipairs(slots) do
+      list[#list + 1] = tostring(k)
+    end
+    tail = tail .. '|open=' .. table.concat(list, ',')
+  end
+  return tail
+end
+end
 local function continue_game(game, save)
   if not free() then
     return
@@ -1714,13 +1955,15 @@ local function continue_game(game, save)
   if name == '' then
     name = field(game.name, MAX_NAME_BYTES)
   end
-  request('CONTINUE|' .. (form.public and '1' or '0') .. '|' .. id .. '|' .. name)
+  local slot = SAVES.play_as(game)   -- the host's "Play as" (9 Dec): CONTINUE's slot=K
+  request('CONTINUE|' .. (form.public and '1' or '0') .. '|' .. id .. '|' .. name .. SAVES.ADD.fields(game) .. (slot and ('|slot=' .. slot) or ''))
 end
 lobby.continue_game = continue_game
 local CONTINUE_TIP = 'Host this game again from the save chosen below: every player comes back to the ship and company '
   .. 'of their chat name; a player who does not come stays parked'
 
 local function continue_rows(rows)
+  local ADD = SAVES.ADD
   local list = saved_games()
   if #list == 0 then
     return
@@ -1731,6 +1974,9 @@ local function continue_rows(rows)
     rows[#rows + 1] = button('x4lan_lobby_continue' .. index, saved_title(game) .. ' (' .. SAVES.when(SAVES.of(game)[1])
       .. '): ' .. SAVES.kind_name(save) .. ', ' .. saved_line(game, save), 'Continue', function() continue_game(game) end,
       free, CONTINUE_TIP)
+    if ADD.saved(game) > 0 then   -- the save's players by slot with the name of who last played each (add-player 3)
+      rows[#rows + 1] = info('x4lan_lobby_continue_who' .. index, ADD.who(game, save))
+    end
     if #SAVES.of(game) > 1 then
       rows[#rows + 1] = {id = 'x4lan_lobby_continue_save' .. index, name = 'Save', valuetype = 'dropdown',
         value = function()
@@ -1743,6 +1989,57 @@ local function continue_rows(rows)
           end
         end,
         selectable = free, mouseOverText = SAVES.TIP}
+    end
+    if ADD.saved(game) > 0 and ADD.saved(game) < MAX_PLAYERS then
+      rows[#rows + 1] = {id = 'x4lan_lobby_continue_players' .. index, name = 'Players', valuetype = 'dropdown',
+        value = function() return ADD.choices(game) end,
+        callback = function(_, choice)
+          if ADD.choose_players(game, choice) then
+            lobby.redraw_next = true   -- the start of the new players shows with more players
+          end
+        end,
+        selectable = free, mouseOverText = ADD.TIP}
+      if ADD.players(game) > ADD.saved(game) then
+        rows[#rows + 1] = {id = 'x4lan_lobby_continue_start' .. index, name = 'New players start', valuetype = 'dropdown',
+          value = function() return ADD.start_choices(game) end,
+          callback = function(_, choice) ADD.choose_start(game, choice) end,
+          selectable = free, mouseOverText = ADD.START_TIP}
+        local slots = ADD.new_slots(game)
+        if #slots > 1 then
+          for _, k in ipairs(slots) do
+            rows[#rows + 1] = {id = 'x4lan_lobby_continue_start' .. index .. '_' .. k, name = 'Player ' .. k .. ' starts',
+              valuetype = 'dropdown', value = function() return ADD.slot_start_choices(game, k) end,
+              callback = function(_, choice) ADD.choose_slot_start(game, k, choice) end,
+              selectable = free, mouseOverText = ADD.SLOT_TIP}
+          end
+        end
+        rows[#rows + 1] = {id = 'x4lan_lobby_continue_join' .. index, name = 'New players join', valuetype = 'dropdown',
+          value = function() return ADD.join_choices(game) end,
+          callback = function(_, choice)
+            if ADD.choose_join(game, choice) then
+              lobby.redraw_next = true   -- the players' line says when they join
+            end
+          end,
+          selectable = ADD.join_free, mouseOverText = ADD.join_tip()}   -- greyed while drop-in joins are off
+        rows[#rows + 1] = info('x4lan_lobby_continue_new' .. index, ADD.NOTE)
+      end
+    end
+    if (tonumber(save.players) or 0) > 1 then   -- the host's own player by default; any other slot of the save by choice
+      rows[#rows + 1] = {id = 'x4lan_lobby_continue_slot' .. index, name = 'Play as', valuetype = 'dropdown',
+        value = function()
+          local chosen = SAVES.chosen(game)
+          return SAVES.slot_choices(chosen), SAVES.play_as(game) or tostring(tonumber(chosen.slot) or 1)
+        end,
+        callback = function(_, choice)
+          local slot = tonumber(choice)
+          if slot and slot >= 1 and slot <= MAX_PLAYERS then
+            local own = tonumber(SAVES.chosen(game).slot)
+            SAVES.picked[tostring(game.id)] = (slot ~= own) and tostring(math.floor(slot)) or nil
+            lobby.redraw_next = true
+          end
+        end,
+        selectable = free, mouseOverText = 'Which player of this save you play: your own by default; another one plays '
+          .. "that player's ship, missions and story (the others see whose it was)"}
     end
     local note_text = SAVES.note(game, save)
     if note_text ~= '' then
@@ -2259,8 +2556,10 @@ lobby.page_rows = page_rows
 
 -- Drawing ----------------------------------------------------------------------------------------------------------------
 
+local EDIT_TEXT_PROPERTIES, draw_rows   -- set in the block below, read after it
+do   -- drawing: their locals end with the block (the chunk is at LuaJIT's 200 locals)
 local TEXT_PROPERTIES = {font = 'Zekton outlined', fontsize = 10, x = 5, y = 2}   -- the options menu's standard text
-local EDIT_TEXT_PROPERTIES = {fontsize = 10, x = 5}
+EDIT_TEXT_PROPERTIES = {fontsize = 10, x = 5}
 local EDIT_BOX_HEIGHT = 19                                                         -- the menu's standard text height
 local DEFAULT_COLUMNS = 5                                                          -- the options page's table
 
@@ -2324,7 +2623,7 @@ local function draw_row(stock_row, ftable, row, ...)
 end
 
 -- The page's rows in place of the stock page's; a row that fails is left out (one row in the log).
-local function draw_rows(stock_row, ftable, ...)
+function draw_rows(stock_row, ftable, ...)
   local ok, rows = pcall(page_rows)
   if not ok then
     note('DRAW_ERROR rows ' .. tostring(rows))
@@ -2336,6 +2635,7 @@ local function draw_rows(stock_row, ftable, ...)
       note('DRAW_ERROR ' .. tostring(row.id) .. ' ' .. tostring(why))
     end
   end
+end
 end
 
 -- The page as X4 draws its own menus (docs/MULTIPLAYER-PAGE.md, "The views, phase by phase") --------------------------
@@ -2764,6 +3064,46 @@ local function forms_table(form_table, width)
       end, free() and #saves > 1, SAVES.TIP)
       row = form_table:addRow(false, {})
       UI.text(row, 1, cols, lobby.saved_line(game, save), 'info')
+      local ADD = lobby.add
+      if ADD.saved(game) > 0 then   -- the save's players by slot, who last played each (add-player 3)
+        row = form_table:addRow(false, {})
+        UI.text(row, 1, cols, ADD.who(game, save), 'info')
+      end
+      if ADD.saved(game) > 0 and ADD.saved(game) < MAX_PLAYERS then
+        row = form_table:addRow({id = 'x4lan_lobby_continue_players' .. index}, {})
+        UI.text(row, 1, 1, 'Players', free() and 'label' or 'inactive', nil, ADD.TIP)
+        local choices, current = ADD.choices(game)
+        UI.dropdown(row, 2, cols - 1, choices, current, function(id)
+          if ADD.choose_players(game, id) then
+            lobby.redraw_next = true
+          end
+        end, free(), ADD.TIP)
+        if ADD.players(game) > ADD.saved(game) then
+          row = form_table:addRow({id = 'x4lan_lobby_continue_start' .. index}, {})
+          UI.text(row, 1, 1, 'New players start', free() and 'label' or 'inactive', nil, ADD.START_TIP)
+          local starts, start = ADD.start_choices(game)
+          UI.dropdown(row, 2, cols - 1, starts, start, function(id) ADD.choose_start(game, id) end, free(), ADD.START_TIP)
+          local slots = ADD.new_slots(game)
+          if #slots > 1 then   -- each new player's own start (add-player 3)
+            for _, k in ipairs(slots) do
+              row = form_table:addRow({id = 'x4lan_lobby_continue_start' .. index .. '_' .. k}, {})
+              UI.text(row, 1, 1, 'Player ' .. k .. ' starts', free() and 'label' or 'inactive', nil, ADD.SLOT_TIP)
+              local mine, chosen = ADD.slot_start_choices(game, k)
+              UI.dropdown(row, 2, cols - 1, mine, chosen, function(id) ADD.choose_slot_start(game, k, id) end, free(), ADD.SLOT_TIP)
+            end
+          end
+          row = form_table:addRow({id = 'x4lan_lobby_continue_join' .. index}, {})
+          UI.text(row, 1, 1, 'New players join', ADD.join_free() and 'label' or 'inactive', nil, ADD.join_tip())
+          local joins, join = ADD.join_choices(game)
+          UI.dropdown(row, 2, cols - 1, joins, join, function(id)
+            if ADD.choose_join(game, id) then
+              lobby.redraw_next = true
+            end
+          end, ADD.join_free(), ADD.join_tip())   -- greyed while drop-in joins are off (lobby.drop_in)
+          row = form_table:addRow(false, {})
+          UI.text(row, 1, cols, ADD.NOTE, 'info')
+        end
+      end
       local note_text = SAVES.note(game, save)
       if note_text ~= '' then
         row = form_table:addRow(false, {})
@@ -2908,6 +3248,7 @@ end
 -- The progress view ---------------------------------------------------------------------------------------------------
 -- preparing, joining, loading, session: the steps, the current one's bar, the button that stops it.
 
+do   -- the progress view: their locals end with the block (the chunk is at LuaJIT's 200 locals)
 local HOST_STEPS = {{key = 'session', text = 'Make the game'}, {key = 'online', text = 'Put it online for the others'}}
 local JOIN_STEPS = {{key = 'lookup', text = 'Find the game'}, {key = 'download', text = 'Download the game'},
   {key = 'overlay', text = 'Prepare the game files'}, {key = 'x4', text = 'Start X4 with the game'}}
@@ -2952,22 +3293,35 @@ end
 local PROGRESS_STATUS = {preparing = 'Getting the game ready', joining = 'Joining the game', loading = 'Loading the game',
   session = 'Starting the game'}
 
--- The seconds to the common load, counted on by the page itself. The launcher's 'loading' states say them (load_in, with
--- the line "The game loads in N s: ..."), a new state each second; but on 'session' the page runs the session's files
--- and reads no state any more, so the line it drew last stood still until the load (seen live 4 Dec).
--- The last 'loading' line is kept with X4's clock at its arrival (apply_state), and the status line counts its seconds
--- down from there, through 'session' too, to 0.
+-- The seconds to the common load, counted on by the page itself. The launcher's 'loading' and 'session' states say them
+-- (load_in); on 'session' the page runs the session's files and reads no state any more, so the page counts down from
+-- the last one's arrival with X4's clock (apply_state). 9 Dec: no long number ("The game loads in 28 s"): the status
+-- line is the launcher's line without a number ("Starting the game: ...") until the last COUNTDOWN_S seconds, then
+-- 3, 2, 1, then 'Loading the game...'. An older launcher's line ("The game loads in N s: ...") loses its number too.
+local COUNTDOWN_S = 3
+local function load_count_text(text, seconds, elapsed)
+  local left = math.max(0, math.ceil((tonumber(seconds) or 0) - (tonumber(elapsed) or 0)))
+  if left <= 0 then
+    return 'Loading the game...'
+  end
+  if left <= COUNTDOWN_S then
+    return tostring(left)
+  end
+  local plain = tostring(text or ''):gsub('^The game loads in %d+ s:%s*', 'Starting the game: ', 1)
+  plain = plain:gsub('%s*loads in %d+ s', '', 1)
+  return plain ~= '' and plain or 'Starting the game...'
+end
+native.load_count_text = load_count_text
 local function load_countdown()
-  if not lobby.load_line then
+  if not lobby.load_in then
     return nil
   end
   return function()
-    local text, seconds, got = lobby.load_line, lobby.load_in, lobby.load_got
-    if not text then
+    local seconds, got = lobby.load_in, lobby.load_got
+    if not seconds then
       return ''
     end
-    local left = math.max(0, math.ceil(seconds - (now() - got)))
-    return (text:gsub('loads in %d+ s', 'loads in ' .. left .. ' s', 1))
+    return load_count_text(lobby.load_line, seconds, now() - got)
   end
 end
 native.load_countdown = load_countdown
@@ -3023,6 +3377,7 @@ function native.progress_view(options, frame, head)
     end, true, current == 'loading' and 'Leave the game: the others load it without you' or 'Stop and go back',
       action_error('x4lan_lobby_cancel'))
   end
+end
 end
 
 -- The game view -------------------------------------------------------------------------------------------------------
@@ -3106,6 +3461,42 @@ local function step_text(step, ready)
 end
 native.step_text = step_text
 
+-- The lobby's slot list (9 Dec, slot select): state.slot_info = {{slot, last, new}}: the chat name of the player who last
+-- played each slot of a continued game, and the slots that are new players; the rows' name: who sits there now.
+function native.slot_info_of(state)
+  local out = {}
+  for _, entry in ipairs(type(state.slot_info) == 'table' and state.slot_info or {}) do
+    local slot = type(entry) == 'table' and tonumber(entry.slot)
+    if slot then
+      out[slot] = {last = type(entry.last) == 'string' and field(entry.last, MAX_NAME_BYTES) or '', new = entry.new == true,
+        start = type(entry.start) == 'string' and entry.start or nil, open = entry.open == true}
+    end
+  end
+  return out
+end
+-- What a slot is, in words: "Ben's player", "New player", or '' (a new game's slot).
+function native.slot_owner_text(info)
+  if not info then
+    return ''
+  end
+  if info.last ~= '' then
+    return info.last .. "'s player"
+  end
+  if not info.new then
+    return ''
+  end
+  -- a new player's place (add-player 3): its start and when it joins
+  local start = info.start and lobby.game_start_name(info.start) or nil
+  return 'New player' .. (start and (' · ' .. start) or '') .. (info.open and ' · joins while the game runs' or '')
+end
+-- The line under this player's own row when its slot was another player's ("This was Ben's player."), else nil.
+function native.was_line(info, name)
+  if info and info.last ~= '' and info.last ~= (name or '') then
+    return 'This was ' .. info.last .. "'s player."
+  end
+  return nil
+end
+
 local function player_rows(head)
   local state = lobby.state
   local players = type(state.players) == 'table' and state.players or {}
@@ -3116,6 +3507,14 @@ local function player_rows(head)
     open[tonumber(slot) or -1] = true
   end
   local own = state.host and 1 or tonumber(state.slot)
+  for _, player in ipairs(players) do   -- the host's own slot (a continued game hosted by its player K)
+    if state.host and type(player) == 'table' and player.host then
+      own = tonumber(player.slot) or own
+    end
+  end
+  local info = native.slot_info_of(state)
+  -- a joiner before the start may take a free slot (SLOT|<k>): its host or master says slot_choice
+  local choose = not state.host and state.slot_choice == true and state.phase == 'waiting'
   local here = {}
   UI.section(head, 5, 'Players', (#players) .. (max and (' / ' .. whole(max)) or ''), 2, 2)
   for index, player in ipairs(players) do
@@ -3131,7 +3530,10 @@ local function player_rows(head)
       else
         UI.icon(row, 1, 'order_wait', 'text_inprogress')
       end
-      UI.text(row, 2, 1, 'Player ' .. slot, you and 'strong' or 'label', you and {color = 'text_player_current'} or nil)
+      local name = type(player.name) == 'string' and field(player.name, MAX_NAME_BYTES) or ''
+      local owner = native.slot_owner_text(info[slot])
+      UI.text(row, 2, 1, 'Player ' .. slot .. (name ~= '' and (' · ' .. name) or ''), you and 'strong' or 'label',
+        you and {color = 'text_player_current'} or nil, owner ~= '' and owner or nil)
       local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or (open[slot] and 'Drop-in' or ''))
       UI.text(row, 3, 1, role, 'label', {color = 'text_lowlight'})
       local text, color = step_text(not player.host and player.step or nil, player.ready)
@@ -3147,6 +3549,11 @@ local function player_rows(head)
       else
         UI.text(row, 4, 2, text, 'label', {color = color})
       end
+      local was = native.was_line(info[slot], name)
+      if was then   -- whose player this slot was (the owner asked for the name of the slot's last player)
+        local note = head:addRow(false, {interactive = false})
+        UI.text(note, 2, 4, you and was or (owner .. '.'), 'label', {color = you and 'text_warning' or 'text_lowlight'})
+      end
     end
   end
   local away = {}   -- joiners who left for X4's restart or with an error lately (state.away)
@@ -3157,14 +3564,22 @@ local function player_rows(head)
   end
   for slot = 1, max or 0 do   -- the slots nobody has taken yet
     if not here[slot] then
-      local row = head:addRow({id = 'x4lan_lobby_player' .. slot}, {interactive = false})
+      local takeable = choose and not open[slot]
+      local row = head:addRow({id = 'x4lan_lobby_player' .. slot}, takeable and {} or {interactive = false})
       UI.text(row, 2, 1, 'Player ' .. slot, 'inactive')
-      UI.text(row, 3, 1, open[slot] and 'Drop-in slot' or '', 'inactive')
+      local owner = native.slot_owner_text(info[slot])
+      UI.text(row, 3, 1, open[slot] and (owner ~= '' and owner or 'Drop-in slot') or owner, 'inactive')
       if away[slot] then
         local text, color = step_text(away[slot], false)
-        UI.text(row, 4, 2, text, 'label', {color = color})
+        UI.text(row, 4, takeable and 1 or 2, text, 'label', {color = color})
       else
-        UI.text(row, 4, 2, open[slot] and 'Joins later' or 'Open', 'inactive')
+        UI.text(row, 4, takeable and 1 or 2, open[slot] and 'Joins later' or 'Open', 'inactive')
+      end
+      if takeable then   -- first come: the host or master moves this player, every page shows it
+        UI.button(row, 5, 1, 'Take', function()
+          request('SLOT|' .. slot)
+        end, true, owner ~= '' and ('Play this slot: ' .. owner .. ' (its ship, missions and story)')
+          or 'Play this slot instead of yours', action_error('x4lan_lobby_take' .. slot))
       end
     end
   end
@@ -3272,9 +3687,23 @@ local function error_lines()
   return out
 end
 
+-- What Try again sends: the page's own last host or join request, else the one the launcher made by itself and failed
+-- (the state's retry: the round after a Resync joins without the page; row 88, 9 Dec: no Try again was offered then).
+function native.retry_request()   -- (a field: the main chunk is at Lua's 200 locals)
+  if lobby.last_request then
+    return lobby.last_request
+  end
+  local retry = lobby.state and lobby.state.retry
+  if type(retry) == 'string' and RETRIED[retry:match('^[A-Z]+') or ''] then
+    return retry
+  end
+  return nil
+end
+
 local function try_again()
-  if lobby.last_request and free() then
-    request(lobby.last_request)
+  local again = native.retry_request()
+  if again and free() then
+    request(again)
   end
 end
 
@@ -3304,7 +3733,7 @@ function native.error_view(options, frame, head)
   UI.button(row, 3, 1, 'Back', function()
     request('CANCEL')
   end, true, 'Back to the Multiplayer page', action_error('x4lan_lobby_cancel'))
-  if lobby.last_request then
+  if native.retry_request() then
     UI.button(row, 4, 2, 'Try again', try_again, true, 'Send the same host or join request once more',
       action_error('x4lan_lobby_retry'))
   end
@@ -3323,6 +3752,7 @@ end
 
 -- The restart notice --------------------------------------------------------------------------------------------------
 
+do   -- the restart notice: their locals end with the block (the chunk is at LuaJIT's 200 locals)
 local function quit_left()
   if not lobby.quit_at or not lobby.quit_total then
     return nil
@@ -3405,6 +3835,7 @@ function native.restart_view(options, frame, head)
   row = head_row(head, {id = 'x4lan_lobby_cancel'}, {})
   UI.button(row, 4, 2, 'Cancel', restart_cancel, true, 'No restart: back to the Multiplayer page',
     action_error('x4lan_lobby_cancel'))
+end
 end
 
 -- The start choice of a drop-in join ----------------------------------------------------------------------------------
@@ -3733,8 +4164,11 @@ local function apply_state(state)
   local changed = state.phase ~= lobby.state.phase
   lobby.state = state
   local load_in = tonumber(state.load_in)   -- the countdown's start (load_countdown); kept through 'session'
-  if state.phase == 'loading' and load_in and type(state.lines) == 'table' and state.lines[1] then
-    lobby.load_line, lobby.load_in, lobby.load_got = tostring(state.lines[1]), load_in, now()
+  if (state.phase == 'loading' or state.phase == 'session') and load_in then
+    -- 'session' may be the first state with it (a start a few seconds ahead: the 'loading' ones fell between two reads)
+    local first = type(state.lines) == 'table' and state.lines[1] and tostring(state.lines[1]) or nil
+    lobby.load_line = state.phase == 'loading' and first or lobby.load_line or 'Starting the game...'
+    lobby.load_in, lobby.load_got = load_in, now()
   elseif state.phase ~= 'loading' and state.phase ~= 'session' then
     lobby.load_line, lobby.load_in, lobby.load_got = nil, nil, nil
   end

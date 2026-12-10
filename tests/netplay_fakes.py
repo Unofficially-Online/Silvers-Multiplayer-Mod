@@ -42,9 +42,10 @@ class MasterError(Exception):
 class FakeMaster:
     """The master's state: games, files, players, the start. One per test; MasterClient objects talk to it."""
 
-    def __init__(self, reachable=True, older=False):
+    def __init__(self, reachable=True, older=False, slots=True):
         self.reachable = reachable
         self.older = older   # a master before 7 Dec (no host_slot)
+        self.slots = slots   # a master since 9 Dec: names in the lobby, POST .../slot (False: before it)
         self.games = {}
         self.calls = []
         self.lock = threading.Lock()
@@ -84,7 +85,8 @@ class FakeMaster:
         return ('master.example.org', 47101)
 
     def api_create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto', direct=None, lan=None,
-                        gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False, host_slot=None):
+                        gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False, host_slot=None,
+                        host_name='', slot_names=None, new_slots=()):
         game_id = 'g' + secrets.token_hex(3)
         code = 'K7QX-3FNA' if not self.games else 'M8RT-5HJK'
         self.games[game_id] = {'game_id': game_id, 'name': name, 'public': public, 'release': release,
@@ -96,6 +98,10 @@ class FakeMaster:
                                'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart,
                                'adaptive': adaptive, 'pings': pings, 'host_starts': host_starts, 'away': []}
         game = self.games[game_id]
+        if self.slots:
+            game.update(slot_names={str(k): v for k, v in (slot_names or {}).items()}, new_slots=list(new_slots or ()))
+            if host_name:
+                game['players'][0]['name'] = host_name
         if self.older and host_slot:   # a master before 7 Dec: slot_keys of slots 2..N, the host in slot 1, no host_slot
             if any(int(k) == 1 for k in (slot_keys or {})):
                 del self.games[game_id]
@@ -144,7 +150,7 @@ class FakeMaster:
                 return answer
         raise MasterError('unknown', 'no game has this code', 404)
 
-    def api_join(self, game_id, release, code=None, name_key=None):
+    def api_join(self, game_id, release, code=None, name_key=None, name=''):
         game = self.games.get(game_id)
         if game is None:
             raise MasterError('unknown', 'no such game', 404)
@@ -153,10 +159,13 @@ class FakeMaster:
         free = self.free_slots(game)
         if not free:
             raise MasterError('full', 'the game is full', 409)
-        slot = next((k for k in free if name_key and game.get('slot_keys', {}).get(k) == name_key), free[0])
+        keys = game.get('slot_keys', {})
+        slot = next((k for k in free if name_key and keys.get(k) == name_key), None)
+        if slot is None:   # a new player: a place no saved player's name holds first (add-player), not on an older master
+            slot = next((k for k in free if keys and not keys.get(k) and not self.older), free[0])
         ticket = secrets.token_hex(16)
         game['tickets'][ticket] = slot
-        game['players'].append({'slot': slot, 'ready': False, 'host': False})
+        game['players'].append({'slot': slot, 'ready': False, 'host': False, **({'name': name} if name and self.slots else {})})
         game['stamp'] += 1
         files = {name: {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in game['files'].items()}
         return {'ticket': ticket, 'slot': slot, 'files': files}
@@ -188,21 +197,46 @@ class FakeMaster:
             answer['away'] = away
         if ticket == game['host_ticket'] and game.get('send_join'):   # the host is the saver of these joins
             answer['send_join'] = list(game['send_join'])
+        if self.slots:
+            answer['slot_choice'] = True
+            answer['slot'] = game['tickets'].get(ticket, game['players'][0]['slot'])
+            if game.get('slot_names'):
+                answer['slot_names'] = dict(game['slot_names'])
+            if game.get('new_slots'):
+                answer['new_slots'] = list(game['new_slots'])
         return answer
 
-    def api_ready(self, game_id, ticket, pings=None):
+    def api_take_slot(self, game_id, ticket, slot):
+        if not self.slots:
+            raise MasterError('not_found', 'no such call', 404)
+        game = self.games[game_id]
+        old = game['tickets'][ticket]
+        if game['state'] != 'lobby':
+            raise MasterError('started', 'the game has started: the slots are fixed', 409)
+        if slot != old and any(row['slot'] == slot for row in game['players']):
+            raise MasterError('taken', f'slot {slot} is taken', 409)
+        game['tickets'][ticket] = slot
+        for row in game['players']:
+            if row['slot'] == old and not row['host']:
+                row['slot'] = slot
+        game['stamp'] += 1
+        return {'slot': slot}
+
+    def api_ready(self, game_id, ticket, pings=None, page=False):
         game = self.games[game_id]
         slot = game['tickets'][ticket]
         for row in game['players']:
             if row['slot'] == slot:
                 row['ready'] = True
+                game.setdefault('pages', {})[slot] = page   # the ready's page (a launcher since 9 Dec)
         game['stamp'] += 1
         return {}
 
-    def api_start(self, game_id, secret, stand_in=()):
+    def api_start(self, game_id, secret, stand_in=(), page=False):
         game = self.games[game_id]
         assert secret == game['secret']
         game['stand_in'] = tuple(stand_in)
+        game['host_page'] = page   # the host's page is up (a launcher since 9 Dec)
         if game['direct']:
             relay = {'host': HOST_PUBLIC, 'port': game['direct']['udp_port'], 'token': secrets.token_hex(16)}
             mode = 'direct'
@@ -491,6 +525,8 @@ class FakeBackend(netplay.Backend):
         self.hosted = []
         self.hosted_starts = []   # (base_start, story) of each host_session
         self.hosted_modes = []    # the mode of each host_session ('' the launcher's default)
+        self.page = False         # page_up's answer: False as a launcher that cannot tell (the long wait)
+        self.page_waits = []      # the wait_s of each page_up
 
     def clipboard_get(self):
         return self.clipboard
@@ -516,6 +552,10 @@ class FakeBackend(netplay.Backend):
 
     def kit_session(self):
         return self.own
+
+    def page_up(self, wait_s, check=None):
+        self.page_waits.append(wait_s)
+        return self.page
 
     def work_folder(self):
         self.work.mkdir(parents=True, exist_ok=True)

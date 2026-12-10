@@ -113,6 +113,7 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # (native_gate_encounter_players.xml, with the player groups' naming; L4). And md/lib_generic.xml's approach steps of the
 # world (the DLC preludes' gate scenes, begun at the game's start on player 1's object) count every player, the scene
 # then player k's (native_gate_approach_players.xml, with the player groups' naming and md/x4lan_approach_p<k>.xml).
+# And md/rml_barterwares.xml's transfer check reads the ship's speed, not this PC's throttle input (native_gate_barter_throttle.xml).
 MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml',
               'md/notifications.xml': 'native_gate_quiet_notifications.xml',
               'md/tutorial_global.xml': 'native_gate_hint_timeout.xml',
@@ -132,7 +133,8 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'md/npc_instantiation.xml': 'native_gate_npc_spaces.xml',
               'md/signal_leaks.xml': 'native_gate_leak_spaces.xml',
               'md/encounters.xml': 'native_gate_encounter_players.xml',
-              'md/lib_generic.xml': 'native_gate_approach_players.xml'}
+              'md/lib_generic.xml': 'native_gate_approach_players.xml',
+              'md/rml_barterwares.xml': 'native_gate_barter_throttle.xml'}
 
 # Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in

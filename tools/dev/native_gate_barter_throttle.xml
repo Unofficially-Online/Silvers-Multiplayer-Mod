@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A ship-to-ship ware transfer goes on or stops on every client alike (the 9 Dec sweep of local state, state/local-1.md).
+
+     md/rml_barterwares.xml (the barter and ware transfer missions' interactive transfer) checks every 5 s whether the two
+     ships are still close and still: for the player's own ship it asks player.input.flight.throttle or its speed. That
+     property is THIS PC's throttle input (a lever off zero, a held key), each player's own: on one client the transfer
+     was cancelled (CancelTransfer) and on the other it went on, with cue instances and runtime IDs on one client only.
+     The ship's speed is the simulation's: a throttle that moves the ship shows in it a step later on every client. Our own
+     lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+<diff>
+ <replace sel="/mdscript/cues/cue[@name='AwaitConfirmTransferWares']/cues/cue[@name='CheckStatus']/actions/do_else/do_for_each[@name='$From'][@reverse='true']/do_if[@value='$From == player.occupiedship']/set_value[@name='$Speed']/@exact">$From.speed != 0</replace>
+ <replace sel="/mdscript/cues/cue[@name='AwaitConfirmTransferWares']/cues/cue[@name='CheckStatus']/actions/do_else/do_for_each[@name='$To'][@reverse='true']/do_if[@value='$To == player.occupiedship']/set_value[@name='$Speed']/@exact">$To.speed != 0</replace>
+</diff>

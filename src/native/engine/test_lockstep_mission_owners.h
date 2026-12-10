@@ -11,6 +11,7 @@ static uint64_t tmo_active_own_id;static unsigned tmo_active_own_slot=2;   /* th
 static int tmo_active_own(unsigned k,uint64_t id) {return k==tmo_active_own_slot && id==tmo_active_own_id;}
 static unsigned tmo_local_slot=1;static unsigned tmo_local(void) {return tmo_local_slot;}   /* the client the slot 1 frame test plays */
 static unsigned tmo_mission_owner(uint64_t id) {return id==0x52?2u:id==0x54?3u:0u;}   /* slot 2's 0x52, slot 3's 0x54, the rest nobody's */
+static unsigned tmo_owner_table(uint64_t id) {return mpp_owner_of(id);}   /* the session's ownership table itself */
 static unsigned char *test_mpp_live;static uint64_t test_mpp_live_id;
 static void *test_mpp_find(void *map,uint64_t id,unsigned flags) {(void)map;(void)flags;return id==test_mpp_live_id?test_mpp_live:NULL;}
 /* The mission's faction (C3): slot k's faction while its outermost mission scope is open, X4's own again behind it. */
@@ -413,6 +414,90 @@ static void test_mission_owners(void) {
             mpp_mission_owner_test=NULL;mpp_local_slot_test=NULL;ui_thread=ui_was;script_rng_current=current_was;pstk_scope_slot=scope_was;
             memset(mpp_active,0,sizeof(mpp_active));mpp_a1_known=0;mpp_a1_left=0;mpp_active_refused=mpp_active_repaired=0;
             memcpy(manager+UIMIS_MISSIONS,was,16);TMO_SET(0x52,0);}
+        /* The mission a replayed call starts through a world event is the caller's (mpp_expect_push; two-player game of
+         * 9 Dec: player 2's boarding mission, made by an instance nobody owned, became player 1's active mission and was
+         * listed for both players). The vector holds 0x52 (player 1's active one), 0x53 (the boarding mission, its root
+         * instance's ID) and 0x54 (the caller's active one before). For the caller 1, 2, 3 and 8: the root instance made in
+         * a frame of Boarding.OperationCreated is the caller's; X4's activation of the new mission in a frame outside every
+         * scope moves slot 1's active mission only when the caller is player 1; inside the caller's scope it becomes the
+         * caller's active mission; another slot's scope keeps its own; client k's HUD shows the caller's on client k. */
+        {   uintptr_t was[2];memcpy(was,manager+UIMIS_MISSIONS,16);
+            const uintptr_t three[2]={(uintptr_t)list,(uintptr_t)list+3*UIMIS_MISSION_SIZE};
+            for(unsigned i=0;i<3;i++) memcpy(list+i*UIMIS_MISSION_SIZE,&(uint64_t){0x52u+i},8);
+            memcpy(manager+UIMIS_MISSIONS,three,16);
+            static _Alignas(16) unsigned char root[0x200],other[0x200];static script_rng_frame boarding;
+            static mpp_owner_rec owners_was[MPP_OWNERS];memcpy(owners_was,mpp_owners,sizeof(owners_was));
+            const unsigned count_was=mpp_count,once_was=mpp_once_count;
+            memset(&boarding,0,sizeof(boarding));boarding.id.kind=SCRIPT_RNG_MD;strcpy(boarding.id.name,"Boarding.OperationCreated");
+            const DWORD ui_was=ui_thread;script_rng_frame *const current_was=script_rng_current;const unsigned scope_was=pstk_scope_slot;
+            ui_thread=GetCurrentThreadId();script_rng_current=NULL;pstk_scope_slot=0;pres_open=0;mpp_active_open=0;
+            mpp_local_slot_test=tmo_local;mpp_mission_owner_test=tmo_owner_table;mpp_a1_open=0;mpp_a1_known=1;
+            mpp_active_refused=0;mpp_expect_count=0;mpp_expect_seq=0;mpp_expect_pushed=mpp_expect_claimed=mpp_expect_dropped=0;
+            memset(mpp_course,0,sizeof(mpp_course));memset(mpp_course_base,0,sizeof(mpp_course_base));
+#define TMO_PUT(id,index) do {uint64_t tmo_v=(id);memcpy(manager+MPP_MGR_ACTIVE,&tmo_v,8);tmo_v=(index);memcpy(manager+MPP_MGR_ACTIVE_INDEX,&tmo_v,8);} while(0)
+            for(unsigned k=1;k<=PILOT_SLOTS;k+=k==3?PILOT_SLOTS-3:1) {
+                const unsigned j=k==2?3u:2u;   /* another player 2..N */
+                mpp_count=0;mpp_once_count=0;tmo_cue(root,vt,0x53,NULL);
+                memset(mpp_active,0,sizeof(mpp_active));mpp_active[1]=0x52;mpp_active[j]=0x54;if(k>=2) mpp_active[k]=0x54;
+                mpp_a1_left=0x52;TMO_PUT(0x52,0);tmo_local_slot=1;
+                /* slot k's replayed CreateBoardingOperation; the operation's created event makes the root instance */
+                const uint64_t token=mpp_expect_push(k,"CreateBoardingOperation");
+                assert(token && mpp_expect_count==1 && !mpp_expect_push(k,"StartBoardingOperation") && !mpp_expect_push(k,NULL));
+                script_rng_current=&boarding;mpp_created_root(root);script_rng_current=NULL;
+                assert(mpp_owner_of(0x53)==k && !mpp_expect_count && mpp_expect_claimed==(LONG64)(k==1?1:k==2?2:k==3?3:4));
+                /* the old case: a frame outside every scope (nobody's instance) where X4 makes the new mission active */
+                const LONG64 refused=mpp_active_refused;
+                unsigned c=mpp_a1_enter(1);assert(c==MPP_FRAME_A1 && TMO_ACTIVE(0x52,0));
+                TMO_PUT(0x53,1);mpp_a1_leave();
+                if(k==1) assert(mpp_active[1]==0x53 && TMO_ACTIVE(0x53,1) && mpp_active_refused==refused);   /* player 1's own: as X4 */
+                else assert(mpp_active[1]==0x52 && TMO_ACTIVE(0x52,0) && mpp_active_refused==refused+1);  /* never another's */
+                if(k>=2) {
+                    /* the instance's frames run in slot k's scope (it is slot k's): the new mission is slot k's active one */
+                    mpp_active_enter(k,0);assert(mpp_active_open==k && TMO_ACTIVE(0x54,2));
+                    TMO_PUT(0x53,1);mpp_active_leave(k,1);assert(mpp_active[k]==0x53 && mpp_active[1]==0x52 && TMO_ACTIVE(0x52,0));
+                    /* client k's HUD and menus show it there; on client 1 X4's value stays player 1's */
+                    mpp_active_enter(k,1);assert(TMO_ACTIVE(0x53,1));mpp_active_leave(k,0);assert(TMO_ACTIVE(0x52,0) && mpp_active[k]==0x53);
+                }
+                /* another player's scope where X4 would make it active (the opposite direction): its own stays */
+                mpp_active_enter(j,0);assert(TMO_ACTIVE(0x54,2));
+                TMO_PUT(0x53,1);mpp_active_leave(j,1);assert(mpp_active[j]==0x54 && mpp_active_refused==refused+(k==1?1:2));
+                for(unsigned s=2;s<=PILOT_SLOTS;s++) if(s!=j && s!=k) assert(!mpp_active[s]);
+            }
+            /* What takes an expectation: only a root instance made in a frame of that static cue, the oldest first (replay
+             * order); another script's frame or no frame takes none; an instance that has an owner keeps it. */
+            mpp_count=0;mpp_once_count=0;tmo_cue(root,vt,0x53,NULL);tmo_cue(other,vt,0x55,NULL);
+            {   const uint64_t t2=mpp_expect_push(2,"CreateBoardingOperation"),t8=mpp_expect_push(8,"CreateBoardingOperation");
+                assert(t2 && t8 && t8!=t2 && mpp_expect_count==2);
+                mpp_created_root(root);assert(!mpp_owner_of(0x53) && mpp_expect_count==2);                   /* no frame */
+                script_rng_current=&boarding;strcpy(boarding.id.name,"Boarding.OperationCreated.Speak_Helper");
+                mpp_created_root(root);assert(!mpp_owner_of(0x53) && mpp_expect_count==2);                   /* a sub-cue's */
+                strcpy(boarding.id.name,"GM_Scan.Start");mpp_created_root(root);assert(!mpp_owner_of(0x53) && mpp_expect_count==2);
+                strcpy(boarding.id.name,"Boarding.OperationCreated");boarding.id.kind=SCRIPT_RNG_MD+1;
+                mpp_created_root(root);assert(!mpp_owner_of(0x53) && mpp_expect_count==2);                   /* not an MD frame */
+                boarding.id.kind=SCRIPT_RNG_MD;
+                mpp_claim_id(3,0x55);mpp_created_root(other);assert(mpp_owner_of(0x55)==3 && mpp_expect_count==1);   /* slot 2's taken, kept 3 */
+                mpp_created_root(root);assert(mpp_owner_of(0x53)==8 && !mpp_expect_count);                   /* then slot 8's */
+            }
+            /* A call that made nothing drops its own expectation only; a token nobody holds changes nothing. */
+            {   const uint64_t a=mpp_expect_push(2,"CreateBoardingOperation"),b=mpp_expect_push(3,"CreateBoardingOperation");
+                const LONG64 dropped=mpp_expect_dropped;
+                mpp_expect_cancel(a);assert(mpp_expect_count==1 && mpp_expect[0].slot==3 && mpp_expect_dropped==dropped+1);
+                mpp_expect_cancel(a);mpp_expect_cancel(0);assert(mpp_expect_count==1 && mpp_expect_dropped==dropped+1);
+                mpp_expect_cancel(b);assert(!mpp_expect_count);
+                mpp_count=0;tmo_cue(root,vt,0x53,NULL);mpp_created_root(root);assert(!mpp_owner_of(0x53));     /* nothing expected */
+            }
+            /* Out of range, not armed, full: nothing expected (full is counted). */
+            assert(!mpp_expect_push(0,"CreateBoardingOperation") && !mpp_expect_push(PILOT_SLOTS+1,"CreateBoardingOperation"));
+            mpp_armed=0;assert(!mpp_expect_push(2,"CreateBoardingOperation"));mpp_armed=1;
+            for(unsigned i=0;i<MPP_EXPECT_MAX;i++) assert(mpp_expect_push(2,"CreateBoardingOperation"));
+            {const LONG64 dropped=mpp_expect_dropped;assert(!mpp_expect_push(2,"CreateBoardingOperation") && mpp_expect_dropped==dropped+1);}
+            {static char text[8192];assert(mpp_status(text,sizeof(text))>0 && strstr(text," expect=16/5/3/8"));}
+            script_rng_current=NULL;mpp_expect_count=0;mpp_expect_seq=0;mpp_expect_pushed=mpp_expect_claimed=mpp_expect_dropped=0;
+#undef TMO_PUT
+            memcpy(mpp_owners,owners_was,sizeof(owners_was));mpp_count=count_was;mpp_once_count=once_was;
+            mpp_mission_owner_test=NULL;mpp_local_slot_test=NULL;tmo_local_slot=1;ui_thread=ui_was;script_rng_current=current_was;pstk_scope_slot=scope_was;
+            memset(mpp_active,0,sizeof(mpp_active));mpp_a1_known=0;mpp_a1_left=0;mpp_active_refused=0;mpp_active_open=0;
+            memcpy(manager+UIMIS_MISSIONS,was,16);TMO_SET(0x52,0);}
 #undef TMO_SET
         /* Not armed: nothing moves. */
         mpp_armed=0;mpp_active[2]=0x52;mpp_active_enter(2,0);assert(!mpp_active_open && TMO_ACTIVE(0x52,0));mpp_active[2]=0;
@@ -760,6 +845,57 @@ static void test_mission_owners(void) {
         memset(cue+MPP_EVENT_PARAM_KIND,0,0x10);
         {char text[2048];assert(mpp_status(text,sizeof(text))>0 && strstr(text," notices=1/") && strstr(text,"/3/2 place=") && strstr(text," placetree="));}
         pstk_scope_slot=0;mpp_notice_scoped=mpp_notice_param=0;
+        /* Player 1's own collections (a playtest report of 9 Dec, 0.26.4: player 1's pick-ups in player 2's ticker). X4's collect
+         * events name no object; delivered by the event order from player 1's object outside every scope, a notice frame
+         * (DropCollected, CollectDropFailed_NoCargoStorage) is slot 1's: what it shows runs on client 1 only. The same
+         * events of slots 3 and 8 (PILOT_SLOTS) delivered in their scopes stay theirs; another event of player 1's, a
+         * source that is no player's, another script, the rule switched off and a forward of slot k's event are as
+         * before. */
+        {   static _Alignas(16) unsigned char ev_ware[0x40],ev_ammo[0x40],ev_failed[0x40],ev_crafted[0x40],ev_crate[0x40],stranger[0x40],pk[0x40];
+            void *vtp;const LONG64 deeds_was=mpp_notice_deeds1;mpp_notice_deeds1=0;
+            const uint32_t active_was=stats.active,slot_was=stats.slot;const int mdp_was=mdp_armed;
+            unsigned char *const p3_was=pslots[3].player,*const p8_was=pslots[PILOT_SLOTS].player;
+            vtp=X4P(0x2baa230u);memcpy(ev_ware,&vtp,8);vtp=X4P(0x2ba9d98u);memcpy(ev_ammo,&vtp,8);
+            vtp=X4P(0x2baa2d8u);memcpy(ev_failed,&vtp,8);vtp=X4P(0x2baa348u);memcpy(ev_crafted,&vtp,8);
+            vtp=X4P(0x2ba9970u);memcpy(ev_crate,&vtp,8);   /* U::CrateOpenedEvent: not one of the four (posted at once, not by the order) */
+            unsigned char *const deeds[MPP_DEEDS1]={ev_ware,ev_ammo,ev_failed,ev_crafted};
+            kind=2;memcpy(cue+MPP_EVENT_OBJECT_KIND,&kind,4);memset(cue+MPP_EVENT_PARAM_KIND,0,0x10);   /* no event.object, no param */
+            assert(!mpp_frame_enter(cue) && !mpp_notice_deeds1);                                  /* no delivery: nobody's */
+            mdp_armed=1;stats.active=1;
+            for(unsigned i=0;i<MPP_DEEDS1;i++) {
+                event_order_now_source=p1;event_order_now_event=deeds[i];
+                const unsigned c=mpp_frame_enter(cue);
+                assert(c==(MPP_FRAME_OWNED1|MPP_FRAME_NOTICE) && mpp_depth1==1 && mpp_show_slot()==1 && mpp_notice_open==1 &&
+                       mpp_notice_deeds1==(LONG64)i+1 && !pstk_scope_slot);
+                stats.slot=1;assert(!mdp_foreign());                                               /* client 1 shows it */
+                for(unsigned s=2;s<=PILOT_SLOTS;s++) {stats.slot=s;assert(mdp_foreign());}         /* clients 2..N do not */
+                mpp_frame_leave(c);assert(!mpp_depth1 && !mpp_notice_open && !mpp_show_slot());
+                stats.slot=2;assert(!mdp_foreign());                                               /* after it: as before */
+            }
+            event_order_now_source=p1;event_order_now_event=ev_crate;assert(!mpp_frame_enter(cue) && mpp_notice_deeds1==MPP_DEEDS1);
+            event_order_now_event=ev_ware;
+            assert(!mpp_frame_enter(foreign) && mpp_notice_deeds1==MPP_DEEDS1);                  /* another script */
+            event_order_now_source=stranger;assert(!mpp_frame_enter(cue) && mpp_notice_deeds1==MPP_DEEDS1);   /* not player 1's */
+            event_order_now_source=p1;mpp_notices_on=0;assert(!mpp_frame_enter(cue) && mpp_notice_deeds1==MPP_DEEDS1);mpp_notices_on=1;
+            {unsigned char *const kept=pslot_p1;pslot_p1=NULL;assert(!mpp_frame_enter(cue));pslot_p1=kept;}   /* no players named */
+            frame.source=SR_TIMED;assert(!mpp_frame_enter(cue));frame.source=SR_CUE;               /* not an event frame */
+            /* slots 3 and 8: their own collect event, delivered in their scope (and its forward), is theirs, never slot 1's */
+            for(unsigned dk=3;dk<=PILOT_SLOTS;dk+=PILOT_SLOTS-3) {
+                pslots[dk].player=pk;event_order_now_source=pk;event_order_now_event=ev_ware;pstk_scope_slot=dk;
+                {const unsigned c=mpp_frame_enter(cue);
+                 assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==dk && mpp_notice_open==dk && mpp_notice_deeds1==MPP_DEEDS1);
+                 stats.slot=dk;assert(!mdp_foreign());stats.slot=1;assert(mdp_foreign());
+                 mpp_frame_leave(c);}
+                /* the forward of slot dk's event to player 1's listeners: player 1's object as the source stands for slot dk */
+                event_order_now_source=p1;pvehk_forward_slot=dk;
+                {const unsigned c=mpp_frame_enter(cue);assert(c==(MPP_FRAME_OWNED|MPP_FRAME_NOTICE) && mpp_show_slot()==dk && mpp_notice_deeds1==MPP_DEEDS1);mpp_frame_leave(c);}
+                pvehk_forward_slot=0;pstk_scope_slot=0;
+                /* outside every scope (slot dk not seated: delivered plain) its event stays nobody's, as before */
+                event_order_now_source=pk;assert(!mpp_frame_enter(cue) && mpp_notice_deeds1==MPP_DEEDS1);
+            }
+            {static char text[8192];assert(mpp_status(text,sizeof(text))>0 && strstr(text," deeds1=4"));}
+            event_order_now_source=event_order_now_event=NULL;pslots[3].player=p3_was;pslots[PILOT_SLOTS].player=p8_was;
+            mdp_armed=mdp_was;stats.active=active_was;stats.slot=slot_was;mpp_notice_deeds1=deeds_was;pstk_scope_slot=0;}
         /* groups (native_gate_shared_groups): an event frame of any other script nobody owns whose object is player 2's
          * ship or player 2 is slot 2's (its scope; the instances it makes), with the notices' rule off too; player 1's
          * ship, nobody's ship, a value that is no component, the parameter or the open scope alone, and the switch off

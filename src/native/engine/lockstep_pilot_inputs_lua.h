@@ -21,8 +21,10 @@ static int lua_pilot_absent(lua_State *L) {
 }
 static int lua_pilot_handover(lua_State *L) {
     double slot=p_lua_tonumber(L,1),tick=p_lua_tonumber(L,2);
-    p_lua_pushnumber(L,accept_ui() && stats.active && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS &&
-        isfinite(tick) && floor(tick)==tick && tick>0 && pilot_handover_apply((unsigned)slot,(uint64_t)tick,stats.issued));
+    const int ok=accept_ui() && stats.active && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS &&
+        isfinite(tick) && floor(tick)==tick && tick>0 && pilot_handover_apply((unsigned)slot,(uint64_t)tick,stats.issued);
+    if(ok) rrc_join_signal(0,(uint64_t)tick+1u);   /* recycling (lockstep_runtime_ids.h): rounds freeze again after H */
+    p_lua_pushnumber(L,ok);
     return 1;
 }
 /* gate.pilot_seat_live_pose(on) (native_gate_pilot_seat_live_pose): a late seat clears the slot ship's view parents around its
@@ -34,6 +36,14 @@ static int lua_pilot_first_stores(lua_State *L) {
     if(ok) pslot_first_stores=(int)on;
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.pilot_seat_settle(on) (native_gate_pilot_seat_settle, a session default; off in C): a start seat settles the slot
+ * ship's navigation state and takes on the live path (lockstep_pilot_slots.h pslot_seat_start); off: the start seat as before.
+ * Every client, in the probe's config block, before the take; a reloaded UI asking again gets the same answer only. */
+static int lua_pilot_seat_settle(lua_State *L) {
+    double on=p_lua_tonumber(L,1);const int ok=(on==0.0 || on==1.0) && (!stats.issued || pslot_seat_settle==(int)on);
+    if(ok) pslot_seat_settle=(int)on;
+    p_lua_pushnumber(L,ok);return 1;
+}
 /* gate.pilot_slots_post(on) (native_gate_pilot_slots_post): inside slot k's scope ship k's pilot post holds P_k, so the
  * ship answers its player as its pilot (lockstep_pilot_slots.h). Every client, in the probe's config block. */
 static int lua_pilot_slots_post(lua_State *L) {
@@ -41,17 +51,19 @@ static int lua_pilot_slots_post(lua_State *L) {
     if(ok) pslot_post_on=(int)on;
     p_lua_pushnumber(L,ok);return 1;
 }
-/* gate.pilot_slots_room_attention(on) (native_gate_pilot_slots_room_attention): a seated slot 2..N's player's room is
- * inroom, as X4's own player's (lockstep_pilot_room_attention.h); its hooks go in with the slots' hooks at the seat. Every
- * client, in the probe's config block, before the first tick; a reloaded UI asking again gets the same answer. On: the
- * pins are checked on the live image here. Answers 1 or 0, and what refused ("-", "pins:<rva>", "rerun"). */
+/* gate.pilot_slots_room_attention(on, first) (native_gate_pilot_slots_room_attention, native_gate_room_attention_player1):
+ * a seated slot 2..N's player's room is inroom, as X4's own player's, and with first 1 slot 1's player's room too
+ * (lockstep_pilot_room_attention.h); its hooks go in with the slots' hooks at the seat. Every client, in the probe's
+ * config block, before the first tick; a reloaded UI asking again gets the same answer. On: the pins are checked on the
+ * live image here. first absent: 0; 1 needs on. Answers 1 or 0, and what refused ("-", "pins:<rva>", "rerun", "value"). */
 static int lua_pilot_slots_room_attention(lua_State *L) {
     const double on=p_lua_tonumber(L,1);
-    const int valid=on==0.0 || on==1.0;
+    const double first=p_lua_tonumber(L,2);
+    const int valid=(on==0.0 || on==1.0) && (first==0.0 || (first==1.0 && on==1.0));
     const char *why="-";
     char pins[32];
     unsigned failed_rva=0;
-    int ok=valid && (!stats.issued || prat_on==(int)on);
+    int ok=valid && (!stats.issued || (prat_on==(int)on && prat_first==(int)first));
     if(!ok) {
         why=valid?"rerun":"value";
     } else if(on==1.0 && !prat_arm_check(image,&failed_rva)) {
@@ -61,6 +73,7 @@ static int lua_pilot_slots_room_attention(lua_State *L) {
     }
     if(ok) {
         prat_on=(int)on;
+        prat_first=(int)first;
     }
     p_lua_pushnumber(L,ok);
     p_lua_pushlstring(L,why,strlen(why));
@@ -75,8 +88,10 @@ static int lua_pilot_seat_live_pose(lua_State *L) {
 }
 static int lua_pilot_abort(lua_State *L) {
     double slot=p_lua_tonumber(L,1);
-    p_lua_pushnumber(L,accept_ui() && stats.active && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS &&
-        pilot_abort_apply((unsigned)slot,stats.issued,wire_lookahead));
+    const int ok=accept_ui() && stats.active && isfinite(slot) && floor(slot)==slot && slot>=2 && slot<=PILOT_SLOTS &&
+        pilot_abort_apply((unsigned)slot,stats.issued,wire_lookahead);
+    if(ok) rrc_join_signal(0,0);   /* recycling: the join's hold ends */
+    p_lua_pushnumber(L,ok);
     return 1;
 }
 /* Joining inside the window (lockstep_pilot_join.h): gate.pilot_join_park_at(T) from the join core's save_at on every client
@@ -578,6 +593,12 @@ static int lua_pilot_death_ship(lua_State *L) {
     unsigned slot=0;uint64_t runtime=0;
     p_lua_pushnumber(L,lua_pilot_death_answer(L,&slot,&runtime) && pdeath_ship(slot,runtime));return 1;
 }
+/* gate.pilot_slot_made(slot, runtime): a continued game's new player's hull, made in the session (lockstep_pilot_inputs.h
+ * pilot_slot_made); 1 taken, 0 refused. */
+static int lua_pilot_slot_made(lua_State *L) {
+    unsigned slot=0;uint64_t runtime=0;
+    p_lua_pushnumber(L,lua_pilot_death_answer(L,&slot,&runtime) && pilot_slot_made(slot,runtime));return 1;
+}
 /* gate.pilot_death_suit(slot, runtime): the spacesuit MD built for a dead slot 2..N. */
 static int lua_pilot_death_suit(lua_State *L) {
     unsigned slot=0;uint64_t runtime=0;
@@ -631,6 +652,19 @@ static int lua_pilot_foot_place(lua_State *L) {
     p_lua_pushnumber(L,m[0]);p_lua_pushnumber(L,m[1]);p_lua_pushnumber(L,m[2]);
     if(!isfinite(m[12]) || !isfinite(m[14])) return 3;
     p_lua_pushnumber(L,m[12]);p_lua_pushnumber(L,m[14]);return 5;
+}
+/* gate.person_look(id): a person's pick body, attention and place against this client's own player (read only, the test op
+ * person_look; lockstep_pilot_foot_people.h pfppl_look), or nil (not a component, no image). */
+static int lua_person_look(lua_State *L) {
+    double id=p_lua_tonumber(L,1);char out[320];int n=0;
+    if(accept_ui() && pnat_base && isfinite(id) && id>=1 && id<9007199254740992.0 && floor(id)==id) {
+        const unsigned k=pstk_capture_slot?pstk_capture_slot:1u;
+        unsigned char *npc=uirep_component((uint64_t)id),*own=k==1?pslot_p1:k<=PILOT_SLOTS?pslots[k].player:NULL;
+        if(!own && k==1) {unsigned char *universe=NULL;if(read_local(X4B(pnat_base,VPL_UNIVERSE),&universe,8) && universe) (void)read_local(universe+0x230,&own,8);}
+        if(npc) n=pfppl_look(npc,own,(uintptr_t)X4B(pnat_base,PFPPL_NPC_VTABLE),X4B(pnat_base,PFPPL_POSITION_NONE),out,sizeof(out));
+    }
+    if(n>0) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);
+    return 1;
 }
 /* gate.pilot_slot_post(slot): the name of the secondary control post a slot 2..N sits at ('gunnercontrol', ...), else nil
  * (the save's SAVE_SLOT row post=). Simulation state. gate.pilot_slot_start_post(slot, name): a continued session's slot 2..N

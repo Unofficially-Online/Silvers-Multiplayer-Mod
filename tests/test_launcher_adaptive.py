@@ -5,6 +5,7 @@ start, the master's ask, the relay's plan with the internet slack, and the chat'
 Unit tests of the launcher, the relay's plan and the chat module under LuaJIT; the live proof is a native run."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -132,6 +133,19 @@ class SidesTests(unittest.TestCase):
             with mock.patch.object(session, 'PILOT_EARLY', on):
                 self.assertEqual('--adaptive-early' in session.adaptive_relay_args(), on)
                 self.assertEqual('X4LAN_CONFIG.native_gate_pilot_early = true' in session.adaptive_tail(), on)
+
+    def test_the_short_delay_is_the_relays_default_unless_turned_off(self):
+        """X4LS_DELAY_SHORT=0: the relay's delay always covers the p90 path (--adaptive-delay-pace-loss -1); else the relay's own
+        default (one step less where the median path allows the rate). The relay parses both."""
+        with mock.patch.dict(os.environ, {'X4LS_DELAY_SHORT': '1'}):
+            self.assertNotIn('--adaptive-delay-pace-loss', session.adaptive_relay_args())
+        with mock.patch.dict(os.environ, {'X4LS_DELAY_SHORT': '0'}):
+            args = session.adaptive_relay_args()
+            self.assertEqual(args[args.index('--adaptive-delay-pace-loss')+1], '-1')
+        help_text = subprocess.run([sys.executable, str(ROOT/'tools/dev/native_gate_relay.py'), '--help'], capture_output=True,
+                                   text=True, timeout=60).stdout
+        self.assertIn('--adaptive-delay-pace-loss', help_text)
+        self.assertIn('default 0.04', ' '.join(help_text.split()))
 
     def test_the_clients_config_takes_the_window_after_the_overlays(self):
         tail = session.client_tail(123, relay_host='127.0.0.1', adaptive=True)

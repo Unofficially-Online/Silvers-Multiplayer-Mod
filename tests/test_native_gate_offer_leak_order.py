@@ -1,0 +1,116 @@
+"""Players 2..N's generic offers come after the players are named (tools/dev/native_gate_ui_replay_core.lua
+S.player_groups, S.slot_offers_due). The signal leak manager (native_gate_leak_spaces.xml) and the NPC spaces learn
+the sectors of players 2..N from the 'Players' naming alone, and X4 posts that UI event deferred; slot k's offers
+(S.slot_offers) must not run on a player space that still holds slot k's old sector, or the signal leak repair offer
+picks an untracked station by a guessed leak count and its mission can end at once as all repaired.
+
+Mocked: the core runs under LuaJIT with a mocked gate and mocked X4 exports (tests/test_mission_sweep.py's harness): the
+ticks and the order of the calls, not the game."""
+import unittest
+
+from mission_bot_harness import base
+
+# The probe's real periods (tools/dev/native_gate_probe.lua): offers first=window+450, every 5400, stagger 90; namings
+# first=window+90, every 150. Window start 0 here.
+OFFERS = dict(first=450, every=5400, stagger=90)
+GROUPS = dict(first=90, every=150)
+
+
+def session(slots, offers=True, groups=True, mpp=True):
+    lua, g = base.lua_client()
+    lua.execute('''
+      gate.mpp_status=function() return '-' end
+      gate.ui_replay_lua=function() return nil end
+      function player(k) return env.ConvertStringToLuaID(tostring(1000+k)) end
+    ''')
+    lua.execute('''
+      S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=7,slot_ships=function() return {} end,
+        mpp=%s,slots=%d,galaxy=function() return 'galaxy' end,
+        offers=%s,
+        groups=%s})
+    ''' % ('true' if mpp else 'nil', slots,
+           "{first=%(first)d,every=%(every)d,stagger=%(stagger)d,galaxy=function() return 'galaxy' end}" % OFFERS
+           if offers else 'nil',
+           '{first=%(first)d,every=%(every)d,player=player}' % GROUPS if groups else 'nil'))
+    return lua, g
+
+
+def run(lua, g, ticks):
+    """The probe's frame at each tick: (tick, what) for the namings and the offer signals."""
+    seen = []
+    for tick in ticks:
+        lua.execute('calls={}')
+        lua.eval('S.apply(%d)' % tick)
+        for call in base.values(g.calls):
+            if call == 'ui:X4LAN_PlayerGroups/Players':
+                seen.append((tick, 'named'))
+            elif call.startswith('signal:galaxy:x4lan_slot_offers:'):
+                seen.append((tick, 'offers %s' % call.split(':')[3]))
+    return seen
+
+
+def offer_ticks(k, rounds=2):
+    at = OFFERS['first'] + (k - 2) * OFFERS['stagger']
+    return [at + n * OFFERS['every'] for n in range(rounds)]
+
+
+class OfferNamingOrderTests(unittest.TestCase):
+    def test_each_slots_offers_have_a_naming_the_tick_before(self):
+        for slots in (2, 3, 8):
+            lua, g = session(slots)
+            for k in range(2, slots + 1):
+                for t in offer_ticks(k):
+                    seen = run(lua, g, [t - 1, t])
+                    with self.subTest(slots=slots, k=k, tick=t):
+                        self.assertIn((t - 1, 'named'), seen)
+                        self.assertIn((t, 'offers %d' % k), seen)
+
+    def test_slot_twos_offers_before_the_change_came_sixty_ticks_after_a_naming(self):
+        # the evidence game's pattern: offers at 5890, namings at 5830 and 5980; without the extra naming the last one
+        # before the offers was 60 ticks old (a player 2 that entered a sector at 5875 was still in its old one)
+        t = offer_ticks(2)[1]
+        self.assertEqual((t - GROUPS['first']) % GROUPS['every'], 60)
+        lua, g = session(2)
+        seen = run(lua, g, range(t - 70, t + 1))
+        namings = [tick for tick, what in seen if what == 'named']
+        self.assertEqual(namings, [t - 60, t - 1])
+        self.assertEqual(seen[-1], (t, 'offers 2'))
+
+    def test_a_naming_already_due_is_not_doubled(self):
+        # one 'Players' event at the tick before, however many slots' offers follow
+        lua, g = session(3)
+        for t in offer_ticks(3):
+            seen = run(lua, g, [t - 1, t])
+            with self.subTest(tick=t):
+                self.assertEqual(sum(1 for tick, what in seen if what == 'named' and tick == t - 1), 1)
+
+    def test_other_ticks_name_only_on_the_period(self):
+        lua, g = session(8)
+        due = {t - 1 for k in range(2, 9) for t in offer_ticks(k)}
+        ticks = range(0, 6200)
+        seen = run(lua, g, ticks)
+        namings = {tick for tick, what in seen if what == 'named'}
+        period = {t for t in ticks if t >= GROUPS['first'] and (t - GROUPS['first']) % GROUPS['every'] == 0}
+        self.assertEqual(namings, period | {t for t in due if t < 6200})
+        offers = [(tick, what) for tick, what in seen if what.startswith('offers')]
+        self.assertEqual(offers, sorted((t, 'offers %d' % k) for k in range(2, 9) for t in offer_ticks(k) if t < 6200))
+
+    def test_slot_one_alone_and_without_offers_nothing_changes(self):
+        lua, g = session(1)
+        seen = run(lua, g, range(0, 600))
+        self.assertEqual({tick for tick, what in seen}, {t for t in range(90, 600, 150)})
+        lua, g = session(4, offers=False)
+        seen = run(lua, g, range(0, 600))
+        self.assertEqual({tick for tick, what in seen}, {t for t in range(90, 600, 150)})
+        lua, g = session(4, mpp=False)
+        seen = run(lua, g, range(0, 600))
+        self.assertEqual({tick for tick, what in seen}, {t for t in range(90, 600, 150)})
+
+    def test_without_namings_the_offers_still_run(self):
+        lua, g = session(2, groups=False)
+        t = offer_ticks(2)[0]
+        self.assertEqual(run(lua, g, [t - 1, t]), [(t, 'offers 2')])
+
+
+if __name__ == '__main__':
+    unittest.main()

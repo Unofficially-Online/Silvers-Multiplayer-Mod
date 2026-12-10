@@ -162,6 +162,9 @@ static const char *pres_stage="off",*pres_why="-",*pres_refused_region="-";
 static char pres_fault_text[48],pres_fault_detail[640];
 static unsigned char pres_saved[VPL_BLOCK_MAX],pres_player_saved[0x40],*pres_camera;
 static unsigned char *pres_parent_saved,*pres_view_parent_saved,*pres_view_at,*pres_vector_saved[3];
+/* 1 from before the scope lends X4's player slot k's room (+0x70) until after its own parent is back: slot 1's room rule
+ * (lockstep_pilot_room_attention.h prat_first_parent) then asks pres_parent_saved, the simulation's parent. */
+static volatile LONG pres_parent_swapped;
 static int pres_position_saved,pres_target_set;
 /* Player settings per slot (lockstep_player_settings.h, native_gate_player_settings_per_slot): while armed, the scope also
  * holds slot k's settings in X4's player's fields (1 at the end of the enter, 0 at the start of the leave). */
@@ -300,6 +303,7 @@ static void pres_use_image(void) {
 /* ---- the presentation scope ---- */
 static int pres_enter(void);static void pres_leave(void);
 static void scl_present_enter(unsigned char *p1,unsigned k,double now);static void scl_present_leave(unsigned char *p1);   /* lockstep_scan_long.h */
+static void scm_present_enter(unsigned char *p1,unsigned k);static void scm_present_leave(unsigned char *p1);   /* lockstep_scan_mode.h */
 static void rsch_view_enter(unsigned k);static void rsch_view_leave(unsigned k);   /* lockstep_research_owner.h */
 /* lockstep_faction_present.h: the slot's own faction in the player faction's place for the length of the scope
  * (factions mode); while it is, fpres_canonical is X4's player faction as the simulation knows it. */
@@ -424,7 +428,8 @@ static int pres_enter(void) {
     /* The room the slot's player is in: its seat's, or the one it walked into (lockstep_pilot_foot_body.h); kept for
      * the scope's exit. */
     pres_room=pslot_at(s);pres_room_is=!s->roomless || s->walk_room!=NULL;
-    pres_parent_saved=*(unsigned char *volatile*)(p1+PRES_PARENT);*(unsigned char *volatile*)(p1+PRES_PARENT)=pres_room;
+    pres_parent_saved=*(unsigned char *volatile*)(p1+PRES_PARENT);InterlockedExchange(&pres_parent_swapped,1);
+    *(unsigned char *volatile*)(p1+PRES_PARENT)=pres_room;
     pres_view_at=p1+PRES_VIEW_CACHE+bank*PRES_VIEW_STRIDE;
     pres_view_parent_saved=*(unsigned char *volatile*)pres_view_at;*(unsigned char *volatile*)pres_view_at=pres_room;
     /* The room as the player's room: only when it is a room (a ship without one keeps its attention). */
@@ -452,6 +457,7 @@ static int pres_enter(void) {
     pwcam_enter(pres_camera,s);          /* a walking slot: the camera on its eye, as after X4's own stand-up */
     pres_foot_enter(p1,s,pres_slot);   /* a walking slot: its interactables and its floor (the terminal, header above) */
     {double now=0;if(pnat_fn.time && pnat_fn.time(&now)) scl_present_enter(p1,pres_slot,now);}   /* its long-range scan's charge ring */
+    scm_present_enter(p1,pres_slot);   /* and its ship scan: the HUD's bar (after the charge: they share the progress field) */
     InterlockedExchange(&pres_open,1);InterlockedIncrement64(&pres_scopes);
     mpp_active_enter(pres_slot,1);   /* this client's own active mission on its HUD and in its menus */
     rsch_view_enter(pres_slot);    /* and its own faction's research, when it has its own faction */
@@ -466,6 +472,7 @@ static void pres_leave(void) {
     if(pres_settings_hook) pres_settings_hook(0);
     rsch_view_leave(pres_slot);
     mpp_active_leave(pres_slot,0);
+    scm_present_leave(p1);
     scl_present_leave(p1);
     pres_foot_leave(p1,s);
     pwcam_leave();
@@ -483,6 +490,7 @@ static void pres_leave(void) {
     }
     *(unsigned char *volatile*)pres_view_at=pres_view_parent_saved;
     *(unsigned char *volatile*)(p1+PRES_PARENT)=pres_parent_saved;
+    InterlockedExchange(&pres_parent_swapped,0);
     memcpy(p1+PRES_VECTOR,pres_vector_saved,sizeof(pres_vector_saved));
     memcpy(p1+PRES_POSITION,&pres_position_saved,4);
     {   uint64_t now=0,was=0;

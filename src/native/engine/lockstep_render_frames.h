@@ -317,6 +317,44 @@ static void rf_restore(void) {
     rf_gap=0;rf_restored=ok;
     if(rf_fps && strcmp(rf_stage,"failed")) rf_stage="stopped";
 }
+/* ---- the MoveWorker's thread time across render-only frames (frames-1, 9 Dec) ----
+ * X4's MoveWorker frame runs TimerBase::SyncThreadGameTime 0x14b8e20 (TLS+0x328 = TLS+0x300, TLS+0x300 = the global game
+ * time) after the pathing kick, in a render-only frame too. Game time does not move there, so a render-only frame leaves
+ * TLS+0x328 equal to TLS+0x300: the thread's frame step (TLS+0x300 - TLS+0x328) is 0 until the next step's own sync. That
+ * next step's pathing kick (path_release: the pathing pass's MoveWorker part, the stock and slot replays, the midstep, the
+ * gate's step work) runs before that sync, so it saw a step of 0 on a PC that drew a render-only frame since the last step
+ * and 1/hz on a PC that drew none: a number of frames, read by X4's code that runs there [F 9.00: TLS+0x328 is read by
+ * PlayerController::GetTransform 0xd8a680 and GetVelocity 0xd8b3e0 (a step under 1e-7 answers the current pose, else the
+ * blend between the last two), the cursor steering 0xd88a10, PlayerController::vfunc33 0xd97e80 (the smoothed throttle)].
+ * Here, at each step's pathing kick on the MoveWorker, TLS+0x328 is put back to the time the thread held at the previous
+ * step's kick when a render-only frame made it equal to the current one (time moved since then, by less than RF_TLS_SPAN):
+ * the kick then sees what it sees on a PC that drew no render-only frame. X4's own sync after the kick sets TLS+0x328 from
+ * TLS+0x300 as ever, so from there on nothing differs. Without native_gate_render_fps nothing is read or written.
+ * Counted: tls=<steps seen>/<steps whose previous time was put back> (RENDER_FRAMES). */
+#define RF_TLS_TIME 0x300u
+#define RF_TLS_PREVIOUS 0x328u
+#define RF_TLS_SPAN 1.0                  /* s: a longer gap since the last step's kick is no step (a load, a pause) */
+static double rf_tls_last;
+static int rf_tls_set;
+static uint64_t rf_tls_steps,rf_tls_fixed;
+/* Pure: the previous time a step's kick must see, from the thread's two words (now, previous) and the time it held at the
+ * last step's kick (last; set: there was one). */
+static double rf_tls_previous(double now,double previous,double last,int set) {
+    return set && previous==now && last<now && now-last<RF_TLS_SPAN?last:previous;
+}
+/* A step's pathing kick on the MoveWorker: tls = the thread's TLS block (slot 0), NULL: nothing. */
+static void rf_tls_step_at(unsigned char *tls) {
+    if(!rf_fps || !tls) return;
+    double now,previous;memcpy(&now,tls+RF_TLS_TIME,8);memcpy(&previous,tls+RF_TLS_PREVIOUS,8);
+    const double want=rf_tls_previous(now,previous,rf_tls_last,rf_tls_set);
+    ++rf_tls_steps;
+    if(memcmp(&want,&previous,8)) {memcpy(tls+RF_TLS_PREVIOUS,&want,8);++rf_tls_fixed;}
+    rf_tls_last=now;rf_tls_set=1;
+}
+static void rf_tls_step(void) {
+    void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
+    rf_tls_step_at(slots?(unsigned char*)slots[0]:NULL);
+}
 /* ---- MoveWorker side (forward-declared for path_release, mt_wait and the render wrapper) ---- */
 /* The pathing kick of a render-only frame: no pass, no join, none of the per-step work. */
 static BOOL rf_path_release(HANDLE semaphore,LONG count,LPLONG previous) {
@@ -416,7 +454,7 @@ static int64_t rf_due(int64_t now) {
 /* Between a step's report and the next step: 0 = the permit for completed+1 is taken (step now),
  * RF_STARTED = a render-only frame ran, otherwise the stop reason. */
 static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char *reply,size_t capacity) {
-    uint64_t want=stats.completed+1;
+    uint64_t want=stats.completed+1;int pass_marked=0;
     for(;;) {
         ULONGLONG ms=GetTickCount64();
         if(closed_window()) return 6;
@@ -437,9 +475,15 @@ static unsigned rf_admit(tick_fn original,void *frame,unsigned char loading,char
         if(!in.held) rf_inputs_missing=1;else if(rf_inputs_missing && !rf_inputs_at) rf_inputs_at=now;
         int plan=rf_plan(&in,&at,&late);
         if(plan==RF_PLAN_STEP) {gate_pace_inputs_at=rf_inputs_at;return rf_wire_take(want);}
-        if(at>now) {swatch_wait();rf_poll(at);swatch_waited();continue;}   /* lockstep_step_watch.h: a wait, never a hang */
-        /* A gap opens only with both passes parked (rf_pass_running); inside a gap they are held. */
-        if(!rf_gap && rf_pass_running()) {++rf_pass_live;swatch_wait();rf_poll(now+rf_freq()/2000);swatch_waited();continue;}
+        if(at>now) {pass_marked=0;swatch_wait();rf_poll(at);swatch_waited();continue;}   /* lockstep_step_watch.h: a wait, never a hang */
+        /* A gap opens only with both passes parked (rf_pass_running); inside a gap they are held. Waiting for X4's own pass
+         * is this client's time, not the relay's: one stretch from the first look (where=pass), so a pass that never parks
+         * leaves STEP_HANG lines (lockstep_step_watch.h). */
+        if(!rf_gap && rf_pass_running()) {
+            ++rf_pass_live;
+            if(!pass_marked) {swatch_mark(SWATCH_PASS,(unsigned char)InterlockedCompareExchange(&swatch_loading,0,0));pass_marked=1;}
+            rf_poll(now+rf_freq()/2000);continue;
+        }
         rf_plan_due=in.due;
         return rf_render(original,frame,loading,late,at+in.estimate-in.due);
     }
@@ -477,7 +521,7 @@ static int rf_status(char *out,size_t capacity) {
         "fps=%u eff_fps=%u x4_limit=%u pacing=%s refresh=%u focused=%u background=%u ready=%d missing=%s stage=%s why=%s steps=%llu rframes=%llu per_step_x100=%llu "
         "hist=%llu/%llu/%llu/%llu/%llu last_gap=%llu max_gap=%llu period_us=%llu mean_period_us=%llu max_period_us=%llu "
         "main_us=%llu mw_us=%llu mw_frames=%llu slot10_r_us=%llu slot10_step_us=%llu est_us=%llu interval_us=%llu "
-        "late=%llu late_us_max=%llu not_ready=%llu holds=%llu masked=%u failures=%lld restored=%d pass_live=%llu",
+        "late=%llu late_us_max=%llu not_ready=%llu holds=%llu masked=%u failures=%lld restored=%d pass_live=%llu tls=%llu/%llu",
         rf_fps,rf_eff_fps,rf_x4_limit,rf_pacing==RF_PACING_CLASSIC?"classic":rf_pacing==RF_PACING_FRAMES?"frames":rf_pacing==RF_PACING_FRONT?"front":"even",rf_refresh,rf_focused,rf_background_fps,
         strcmp(rf_missing,"-")==0,rf_missing,rf_stage,rf_why,
         (unsigned long long)rf_steps,(unsigned long long)rf_frames,(unsigned long long)(rf_steps?total*100/rf_steps:0),
@@ -487,7 +531,7 @@ static int rf_status(char *out,size_t capacity) {
         (unsigned long long)rf_main_us,(unsigned long long)rf_mw_us,(unsigned long long)rf_mw_frames,
         (unsigned long long)rf_slot10_r_us,(unsigned long long)rf_slot10_step_us,(unsigned long long)rf_us(rf_estimate),(unsigned long long)rf_us(rf_interval),
         (unsigned long long)rf_late,(unsigned long long)rf_late_us_max,(unsigned long long)rf_not_ready,(unsigned long long)rf_holds,rf_masked_count,
-        (long long)rf_failures,rf_restored,(unsigned long long)rf_pass_live);
+        (long long)rf_failures,rf_restored,(unsigned long long)rf_pass_live,(unsigned long long)rf_tls_steps,(unsigned long long)rf_tls_fixed);
     return n>0 && (size_t)n<capacity?n:0;
 }
 /* The split of the last step's MoveWorker frame (sim_us): slot 10 (render preparation: UI, character

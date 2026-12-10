@@ -157,9 +157,14 @@ static void test_region_rng(void) {
         test_rgn_reset();test_rgn_layout(3);
         for(unsigned r=0;r<600;r++) memcpy(regions[r],test_rgn_region,sizeof(regions[r]));
         for(unsigned r=0;r<600;r++) assert(region_rng_fields(regions[r],f,&c,1) && c==2);
-        const LONG64 walks=region_rng_walks;assert(walks==600);
+        const LONG64 walks=region_rng_walks,hits=region_rng_memo_hits;assert(walks==600);
         for(unsigned r=0;r<600;r++) assert(region_rng_fields(regions[r],f,&c,1) && c==2);
-        assert(region_rng_memo_hits>=570 && region_rng_walks-walks<=30);   /* two ways: a few sets get three regions */
+        /* two ways: a region whose set holds at most two is found again; only the regions of the sets that got three or more
+         * (where the array lands decides which: a fixed bound failed when the test image's layout moved) may be walked again */
+        static unsigned short per_set[REGION_RNG_MEMO];unsigned crowded=0;memset(per_set,0,sizeof(per_set));
+        for(unsigned r=0;r<600;r++) ++per_set[lockstep_mix((uint64_t)(uintptr_t)regions[r])&(REGION_RNG_MEMO-2u)];
+        for(unsigned s=0;s<REGION_RNG_MEMO;s++) if(per_set[s]>2) crowded+=per_set[s];
+        assert(crowded<=80 && region_rng_walks-walks<=(LONG64)crowded && (region_rng_memo_hits-hits)+(region_rng_walks-walks)==600);
     }
 
     /* Rows: format, eviction marker, end, worst width. */

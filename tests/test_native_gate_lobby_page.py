@@ -504,6 +504,133 @@ class Page(unittest.TestCase):
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')
         self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
 
+    def test_a_saved_game_continued_by_more_players(self):
+        """add-player (9 Dec): the Continue row's Players choice runs from the save's count to 8; with more, the new
+        players' start (default the game's own) and the note; CONTINUE carries |players=N[|start=ID]."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import lobby as launcher_lobby
+        states = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
+        row = next(r for r in states if r['name'] == 'idle-saved-games')
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        fields['host_starts'] = [{'id': 'x4ep1_gamestart_discover', 'label': 'Discover', 'default': True},
+                                 {'id': 'x4ep1_gamestart_fight', 'label': 'Fight'}]
+        lua, g = self.start()
+        self.state(lua, '(function() ' + launcher_lobby.state_text(1, 'idle', row['lines'], **fields) + ' end)()')
+        self.open(g)
+        self.assertNotIn('x4lan_lobby_continue_start1', self.ids(g))   # the saved players: no start to choose
+        players = self.row(g, 'x4lan_lobby_continue_players1')
+        choices, current = players.value()
+        self.assertEqual(current, '2')
+        self.assertEqual([choices[i].id for i in range(1, len(choices) + 1)], [str(k) for k in range(2, 9)])
+        self.assertEqual((choices[1].text, choices[2].text, choices[7].text), ('2 players (as saved)', '3 players (1 new)', '8 players (6 new)'))
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')   # as before
+        players.callback('x4lan_lobby_continue_players1', '9')        # beyond 8: not taken
+        players.callback('x4lan_lobby_continue_players1', '1')        # fewer than saved: not taken
+        self.assertEqual(players.value()[1], '2')
+        players.callback('x4lan_lobby_continue_players1', '3')
+        self.assertTrue(g.X4LAN_LOBBY.redraw_next)
+        self.open(g)
+        start = self.row(g, 'x4lan_lobby_continue_start1')
+        starts, chosen = start.value()
+        self.assertEqual(([starts[i].id for i in range(1, len(starts) + 1)], chosen),
+                         (['own', 'x4ep1_gamestart_discover', 'x4ep1_gamestart_fight'], 'own'))
+        self.assertIn('Anyone new joins with the same code', self.row(g, 'x4lan_lobby_continue_new1').name)
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game|players=3')
+        start.callback('x4lan_lobby_continue_start1', 'x4ep1_gamestart_fight')
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game|players=3|start=x4ep1_gamestart_fight')
+        self.row(g, 'x4lan_lobby_continue3').callback()                 # another game: its own choice (the saved players)
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game'.replace('dc0ef418260250da',
+                         self.requests(g)[-1].split('|')[2]))
+        self.assertNotIn('players=', self.requests(g)[-1])
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
+    def test_new_players_each_with_a_start_and_when_they_join(self):
+        """add-player 3 (9 Dec): under a game its players by slot with who last played each; with two new players each
+        has its own start (Same as above by default) and New players join: at the start (the default), or while the game
+        runs, which follows the Host form's drop-in switch (greyed while drop-in joins are off). CONTINUE carries
+        |starts=K:ID and |open=K,K."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import lobby as launcher_lobby
+        states = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
+        row = next(r for r in states if r['name'] == 'idle-saved-games')
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        fields['host_starts'] = [{'id': 'x4ep1_gamestart_discover', 'label': 'Discover', 'default': True},
+                                 {'id': 'x4ep1_gamestart_fight', 'label': 'Fight'}]
+        for save in fields['saved_games'][0]['list']:
+            save.update(names='Ana, Ben', players=2, slot=1)
+        fields['saved_games'][0].update(names='Ana, Ben', players=2, slot=1)
+        lua, g = self.start()
+        self.state(lua, '(function() ' + launcher_lobby.state_text(1, 'idle', row['lines'], **fields) + ' end)()')
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_continue_who1').name, 'Player 1: Ana (you) · Player 2: Ben')
+        self.row(g, 'x4lan_lobby_continue_players1').callback('x4lan_lobby_continue_players1', '4')
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_continue_who1').name,
+                         'Player 1: Ana (you) · Player 2: Ben · Player 3: new · Player 4: new')
+        own = self.row(g, 'x4lan_lobby_continue_start1_4')
+        choices, chosen = own.value()
+        self.assertEqual((choices[1].id, chosen), ('same', 'same'))
+        own.callback('x4lan_lobby_continue_start1_4', 'x4ep1_gamestart_fight')
+        join = self.row(g, 'x4lan_lobby_continue_join1')
+        self.assertEqual(join.value()[1], 'start')
+        self.assertFalse(join.selectable())                                # drop-in joins off in this version
+        join.callback('x4lan_lobby_continue_join1', 'running')
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game|players=4|starts=4:x4ep1_gamestart_fight')
+        g.X4LAN_LOBBY.drop_in = True                                       # the switch on: they may join while it runs
+        self.open(g)
+        join = self.row(g, 'x4lan_lobby_continue_join1')
+        self.assertTrue(join.selectable())
+        join.callback('x4lan_lobby_continue_join1', 'running')
+        self.open(g)
+        self.assertIn('Player 4: new, joins while the game runs', self.row(g, 'x4lan_lobby_continue_who1').name)
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertEqual(self.requests(g)[-1],
+                         'CONTINUE|0|dc0ef418260250da|X4 game|players=4|starts=4:x4ep1_gamestart_fight|open=3,4')
+        from lockstep.launcher import netplay
+        parsed = netplay.parse_request(self.requests(g)[-1])
+        self.assertEqual((parsed.players, parsed.starts, parsed.open_slots), (4, ((4, 'x4ep1_gamestart_fight'),), (3, 4)))
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
+    def test_continue_play_as_another_player_of_the_save(self):
+        """9 Dec (slot select): the host's Play as on a save of 2+ players: its own player by default (CONTINUE without
+        slot=), another one sends slot=K; the choices name the save's players."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import lobby as launcher_lobby
+        states = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
+        row = next(r for r in states if r['name'] == 'idle-saved-games')
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        saves = fields['saved_games'][0]['list']
+        for save in saves:
+            save.update(names='Ana, Ben, Player 3', players=3, slot=2)
+        lua, g = self.start()
+        self.state(lua, '(function() ' + launcher_lobby.state_text(1, 'idle', row['lines'], **fields) + ' end)()')
+        self.open(g)
+        picker = self.row(g, 'x4lan_lobby_continue_slot1')
+        choices, current = picker.value()
+        self.assertEqual([choices[i].text for i in range(1, len(choices) + 1)], ['Player 1 (Ana)', 'Player 2 (Ben)', 'Player 3'])
+        self.assertEqual(current, '2')                              # the save's own player
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertNotIn('slot=', self.requests(g)[-1])
+        picker.callback('x4lan_lobby_continue_slot1', '3')
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_continue_slot1').value()[1], '3')
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertTrue(self.requests(g)[-1].endswith('|slot=3'), self.requests(g)[-1])
+        picker.callback('x4lan_lobby_continue_slot1', '2')          # back to its own: no slot= again
+        self.row(g, 'x4lan_lobby_continue1').callback()
+        self.assertNotIn('slot=', self.requests(g)[-1])
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
     def test_drop_in_joins_are_off_in_this_version(self):
         """0.24.1: a drop-in session made by the release diverged for the joiner from T+1 (k=6 and k=1). The Host form's
         drop-in choice stays at 0, greyed out with its note; HOST and CONTINUE never carry drop-in slots; one switch

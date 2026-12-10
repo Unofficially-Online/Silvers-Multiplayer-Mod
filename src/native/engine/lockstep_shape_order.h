@@ -133,6 +133,28 @@
  * proof). The references are never given back (the process ends with the session). Counters (every 'sync'):
  * files= distinct files asked for, first_loads= loads of a file not asked for before, repeat_loads= loads of one asked
  * for before (what keep saves), held= references held, held_full= files past the table (not held).
+ * Direct loads ('sync', always; 9 Dec, the host's 22.7 s / 45 s first steps of lobby continues jb1 and apy). The queued
+ * load above hands the key to XLib::AssetLoadThread (0x14dc750), which loads ONE asset at a time: it takes queue 3 first,
+ * but only between two assets, and after ours it takes the next background asset at once (our next key comes a few
+ * microseconds later). So each synchronous load waited for one whole background asset first. On the host of those games
+ * X4's Async File Loader had a backlog (100% CPU, ~200 MB/s): tick 2's 189 loads took 117 ms and 236 ms each (22.2 s, 44.6
+ * s; 2 ms on the joiners, the same 189 files) and the relay dropped the host. Now the key is loaded on this thread by X4's
+ * own direct load, the one GetAssetIntern makes for a request with flag 0x10 (0x14bad2e..0x14bad4c: 0x14ba980(manager,
+ * {key, flags, 3})), with the flags the loader thread would have been given (0x21): the same function, the same entry
+ * lock (+8 of the asset's entry), the file put in the cache before it returns. No queue, no semaphore, no lock of ours;
+ * an asset the loader thread is loading at that moment is waited for under its entry lock, then found loaded. The call's
+ * target is taken from GetAssetIntern's own call at 0x14bad4c (pinned with it); any other target keeps the queued load.
+ * direct= counts these loads (load_us= includes them). X4LAN_SHAPE_DIRECT=0 in X4's environment: the queued load (A/B).
+ * Threads: 0x14ba980 takes only the asset entry's own lock; X4 calls it on its frame threads too (GetAssetIntern 0x8000
+ * requests of the map, radar and construction behaviours and particle systems, beside the loader thread), though those
+ * skip the file step, and the 0x10 request (the file read on the caller's thread) has no caller in play. Its file step
+ * (the collision file's slot 1 0xc85f0: the cache insert, the ready list under system+0x698) takes critical sections,
+ * recursive on one thread; a lock this thread held that the loader thread needs would already have hung the queued
+ * load, which waited for that thread. Same result: the same function with the same request words, in the builder's
+ * order on this thread, the file in the cache before the original runs, on every client, backlog or not; the queued
+ * load did the same work on the loader thread while this thread waited, so a client without a backlog spends the same.
+ * The backlog itself (s1a trace): the same hull textures read again and again by the host's loader, texture eviction
+ * under the test rig's -gpumemorybudget 2048, the host's view the one over budget.
  * SHAPE_ORDER status per tick, SHAPE_ORDER_ROW per moved child. Pins: the
  * apply 0xc7f30 and its caller 0xc7e30, AddShape, RemoveShape,
  * CalculateSubShapeBounds; with 'wait' the pre-pass, both ready-list
@@ -153,6 +175,9 @@
 #define SORDER_SYNC_LOCK 0x6b60ec0u
 #define SORDER_SYNC_DONE 0x6b60ee8u
 #define SORDER_SYNC_FLAGS 0x21u
+#define SORDER_DIRECT 0x14ba980u       /* the asset manager's load of one asset on the calling thread */
+#define SORDER_DIRECT_CALL 0x14bad4cu  /* GetAssetIntern's call of it for a 0x10 request (5 bytes, e8 rel32) */
+#define SORDER_DIRECT_QUEUE 3u         /* the request's last word, as GetAssetIntern writes it */
 #define SORDER_ENTRY_TABLE 0xad68u
 #define SORDER_ENTRY_SIZE 0x58u
 #define SORDER_CACHE 0x6cf1518u
@@ -201,8 +226,10 @@ typedef void (*sorder_bounds_fn)(void *,uint32_t,uint32_t);
 typedef void (*sorder_pass_fn)(void *);
 typedef uint64_t (*sorder_request_fn)(void *,void *,void *,void *,uint64_t,uint64_t,uint64_t);
 typedef uint8_t (*sorder_queue_fn)(void *,const uint64_t *,uint32_t);
-/* The engine's synchronous load: queue, its lock and the loader's semaphore. */
-typedef struct {sorder_queue_fn queue;unsigned char *manager;CRITICAL_SECTION *lock;HANDLE done;const unsigned char *limits;} sorder_loader;
+/* X4's direct load: (manager, {key, flags, queue}). */
+typedef void (*sorder_direct_fn)(void *,const uint32_t *);
+/* The engine's synchronous load: queue, its lock and the loader's semaphore; direct (NULL: the queued load). */
+typedef struct {sorder_queue_fn queue;unsigned char *manager;CRITICAL_SECTION *lock;HANDLE done;const unsigned char *limits;sorder_direct_fn direct;} sorder_loader;
 typedef void (*sorder_notify_fn)(void *,void *,void *,uint64_t,uint64_t);
 typedef struct {uint64_t tick;uint32_t from,to,count;} sorder_row;
 static int sorder_installed,sorder_restored,sorder_mode;
@@ -215,6 +242,7 @@ static uint64_t sorder_removals,sorder_moves,sorder_appends,sorder_native,sorder
 static uint64_t sorder_waits,sorder_wait_passes,sorder_wait_us,sorder_wait_max_us,sorder_last_pending;
 static uint64_t sorder_requests,sorder_cached_hits,sorder_loads,sorder_load_us,sorder_load_max_us,sorder_passed,sorder_alt_keys,sorder_mass_forced;
 static uint64_t sorder_resident,sorder_invalid,sorder_unloaded,sorder_boot_moves,sorder_boot_forced,sorder_boot_loads,sorder_boot_native;
+static uint64_t sorder_direct;
 #define SORDER_SCENE_SYNC 0x4bu       /* a scene's flag: the next step's write-back syncs every body to its owner (0xbb031) */
 #define SORDER_SCENES 16u
 static void *sorder_scenes_seen[SORDER_SCENES];
@@ -414,14 +442,19 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
     if(!entry) {++sorder_invalid;return original(cache,desc,r8,r9,a5,a6,a7);}  /* the original's own path (it logs the key) */
     if(!created_read(entry,&asset,8)) {sorder_fail("asset_entry");return original(cache,desc,r8,r9,a5,a6,a7);}
     if(asset) {++sorder_resident;return original(cache,desc,r8,r9,a5,a6,a7);} /* loaded, not in the cache: nothing to wait for */
-    if(!loader->lock || !loader->done) {sorder_fail("loader");return original(cache,desc,r8,r9,a5,a6,a7);}
     LARGE_INTEGER start,now,frequency;QueryPerformanceCounter(&start);QueryPerformanceFrequency(&frequency);
-    EnterCriticalSection(loader->lock);
-    uint64_t at=key;DWORD waited=WAIT_FAILED;
-    if(loader->queue(loader->manager,&at,SORDER_SYNC_FLAGS)&0xffu) waited=WaitForSingleObject(loader->done,timeout_ms);
-    LeaveCriticalSection(loader->lock);
+    if(loader->direct) {   /* X4's direct load on this thread: no wait behind the loader thread's background asset */
+        const uint32_t request[4]={(uint32_t)key,(uint32_t)(key>>32),SORDER_SYNC_FLAGS,SORDER_DIRECT_QUEUE};
+        loader->direct(loader->manager,request);++sorder_direct;
+    } else {
+        if(!loader->lock || !loader->done) {sorder_fail("loader");return original(cache,desc,r8,r9,a5,a6,a7);}
+        EnterCriticalSection(loader->lock);
+        uint64_t at=key;DWORD waited=WAIT_FAILED;
+        if(loader->queue(loader->manager,&at,SORDER_SYNC_FLAGS)&0xffu) waited=WaitForSingleObject(loader->done,timeout_ms);
+        LeaveCriticalSection(loader->lock);
+        if(waited!=WAIT_OBJECT_0) {sorder_fail(waited==WAIT_TIMEOUT?"sync_timeout":"sync_queue");return original(cache,desc,r8,r9,a5,a6,a7);}
+    }
     QueryPerformanceCounter(&now);uint64_t us=frequency.QuadPart?(uint64_t)((now.QuadPart-start.QuadPart)*1000000/frequency.QuadPart):0;
-    if(waited!=WAIT_OBJECT_0) {sorder_fail(waited==WAIT_TIMEOUT?"sync_timeout":"sync_queue");return original(cache,desc,r8,r9,a5,a6,a7);}
     sorder_load_us+=us;if(us>sorder_load_max_us) sorder_load_max_us=us;
     cached=sorder_cached(cache,map,key);
     if(cached<0) sorder_fail("cache");
@@ -429,17 +462,36 @@ static uint64_t sorder_request_with(sorder_request_fn original,const sorder_load
     else ++sorder_unloaded;
     return original(cache,desc,r8,r9,a5,a6,a7);
 }
+/* X4's direct load, when GetAssetIntern's own call (inside its pinned bytes) still reaches it; else NULL. */
+static sorder_direct_fn sorder_direct_target(void) {
+    unsigned char call[5];int32_t rel=0;
+    if(!read_local(X4P(SORDER_DIRECT_CALL),call,5) || call[0]!=0xe8) return NULL;
+    memcpy(&rel,call+1,4);
+    return X4REL(SORDER_DIRECT_CALL+5u,rel)==SORDER_DIRECT?(sorder_direct_fn)(void *)(X4P(SORDER_DIRECT)):NULL;
+}
 static sorder_loader sorder_native_loader(void) {
-    sorder_loader loader={(sorder_queue_fn)(void *)(X4P(SORDER_QUEUE)),NULL,(CRITICAL_SECTION *)(X4P(SORDER_SYNC_LOCK)),NULL,X4P(SORDER_ASSET_LIMITS)};
+    sorder_loader loader={(sorder_queue_fn)(void *)(X4P(SORDER_QUEUE)),NULL,(CRITICAL_SECTION *)(X4P(SORDER_SYNC_LOCK)),NULL,X4P(SORDER_ASSET_LIMITS),NULL};
     read_local(X4P(SORDER_ASSET_MANAGER),&loader.manager,8);read_local(X4P(SORDER_SYNC_DONE),&loader.done,8);
     return loader;
 }
+/* X4LAN_SHAPE_DIRECT=0 in X4's environment: the queued load (an A/B switch for live comparisons; unset or anything
+ * else: direct, the default). Read once. */
+static volatile LONG sorder_direct_env;   /* 0 unread, 1 direct, 2 queued */
+static int sorder_direct_allowed(void) {
+    LONG v=InterlockedCompareExchange(&sorder_direct_env,0,0);
+    if(!v) {char text[8];const DWORD n=GetEnvironmentVariableA("X4LAN_SHAPE_DIRECT",text,sizeof(text));v=n==1 && text[0]=='0'?2:1;InterlockedExchange(&sorder_direct_env,v);}
+    return v==1;
+}
+/* shape_order's loader: the native one with the direct load. character_play and anim_load keep the queued load. */
+static sorder_loader sorder_shape_loader(void) {
+    sorder_loader loader=sorder_native_loader();loader.direct=sorder_direct_allowed()?sorder_direct_target():NULL;return loader;
+}
 static uint64_t sorder_shape_request(void *cache,void *desc,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7) {
-    sorder_loader loader=sorder_native_loader();
+    sorder_loader loader=sorder_shape_loader();
     return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_SHAPE_REQUEST)),&loader,cache,desc,0x28u,0x30u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
 }
 static uint64_t sorder_mesh_request(void *cache,void *desc,void *r8,void *r9,uint64_t a5,uint64_t a6,uint64_t a7) {
-    sorder_loader loader=sorder_native_loader();
+    sorder_loader loader=sorder_shape_loader();
     return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_MESH_REQUEST)),&loader,cache,desc,0x20u,0x70u,r8,r9,a5,a6,a7,SORDER_WAIT_MS);
 }
 /* The apply's NotifyShapeChanged with new mass properties for every body. */
@@ -552,7 +604,7 @@ static int sorder_arm(int mode) {
     sorder_rows=sorder_failures=0;sorder_removals=sorder_moves=sorder_appends=sorder_native=sorder_frame_moves=0;sorder_tick=UINT64_MAX;
     sorder_waits=sorder_wait_passes=sorder_wait_us=sorder_wait_max_us=sorder_last_pending=0;
     sorder_requests=sorder_cached_hits=sorder_loads=sorder_load_us=sorder_load_max_us=sorder_passed=sorder_alt_keys=sorder_mass_forced=0;
-    sorder_resident=sorder_invalid=sorder_unloaded=sorder_boot_moves=sorder_boot_forced=sorder_boot_loads=sorder_boot_native=0;
+    sorder_resident=sorder_invalid=sorder_unloaded=sorder_boot_moves=sorder_boot_forced=sorder_boot_loads=sorder_boot_native=0;sorder_direct=0;
     memset(sorder_scenes_seen,0,sizeof(sorder_scenes_seen));sorder_scenes_count=0;sorder_scene_syncs=0;sorder_sync_tick_set=0;
     memset(&sorder_cur,0,sizeof(sorder_cur));sorder_restored=0;
     memset(sorder_seen,0,sizeof(sorder_seen));sorder_files=sorder_first_loads=sorder_repeat_loads=sorder_held=sorder_held_full=0;
@@ -593,7 +645,7 @@ static int sorder_status(char *out,size_t cap) {
         "waits=%llu wait_passes=%llu wait_us=%llu max_wait_us=%llu last_pending=%llu requests=%llu cached=%llu loads=%llu load_us=%llu "
         "max_load_us=%llu passed=%llu alt_keys=%llu resident=%llu invalid=%llu unloaded=%llu mass_forced=%llu boot_moves=%llu boot_forced=%llu "
         "restored=%d stage=%s failures=%lld boot_loads=%llu boot_native=%llu scene_syncs=%llu keep=%d files=%llu first_loads=%llu "
-        "repeat_loads=%llu held=%llu held_full=%llu",sorder_mode_name(),sorder_installed,
+        "repeat_loads=%llu held=%llu held_full=%llu direct=%llu",sorder_mode_name(),sorder_installed,
         (unsigned long long)stats.issued,(unsigned long long)(sorder_tick==UINT64_MAX?0:sorder_tick),
         (unsigned long long)sorder_frame_moves,(unsigned long long)sorder_moves,(unsigned long long)sorder_removals,(unsigned long long)sorder_appends,
         (unsigned long long)sorder_native,(long long)sorder_rows,(unsigned long long)sorder_waits,(unsigned long long)sorder_wait_passes,
@@ -604,6 +656,6 @@ static int sorder_status(char *out,size_t cap) {
         (unsigned long long)sorder_mass_forced,(unsigned long long)sorder_boot_moves,(unsigned long long)sorder_boot_forced,sorder_restored,sorder_stage,
         (long long)sorder_failures,(unsigned long long)sorder_boot_loads,(unsigned long long)sorder_boot_native,(unsigned long long)sorder_scene_syncs,
         sorder_keep_on,(unsigned long long)sorder_files,(unsigned long long)sorder_first_loads,(unsigned long long)sorder_repeat_loads,
-        (unsigned long long)sorder_held,(unsigned long long)sorder_held_full);
+        (unsigned long long)sorder_held,(unsigned long long)sorder_held_full,(unsigned long long)sorder_direct);
     return n>0 && (size_t)n<cap?n:0;
 }

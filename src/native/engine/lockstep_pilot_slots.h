@@ -1386,8 +1386,89 @@ static int pslot_hook_intact(void) {
                           *(void*volatile*)(X4B(pnat_base,PHUD_STOPPED_EVENT)+PHUD_DISPATCH_SLOT)!=(void*)phud_stopped)) return 0;
     pview_abs_jump(jump,(void*)pslot_update);return !memcmp(pslot_page,jump,14);
 }
+/* The start seat takes from one state on every client (frames-1, 9 Dec; native_gate_pilot_seat_settle: off in C, a session default).
+ * Game 3432dcfd (continued, two PCs): no slot record applied before the window (PSTOCK and S2 zero to 40), yet slot 2's
+ * ship at rest moved at 36 (take-1, this seat) on its own player's PC and at 37 / 40 with other values on the other PC.
+ * The take (0x4ed040 -> 0x4500a0 -> 0xd83550 -> 0xea4a00) builds the PlayerController from the ship's NavigationController
+ * (the transfer 0xea4c00 copies the refresh stamp +0xc0 and cursor +0xc8) and reads the ship's pose through 0x3df3f0, which
+ * answers from the ship's view cache while that view's parent is the reference (hj22 above: a client's views hold what its
+ * last frames published). A parked ship is in no pathing batch, so the path determinism walk never stamps it: its refresh
+ * (RefreshFromPathingState 0xea2a20) is whoever read it first since the bank flip, at that reader's time; on its own
+ * player's PC that is the own view. So the new controller started from a stamp, a cursor and a pose that differ by PC.
+ * Here every start seat (pslot_seat_all) is the live seat (its view parents cleared around the take, as the late seat's
+ * option does), and before it the ship's NavigationController is settled: refreshed at the seat's own thread time against
+ * the read bank, and when a reader had refreshed it from this bank already (its cursor current, the same bank's pose) its
+ * stamp becomes the seat's time, as the walk's restamp does. Every client then transfers the same stamp, cursor and pose.
+ * A controller that is no NavigationController (already a player's), a missing ship or an unreadable word: left alone.
+ * Why the start seat now clears the view parents too (seat-2, 9 Dec; hj22 cleared them for the late seat only, as only the
+ * joiner's split had been seen): a view cache is the render's copy, current only where and when a client draws
+ * (lockstep_path_transforms.h). At the start every client has drawn frames, but not the same ones: a player's own PC
+ * draws its own ship, while a PC whose player is far away may never have drawn that ship. So the take's pose came from
+ * the drawn copy on one PC and from the live transform on another, the same split the joiner had. In 3432dcfd slot 2's
+ * ship jumped once at 36 on its own PC (roll -0 -> 1.73e-5) and then stood still, which fits a different starting pose.
+ * It does not fit a rounding of a turn request, which would keep turning the ship. The late seat is unchanged (live with
+ * native_gate_pilot_seat_live_pose, no settle).
+ * Switch: gate.pilot_seat_settle(on) (native_gate_pilot_seat_settle, a session default; off: the start seat as before).
+ * Counted: seat_settle=<on>/<settled>/<restamped>/<left> (status). */
+#define PSLOT_NAV_CONTROLLER 0x200u    /* the ship's movement controller (a NavigationController while no player flies it) */
+#define PSLOT_NAV_STAMP 0xc0u          /* double: the last refresh's thread time */
+#define PSLOT_NAV_CURSOR 0xc8u         /* uint32: the pathing bank it was refreshed from */
+static int pslot_seat_settle;   /* gate.pilot_seat_settle (lockstep_pilot_inputs_lua.h) */
+static volatile LONG64 pslot_settled,pslot_settle_restamped,pslot_settle_left;
+typedef void (*pslot_nav_refresh_fn)(void *controller);
+/* The core on one NavigationController: X4's refresh at the calling thread's time (now), then the stamp of a controller that
+ * was current already set to now. 1 settled, 2 settled with its stamp replaced, 0 left (no refresh would make it current). */
+static int pslot_nav_settle_at(unsigned char *controller,double now,uint32_t bank,pslot_nav_refresh_fn refresh) {
+    if(!controller || !refresh || bank>1u || !isfinite(now)) return 0;
+    uint32_t cursor;memcpy(&cursor,controller+PSLOT_NAV_CURSOR,4);
+    refresh(controller);
+    uint32_t after;memcpy(&after,controller+PSLOT_NAV_CURSOR,4);
+    if(after!=bank) return 0;
+    if(cursor!=bank) return 1;
+    double stamp;memcpy(&stamp,controller+PSLOT_NAV_STAMP,8);
+    if(!memcmp(&stamp,&now,8)) return 1;
+    memcpy(controller+PSLOT_NAV_STAMP,&now,8);return 2;
+}
+static pslot_nav_refresh_fn pslot_nav_refresh_test;   /* tests: X4's refresh */
+static double *pslot_nav_time_test;                   /* tests: the thread's time */
+static const volatile uint32_t *pslot_nav_bank_test;  /* tests: the read bank */
+static const unsigned char *pslot_nav_vtable_test;    /* tests: the NavigationController's vtable */
+/* The thread's time (TLS slot 0 + 0x300) outside the SEH block: the noinline boundary keeps MinGW's NtCurrentTeb inline
+ * out of a Clang SEH funclet (lld-link: undefined symbol NtCurrentTeb), as ai_current_rng does. */
+static __attribute__((noinline)) const double *pslot_nav_thread_time(void) {
+    void **slots=*(void***)((unsigned char*)NtCurrentTeb()+0x58);
+    return slots && slots[0]?(const double*)((unsigned char*)slots[0]+0x300):NULL;
+}
+static void pslot_nav_settle(unsigned k) {
+    unsigned char *ship=pilot_slots[k-1].object,*controller=NULL;
+    if(!pslot_seat_settle) return;
+    int result=0;
+    __try {
+        const unsigned char *nav=pslot_nav_vtable_test?pslot_nav_vtable_test:X4P(PATH_DET_NAV_VTABLE);
+        const volatile uint32_t *bank=pslot_nav_bank_test?pslot_nav_bank_test:(const volatile uint32_t*)(X4P(PATH_DET_READ_BANK));
+        pslot_nav_refresh_fn refresh=pslot_nav_refresh_test?pslot_nav_refresh_test:(pslot_nav_refresh_fn)(void*)(X4P(PATH_DET_REFRESH));
+        double now=0.0;const double *time=pslot_nav_time_test;
+        if(!time) time=pslot_nav_thread_time();
+        const unsigned char *vtable=NULL;
+        if(ship && time && read_local(ship+PSLOT_NAV_CONTROLLER,&controller,8) && controller && read_local(controller,&vtable,8) &&
+           vtable==nav) {now=*time;result=pslot_nav_settle_at(controller,now,*bank,refresh);}
+    } __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {result=0;}
+    if(result) InterlockedIncrement64(&pslot_settled);else InterlockedIncrement64(&pslot_settle_left);
+    if(result==2) InterlockedIncrement64(&pslot_settle_restamped);
+}
+static int pslot_seat_live_pose;   /* below, with the late seat's option */
+static int pslot_seat_live(unsigned k);
+/* A start seat (pslot_seat_all, take-1): settled and live while the switch is on. The late seat (pslot_enroll_late) and
+ * the other seats (a respawn, the join's own seat) do not come here. */
+static int pslot_seat_start(unsigned k) {
+    if(!pslot_seat_settle) return pslot_seat(k);
+    pslot_nav_settle(k);
+    const int live=pslot_seat_live_pose;pslot_seat_live_pose=1;
+    const int ok=pslot_seat_live(k);
+    pslot_seat_live_pose=live;return ok;
+}
 static int pslot_seat_all(uint64_t take) {
-    for(unsigned k=2;k<=PILOT_SLOTS;k++) if((pslot_mask>>(k-1)&1u) && pilot_slot_enrolled(k,take) && !pslot_seat(k)) return 0;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if((pslot_mask>>(k-1)&1u) && pilot_slot_enrolled(k,take) && !pslot_seat_start(k)) return 0;
     for(unsigned k=2;pslot_first_stores && k<=PILOT_SLOTS;k++) {   /* an absent slot's first store now, as the present ones' */
         pslot_slot *s=&pslots[k];
         if(!(pslot_mask>>(k-1)&1u) || pilot_slot_enrolled(k,take) || s->first_length) continue;
@@ -1631,12 +1712,14 @@ __attribute__((unused)) static void *vpl_slot_controller(unsigned k) {return k>=
 __attribute__((unused)) static int vpl_slot_seated(unsigned k) {return k>=2 && k<=PILOT_SLOTS && pslots[k].seated;}
 static int pslot_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity," slots=%s slots_why=%s slots_mask=%x hook=%d updates=%lld/%lld routes=%lld/%lld/%lld canonical_gone=%lld"
-        " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld bare=%lld start_posts=%lld",
+        " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld bare=%lld start_posts=%lld made=%lld seat_settle=%d/%lld/%lld/%lld",
         pslot_stage,pslot_why,pslot_mask,pslot_hook_installed,(long long)pslot_updates,(long long)pslot_hook_calls,(long long)pslot_route_hits[0],
         (long long)pslot_route_hits[1],(long long)pslot_route_hits[2],(long long)pslot_canonical_gone,
         pslot_seat_live_pose,(long long)pslot_seat_live_seats,(long long)pslot_seat_live_cleared,pslot_first_stores,(long long)pslot_first_absent,
         (long long)pslot_take_flags,pslot_post_on,(long long)pslot_post_swaps,(long long)pslot_post_same,(long long)pslot_post_taken,
-        (long long)pslot_post_unreadable,(long long)pslot_post_lost,(long long)pilot_bare,(long long)pslot_start_posts);
+        (long long)pslot_post_unreadable,(long long)pslot_post_lost,(long long)pilot_bare,(long long)pslot_start_posts,
+        (long long)pilot_slots_made,   /* made: new players' hulls taken (pilot_slot_made) */
+        pslot_seat_settle,(long long)pslot_settled,(long long)pslot_settle_restamped,(long long)pslot_settle_left);
     /* each slot's last resolve: "-" resolved, else where it stopped; behind a slash what a bare hull lacked */
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count && i<PILOT_SLOTS;i++)
         n+=snprintf(out+n,capacity-(size_t)n,"%s%u:%s%s%s",i?",":" resolve=",i+1,pilot_slots[i].why?pilot_slots[i].why:"?",

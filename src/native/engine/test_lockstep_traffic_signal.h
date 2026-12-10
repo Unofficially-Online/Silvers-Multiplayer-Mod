@@ -33,8 +33,11 @@ static void test_tsig_lock_run(int stubbed) {
     test_tsig_lock l;memset(&l,0,sizeof(l));InitializeCriticalSectionAndSpinCount(&l.section,0x1000);l.event=CreateEventW(NULL,TRUE,TRUE,NULL);
     HANDLE t[TEST_TSIG_READERS];test_tsig_stop=test_tsig_waits=test_tsig_writing=0;
     for(unsigned i=0;i<TEST_TSIG_READERS;i++) assert((t[i]=CreateThread(NULL,0,test_tsig_reader,&l,0,NULL)));
-    unsigned rounds=0;const ULONGLONG until=GetTickCount64()+4000;
-    for(;rounds<TEST_TSIG_ROUNDS && !test_tsig_stop && GetTickCount64()<until;rounds++) {
+    /* 60000 writes or 4 s; then, on a loaded PC where no writer met a reader yet (or the stub spared no signal yet), on
+     * until that happened, by the clock (60 s): the assertion below needs it once, not within a fixed count. */
+    unsigned rounds=0;const ULONGLONG until=GetTickCount64()+4000,last=GetTickCount64()+60000;
+    for(;!test_tsig_stop && ((rounds<TEST_TSIG_ROUNDS && GetTickCount64()<until) ||
+            (!(test_tsig_waits && (!stubbed || tsig_live->spared)) && GetTickCount64()<last));rounds++) {
         EnterCriticalSection(&l.section);ResetEvent(l.event);
         if(l.readers) {InterlockedIncrement(&test_tsig_waits);assert(WaitForSingleObject(l.event,10000)==WAIT_OBJECT_0);}   /* X4 waits without a limit: here a lost signal fails */
         InterlockedExchange(&test_tsig_writing,1);InterlockedExchange(&test_tsig_writing,0);

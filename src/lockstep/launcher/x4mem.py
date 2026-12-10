@@ -6,19 +6,32 @@ reports/INPLACE-STUDY-20261126.txt section 3 (X4-Multiplayer-inplace): -seed:<v>
 before the databases are seeded (GodDB, JobDB), and Load does not take the seed from the save. Written before the
 session's load they give exactly what -seed: gives (measured there: g_SessionSeed 276944566 after such a write).
 
-Only the pinned X4 build is written to: the running image's TimeDateStamp and SizeOfImage are the X4.exe file's, and the
-code that reads the fields (GameClass::Load's forced-seed test, GetForcedOrRandomSessionSeed) is byte for byte the
-file's. Anything else, and every failed read back, refuses (the caller starts X4 again instead). Never used on an X4
-the launcher did not start (the player's own)."""
+Only a known X4 build is written to (SEED_BUILDS: 9.00 and its hotfix, by the PE TimeDateStamp): the running image's
+TimeDateStamp and SizeOfImage are the X4.exe file's, and the code that reads the fields (GameClass::Load's forced-seed
+test, GetForcedOrRandomSessionSeed) is, at that build's own addresses, byte for byte the file's AND the bytes this table
+names (SHA-256). Until 9 Dec the ranges were the 9.00 RVAs compared with the running file only, which every unpatched
+build passes: on the hotfix they are other code (its seed reader is 0x120 further on). Anything else, and every failed
+read back, refuses (the caller starts X4 again instead). Never used on an X4 the launcher did not start (the player's
+own)."""
 import ctypes
+import hashlib
 import sys
 from pathlib import Path
 
-RVA_GAMECLIENT = 0x6cf1520    # GameClient*: +0x218 the forced seed (-seed:), +0x220 its std::string
 SEED_NUMBER, SEED_TEXT = 0x218, 0x220
 STRING_SIZE, STRING_CAPACITY = 0x10, 0x18   # MSVC std::string: 16 bytes of buffer or pointer, then size, capacity
-SEED_PINS = ((0x9ee850, 0x60),   # GameClass::Load: the forced-seed test before ImportDatabases
-             (0x975c20, 0x55))   # GetForcedOrRandomSessionSeed
+# {PE TimeDateStamp: (build name, the GameClient* global's RVA, ((code RVA, length, SHA-256 of those bytes), ...))}: the
+# pins are GameClass::Load's forced-seed test before ImportDatabases and GetForcedOrRandomSessionSeed (both read
+# GameClient+0x218/+0x220) of each build. The hotfix (lockstep.launcher.x4_builds 'environment_zone') moves that code by
+# 0x120 and keeps the global (its data map's delta there is 0, src/native/engine/lockstep_build_table.h).
+SEED_BUILDS = {
+    0x6a1eaded: ('9.00', 0x6cf1520, (
+        (0x9ee850, 0x60, '67184f59ab509d39c32ba5716c884b9cfe5d6ecaf23a02cd8d5cda3ff1bc0299'),
+        (0x975c20, 0x55, '06de048730e20faa91e9cca5e9c83d5c61794f5eeb4abaf3c9b0460a01a76ad1'))),
+    0x6b0ef151: ('environment_zone', 0x6cf1520, (
+        (0x9ee970, 0x60, '0ff291da0fabe6b5a2b7013dbc580dc1a079850cca9f2a34fcf8559c8dcfca6e'),
+        (0x975d40, 0x55, '06de048730e20faa91e9cca5e9c83d5c61794f5eeb4abaf3c9b0460a01a76ad1'))),
+}
 PROCESS_ACCESS = 0x0008 | 0x0010 | 0x0020 | 0x0400   # VM_OPERATION, VM_READ, VM_WRITE, QUERY_INFORMATION
 
 
@@ -106,8 +119,10 @@ def quad(memory, address):
     return int.from_bytes(memory.read(address, 8), 'little')
 
 
-def pinned(memory, exe_data, ranges=SEED_PINS):
-    """The running image is the X4.exe file at its headers and at every pinned range (Refused otherwise)."""
+def pinned(memory, exe_data, builds=None):
+    """The running image is the X4.exe file at its headers, the file is a build of SEED_BUILDS (builds: a test's table),
+    and every pinned range of that build is, in memory and in the file, the bytes the table names (Refused otherwise).
+    Returns the build's (name, GameClient RVA, pins)."""
     layout = pe_layout(exe_data)
     head = memory.read(memory.base, 0x400)
     nt = int.from_bytes(head[0x3c:0x40], 'little')
@@ -115,14 +130,19 @@ def pinned(memory, exe_data, ranges=SEED_PINS):
     size = int.from_bytes(head[nt + 24 + 56:nt + 24 + 60], 'little')
     if (stamp, size) != layout[:2]:
         raise Refused(f'another X4 build is running (stamp {stamp:#x}, size {size:#x})')
-    for rva, length in ranges:
-        if memory.read(memory.base + rva, length) != file_bytes(exe_data, layout, rva, length):
-            raise Refused(f'X4 code at {rva:#x} is not the pinned build\'s')
+    build = (SEED_BUILDS if builds is None else builds).get(stamp)
+    if build is None:
+        raise Refused(f'X4 build {stamp:#x} is not one whose seed fields are known')
+    for rva, length, sha in build[2]:
+        code = file_bytes(exe_data, layout, rva, length)
+        if hashlib.sha256(code).hexdigest() != sha or memory.read(memory.base + rva, length) != code:
+            raise Refused(f'X4 code at {rva:#x} is not the pinned build\'s ({build[0]})')
+    return build
 
 
-def seed_of(memory):
-    """(the forced seed number, its text) of the running X4."""
-    client = quad(memory, memory.base + RVA_GAMECLIENT)
+def seed_of(memory, gameclient):
+    """(the forced seed number, its text) of the running X4; gameclient: the RVA of its GameClient* global (pinned)."""
+    client = quad(memory, memory.base + gameclient)
     if not client:
         raise Refused('X4 has no GameClient yet')
     number = quad(memory, client + SEED_NUMBER)
@@ -137,15 +157,15 @@ def seed_of(memory):
 def force_seed(pid, exe, seed, memory=None, log=None):
     """The running X4 (pid; exe: the X4.exe file it was started from) loads the next game with this seed, as if it had
     been started with -seed:<seed>. Raises Refused (nothing written, or the write undone where it can be) unless the
-    build is the pinned one and the fields read back as written."""
+    build is a known one (pinned) and the fields read back as written."""
     seed = int(seed)
     if not 0 < seed < (1 << 32):
         raise Refused(f'{seed} is not a seed X4 takes')
     text = str(seed).encode('ascii')
     memory = memory or Memory(pid)
     try:
-        pinned(memory, Path(exe).read_bytes(), SEED_PINS)
-        client = quad(memory, memory.base + RVA_GAMECLIENT)
+        _name, gameclient, _pins = pinned(memory, Path(exe).read_bytes())
+        client = quad(memory, memory.base + gameclient)
         if not client:
             raise Refused('X4 has no GameClient yet')
         raw = memory.read(client + SEED_TEXT, 0x20)
@@ -156,7 +176,7 @@ def force_seed(pid, exe, seed, memory=None, log=None):
         memory.write(client + SEED_NUMBER, seed.to_bytes(8, 'little'))
         memory.write(pointer, text + b'\0')
         memory.write(client + SEED_TEXT + STRING_SIZE, len(text).to_bytes(8, 'little'))
-        if seed_of(memory) != (seed, text.decode()):
+        if seed_of(memory, gameclient) != (seed, text.decode()):
             raise Refused('the seed did not read back as written')
         if log:
             log(f'X4 pid {pid}: its next load takes the seed {seed} (GameClient+{SEED_NUMBER:#x}, as -seed: gives)')

@@ -56,6 +56,11 @@ static __thread join_ids_pending_t join_ids_pending;
 static __thread uint64_t join_ids_placing;
 static int join_ids_on;   /* native_gate_join_ids */
 static uint32_t join_ids_want;
+/* Recycling (native_gate_runtime_ids_recycle, lockstep_runtime_ids.h rrc_*): the package's RRCS names the session's shared blocks.
+ * The joiner appends every one of them before the load (the session's next ID may be a slot linked back, far below its highest),
+ * places a saved object of a reused slot at its generation, and at the admission takes the session's list, pool and round over
+ * (rrc_join_import) instead of the skip to the next slot. 0: no recycling. */
+static uint32_t join_ids_recycle_blocks;
 static const char *join_ids_stage="idle";
 static volatile LONG64 join_ids_nodes,join_ids_conns,join_ids_noid,join_ids_placed,join_ids_refused,join_ids_equal,join_ids_other,
                        join_ids_appended,join_ids_skipped;
@@ -69,11 +74,13 @@ static uint64_t join_ids_place(unsigned char *map,void *object,uint64_t saved) {
     const uint32_t slot=(uint32_t)saved&0x1ffffffu,generation=(uint32_t)(saved>>25);
     if(!slot || saved>>41 || slot<rid_base || slot>=join_ids_want) return 0;
     unsigned entry;unsigned char *bucket=rid_bucket(map,slot,&entry);
-    if(!bucket || rid_slot_used(map,slot) || rid_slot_generation(map,slot)!=generation) return 0;
+    /* with recycling a saved object may sit in a reused slot: a fresh slot of the joiner takes its generation (below) */
+    if(!bucket || rid_slot_used(map,slot) || (rid_slot_generation(map,slot)!=generation && !join_ids_recycle_blocks)) return 0;
     const uint64_t word=*rid_slot(map,slot);const uint32_t prev=(uint32_t)word,next=(uint32_t)(word>>32);
     const volatile uint64_t *p=prev?rid_slot(map,prev):NULL,*q=next?rid_slot(map,next):NULL;
     if(prev?(!p || rid_slot_used(map,prev) || (uint32_t)(*p>>32)!=slot):*(volatile uint32_t *)(map+RID_F_HEAD)!=slot) return 0;
     if(next?(!q || rid_slot_used(map,next) || (uint32_t)*q!=slot):*(volatile uint32_t *)(map+RID_F_TAIL)!=slot) return 0;
+    if(join_ids_recycle_blocks) rid_slot_set_generation(map,slot,generation);
     struct {unsigned char *bucket;uint32_t entry,pad;} ref={bucket,entry,0};
     const uint64_t id=join_ids_insert_native?join_ids_insert_native(map,object,slot,&ref):
         ((join_ids_insert_fn)(void *)(X4P(JOIN_IDS_INSERT)))(map,object,slot,&ref);
@@ -283,12 +290,13 @@ static void join_ids_restore(void) {
     InterlockedExchange(&join_ids_active,0);
     for(unsigned i=0;i<3;i++) if(join_ids_taken[i] && join_precise_rel(join_ids_sites[i],join_ids_patched[i],join_ids_original[i],0)) join_ids_taken[i]=0;
 }
-/* join_load (UI thread, before LoadGame, after a set rid_arm): the session's next slot from the package. 1 armed or off. */
+/* join_load (UI thread, before LoadGame, after a set rid_arm): the session's next slot from the package. 1 armed or off.
+ * With recycling (join_ids_recycle_blocks) the blocks instead: every slot of them may hold a saved object. */
 static int join_ids_arm(uint64_t next) {
     if(!join_ids_on || InterlockedCompareExchange(&join_ids_active,0,0)) return 1;
-    const uint32_t want=(uint32_t)next&0x1ffffffu;
+    const uint32_t last=join_ids_recycle_blocks*0x100000u,want=join_ids_recycle_blocks?last+1u:(uint32_t)next&0x1ffffffu;
     if(rid_mode!=RID_SET || !InterlockedCompareExchange(&rid_active,0,0) || rid_sealed) return join_ids_fail("rid");
-    if(next>>25 || want<=rid_base || ((want-1u)>>20)>=RID_JOIN_BLOCK-1u) return join_ids_fail("next");
+    if(join_ids_recycle_blocks?join_ids_recycle_blocks>=RID_JOIN_BLOCK:(next>>25 || want<=rid_base || ((want-1u)>>20)>=RID_JOIN_BLOCK-1u)) return join_ids_fail("next");
     if(!created_installed || !world_identity_installed) return join_ids_fail("hooks");
     for(unsigned i=0;i<3;i++) if(!thunk || !thunk_slot_ready(join_ids_thunks[i])) return join_ids_fail("thunk");
     if(!join_ids_built && !join_ids_pins()) return join_ids_fail("pins");
@@ -299,7 +307,7 @@ static int join_ids_arm(uint64_t next) {
         void *block=rid_allocate(RID_BLOCK_BYTES);if(!block) return join_ids_fail("allocate");
         memset(block,0,RID_BLOCK_BYTES);
         CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(map+0x10);EnterCriticalSection(lock);
-        const int ok=join_ids_prepare(map,want,block);
+        const int ok=join_ids_prepare(map,join_ids_recycle_blocks?last:want,block);
         LeaveCriticalSection(lock);
         if(!ok) return 0;
     }

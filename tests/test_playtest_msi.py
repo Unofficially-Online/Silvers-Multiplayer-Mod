@@ -78,6 +78,19 @@ def fake_release_kit(folder, python=True):
         release_tools.write_steam_menu = saved_menu
 
 
+def numbers_of(db):
+    view = db.OpenView('SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`')
+    view.Execute(None)
+    out = {}
+    while True:
+        record = view.Fetch()
+        if record is None:
+            break
+        out[record.GetString(1)] = record.GetInteger(2)
+    view.Close()
+    return out
+
+
 class KeepSessions(unittest.TestCase):
     def test_the_upgrades_python_sets_the_host_sessions_aside(self):
         """KeepSessions' own code, run as the installer runs it (the property filled in) on a folder of sessions."""
@@ -220,7 +233,9 @@ class Installer(unittest.TestCase):
         script = base64.b64decode(encoded).decode('utf-16-le')
         self.assertIn("Join-Path (Get-Location).Path 'X4 Online'", script)
         self.assertLess(script.index("'--stop'"), script.index('Stop-Process'))
-        self.assertIn("Contains($k+'helper.pyw')", script)
+        self.assertIn('$_.ExecutablePath.ToLower().StartsWith($k)', script)
+        self.assertNotIn('CommandLine', script)        # 9 Dec: a program that only names the kit in its arguments stays
+        self.assertNotIn('Name=', script)              # ... and nothing is matched by its name (python.exe, bash)
         self.assertTrue(script.endswith('exit 0'))
 
     def test_a_release_kit_becomes_x4_online(self):
@@ -248,7 +263,8 @@ class Installer(unittest.TestCase):
             pythonw = '[INSTALLDIR]python\\pythonw.exe'
             self.assertEqual(sorted(self.rows(db, 'SELECT `Directory_`, `Name`, `Target`, `Arguments` FROM `Shortcut`')),
                              [('DesktopFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw" --play'),   # zero restarts
-                              ('INSTALLDIR', 'X4FIRST|X4 Online (first start)', pythonw, '"[INSTALLDIR]helper.pyw" --play --first'),
+                              ('INSTALLDIR', 'X4INST|X4 Online (installed)', pythonw,
+                               '"[INSTALLDIR]helper.pyw" --installed [ProductVersion] --upgrade [OLDPRODUCTS]'),
                               ('ProgramMenuFolder', 'X4ONFIX|X4 Online (repair Steam Play)', pythonw, '"[INSTALLDIR]helper.pyw" --fix-steam'),
                               ('ProgramMenuFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw"'),
                               ('ProgramMenuFolder', 'X4ONPLAY|X4 Online (play)', pythonw, '"[INSTALLDIR]helper.pyw" --play'),
@@ -257,14 +273,22 @@ class Installer(unittest.TestCase):
             keep = '"[INSTALLDIR]python\\pythonw.exe" -c "' + msi.KEEP_SESSIONS_CODE + '"'
             self.assertEqual(sorted(self.rows(db, "SELECT `Action`, `Target` FROM `CustomAction` WHERE `Action` <> 'StopRunning'")),
                              [('KeepSessions', keep),
+                              ('ShowInstalled', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]X4 Online (installed).lnk"'),
                               ('StartHelper', '"[WindowsFolder]explorer.exe" "[ProgramMenuFolder]X4 Online.lnk"'),
-                              ('StartPlay', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]X4 Online (first start).lnk"'),
                               ('StopHelper', run + ' --remove'),
                               ('UninstallHelper', run + ' --remove --uninstall --ui [UILevel]')])
             sequence = dict((action, condition) for action, condition in
                             self.rows(db, 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`'))
-            self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['StartPlay']),
-                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 3'))   # no X4 from a silent install
+            self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['ShowInstalled']),
+                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 2'))
+            # the installer's end: its window for every install with a UI (a double-clicked install is the basic UI,
+            # UILevel 3, as LIMITUI makes it: the old "UILevel > 3" never held), none for a silent one (/qn: 2); the
+            # older last step that opened X4 by itself is gone
+            self.assertNotIn('StartPlay', sequence)
+            self.assertGreater(int(numbers_of(db)['ShowInstalled']), int(numbers_of(db)['StartHelper']))
+            self.assertGreater(int(numbers_of(db)['ShowInstalled']), int(numbers_of(db)['InstallFinalize']))
+            types = dict(self.rows(db, "SELECT `Action`, `Type` FROM `CustomAction`"))
+            self.assertEqual(int(types['ShowInstalled']), 34 | 0xC0)   # started and not waited for: the install ends
             # an upgrade sets the installed release's kept host sessions aside before its removal deletes them
             numbers = dict(self.rows(db, 'SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`'))
             self.assertEqual(sequence['KeepSessions'], 'OLDPRODUCTS AND NOT REMOVE')

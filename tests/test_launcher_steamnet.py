@@ -57,7 +57,7 @@ class Identities(unittest.TestCase):
             return mock.Mock(returncode=0, stdout='', stderr='')
         try:
             kit = fakes.release_kit(folder.path / 'kit')
-            with mock.patch.object(steamplay.subprocess, 'run', run):
+            with mock.patch.object(steamplay.subprocess, 'run', run),                     mock.patch.object(steamplay.progress, 'icon_stage', return_value=None):   # no window in a test
                 self.assertEqual(steamplay.second(kit, None), 0)
             self.assertEqual(commands[0][1:], ['repo/tools/x4ls.py', 'doctor'])
             self.assertEqual(commands[1][1:], ['repo/tools/x4ls.py', 'lobby', '--kit', str(kit), '--show', '--close-when-over', '--player-closes'])
@@ -211,6 +211,49 @@ class NetHelperPipes(PipeHelperCase):
         self.assertEqual(self.started[1], 'JOINCODE|K7QX-3FNA')
         self.assertEqual(self.fetched[1], 'K7QX-3FNA')
 
+
+
+class HelperMadeWhole(unittest.TestCase):
+    """10 Dec, an installed rc2 on a fresh PC: helper.log "host starts: not read (AttributeError: 'NetHelper' object has
+    no attribute 'install')": netplay.Flow starts the Host form's starts thread in its constructor and that thread read
+    the helper's install before NetHelper.__init__ had set it; the page got no start list. A flow that calls the backend
+    back at once, in its constructor (the thread's worst case, made deterministic), must find every attribute."""
+
+    def make(self, **kwargs):
+        folder = fakes.Folder()
+        self.addCleanup(folder.cleanup)
+        kit = fakes.release_kit(folder.path / 'kit')
+        seen = {}
+
+        class AtOnceFlow:
+            def __init__(flow, config, backend, net=None, log=None):
+                seen['starts'] = backend.host_starts('coop')
+                seen['dlcs'] = backend.installed_dlcs()
+                seen['lines'] = backend.idle_lines()
+                flow.backend, flow.state = backend, mock.Mock()
+        found = folder.path / 'X4 Foundations'
+        loaded = []
+        with mock.patch.object(steamplay.netplay, 'Flow', AtOnceFlow),                 mock.patch.object(steamplay.game, 'find_install', lambda *a, **k: found),                 mock.patch.object(steamplay.game, 'installed_dlcs', lambda folder: loaded.append(('dlcs', folder)) or []),                 mock.patch('lockstep.launcher.hoststarts.load',
+                           lambda folder, mode='coop', log=None: loaded.append(('starts', folder)) or ([], {})):
+            helper = steamplay.NetHelper(kit, prefix=f'x4mp-nettest-{os.getpid()}-{next(NUMBER)}', log=lambda line: None,
+                                         start=lambda request: None, running=lambda: False, master_url='',
+                                         make=lambda *a, **k: None, fits=lambda: True, release_mutex=lambda log: ([], 0),
+                                         notice=None, **kwargs)
+        return helper, seen, loaded, found
+
+    def test_the_flows_threads_find_the_install_set_before_they_start(self):
+        helper, seen, loaded, found = self.make()
+        self.assertEqual(seen['starts'], ([], {}))
+        self.assertEqual(loaded, [('starts', found), ('dlcs', found)])   # nothing found yet: looked for with the finder
+        self.assertIsNone(helper.install)
+        self.assertIsNone(helper.preparer)
+
+    def test_an_install_given_at_the_start_is_what_the_threads_read(self):
+        given = Path('D:/Games/X4 Foundations')
+        helper, seen, loaded, _ = self.make(install=given)
+        self.assertEqual(loaded, [('starts', given), ('dlcs', given)])
+        self.assertEqual(helper.x4_folder(), given)
+        self.assertEqual(helper.game_kw(), {'game': given})
 
 
 class SpelledTextCutOff(unittest.TestCase):

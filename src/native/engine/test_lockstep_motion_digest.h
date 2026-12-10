@@ -1,0 +1,237 @@
+/* native_gate_motion_digest (lockstep_motion_digest.h): a synthetic world of a galaxy, one cluster, two sectors, three zones,
+ * ships with NavigationControllers and slot ships, read through the module's own walk. Two "clients" are the same world with
+ * other values or another container order: one ship one step ahead differs at that step; equal states are equal whatever the
+ * order X4's containers hold them in; the zones of slots 1, 2, 3 and 8 are hashed every step, other zones in their slice;
+ * a fresh module (a hot joiner's first step) gives the session's value; the ring's rows name the ship. */
+#define TMD_OBJECTS 24u
+#define TMD_SHIP_M 0x2b82440u
+enum {TMD_GALAXY,TMD_CLUSTER,TMD_S1,TMD_S2,TMD_Z1,TMD_Z2,TMD_Z3,TMD_A,TMD_B,TMD_D,TMD_E,TMD_P1,TMD_P2,TMD_BAY,TMD_STATION,TMD_P3,TMD_P8,TMD_COUNT};
+static __declspec(align(16)) unsigned char tmd_object[TMD_OBJECTS][0x300];
+static __declspec(align(16)) unsigned char tmd_ctrl[TMD_OBJECTS][0x40],tmd_slots[TMD_OBJECTS][2*0x1a0];
+static __declspec(align(16)) unsigned char tmd_container[TMD_OBJECTS][2][0x30];
+static uint64_t tmd_block[TMD_OBJECTS][2][3][4];          /* per container up to three blocks {begin, end, -, -} */
+static uint64_t tmd_vector[TMD_OBJECTS][2][3][TMD_OBJECTS];
+static unsigned tmd_parent_of[TMD_OBJECTS];
+static unsigned char *tmd_find(uint64_t runtime) {
+    for(unsigned i=0;i<TMD_COUNT;i++) if(runtime==0x7000u+i) return tmd_object[i];
+    return NULL;
+}
+static uint64_t tmd_key(uint64_t runtime) {return runtime?runtime+0x100000u:0;}
+static void tmd_set_type(unsigned i,uint32_t type) {void *vt=X4P(type);memcpy(tmd_object[i],&vt,8);}
+/* The children of every object as its parent links say, in id order (order 0) or reversed and split over both containers
+ * and three blocks (order 1). */
+static void tmd_link(int order) {
+    memset(tmd_container,0,sizeof(tmd_container));memset(tmd_block,0,sizeof(tmd_block));memset(tmd_vector,0,sizeof(tmd_vector));
+    for(unsigned p=0;p<TMD_COUNT;p++) {
+        unsigned kids[TMD_OBJECTS],n=0;
+        for(unsigned c=0;c<TMD_COUNT;c++) if(c!=p && tmd_parent_of[c]==p && c!=TMD_GALAXY) kids[n++]=c;
+        if(!n) {memset(tmd_object[p]+0xa0,0,16);continue;}
+        if(order) for(unsigned i=0;i<n/2;i++) {unsigned t=kids[i];kids[i]=kids[n-1-i];kids[n-1-i]=t;}
+        unsigned used[2][3]={{0}};
+        for(unsigned i=0;i<n;i++) {
+            const unsigned slot=order?(i%2):1u,block=order?(i%3):0u;   /* order 0: everything in +0xa8's first block */
+            tmd_vector[p][slot][block][used[slot][block]++]=(uint64_t)(uintptr_t)tmd_object[kids[i]];
+            if(order && i==0) tmd_vector[p][slot][block][used[slot][block]++]=0;   /* an empty entry, skipped */
+        }
+        for(unsigned slot=0;slot<2;slot++) {
+            unsigned nblocks=0,total=0;
+            for(unsigned b=0;b<3;b++) {
+                tmd_block[p][slot][b][0]=(uint64_t)(uintptr_t)tmd_vector[p][slot][b];
+                tmd_block[p][slot][b][1]=(uint64_t)(uintptr_t)(tmd_vector[p][slot][b]+used[slot][b]);
+                if(used[slot][b]) nblocks=b+1;
+                total+=used[slot][b];
+            }
+            void *container=total?tmd_container[p][slot]:NULL;
+            memcpy(tmd_object[p]+(slot?0xa8:0xa0),&container,8);
+            if(!total) continue;
+            uint64_t first=(uint64_t)(uintptr_t)tmd_block[p][slot][0],last=first+0x20u*(nblocks?nblocks:1u);
+            memcpy(tmd_container[p][slot]+8,&first,8);memcpy(tmd_container[p][slot]+0x10,&last,8);memcpy(tmd_container[p][slot]+0x20,&total,4);
+        }
+    }
+}
+static void tmd_pos(unsigned ship,float x,float y,float z,float vx) {
+    float v[4]={x,y,z,123.0f};   /* the fourth lane is not state: never hashed */
+    memcpy(tmd_slots[ship]+0x1a0,v,16);
+    float vel[4]={vx,0,0,0};memcpy(tmd_slots[ship]+0x1a0+0x40,vel,16);
+}
+static void tmd_world(int order) {
+    memset(tmd_object,0,sizeof(tmd_object));memset(tmd_ctrl,0,sizeof(tmd_ctrl));memset(tmd_slots,0,sizeof(tmd_slots));
+    const uint32_t types[TMD_COUNT]={0x2b00010u,MDG_CLUSTER,MDG_SECTOR,MDG_SECTOR,MDG_ZONE,MDG_ZONE,MDG_ZONE,
+        TMD_SHIP_M,0x2b7feb8u,0x2b9bff8u,0x2b7d738u,TMD_SHIP_M,TMD_SHIP_M,MDG_BAY,MDG_STATION,TMD_SHIP_M,TMD_SHIP_M};
+    const unsigned parents[TMD_COUNT]={TMD_GALAXY,TMD_GALAXY,TMD_CLUSTER,TMD_CLUSTER,TMD_S1,TMD_S2,TMD_S1,
+        TMD_Z1,TMD_Z1,TMD_Z2,TMD_Z3,TMD_Z1,TMD_BAY,TMD_STATION,TMD_Z2,TMD_Z3,TMD_Z2};
+    for(unsigned i=0;i<TMD_COUNT;i++) {
+        tmd_set_type(i,types[i]);uint64_t id=0x7000u+i;memcpy(tmd_object[i]+8,&id,8);tmd_parent_of[i]=parents[i];
+        void *parent=i==TMD_GALAXY?NULL:tmd_object[parents[i]];memcpy(tmd_object[i]+0x70,&parent,8);
+        if(mdg_is_ship(types[i])) {
+            void *c=tmd_ctrl[i],*vt=X4P(MDG_NAV_VTABLE),*slots=tmd_slots[i];
+            memcpy(tmd_object[i]+0x200,&c,8);memcpy(tmd_ctrl[i],&vt,8);memcpy(tmd_ctrl[i]+0x30,&slots,8);
+            tmd_pos(i,(float)i,2.0f*i,-1.0f,0.5f);
+            memset(tmd_slots[i],0x5a,0x60);   /* the other bank (the parity is per process): never hashed */
+        }
+    }
+    tmd_link(order);
+    uint32_t bank=1;memcpy(X4P(MDG_BANK_INDEX),&bank,4);
+}
+static void tmd_reset(void) {
+    mdg_entries_tick=0;mdg_nentries=0;mdg_calls=0;mdg_max_us=0;mdg_sum_us=0;mdg_ring_written=0;
+    memset(mdg_steps,0,sizeof(mdg_steps));
+}
+static void tmd_slots_only(const unsigned *slots,const unsigned *ships,unsigned n) {
+    for(unsigned i=0;i<PILOT_SLOTS;i++) pilot_slots[i].runtime=0;
+    for(unsigned i=0;i<n;i++) pilot_slots[slots[i]-1].runtime=0x7000u+ships[i];
+    pilot_slot_count=8;
+}
+static void tmd_part(uint64_t tick,char out[96]) {assert(mdg_frame(tick,out,96)>0);}
+/* The ring's row hash of a ship at a step (0: none). */
+static uint64_t tmd_row_hash(uint64_t tick,uint64_t key) {
+    const mdg_step *s=&mdg_steps[tick%MDG_RING_STEPS];
+    if(s->tick!=tick) return 0;
+    for(uint32_t j=0;j<s->count;j++) {const mdg_row *r=&mdg_ring[(s->first+j)%MDG_RING_ROWS];if(r->key==key) return r->hash;}
+    return 0;
+}
+/* A bay's platform for the docked rows: its animations -> IK -> one chain of two joints (0x680 bytes each). */
+static __declspec(align(16)) unsigned char tmd_anim[0x60],tmd_ik[0x30],tmd_chain[0x18],tmd_joints[2*MDG_PLATFORM_JOINT];
+static void tmd_platform(float value) {
+    memset(tmd_anim,0,sizeof(tmd_anim));memset(tmd_ik,0,sizeof(tmd_ik));memset(tmd_chain,0,sizeof(tmd_chain));
+    memset(tmd_joints,0x33,sizeof(tmd_joints));   /* the joints' other bytes are not the platform's state */
+    void *anim=tmd_anim,*ik=tmd_ik;memcpy(tmd_object[TMD_BAY]+MDG_PLATFORM,&anim,8);memcpy(tmd_anim+MDG_PLATFORM_IK,&ik,8);
+    uint64_t chains[2]={(uint64_t)(uintptr_t)tmd_chain,(uint64_t)(uintptr_t)(tmd_chain+0x18)};memcpy(tmd_ik+0x10,chains,16);
+    uint64_t joints[2]={(uint64_t)(uintptr_t)tmd_joints,(uint64_t)(uintptr_t)(tmd_joints+sizeof(tmd_joints))};memcpy(tmd_chain,joints,16);
+    for(unsigned j=0;j<2;j++) {float angle=0.5f*j,v=value*(j+1);memcpy(tmd_joints+j*MDG_PLATFORM_JOINT+0x08,&angle,4);memcpy(tmd_joints+j*MDG_PLATFORM_JOINT+0x18,&v,4);}
+}
+static uint32_t tmd_row_flags(uint64_t tick,uint64_t key,uint64_t *space) {
+    const mdg_step *s=&mdg_steps[tick%MDG_RING_STEPS];
+    for(uint32_t j=0;s->tick==tick && j<s->count;j++) {const mdg_row *r=&mdg_ring[(s->first+j)%MDG_RING_ROWS];if(r->key==key) {*space=r->space;return r->flags;}}
+    return 0;
+}
+/* Docked ships (pb1: a job ship's undock flight from a build module's bay, a child of the bay): a ship in a bay of a station of a
+ * near space is a row (space = the bay), its motion and its bay's platform are state, the containers' order is not. */
+static void test_motion_digest_docked(const unsigned *slots,const unsigned *ships) {
+    char a[96],b[96],text[16384];uint64_t space=0;
+    tmd_slots_only(slots,ships,2);
+    tmd_reset();tmd_world(0);tmd_platform(1.0f);tmd_part(70,a);
+    assert(mdg_last_docked==1 && (tmd_row_flags(70,0x10700cu,&space)&(MDG_FLAG_DOCKED|MDG_FLAG_NEAR))==(MDG_FLAG_DOCKED|MDG_FLAG_NEAR));
+    assert(space==0x10700du);   /* P2's row names its bay */
+    tmd_reset();tmd_world(1);tmd_platform(1.0f);tmd_part(70,b);
+    assert(!strcmp(a,b));   /* order-free */
+    /* the docked ship moves (its undock path): seen at once */
+    tmd_reset();tmd_world(0);tmd_platform(1.0f);tmd_pos(TMD_P2,4.0f,0,0,0);tmd_part(70,b);
+    assert(strcmp(a,b));
+    /* its bay's platform moves: seen at once; the joints' other bytes are not state */
+    tmd_reset();tmd_world(0);tmd_platform(0.75f);tmd_part(70,b);
+    assert(strcmp(a,b));
+    tmd_reset();tmd_world(0);tmd_platform(1.0f);tmd_joints[0x40]=0x77;tmd_part(70,b);
+    assert(!strcmp(a,b));
+    /* no IK: a platform of its own kind, equal on both */
+    tmd_reset();tmd_world(0);tmd_part(70,a);
+    tmd_reset();tmd_world(1);tmd_part(70,b);
+    assert(!strcmp(a,b));
+    /* the raw line carries the platform hash */
+    tmd_reset();tmd_world(0);tmd_platform(1.0f);tmd_part(70,a);
+    assert(mdg_rows_text(70,70,70,70,70,70,text,sizeof(text))>0 && strstr(text,"MOTION_SHIP tick=70 key=000000000010700c space=000000000010700d ") &&
+           strstr(text," aux="));
+    /* a station in a zone without players: not walked (its slice reads the zone's own children only) */
+    const unsigned one[1]={1},p1[1]={TMD_P1};tmd_slots_only(one,p1,1);
+    tmd_reset();tmd_world(0);tmd_platform(1.0f);tmd_part(70,a);
+    assert(mdg_last_docked==0);
+    tmd_reset();tmd_world(0);tmd_platform(0.5f);tmd_part(70,b);
+    assert(!strcmp(a,b));
+    memset(tmd_object[TMD_BAY]+MDG_PLATFORM,0,8);
+}
+static void test_motion_digest(void) {
+    mdg_find_fn prior_find=mdg_find;mdg_key_fn prior_key=mdg_key;
+    unsigned prior_count=pilot_slot_count;uint64_t prior_runtime[PILOT_SLOTS];
+    for(unsigned i=0;i<PILOT_SLOTS;i++) prior_runtime[i]=pilot_slots[i].runtime;
+    mdg_find=tmd_find;mdg_key=tmd_key;
+    char a[96],b[96];
+    /* slot 1 in zone 1 (ships A, B and itself), slot 2 docked at the station of zone 2 (ship D and the slot 8 ship there) */
+    const unsigned s12[2]={1,2},p12[2]={TMD_P1,TMD_P2};
+    tmd_slots_only(s12,p12,2);
+
+    /* Equal states: equal, whatever the containers' order (two blocks, both containers, an empty entry, reversed). */
+    tmd_reset();tmd_world(0);tmd_part(70,a);
+    tmd_reset();tmd_world(1);tmd_part(70,b);
+    assert(!strcmp(a,b) && !strncmp(a,"MOTION_1:",9));
+    /* near rows: zone 1 holds A, B, P1; zone 2 holds D and P8, and P2 docked in the bay of its station (a docked row) */
+    assert(mdg_last_near==6 && mdg_last_docked==1 && mdg_nentries==2 && !mdg_overflow && mdg_galaxy_missing==0);
+    assert(mdg_us<1000000u && mdg_calls==1);
+
+    /* One ship one step ahead: client 2's ship A is where client 1's is a step later. */
+    tmd_reset();tmd_world(0);tmd_pos(TMD_A,10.0f,0,0,1.0f);tmd_part(70,a);       /* client 1 at 70 */
+    const uint64_t behind=tmd_row_hash(70,0x107007u);
+    tmd_reset();tmd_world(0);tmd_pos(TMD_A,10.5f,0,0,1.0f);tmd_part(71,a);       /* client 1 at 71 */
+    const uint64_t later=tmd_row_hash(71,0x107007u);
+    tmd_reset();tmd_world(1);tmd_pos(TMD_A,10.5f,0,0,1.0f);tmd_part(70,b);       /* client 2 at 70: a step ahead */
+    const uint64_t ahead=tmd_row_hash(70,0x107007u);
+    assert(behind && ahead && behind!=ahead && later==ahead);   /* the row reaches client 2's state one step later */
+    tmd_reset();tmd_world(0);tmd_pos(TMD_A,10.0f,0,0,1.0f);tmd_part(70,a);
+    assert(strcmp(a,b));                                         /* the part differs at the first step */
+    {
+        /* the ring's lines name A (client 2's ring) */
+        char text[16384];
+        tmd_reset();tmd_world(1);tmd_pos(TMD_A,10.5f,0,0,1.0f);tmd_part(70,b);
+        size_t n=mdg_rows_text(70,70,70,70,70,70,text,sizeof(text));
+        assert(n>0 && strstr(text,"MOTION_STEP tick=70 ") && strstr(text,"MOTION_HASHES tick=70 i=0 ") && strstr(text,"MOTION_SHIP tick=70 key=0000000000107007 "));
+        assert(strstr(text," scope=all\n"));
+        /* outside the raw window: no MOTION_SHIP; outside the all window: the near rows only */
+        n=mdg_rows_text(70,70,1,2,1,2,text,sizeof(text));
+        assert(n>0 && !strstr(text,"MOTION_SHIP") && strstr(text," scope=near\n") && strstr(text," 107007:107004:"));
+        /* a step not held: nothing */
+        assert(!mdg_rows_text(69,69,69,69,69,69,text,sizeof(text)));
+    }
+    /* Only the bank the step produced: the other bank, the fourth lanes and the near/slice flags are not state. */
+    tmd_reset();tmd_world(0);tmd_part(70,a);
+    tmd_reset();tmd_world(0);memset(tmd_slots[TMD_A],0x11,0x60);{float w=-7.0f;memcpy(tmd_slots[TMD_A]+0x1a0+12,&w,4);}tmd_part(70,b);
+    assert(!strcmp(a,b));
+    /* velocity is state */
+    tmd_reset();tmd_world(0);{float v=0.25f;memcpy(tmd_slots[TMD_B]+0x1a0+0x40+4,&v,4);}tmd_part(70,b);
+    assert(strcmp(a,b));
+
+    /* Slots 1, 2, 3 and 8: the zone of each slot's ship is in every step; a zone without players only in its slice. With two
+     * sectors the slice list is {S1, S2} (key order): step 64k+0 reads S1 (zones 1 and 3), 64k+1 S2 (zone 2), others none. */
+    const unsigned slots[4]={1,2,3,8},ships[4]={TMD_P1,TMD_P2,TMD_P3,TMD_P8},moved[4]={TMD_A,TMD_D,TMD_E,TMD_D};
+    for(unsigned k=0;k<4;k++) {
+        tmd_slots_only(&slots[k],&ships[k],1);
+        tmd_reset();tmd_world(0);tmd_part(70,a);
+        tmd_reset();tmd_world(1);tmd_pos(moved[k],-3.0f,0,0,0);tmd_part(70,b);
+        assert(strcmp(a,b));   /* the slot's zone: seen at once (step 70 reads no sector) */
+    }
+    /* E (zone 3) with only slot 2 (zone 2) playing: not near; seen at its sector's step 128 (S1, index 0), not at 70 */
+    tmd_slots_only(&slots[1],&ships[1],1);
+    tmd_reset();tmd_world(0);tmd_part(70,a);
+    tmd_reset();tmd_world(0);tmd_pos(TMD_E,-3.0f,0,0,0);tmd_part(70,b);
+    assert(!strcmp(a,b));
+    tmd_reset();tmd_world(0);tmd_part(128,a);
+    tmd_reset();tmd_world(1);tmd_pos(TMD_E,-3.0f,0,0,0);tmd_part(128,b);
+    assert(strcmp(a,b) && mdg_last_slice>0);
+    /* ...and nowhere at 129 (S2's step) */
+    tmd_reset();tmd_world(0);tmd_part(129,a);
+    tmd_reset();tmd_world(0);tmd_pos(TMD_E,-3.0f,0,0,0);tmd_part(129,b);
+    assert(!strcmp(a,b));
+
+    /* A hot joiner's first step: a fresh module at 130 gives what the session, whose list was built at 128, gives. */
+    tmd_slots_only(s12,p12,2);
+    tmd_reset();tmd_world(0);tmd_part(128,a);tmd_part(129,a);tmd_part(130,a);
+    tmd_reset();tmd_world(1);tmd_part(130,b);
+    assert(!strcmp(a,b));
+
+    /* A dead ship (+0xd3 = 2) is absent, as for the census: the same on a client whose container still lists it. */
+    tmd_reset();tmd_world(0);tmd_object[TMD_B][0xd3]=2;tmd_part(70,a);
+    tmd_parent_of[TMD_B]=TMD_GALAXY;tmd_link(1);tmd_reset();tmd_part(70,b);   /* B no longer in zone 1's list */
+    assert(!strcmp(a,b) && mdg_last_near==5);
+
+    /* No slot ship: no near rows, no galaxy for the slice list; counted, and equal on both. */
+    tmd_slots_only(NULL,NULL,0);
+    tmd_reset();tmd_world(0);tmd_part(70,a);
+    assert(mdg_last_near==0 && mdg_nentries==0 && mdg_galaxy_missing>0);
+
+    test_motion_digest_docked(s12,p12);
+
+    /* the status carries the cost */
+    char status[768];assert(mdg_status(status,sizeof(status))>0 && strstr(status," us=") && strstr(status," max_us=") && strstr(status," avg_us="));
+
+    mdg_find=prior_find;mdg_key=prior_key;pilot_slot_count=prior_count;
+    for(unsigned i=0;i<PILOT_SLOTS;i++) pilot_slots[i].runtime=prior_runtime[i];
+    tmd_reset();memset(X4P(MDG_BANK_INDEX),0,4);
+}

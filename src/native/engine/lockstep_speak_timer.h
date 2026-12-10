@@ -64,9 +64,19 @@
 static int speak_timer_installed,speak_timer_restored,speak_timer_patched,speak_lipsync_patched;
 static volatile LONG64 speak_timer_failures;
 static const char *speak_timer_stage="idle";
+/* The fourth site in the block: SpeakNextLine's call of the duration count 0x5617b7, which lockstep_speech_language.h
+ * re-points (native_gate_speech_language). While it is on and the site holds exactly that module's call, the block is
+ * hashed with X4's call there; any other value fails the block (and speak_timer_check names it duration_site). */
+#define SPEAK_DURATION_SITE 0x5617b7u
+static struct {unsigned char original[5],patched[5];int on;} speak_duration_site;
 static int speak_timer_block_ok(void) {
     unsigned char copy[SPEAK_TIMER_BLOCK_SIZE];uint16_t site;
     if(!read_local(X4P(SPEAK_TIMER_BLOCK),copy,sizeof(copy))) return 0;
+    if(speak_duration_site.on) {
+        unsigned char *at=copy+(SPEAK_DURATION_SITE-SPEAK_TIMER_BLOCK);
+        if(memcmp(at,speak_duration_site.patched,5)) return 0;
+        memcpy(at,speak_duration_site.original,5);
+    }
     memcpy(&site,copy+(SPEAK_TIMER_SITE-SPEAK_TIMER_BLOCK),2);
     if(site!=SPEAK_TIMER_ORIGINAL && site!=SPEAK_TIMER_PATCHED) return 0;
     site=SPEAK_TIMER_ORIGINAL;memcpy(copy+(SPEAK_TIMER_SITE-SPEAK_TIMER_BLOCK),&site,2);
@@ -133,7 +143,9 @@ static int speak_timer_arm(void) {
 static int speak_timer_check(void) {
     if(InterlockedCompareExchange64(&speak_timer_failures,0,0)) return 0;
     const char *why=speak_timer_site()!=SPEAK_TIMER_PATCHED?"site_changed":
-        speak_lipsync_patched && speak_lipsync_site()!=SPEAK_LIPSYNC_PATCHED?"lipsync_changed":!speak_timer_pins()?"block_changed":NULL;
+        speak_lipsync_patched && speak_lipsync_site()!=SPEAK_LIPSYNC_PATCHED?"lipsync_changed":
+        speak_duration_site.on && memcmp(X4P(SPEAK_DURATION_SITE),speak_duration_site.patched,5)?"duration_site":
+        !speak_timer_pins()?"block_changed":NULL;
     if(why) {speak_timer_stage=why;InterlockedIncrement64(&speak_timer_failures);return 0;}
     return 1;
 }

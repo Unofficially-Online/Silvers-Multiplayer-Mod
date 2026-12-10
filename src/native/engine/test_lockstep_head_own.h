@@ -154,7 +154,72 @@ static void test_head_own_native_image(const char *path) {
         hown_installed=0;assert(!fpcb_pin_hash(m,HOWN_DROP,HOWN_DROP_SIZE,HOWN_DROP_SHA));
         memcpy(X4B(m,HOWN_MAKE),head[0],5);memcpy(X4B(m,HOWN_DROP),head[1],5);pnat_base=base;hown_installed=installed;
     }
+    /* The judge (header): the camera's check of Player::Move as studied, the site's seven bytes in one 16-byte block, the call
+     * after them to the cockpit view's setter, r15 the Move's player (mov r15,rcx at 0x711442, no other write before the site). */
+    assert(hash_ok(X4B(m,HOWN_JUDGE),HOWN_JUDGE_SIZE,HOWN_JUDGE_SHA));
+    assert(!memcmp(X4B(m,HOWN_JUDGE_SITE),hown_judge_head,HOWN_JUDGE_SITE_SIZE) &&
+           ((HOWN_JUDGE_SITE+HOWN_JUDGE_SITE_SIZE-1u)&~15u)==(HOWN_JUDGE_SITE&~15u) && HOWN_JUDGE_SITE+HOWN_JUDGE_SITE_SIZE==HOWN_JUDGE_CALL);
+    {int32_t rel;assert(X4B(m,HOWN_JUDGE_CALL)[0]==0xe8);memcpy(&rel,X4B(m,HOWN_JUDGE_CALL)+1,4);assert(X4REL(HOWN_JUDGE_CALL+5u,rel)==HOWN_JUDGE_RESET);}
+    assert(!memcmp(X4B(m,0x711442u),"\x4c\x8b\xf9",3) && !memcmp(X4B(m,0x713091u),"\x49\x8b\xcf",3));   /* mov r15,rcx; after the call: mov rcx,r15 */
+    /* the check reads the camera's mode, the cutscene's camera, the anchor, then the rule 0x9fa960 */
+    {int32_t rel;assert(X4B(m,0x71306eu)[0]==0xe8);memcpy(&rel,X4B(m,0x71306eu)+1,4);assert(X4REL(0x713073u,rel)==0x9fa960u);}
+    assert(!memcmp(X4B(m,0x713037u),"\x41\x83\xb8\x68\x08\x00\x00\x00",8) && !memcmp(X4B(m,0x713062u),"\x49\x8b\x90\x70\x07\x00\x00",7));
     VirtualFree(m,0,MEM_RELEASE);
     puts("head own native image: the pins and the two entries' first instructions, 0xd89840's walk and unlink, the head's IsOfClass, "
-         "the destructor's call and the two takes of control, the walk and seat cameras' pin through the hooks PASS");
+         "the destructor's call and the two takes of control, the walk and seat cameras' pin through the hooks, the judge's check, "
+         "site, reset call and r15 PASS");
+}
+/* The judge's stub run as X4's code meets it (synthetic: a Move's site assembled here: r15 the Move's player, the call of
+ * the stub, then five bytes that count a reset in place of the call of 0x9f9fe0). For client 1, 2, 3 and 8. */
+typedef void (*test_hown_site_fn)(void *player,void *unused,void *unused2,volatile LONG *resets);
+static void test_head_own_judge(void) {
+    static unsigned char p[PILOT_SLOTS+1][16];
+    unsigned char *page=VirtualAlloc(NULL,0x1000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);DWORD old;assert(page);
+    const unsigned n=hown_judge_write(page,&hown_judge);assert(n==HOWN_JUDGE_STUB_SIZE && !memcmp(page,hown_judge_head,HOWN_JUDGE_SITE_SIZE));
+    /* push r15; mov r15,rcx; call stub; inc dword [r9]; nop; nop: the reset's five bytes; pop r15; ret */
+    unsigned char *f=page+0x80;unsigned k=0;
+    f[k++]=0x41;f[k++]=0x57;f[k++]=0x49;f[k++]=0x89;f[k++]=0xcf;
+    {const int32_t rel=(int32_t)(page-(f+k+5));f[k++]=0xe8;memcpy(f+k,&rel,4);k+=4;}
+    f[k++]=0x41;f[k++]=0xff;f[k++]=0x01;f[k++]=0x66;f[k++]=0x90;
+    f[k++]=0x41;f[k++]=0x5f;f[k++]=0xc3;
+    assert(VirtualProtect(page,0x1000,PAGE_EXECUTE_READ,&old));FlushInstructionCache(GetCurrentProcess(),page,0x1000);
+    const test_hown_site_fn site=(test_hown_site_fn)(void*)f;
+    volatile LONG resets=0;
+    const unsigned clients[]={1,2,3,8};
+    for(unsigned c=0;c<sizeof(clients)/sizeof(*clients);c++) {
+        const unsigned own=clients[c];if(own>PILOT_SLOTS) continue;
+        hown_judge.own=p[own];hown_judge.skipped=hown_judge.kept=0;resets=0;
+        /* every slot's Move: only this client's own player's resets this client's camera */
+        for(unsigned s=1;s<=PILOT_SLOTS;s++) site(p[s],NULL,NULL,&resets);
+        assert(resets==1 && hown_judge.kept==1 && hown_judge.skipped==(LONG64)(PILOT_SLOTS-1));
+        /* nobody named (no player yet, observe, off): every Move resets, as X4 does (the stub counts each as kept) */
+        hown_judge.own=NULL;resets=0;hown_judge.kept=0;
+        for(unsigned s=1;s<=PILOT_SLOTS;s++) site(p[s],NULL,NULL,&resets);
+        assert(resets==(LONG)PILOT_SLOTS && hown_judge.kept==(LONG64)PILOT_SLOTS && hown_judge.skipped==(LONG64)(PILOT_SLOTS-1));
+    }
+    VirtualFree(page,0,MEM_RELEASE);
+    /* the cell: client 1 X4's own player outside the scopes, client k its slot's player; inside a scope, on another thread,
+     * observing or uninstalled: left alone or empty */
+    {   static unsigned char universe[0x400];unsigned char *at=universe;unsigned char *const volatile *const was_universe=hown_universe;
+        const DWORD thread=ui_thread;const unsigned scope=pstk_scope_slot;const int mode=hown_mode,installed=hown_judge_installed;
+        static pslot_slot saved[PILOT_SLOTS+1];memcpy(saved,pslots,sizeof(pslots));
+        {unsigned char *const one=p[1];memcpy(universe+0x230,&one,8);}
+        for(unsigned s=2;s<=PILOT_SLOTS;s++) pslots[s].player=p[s];
+        hown_universe=(unsigned char *const volatile*)&at;ui_thread=GetCurrentThreadId();pstk_scope_slot=0;hown_mode=HOWN_ON;hown_judge_installed=1;
+        for(unsigned c=0;c<sizeof(clients)/sizeof(*clients);c++) {
+            if(clients[c]>PILOT_SLOTS) continue;
+            hown_own_test=clients[c];hown_judge.own=NULL;hown_judge_refresh();assert(hown_judge.own==(void*)p[clients[c]]);
+        }
+        hown_own_test=2;hown_judge.own=NULL;pstk_scope_slot=2;hown_judge_refresh();assert(!hown_judge.own);pstk_scope_slot=0;
+        ui_thread=GetCurrentThreadId()+1;hown_judge_refresh();assert(!hown_judge.own);ui_thread=GetCurrentThreadId();
+        hown_mode=HOWN_OBSERVE;hown_judge.own=p[2];hown_judge_refresh();assert(!hown_judge.own);hown_mode=HOWN_ON;
+        hown_judge_installed=0;hown_judge_refresh();assert(!hown_judge.own);hown_judge_installed=1;
+        pslots[2].player=NULL;hown_judge_refresh();assert(!hown_judge.own);   /* no player for its slot yet: X4's check */
+        {char row[384];hown_judge.skipped=3;hown_judge.kept=1;assert(hown_status(row,sizeof(row)) && strstr(row," judge=1/3/1 judge_why=-"));}
+        memcpy(pslots,saved,sizeof(pslots));hown_universe=was_universe;ui_thread=thread;pstk_scope_slot=scope;hown_mode=mode;hown_judge_installed=installed;
+        hown_own_test=0;hown_judge.own=NULL;hown_judge.skipped=hown_judge.kept=0;
+    }
+    puts("head own judge: the stub does X4's two instructions, then for clients 1, 2, 3 and 8 only the own player's Move resets "
+         "the camera, every other slot's skips the call; an empty cell lets every Move reset as X4 does; the cell is client 1's "
+         "X4 player and client k's P_k, left empty in a scope, on another thread, observing, uninstalled or without a player PASS");
 }

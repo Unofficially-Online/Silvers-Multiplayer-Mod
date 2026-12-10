@@ -136,7 +136,8 @@ static int uitrade_event_ok(unsigned slot,unsigned op,const unsigned char *data,
  * client inside the slot's scope, where X4's "the player" is the slot's own player entity and so the inventory its own:
  * slots 2..N need missions per player armed, whose call scope it is (lockstep_mission_owners.h mpp_call_enter). */
 #define UIINV_OP_CLICK 0x90u
-#define UIINV_KINDS 11u   /* native_gate_ui_inventory_core.lua K.KIND; 3: the menu's Drop, captured natively (lockstep_ui_inventory.h) */
+#define UIINV_KINDS 13u   /* native_gate_ui_inventory_core.lua K.KIND; 3: the menu's Drop, captured natively (lockstep_ui_inventory.h);
+                             * 12 a player alert change, 13 a crew member assigned as pilot (gate.ui_inventory_kinds tells the Lua half) */
 static int uitrade_pass(uint64_t tick);
 static void uitrade_restore(void);
 static const char *uitrade_why_text;
@@ -273,6 +274,8 @@ static int uifac_pass(uint64_t tick);
 static const char *uifac_why;
 static void uicons_cid_ui(int enter);   /* lockstep_ui_construct.h: the construction ID counter at this client's UI move */
 static void uicons_cid_probe(int on);
+static void uicode_ui(int enter);   /* lockstep_ui_codes.h: X4's object-code counter at this client's UI move */
+static void uicode_installed(void);   /* lockstep_ui_codes.h: an arm asked before the wrappers were in completes */
 /* The queue editor's FFI mutators: with the queue family they are captured (uirep_queue_call); with the orders family
  * alone a call from the UI gets the failure value, the others pass, and so does a call with its check-only flag (the
  * menus ask that to enable a button; it changes nothing). */
@@ -1069,9 +1072,11 @@ static unsigned uirep_call_length(const uirep_call_spec *c,const unsigned char *
 }
 static void scf_frame_top(void);   /* lockstep_scope_flags.h: the frame thread's scope flags count from such an entry */
 static void uirep_ui_move(void *self) {
-    if(InterlockedIncrement(&uirep_ui_depth)==1) {uicons_cid_ui(1);scf_frame_top();}   /* the station editor's ID draws stay local (lockstep_ui_construct.h) */
+    /* the station editor's ID draws (lockstep_ui_construct.h) and the codes of the objects this client builds alone
+     * (lockstep_ui_codes.h) stay local */
+    if(InterlockedIncrement(&uirep_ui_depth)==1) {uicons_cid_ui(1);uicode_ui(1);scf_frame_top();}
     __try {uirep_fn.ui_move(self);}
-    __finally {if(!InterlockedDecrement(&uirep_ui_depth)) uicons_cid_ui(0);}
+    __finally {if(!InterlockedDecrement(&uirep_ui_depth)) {uicons_cid_ui(0);uicode_ui(0);}}
 }
 
 /* ---- the section ---- */
@@ -1685,6 +1690,7 @@ static int uirep_install(void) {
         if(uirep_hook_used(i) && !uirep_write(uirep_hooks[i].rva,uirep_hooks[i].bytes,uirep_patched[i])) {uirep_uninstall();uirep_installed=0;return 0;}
     if(uirep_families&UIREP_FAMILY_TARGET) for(unsigned i=0;i<UIREP_SITES;i++)
         if(!uirep_write(uirep_sites[i].rva,uirep_sites[i].bytes,uirep_site_patched[i])) {uirep_uninstall();uirep_installed=0;return 0;}
+    uicode_installed();
     return 1;
 }
 static int uirep_intact(void) {

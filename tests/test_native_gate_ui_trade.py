@@ -349,6 +349,163 @@ class ExchangeMenuTests(unittest.TestCase):
         self.assertEqual(values(g.reads), ['500:false'])
 
 
+INVENTORY_CORE = (ROOT/'tools/dev/native_gate_ui_inventory_core.lua').read_text(encoding='utf-8')
+
+# X4's ware exchange as the trade menu meets it (mocked, after the reading of 9.00: GetWareExchangeTradeList 0x72e920,
+# SetVirtualCargoMode 0x2b0e40, the sliders' virtual AddCargo / RemoveCargo): a container's virtual cargo exists while its
+# mode is on (a copy of its cargo); the exchange list keeps ONE pair's offers per universe, made from both virtual cargos
+# on every call: an offer is kept (same ID) while its amount stays above 0, else deleted; another pair deletes them all.
+# The partner sells what it holds (a sell offer) and takes what the ship holds (a buy offer). Containers: the fleet
+# ship 500 (the menu's ship), partners build storage 700, station 400, ship 600; slot ships 100/200/103/108.
+EXCHANGE_WORLD = r'''
+  SLOT_SHIPS['103']=3;SLOT_SHIPS['108']=8
+  for _,d in ipairs({'103','108','600','700'}) do KNOWN[d]=string.format('%08x',tonumber(d)*7);OWNERS[d]='player' end
+  KNOWN['500']='12121212';OWNERS['400']='player'
+  REAL={['500']={hullparts=100,energycells=30},['700']={claytronics=50},['400']={hullparts=5,claytronics=20},['600']={claytronics=12}}
+  VC={};LIVE={};CACHE={pair=nil,list={}};NEXT=9100
+  local function copy(t) local o={};for k,v in pairs(t or {}) do o[k]=v end;return o end
+  local record_mode,record_add,record_remove=env.SetVirtualCargoMode,nil,nil
+  env.SetVirtualCargoMode=function(c,on,n) record_mode(c,on,n);VC[DEC(c)]=on and copy(REAL[DEC(c)]) or nil end
+  env.AddCargo=function(c,ware,n,virtual)
+    local v=virtual and VC[DEC(c)];if not v then return 0 end
+    v[ware]=(v[ware] or 0)+n;return n end
+  env.RemoveCargo=function(c,ware,n,virtual)
+    local v=virtual and VC[DEC(c)];if v then v[ware]=(v[ware] or 0)-n end end
+  env.AddAmmo=function() return 0 end;env.RemoveAmmo=function() end
+  env.GetWareExchangeTradeList=function(a,b)
+    local pair=DEC(a)..'/'..DEC(b)
+    if CACHE.pair~=pair then for _,o in ipairs(CACHE.list) do LIVE[o.id]=nil end;CACHE={pair=pair,list={}} end
+    local old,new,va,vb={},{},VC[DEC(a)] or {},VC[DEC(b)] or {}
+    for _,o in ipairs(CACHE.list) do old[o.kind..':'..o.ware]=o end
+    local wares={};for w in pairs(va) do wares[w]=true end;for w in pairs(vb) do wares[w]=true end
+    local sorted={};for w in pairs(wares) do sorted[#sorted+1]=w end;table.sort(sorted)
+    for _,w in ipairs(sorted) do
+      for _,kind in ipairs({'buy','sell'}) do
+        local amount=kind=='buy' and (va[w] or 0) or (vb[w] or 0)
+        if amount>0 then
+          local o=old[kind..':'..w]
+          if o then old[kind..':'..w]=nil else NEXT=NEXT+1;o={id=tostring(NEXT),kind=kind,ware=w,partner=DEC(b)};LIVE[o.id]=o end
+          o.amount=amount;new[#new+1]=o
+        end
+      end
+    end
+    for _,o in pairs(old) do LIVE[o.id]=nil end
+    CACHE.list=new
+    local out={}
+    for i,o in ipairs(new) do out[i]={id=make_id(o.id),ware=o.ware,isbuyoffer=o.kind=='buy',isselloffer=o.kind=='sell',amount=o.amount} end
+    return out
+  end
+  local station_data=env.GetTradeData
+  env.GetTradeData=function(offer)
+    local o=LIVE[ids[offer]]
+    if o then return {station=make_id(o.partner),ware=o.ware} end
+    return station_data(offer)
+  end
+  function exchange_session(slot)
+    S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=1024+524288,slot_ships=function() return SLOT_SHIPS end,
+      own_slot=slot,slots=8})
+    I=X4LAN_UI_INVENTORY_CORE.session({gate=gate,C=C,ffi=ffi,env=env,log=log,replay=S,own_slot=slot,trade=true,menus=function() return {} end})
+    S.inventory=I
+    return S
+  end
+  -- the stock slider (menu_map.lua slidercellShipCargo) in the exchange mode: AMOUNT of WARE from the ship to the partner
+  -- (its buy offer), negative: from the partner to the ship (its sell offer); the orders table as the menu keeps it
+  function slide(ship,partner,list,ware,amount)
+    local kind=amount>0 and 'isbuyoffer' or 'isselloffer'
+    for _,o in ipairs(list) do if o.ware==ware and o[kind] then ORDERS[#ORDERS+1]={id=o.id,amount=amount} end end
+    if amount>0 then local got=env.AddCargo(make_id(partner),ware,amount,true);env.RemoveCargo(make_id(ship),ware,got,true)
+    else local got=env.AddCargo(make_id(ship),ware,-amount,true);env.RemoveCargo(make_id(partner),ware,got,true) end
+  end
+  -- the stock Confirm (buttonConfirmTrade, not immediate) and the menu's close
+  function confirm(ship,partner)
+    for _,o in ipairs(ORDERS) do if o.amount>0 then env.AddTradeToShipQueue(env.ConvertStringToLuaID(ids[o.id]),env.ConvertStringTo64Bit(ship),o.amount,false) end end
+    for _,o in ipairs(ORDERS) do if o.amount<0 then env.AddTradeToShipQueue(env.ConvertStringToLuaID(ids[o.id]),env.ConvertStringTo64Bit(ship),-o.amount,false) end end
+    env.SetVirtualCargoMode(make_id(ship),false);env.SetVirtualCargoMode(make_id(partner),false)
+  end
+'''
+
+
+class ExchangeConfirmTests(unittest.TestCase):
+    """The ware exchange's Confirm (the game of 9 Dec 2026: player 2's exchanges and player 1's transfer with a build
+    storage queued nothing: UI_REPLAY_REFUSED AddTradeToShipQueue offer_unlisted). Client k opens the exchange between
+    its fleet ship and a partner, moves wares with the menu's sliders, confirms; every client applies."""
+
+    def world(self):
+        lua, g = client(coop=True)
+        lua.execute(INVENTORY_CORE)
+        lua.execute(EXCHANGE_WORLD)
+        return lua, g
+
+    def exchange(self, slot, partner, moves):
+        """Client `slot`'s exchange with `partner`; `moves` = [(ware, amount)]. The events it sent, its client."""
+        lua, g = self.world()
+        lua.execute(f"exchange_session({slot});ORDERS={{}};LOCAL=1;"
+                    f"env.SetVirtualCargoMode(make_id('500'),true,-1);env.SetVirtualCargoMode(make_id('{partner}'),true,-1);LOCAL=0")
+        opened = values(g.pushed)
+        self.assertEqual(len(opened), 2)
+        due = ';'.join(f'{slot}:{p[1]}:{p[2]}' for p in opened)
+        lua.execute(f"DUE={{[50]='{due}'}};S.apply(50)")                    # the modes land here: the menu lists
+        lua.execute(f"LIST=env.GetWareExchangeTradeList(make_id('500'),make_id('{partner}'))")
+        self.assertTrue(lua.eval('#LIST') > 0)
+        lua.execute('LOCAL=1')
+        for ware, amount in moves:
+            lua.execute(f"slide('500','{partner}',LIST,'{ware}',{amount})")
+        lua.execute(f"confirm('500','{partner}');LOCAL=0")
+        return values(g.pushed)[2:], lua, g
+
+    def applied(self, lua, g, slot, events, tick=60):
+        before = len(values(g.stock_calls))
+        due = ';'.join(f'{slot}:{p[1]}:{p[2]}' for p in events)
+        lua.execute(f"DUE={{[{tick}]='{due}'}};S.apply({tick})")
+        out = []
+        for call in values(g.stock_calls)[before:]:
+            m = re.match(r'AddTradeToShipQueue\(id:(\d+);id:500;(\d+);false\)', call)
+            if m:
+                offer = g.LIVE[m.group(1)]
+                out.append('%s %s %s from %s' % (offer.kind, offer.ware, m.group(2), offer.partner) if offer else 'gone ' + m.group(1))
+        return out
+
+    def test_a_confirm_after_the_sliders_moved_a_ware_out_whole_is_sent_and_runs_the_same_everywhere(self):
+        for slot in (1, 2, 3, 8):
+            for partner, moves, want in (
+                    ('700', [('hullparts', 100)], ['buy hullparts 100 from 700']),            # all of it into the build storage
+                    ('700', [('claytronics', -50)], ['sell claytronics 50 from 700']),        # all of it out of the build storage
+                    ('400', [('hullparts', 100), ('claytronics', -20)], ['buy hullparts 100 from 400', 'sell claytronics 20 from 400']),
+                    ('600', [('energycells', 30), ('claytronics', -5)], ['buy energycells 30 from 600', 'sell claytronics 5 from 600'])):
+                with self.subTest(slot=slot, partner=partner, moves=moves):
+                    events, lua, g = self.exchange(slot, partner, moves)
+                    refused = [x for x in values(g.logs) if 'UI_REPLAY_REFUSED' in x]
+                    self.assertEqual(refused, [])
+                    trades = [e for e in events if e[2].startswith('01')]
+                    self.assertEqual(len(trades), len(moves))                     # every order of the Confirm was sent
+                    self.assertTrue(any('UI_TRADE_PLAN_UNDONE' in x and 'calls=%d/%d' % (2 * len(moves), 2 * len(moves)) in x
+                                        for x in values(g.logs)), values(g.logs))
+                    # the acting client and another one, whose planning copy no slider touched, apply the same
+                    here = self.applied(lua, g, slot, events)
+                    other, h = self.world()
+                    other.execute(f"exchange_session({1 if slot != 1 else 2})")
+                    opened = ';'.join(f'{slot}:{p[1]}:{p[2]}' for p in values(g.pushed)[:2])
+                    other.execute(f"DUE={{[50]='{opened}'}};S.apply(50)")
+                    there = self.applied(other, h, slot, events)
+                    self.assertEqual(sorted(here), sorted(want))
+                    self.assertEqual(sorted(there), sorted(want))
+
+    def test_a_part_moved_and_the_ledger_starts_again_with_every_mode(self):
+        events, lua, g = self.exchange(2, '700', [('hullparts', 40)])
+        self.assertEqual(self.applied(lua, g, 2, events), ['buy hullparts 40 from 700'])
+        # a slider change of an earlier open is not taken back by a later Confirm: each mode the menu sends empties the ledger
+        lua.execute("LOCAL=1;env.AddCargo(make_id('500'),'hullparts',5,true);env.SetVirtualCargoMode(make_id('500'),true,-1);LOCAL=0")
+        self.assertIsNone(lua.eval('S.plan_ledger'))
+        self.assertEqual(lua.eval('X4LAN_UI_TRADE.plan_undo(S,log)'), 0)
+
+    def test_a_scripted_exchange_without_sliders_is_as_before(self):
+        events, lua, g = self.exchange(3, '700', [])
+        self.assertEqual(events[-2:][0][2][:2], '0b')                            # only the close's modes
+        self.assertFalse(any('UI_TRADE_PLAN_UNDONE' in x for x in values(g.logs)))
+        lua.execute("LOCAL=1;env.AddTradeToShipQueue(LIST[1].id,env.ConvertStringTo64Bit('500'),10,false);LOCAL=0")
+        self.assertEqual([x for x in values(g.logs) if 'UI_REPLAY_REFUSED' in x], [])
+
+
 class ApplyTests(unittest.TestCase):
     def capture_and_apply(self, code, slot=2, coop=False, at_apply=''):
         """Client `slot` captures; both clients apply the event at tick 50: their stock calls and results."""

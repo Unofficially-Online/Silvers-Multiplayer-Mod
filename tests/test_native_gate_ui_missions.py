@@ -26,6 +26,9 @@ MISSIONS_H = (ENGINE/'lockstep_ui_missions.h').read_text(encoding='utf-8')
 MD = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 MASK = 256 + 2048 + 16384      # events, missions, conversation
+# The script op 'briefing''s texture (native_gate_ui_replay_core.lua K.FIXTURE_TEXTURE): as long as the stock menu's.
+BRIEFING_FIXTURE_TEXTURE = r'x4lan\test\presentations\x4lan_briefing_fixture\x4lan_briefing_recovered\detail_monitor-x4lan_rt_1'
+STOCK_BRIEFING_TEXTURE_LENGTH = 98   # the 9.00 widget render target's texture name that the stock briefing menu passes
 
 # Mission and offer IDs 9001.. are MD cues (not components); their reference is the ID and a check of their module.
 MOCK = r'''
@@ -609,7 +612,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(uirep.values(g.marks), [0, 1] * 13)
         # The mock's ui_replay_local is 0 (the frame): the wrapped calls pass to the stock function, as on a mocked client.
         self.assertEqual(calls[1:], ['SignalObject:500/accept/id:9001', 'SignalObject:500/decline/id:9001',
-                                     'StartBriefing:9001ULL:x4lan_rt:false', 'StopBriefing:9001ULL:false', 'Button:9001ULL',
+                                     'StartBriefing:9001ULL:' + BRIEFING_FIXTURE_TEXTURE + ':false', 'StopBriefing:9001ULL:false', 'Button:9001ULL',
                                      'SetActiveMission:9001ULL', 'SetActiveMission:0', 'AbortMission:9001ULL',
                                      'StartConversationFromMenu:X4LAN_Talk,id:500', 'StartConversationFromMenu:Other,id:0000000000000abc',
                                      'SelectDialogOption:2', 'SelectDialogOption:3', 'CancelConversation:'])
@@ -1313,6 +1316,42 @@ class FixtureTests(unittest.TestCase):
         schema = etree.XMLSchema(etree.parse(str(xsd)))
         doc = etree.parse(str(ROOT/'tools/dev/native_gate_ui_replay.xml'))
         self.assertTrue(schema.validate(doc), schema.error_log)
+
+
+class BriefingTextureTests(unittest.TestCase):
+    """9 Dec 2026: every real briefing was refused ('texture'): the stock menu passes its widget render target's texture
+    name (98 bytes in 9.00), the capture's cap was 48, and the tests used a name of 8 bytes."""
+
+    def define(self, text, name):
+        m = re.search(r'#define\s+' + name + r'\s+(\d+)u', text)
+        self.assertIsNotNone(m, name)
+        return int(m.group(1))
+
+    def test_the_cap_takes_the_stock_menus_texture_and_fits_a_tick(self):
+        cap = self.define(MISSIONS_H, 'UIMIS_TEXTURE_MAX')
+        ref = self.define(MISSIONS_H, 'UIMIS_REF')
+        fit = self.define((ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8'), 'UIREP_EVENT_FIT')
+        self.assertGreaterEqual(cap, STOCK_BRIEFING_TEXTURE_LENGTH)
+        self.assertLessEqual(1 + ref + 2 + cap, fit)   # kind, cue reference, flag, length byte, the name
+        self.assertLessEqual(cap, 255)                 # one length byte
+
+    def test_the_scripted_briefing_uses_a_texture_as_long_as_the_menus(self):
+        core = (ROOT/'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        m = re.search(r"^K\.FIXTURE_TEXTURE='([^']*)'", core, re.M)
+        self.assertIsNotNone(m)
+        name = m.group(1).replace('\\\\', '\\')   # the Lua literal's escapes
+        self.assertEqual(name, BRIEFING_FIXTURE_TEXTURE)
+        self.assertEqual(len(name), STOCK_BRIEFING_TEXTURE_LENGTH)
+        self.assertFalse(name.endswith('-rendertarget'))   # nothing renders it
+
+    def test_other_clients_draw_the_picture_nowhere(self):
+        m = re.search(r'static const char uimis_hidden_texture\[\]="([^"]*)";', MISSIONS_H)
+        self.assertIsNotNone(m)
+        self.assertNotIn('-rendertarget', m.group(1))
+        run = MISSIONS_H[MISSIONS_H.index('static int uimis_run('):]
+        self.assertIn('uimis_briefing_texture(slot,mpp_local_slot(),data,texture)', run[:run.index('\n}\n')])
+        pick = MISSIONS_H[MISSIONS_H.index('static const char *uimis_briefing_texture('):]
+        self.assertIn('if(slot!=own)', pick[:pick.index('\n}\n')])
 
 
 if __name__ == '__main__':

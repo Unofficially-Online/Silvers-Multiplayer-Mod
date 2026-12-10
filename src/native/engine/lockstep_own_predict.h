@@ -115,7 +115,9 @@
  * The camera's view bank follows the own ship's displayed pose in every slot 10 call (lockstep_render_display.h,
  * rdisp_follow_enter): without it the characters in the own cockpit, the eye, culling and LOD stayed at the simulated
  * camera (client 2's own pilot drawn from inside its head; report section 13).
- * Not covered (report): HUD brackets and lead marks (simulated, slot 6), world-space effects; projectiles stay simulated. */
+ * Not covered (report): HUD brackets and lead marks (simulated, slot 6), world-space effects; projectiles stay simulated.
+ *   ramp    (9 Dec, native_gate_own_predict_ramp, default on) the part of a jump within the bands is eased in over the step's
+ *           pictures, not shown at the step's own (opred_band_part). */
 #define OPRED_STOP_REASON 184u
 #define OPRED_HORIZON_MAX 30u
 #define OPRED_HORIZON_CAP 10u
@@ -239,6 +241,7 @@ typedef struct {
     /* The row's raw part (own slot, native_gate_own_predict_rows): this tick's channels, body rates and the shown lead. */
     unsigned raw_valid,raw_flight,raw_autopilot,raw_sample;double raw_u[OPRED_CHANNELS],raw_v[OPRED_AXES],raw_lead[OPRED_AXES];
     opred_rate rate[OPRED_AXES];double end_dv[OPRED_AXES];unsigned rate_mask;   /* rate_mask: the axes drawn by their rate model */
+    predict_offset band;            /* the ramp rule: this step's jump within the bands, eased in over the step's frames (opred_band_part) */
 } opred_slot;
 static const double opred_pos_edges[OPRED_BUCKETS-1]={0.01,0.03,0.1,0.3,1.0,3.0,10.0};
 static opred_slot opred_slots[PILOT_SLOTS];
@@ -459,12 +462,12 @@ static __attribute__((unused)) void opred_axes_step(const opred_axis *axes,int m
 #define OPRED_RATE_P0 100.0
 #define OPRED_TOLD_RATE 0.02        /* rad/s: ... the rate changed by this over the horizon */
 #define OPRED_TOLD_ANGLE 0.002      /* rad: a prediction tells the turn models apart when they differ by this, or ... */
-/* gate.own_predict_feel: native_gate_own_predict_stop / _turns / _zones / _smooth */
-static int opred_stop_rule=1,opred_turns_rule=1,opred_zones_rule=1,opred_smooth_rule=1;
-static int opred_feel(int stop,int turns,int zones,int smooth) {   /* before gate.own_predict; afterwards the same values only */
-    if((stop!=0 && stop!=1) || (turns!=0 && turns!=1) || (zones!=0 && zones!=1) || (smooth!=0 && smooth!=1)) return 0;
-    if(opred_armed) return opred_stop_rule==stop && opred_turns_rule==turns && opred_zones_rule==zones && opred_smooth_rule==smooth;
-    opred_stop_rule=stop;opred_turns_rule=turns;opred_zones_rule=zones;opred_smooth_rule=smooth;return 1;
+/* gate.own_predict_feel: native_gate_own_predict_stop / _turns / _zones / _smooth / _ramp */
+static int opred_stop_rule=1,opred_turns_rule=1,opred_zones_rule=1,opred_smooth_rule=1,opred_ramp_rule=1;
+static int opred_feel(int stop,int turns,int zones,int smooth,int ramp) {   /* before gate.own_predict; afterwards the same values only */
+    if((stop!=0 && stop!=1) || (turns!=0 && turns!=1) || (zones!=0 && zones!=1) || (smooth!=0 && smooth!=1) || (ramp!=0 && ramp!=1)) return 0;
+    if(opred_armed) return opred_stop_rule==stop && opred_turns_rule==turns && opred_zones_rule==zones && opred_smooth_rule==smooth && opred_ramp_rule==ramp;
+    opred_stop_rule=stop;opred_turns_rule=turns;opred_zones_rule=zones;opred_smooth_rule=smooth;opred_ramp_rule=ramp;return 1;
 }
 static void opred_rate_reset(opred_rate *r) {
     memset(r,0,sizeof(*r));opred_rls_init(r->PG,OPRED_CHANNELS+1);opred_rls_init(r->Pw,2);
@@ -655,6 +658,22 @@ static int opred_smooth(predict_offset *c,const predict_pose *continuation,const
     if(!(sqrt(predict_dot3(c->p,c->p))<=snap_position) || !(sqrt(predict_dot3(c->r,c->r))<=OPRED_SNAP_ANGLE)) {memset(c,0,sizeof(*c));return 1;}
     return 0;
 }
+/* The ramp rule (9 Dec, native_gate_own_predict_ramp, default on; false: as before). The part of a jump within its bands is
+ * shown at once (opred_smooth), and with the play's interpolate the step's picture (offset -1) is where it shows: the own ship,
+ * and the camera that hangs on it, jump by it at every step whose prediction moved: up to OPRED_BAND_ANGLE plus a tenth of
+ * the step's turn (at 20 steps a second in a full yaw turn 6.4 mrad, about 9 px of the whole scene) and OPRED_BAND_POSITION
+ * plus 1 % of the step's motion (0.9 m at 1,700 m/s: 4.5 mrad of a ship 200 m off). With the rule it is eased in over the
+ * step's pictures instead: drawn whole at offset 0, as before, and not at all at -1, where the picture continues the previous
+ * one; linear in between (opred_display_pose_of). Nothing lags: by the step's end the jump is in, as it was. Offsets above 0
+ * (extrapolate) as before. This is that in-band part: the jump (the continuation against the new prediction, opred_smooth's
+ * d) less what exceeds the bands. Cost: one rotation log a step; six multiply-adds a frame. */
+static void opred_band_part(const predict_pose *continuation,const predict_pose *next,double band_position,double band_angle,predict_offset *b) {
+    double e[9],w[3],d[3],dx[3],wx[3];
+    predict_mul_transposed(continuation->r,next->r,e);predict_log(e,w);
+    for(unsigned i=0;i<3;i++) {d[i]=continuation->p[i]-next->p[i];dx[i]=d[i];wx[i]=w[i];}
+    opred_shrink(dx,band_position);opred_shrink(wx,band_angle);
+    for(unsigned i=0;i<3;i++) {b->p[i]=d[i]-dx[i];b->r[i]=w[i]-wx[i];}
+}
 static void opred_stat_add(opred_stat *s,double value,const double *edges) {
     if(!isfinite(value)) return;
     unsigned b=0;
@@ -744,7 +763,7 @@ static void opred_along(const predict_pose *base,const predict_pose *path,unsign
 /* ---- the per-tick step of one slot ---- */
 static void opred_reset(opred_slot *p,unsigned cause) {
     memset(p->ring,0,sizeof(p->ring));memset(&p->correction,0,sizeof(p->correction));
-    p->have_end=0;p->h_eff=0;p->ready=0;p->prev_valid=0;p->suspended=0;p->cap=OPRED_LEAD_POSITION;p->distrust_until=0;
+    p->have_end=0;p->h_eff=0;p->ready=0;p->prev_valid=0;p->suspended=0;p->cap=OPRED_LEAD_POSITION;p->distrust_until=0;memset(&p->band,0,sizeof(p->band));
     if(cause<OPRED_RESETS) ++p->resets[cause];
 }
 /* Over a zone border at tick (before: the step before, in the old zone; pose: now, in the new one): 1 when the lead is kept. */
@@ -848,7 +867,7 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     if(stale) for(unsigned i=0;i<3;i++) {p->sim_floats[i]=raw[i];for(unsigned j=0;j<3;j++) p->sim_floats[3*(i+1)+j]=raw[4*(i+1)+j];}
     if(!now->rates_valid) { /* no velocity yet: shown as simulated */
         p->display=pose;opred_floats(&pose,p->shown);memset(p->end_rates,0,sizeof(p->end_rates));
-        p->end=pose;p->have_end=0;p->h_eff=0;memset(&p->correction,0,sizeof(p->correction)); /* the next tick starts its path afresh */
+        p->end=pose;p->have_end=0;p->h_eff=0;memset(&p->correction,0,sizeof(p->correction));memset(&p->band,0,sizeof(p->band)); /* the next tick starts its path afresh */
         p->display_tick=tick;p->ready=1;p->lead_now_pos=p->lead_now_ang=0;
         return;
     }
@@ -940,10 +959,12 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
         }
         double lambda=opred_tau_ms?exp(-1000.0*PREDICT_DT/((double)opred_tau_ms*(tick<p->soft_until?OPRED_SOFT:1.0))):0.0;
         double spin=sqrt(predict_dot3(now->rates+3,now->rates+3));
-        if(opred_smooth(&p->correction,&cont,&shown,lambda,OPRED_SNAP_POSITION+speed*PREDICT_DT,
-                        p->switched==tick?0.0:OPRED_BAND_POSITION+(opred_smooth_rule?OPRED_BAND_MOTION:OPRED_BAND_FRACTION)*speed*PREDICT_DT,
-                        p->switched==tick?0.0:OPRED_BAND_ANGLE+OPRED_BAND_FRACTION*spin*PREDICT_DT)) ++p->snaps;
-    } else memset(&p->correction,0,sizeof(p->correction));
+        const double band_position=p->switched==tick?0.0:OPRED_BAND_POSITION+(opred_smooth_rule?OPRED_BAND_MOTION:OPRED_BAND_FRACTION)*speed*PREDICT_DT;
+        const double band_angle=p->switched==tick?0.0:OPRED_BAND_ANGLE+OPRED_BAND_FRACTION*spin*PREDICT_DT;
+        const int snapped=opred_smooth(&p->correction,&cont,&shown,lambda,OPRED_SNAP_POSITION+speed*PREDICT_DT,band_position,band_angle);
+        if(snapped) ++p->snaps;
+        if(opred_ramp_rule && !snapped) opred_band_part(&cont,&shown,band_position,band_angle,&p->band);else memset(&p->band,0,sizeof(p->band));
+    } else {memset(&p->correction,0,sizeof(p->correction));memset(&p->band,0,sizeof(p->band));}
     predict_pose display;predict_offset_apply(&shown,&p->correction,&display);
     opred_run_from=0;
     if(solver) {p->solver_tick=tick;p->solver_h=h;memcpy(p->solver_u,us+1,h*sizeof(us[0]));}
@@ -976,6 +997,7 @@ static int opred_display_pose_of(unsigned slot,double offset,float out[12],uint6
     predict_advance(&moved,p->end_rates,offset*PREDICT_DT);
     double lambda=opred_tau_ms?exp(-1000.0*offset*PREDICT_DT/(double)opred_tau_ms):(offset>0?0.0:1.0);
     for(unsigned i=0;i<3;i++) {c.p[i]*=lambda;c.r[i]*=lambda;}
+    if(offset<0) for(unsigned i=0;i<3;i++) {c.p[i]-=offset*p->band.p[i];c.r[i]-=offset*p->band.r[i];}   /* the ramp rule: none of it at 0 */
     predict_offset_apply(&moved,&c,&display);predict_floats(&display,out);
     return 1;
 }
@@ -1228,7 +1250,7 @@ static int opred_status(char *out,size_t capacity) {
         (unsigned long long)opred_follow_written,(unsigned long long)opred_follow_restored,(unsigned long long)opred_follow_eye,
         (unsigned long long)opred_follow_rdisp,(unsigned long long)opred_follow_outside,(unsigned long long)opred_follow_parent,
         (unsigned long long)opred_follow_table,(unsigned long long)opred_follow_cached,(unsigned long long)opred_follow_replaced);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," stop_rule=%d turns_rule=%d zones_rule=%d smooth_rule=%d",opred_stop_rule,opred_turns_rule,opred_zones_rule,opred_smooth_rule);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," stop_rule=%d turns_rule=%d zones_rule=%d smooth_rule=%d ramp_rule=%d",opred_stop_rule,opred_turns_rule,opred_zones_rule,opred_smooth_rule,opred_ramp_rule);
     if(n>0 && (size_t)n<capacity && opred_present_catchup) n+=snprintf(out+n,capacity-(size_t)n," present_catchup=%llu",(unsigned long long)opred_present_catchup);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count && i<PILOT_SLOTS;i++) {
         const opred_slot *p=&opred_slots[i];int more;

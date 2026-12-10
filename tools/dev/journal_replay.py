@@ -1,10 +1,11 @@
 """Journal replay of a played game (docs/LAUNCHER.md "Journal replay of a live game"): the files and the command line.
 
-    python tools/dev/journal_replay.py prepare RUN SESSION OUT [--dll DLL] [--set 'X4LAN_CONFIG.key = value' ...]
+    python tools/dev/journal_replay.py prepare RUN SESSION OUT [--dll DLL] [--ui FILE ...] [--set 'X4LAN_CONFIG.key = value' ...]
 
 RUN is the game's run folder (relay.log with its PLAN line, native-inputs.jsonl), SESSION the kit's session folder the game
 was hosted or continued from (overlay/, session-save.xml.gz). OUT gets a copy of the overlay (the gate DLL swapped with
---dll, the --set lines appended to ui/config.lua.append, x4lane-manifest.json written again), the snapshot, the journal
+--dll, each --ui file put over the overlay's ui/ file of its name (a newer probe or defaults: a test op of a later tree),
+the --set lines appended to ui/config.lua.append, x4lane-manifest.json written again), the snapshot, the journal
 and replay.json (the recorded plan, the players, the last tick). It prints the x4ls play line, which needs
 X4LAN_REPLAY_INPUTS=1 in the environment of X4. The originals are only read."""
 import argparse
@@ -46,7 +47,7 @@ def write_manifest(overlay):
     return manifest
 
 
-def prepare(run, session, out, dll=None, sets=()):
+def prepare(run, session, out, dll=None, sets=(), ui=()):
     run, session, out = Path(run), Path(session), Path(out)
     for need in (run / 'relay.log', run / 'native-inputs.jsonl', session / 'overlay', session / 'session-save.xml.gz'):
         if not need.exists():
@@ -62,6 +63,11 @@ def prepare(run, session, out, dll=None, sets=()):
     shutil.copy2(run / 'relay.log', out / 'recorded-relay.log')
     if dll:
         shutil.copy2(dll, out / 'overlay' / 'native' / 'x4lan_gate_64.dll')
+    for path in ui:
+        target = out / 'overlay' / 'ui' / Path(path).name
+        if not target.exists():
+            raise SystemExit(f'{target}: the overlay has no ui file of that name')
+        shutil.copy2(path, target)
     if sets:
         config = out / 'overlay' / 'ui' / 'config.lua.append'
         text = config.read_text(encoding='utf-8')
@@ -69,7 +75,7 @@ def prepare(run, session, out, dll=None, sets=()):
         config.write_text(text, encoding='utf-8', newline='\n')
     write_manifest(out / 'overlay')
     info = {'plan': f'{k}:{pilot}', 'players': players, 'last_tick': last, 'run': str(run), 'session': str(session),
-            'dll': str(dll) if dll else None, 'sets': list(sets)}
+            'dll': str(dll) if dll else None, 'sets': list(sets), 'ui': [str(p) for p in ui]}
     (out / 'replay.json').write_text(json.dumps(info, indent=1))
     return info
 
@@ -89,10 +95,12 @@ def main(argv=None):
     pr.add_argument('session', type=Path)
     pr.add_argument('out', type=Path)
     pr.add_argument('--dll', type=Path, help='the gate to replay with (default: the kit overlay\'s own)')
+    pr.add_argument('--ui', action='append', default=[], type=Path, metavar='FILE',
+                    help="a Lua file put over the overlay's ui/ file of the same name (repeatable)")
     pr.add_argument('--set', dest='sets', action='append', default=[], metavar='LINE', help='a config line to append (repeatable)')
     pr.add_argument('--ticks', type=int, help='where the replay ends (default: the journal\'s last tick)')
     args = p.parse_args(argv)
-    info = prepare(args.run, args.session, args.out, args.dll, args.sets)
+    info = prepare(args.run, args.session, args.out, args.dll, args.sets, args.ui)
     print(f'plan {info["plan"]}, {info["players"]} players, journal to tick {info["last_tick"]}')
     print(play_line(args.out, info, args.ticks))
     return 0

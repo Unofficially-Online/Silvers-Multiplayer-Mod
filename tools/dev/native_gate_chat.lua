@@ -244,6 +244,36 @@ function M.ahead(which)
  M.notice(now==1 and 'Other ships: drawn ahead. /ahead off to stop.' or 'Other ships: drawn as simulated. /ahead on to draw them ahead.')
  return true,'ahead'
 end
+-- /resync: the host's Resync from the chat, as the session page's button (X4LAN_RESYNC_UI of the probe: host only, only
+-- while the game is out of sync); '/resync earlier' takes the launcher's offer of the last earlier save while X4 refuses
+-- the resync's save. Anyone else is told to ask the host. Nothing of it reaches the simulation but the host's save ask.
+function M.resync(rest)
+ local rs=X4LAN_RESYNC_UI
+ if type(rs)~='table' or type(rs.start)~='function' or type(rs.state)~='function' then
+  M.notice('This game cannot be resynced.');return false,'resync'
+ end
+ local ok,s=pcall(rs.state)
+ s=ok and type(s)=='table' and s or {}
+ local earlier=tostring(rest or ''):lower():match('^%s*earlier')~=nil
+ local fn=earlier and rs.offer or rs.start
+ if earlier and not (s.running and type(s.offer)=='table') then
+  M.notice('No earlier save is offered now.');return false,'resync'
+ elseif not earlier and s.running then
+  M.notice('A resync is under way already.');return false,'resync'
+ elseif not earlier and not s.flagged then
+  M.notice('The game is in sync: nothing to resync.');return false,'resync'
+ end
+ local okc,done,why=pcall(fn or function() return false,'none' end)
+ if not okc or not done then
+  if okc and why=='host_only' then M.notice('Only the host can resync the game: ask the host to resync.')
+  elseif okc and why=='no_resync' then M.notice('This game cannot be resynced from inside it: stop it and continue its desync save.')
+  else M.notice('The resync could not start ('..tostring(okc and why or done)..').') end
+  return false,'resync'
+ end
+ M.notice(earlier and 'Resync from the last save: the game restarts for everyone from it.'
+  or 'Resync: the game is saved and restarted for everyone, about 4 minutes.')
+ return true,'resync'
+end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
  text=K.clean(text)
@@ -255,10 +285,11 @@ function M.submit(text)
  if command=='name' or command=='nick' then return M.set_name(rest) end
  if command=='flight' then return M.flight(rest) end
  if command=='ahead' then return M.ahead(rest) end
+ if command=='resync' then return M.resync(rest) end
  -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
  if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
-  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>.')
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /resync (the host, out of sync).')
   return true,'help'
  end
  M.notice('Unknown command /'..command..'. Try /help.')

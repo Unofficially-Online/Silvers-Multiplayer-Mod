@@ -425,6 +425,22 @@ static int pilot_arm(const char *manifest,unsigned source,unsigned delay,uint64_
 /* Saved IDs map one way only: the single runtime ID with that saved ID (0 none or several); after the seal from the sorted
  * index, before it a walk of the table (lockstep_world_identity.h world_identity_reverse). */
 static uint64_t pilot_reverse(uint64_t saved) {return world_identity_reverse(saved);}
+/* A continued game's new player (gate.pilot_slot_made; the probe's native_gate_late_slots, src/lockstep/launcher/milestone.py
+ * late_slots: a save of N players continued by N+k). The save has no ship for slot k, so the session names it by a
+ * placeholder saved ID that no save holds, and every client makes its hull at the same early tick (MD X4LAN_LateHulls).
+ * The probe hands that hull's runtime ID here at one fixed tick before the pilot window: the slot takes it in the
+ * respawn's form (runtime, reversed, renewed: no saved identity and, until the seat, no controller; pilot_resolve), so the
+ * take seats it as every other slot. Once per slot, only before the window's first tick, only for slots 2..N that have not
+ * been resolved, and only when the slot's saved ID names nothing of the loaded save. */
+static volatile LONG64 pilot_slots_made;
+static int pilot_slot_made(unsigned k,uint64_t runtime) {
+    if(!pilot_armed || k<2 || k>pilot_slot_count || !runtime || stats.issued>=pilot_start) return 0;
+    pilot_slot *s=&pilot_slots[k-1];
+    if(s->renewed || s->seen || s->dead || s->resolved || pilot_reverse(s->saved)) return 0;
+    s->runtime=runtime;s->reversed=1;s->renewed=1;s->why="made";
+    InterlockedIncrement64(&pilot_slots_made);
+    return 1;
+}
 #define HIGHWAY_SHIP_CONTROLLER_VTABLE 0x2c3f090u   /* U::HighwayShipController (its kept controller at +0x80) */
 static volatile LONG64 pilot_bare;   /* stock slots resolved without a controller (hulls without an NPC pilot) */
 /* Where a slot's resolve stopped, for the status (slots status: resolve=slot:why). */

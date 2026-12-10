@@ -508,6 +508,26 @@ class KeptSessions(Base):
             self.assertEqual(netprep.tidy(self.kit, self.log), [])                         # the helper's start: nothing to do
         self.assertEqual(len(builds), 1)
 
+    def test_the_helpers_start_builds_no_kept_session_only_a_host_does(self):
+        # 9 Dec: nothing is prepared ahead of need: the helper's start (after an install or an update) puts the set-aside
+        # sessions back (a rename) and builds none; an older release's session is built when it is hosted, once.
+        folder = fakes.host_session(self.kit.root, 2, built=False)
+        aside = fakes.host_session(self.kit.root, 3, built=False)
+        aside.rename(str(aside) + netkit.KEPT_SUFFIX)
+        builds = []
+        with mock.patch.object(netkit.subprocess, 'run', fakes.fake_build(builds)):
+            self.assertEqual(netprep.tidy(self.kit, self.log), [aside.name])
+            self.assertEqual(builds, [])                                                   # no overlay built at the start
+            self.assertFalse(netkit.built_by_this_kit(self.kit, folder))
+            self.assertFalse(netkit.built_by_this_kit(self.kit, aside))
+            files = netkit.cached_session(self.kit, *KEY_ARGS)                             # the Host of that game
+            netkit.current_session(self.kit, files, self.log)
+            self.assertEqual(len(builds), 1)
+            again = netkit.cached_session(self.kit, *KEY_ARGS)                             # the same game hosted again
+            netkit.current_session(self.kit, again, self.log)
+            self.assertEqual(len(builds), 1)
+            self.assertFalse(netkit.built_by_this_kit(self.kit, aside))                    # the other one still as it was
+
     def test_a_joiner_finds_a_save_it_keeps_already(self):
         folder = fakes.host_session(self.kit.root, 2)
         files = netkit.cached_session(self.kit, *KEY_ARGS)
@@ -533,6 +553,52 @@ class KeptSessions(Base):
             self.assertFalse(job.have_already(netkit.RECIPE, spec, dest))                  # only the save is looked for
             self.assertFalse(job.have_already(netkit.SESSION_SAVE, {'sha256': 'cd' * 32}, dest))
         self.assertEqual(shown, [("This PC has the host's session already: no download.",)])
+
+
+class NothingAheadOfNeed(PreparerCase):
+    """9 Dec: installing or updating X4 Online, starting the helper (with Windows, after the installer) or Steam's X4
+    prepares no game: no second X4, no capture, no build. A Host makes its session then (beside its page, with the
+    progress), keeps it and takes it again the next time."""
+
+    def helper(self, **options):
+        return steamplay.NetHelper(self.kit.root, prefix='x4mp-test-unused', log=self.log, running=lambda: False,
+                                   master_url='', make=self.make, fits=lambda gib=6: True,
+                                   release_mutex=lambda log: (False, False),
+                                   steam=types.SimpleNamespace(view=lambda: None, apply=lambda icon: False),
+                                   starts=lambda mode: ([], {}), x4s=lambda: ((), ()), **options)
+
+    def test_the_helper_has_no_background_preparation(self):
+        self.assertIsNone(self.helper().preparer)
+
+    def test_a_running_helper_prepares_nothing(self):
+        folder = fakes.host_session(self.kit.root, 3, built=False)                         # a kept one of an older release
+        builds = []
+        helper = self.helper()
+        with mock.patch.object(netprep, 'DELAY_S', 0), mock.patch.object(netprep, 'STEP_S', 0),                 mock.patch.object(netprep, 'ANNOUNCE_S', 0), mock.patch.object(steamplay, 'TextPipes'),                 mock.patch.object(netkit.subprocess, 'run', fakes.fake_build(builds)):
+            running = threading.Thread(target=helper.run, daemon=True)
+            running.start()
+            time.sleep(1.5)
+            helper.stopping = True
+            running.join(10)
+        self.assertFalse(running.is_alive())
+        self.assertEqual(self.made, [])                                                    # no capture, no second X4
+        self.assertEqual(builds, [])                                                       # no overlay built
+        self.assertEqual(netprep.read_state(self.kit), {})                                 # no preparation ever started
+        self.assertIsNone(netkit.cached_session(self.kit, *KEY_ARGS))
+        self.assertFalse(netkit.built_by_this_kit(self.kit, folder))
+        self.assertTrue(any('helper stopped' in line for line in self.logs))
+
+    def test_a_host_makes_the_session_then_once_and_takes_it_again(self):
+        helper = self.helper()
+        self.assertIsNone(netkit.cached_session(self.kit, *KEY_ARGS))
+        files = helper.make_session_beside(netprep.PLAYERS, (), lambda done: None, threading.Event(), netprep.START,
+                                           False, netprep.MODE)                            # what the Host runs (HostHandOver)
+        self.assertEqual(len(self.made), 1)
+        self.assertTrue(self.made[0]['beside'] and not self.made[0]['background'])
+        again = netkit.cached_session(self.kit, *KEY_ARGS)                                 # the next Host of that game
+        self.assertIsNotNone(again)
+        self.assertEqual(again.sha256, files.sha256)
+        self.assertEqual(len(self.made), 1)
 
 
 if __name__ == '__main__':

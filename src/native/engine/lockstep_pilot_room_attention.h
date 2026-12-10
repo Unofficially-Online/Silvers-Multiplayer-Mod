@@ -23,7 +23,17 @@
  * installed at the seat with the slots' hooks and restored with them. The pass (prat_pass, frame thread, no scope open):
  * a seated slot's room below inroom is recomputed once by X4's own SetAttention (0x3d5660(room, 1), pinned; only a room
  * X4 itself recomputes, +0xd1 set), so the player and its computer start inroom at the seat and wherever it walks.
- * Status rat=installed:asked/raised/recomputed rat_why=- (or what refused: off, pins:<rva>, entry). */
+ * Status rat=installed:asked/raised/recomputed rat_why=- (or what refused: off, pins:<rva>, entry).
+ * Slot 1 too (native_gate_room_attention_player1, a session default; gate.pilot_slots_room_attention(1, 1); 9 Dec, playtest
+ * row 74: player 1 could not talk to a person standing beside it in a station office). The compute's player is the
+ * view point under native_gate_view_points, and slot 1's view point is its SHIP (the latch takes every slot's ship), so
+ * X4's own "room is an ancestor of the player" never saw where slot 1's player stands: the office slot 1 had ridden the
+ * transporter into took the station module's level (9, nearby), every person in it 9, and X4 makes a person's pick body
+ * (crosshair name, Talk, PerformAction) only above 9 (live talk1, 9 Dec: the person 0.1 m away, attention 9, body 0).
+ * Its cockpit too, while seated. In single player that room is inroom. So slot 1's player, X4's own player object
+ * (pslot_p1), counts as slots 2..N's P_k do: its parent chain is simulation state on every client. A presentation scope
+ * (lockstep_pilot_present.h) lends that object slot k's room on client k alone; inside it the parent the scope saved is
+ * the one asked. Counted rat1=on:raised (slot 1's part of raised=). */
 #define PRAT_ROOM_COMPUTE 0x76e520u          /* U::Room::vfunc703: a room's attention */
 #define PRAT_ROOM_COMPUTE_SIZE 0x180u
 #define PRAT_ROOM_COMPUTE_SHA "61ccd72154b8d25d246bb3832ae056b500c6c40ed942ed9e44db05b8841df146"
@@ -51,13 +61,49 @@ static unsigned prat_failed_rva;
 static prat_compute_fn prat_compute_override;   /* tests: in place of X4's compute */
 static prat_set_fn prat_set_override;           /* tests: in place of X4's SetAttention */
 static volatile LONG64 prat_asked,prat_raised,prat_recomputed;
+static int prat_first;                       /* native_gate_room_attention_player1: slot 1's room too */
+static volatile LONG64 prat_raised_first;
 static void **prat_entry(unsigned i) {
     return (void**)(X4B(pnat_base,prat_vtables[i])+8u*PRAT_SLOT);
 }
-/* The seated slot 2..N whose player has this room among its ancestors, 0 none. */
+/* Slot 1's player's parent as the simulation has it (NULL: the rule off, no player): X4's own player object's +0x70, or,
+ * while a presentation scope lends that object slot k's room (pres_parent_swapped, read before and after), the parent the
+ * scope saved. */
+static unsigned char *prat_first_parent(void) {
+    unsigned char *const p1=pslot_p1;
+    unsigned char *at=NULL;
+    if(!prat_first || !p1) {
+        return NULL;
+    }
+    const LONG before=InterlockedCompareExchange(&pres_parent_swapped,0,0);
+    if(!read_local(p1+PRAT_PARENT,&at,8)) {
+        return NULL;
+    }
+    if(before || InterlockedCompareExchange(&pres_parent_swapped,0,0)) {
+        at=pres_parent_saved;
+    }
+    return at;
+}
+/* 1 when room is parent or one of its ancestors. */
+static int prat_chain_has(unsigned char *at,const unsigned char *room) {
+    for(unsigned depth=0;at && depth<PRAT_DEPTH;depth++) {
+        if(at==room) {
+            return 1;
+        }
+        if(!read_local(at+PRAT_PARENT,&at,8)) {
+            break;
+        }
+    }
+    return 0;
+}
+/* The slot whose player has this room among its ancestors: 1 (X4's own player, with the slot 1 rule), else a seated slot
+ * 2..N; 0 none. */
 static unsigned prat_holder(const unsigned char *room) {
     if(!room) {
         return 0;
+    }
+    if(prat_chain_has(prat_first_parent(),room)) {
+        return 1;
     }
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         const pslot_slot *s=&pslots[k];
@@ -65,13 +111,8 @@ static unsigned prat_holder(const unsigned char *room) {
         if(!s->player || !s->seated || !pilot_slot_someone(k,stats.issued) || !read_local(s->player+PRAT_PARENT,&at,8)) {
             continue;   /* nobody at the slot (native_gate_view_present): its room is a room of that ship like any other */
         }
-        for(unsigned depth=0;at && depth<PRAT_DEPTH;depth++) {
-            if(at==room) {
-                return k;
-            }
-            if(!read_local(at+PRAT_PARENT,&at,8)) {
-                break;
-            }
+        if(prat_chain_has(at,room)) {
+            return k;
         }
     }
     return 0;
@@ -84,9 +125,15 @@ static int32_t prat_room_attention(void *room) {
     }
     const int32_t level=original(room);
     InterlockedIncrement64(&prat_asked);
-    if(level<PRAT_INROOM && prat_holder((const unsigned char*)room)) {
-        InterlockedIncrement64(&prat_raised);
-        return PRAT_INROOM;
+    if(level<PRAT_INROOM) {
+        const unsigned holder=prat_holder((const unsigned char*)room);
+        if(holder) {
+            InterlockedIncrement64(&prat_raised);
+            if(holder==1) {
+                InterlockedIncrement64(&prat_raised_first);
+            }
+            return PRAT_INROOM;
+        }
     }
     return level;
 }
@@ -103,27 +150,52 @@ static int prat_is_room(const unsigned char *component) {
     }
     return 0;
 }
-/* The pass (pslot_pass, live window, frame thread, no scope open): each seated slot's room below inroom is recomputed by
- * X4, once it answers inroom it is left alone. */
+/* One player's room: recomputed by X4 when it is a hooked room below inroom that X4 recomputes itself. */
+static void prat_raise(unsigned char *room) {
+    int32_t level=PRAT_INROOM;
+    unsigned char live=0;
+    if(!prat_is_room(room) || !read_local(room+PRAT_ATTENTION,&level,4) || level>=PRAT_INROOM || !read_local(room+PRAT_LIVE,&live,1) ||
+       !live) {
+        return;
+    }
+    prat_set_fn set=prat_set_override;
+    if(!set) {
+        set=(prat_set_fn)(void*)(X4B(pnat_base,PRAT_SET_ATTENTION));
+    }
+    set(room,1);
+    InterlockedIncrement64(&prat_recomputed);
+}
+/* Every hooked room among a player's parent and its ancestors, the outermost first (a room inside a room: the office of a
+ * station's dynamic interior; one that X4 does not recompute takes its parent's level by X4's propagation). */
+static void prat_raise_chain(unsigned char *at) {
+    unsigned char *chain[PRAT_DEPTH];
+    unsigned n=0;
+    while(at && n<PRAT_DEPTH) {
+        chain[n++]=at;
+        if(!read_local(at+PRAT_PARENT,&at,8)) {
+            break;
+        }
+    }
+    while(n) {
+        prat_raise(chain[--n]);
+    }
+}
+/* The pass (pslot_pass, live window, frame thread, no scope open): slot 1's rooms (with its rule) and each seated slot's
+ * rooms below inroom are recomputed by X4, once they answer inroom they are left alone. A room slot 1 enters is raised by
+ * this hook whenever X4 recomputes it; the pass is for a room that came to hold the player without a recompute (a
+ * transporter ride, a walk through a door, a seat), at the latest in the tick after. */
 static void prat_pass(void) {
     if(!prat_installed) {
         return;
     }
+    prat_raise_chain(prat_first_parent());
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {
         const pslot_slot *s=&pslots[k];
         unsigned char *room=NULL;
-        int32_t level=PRAT_INROOM;
-        unsigned char live=0;
-        if(!s->player || !s->seated || !pilot_slot_someone(k,stats.issued) || !read_local(s->player+PRAT_PARENT,&room,8) || !prat_is_room(room) ||
-           !read_local(room+PRAT_ATTENTION,&level,4) || level>=PRAT_INROOM || !read_local(room+PRAT_LIVE,&live,1) || !live) {
+        if(!s->player || !s->seated || !pilot_slot_someone(k,stats.issued) || !read_local(s->player+PRAT_PARENT,&room,8)) {
             continue;
         }
-        prat_set_fn set=prat_set_override;
-        if(!set) {
-            set=(prat_set_fn)(void*)(X4B(pnat_base,PRAT_SET_ATTENTION));
-        }
-        set(room,1);
-        InterlockedIncrement64(&prat_recomputed);
+        prat_raise_chain(room);
     }
 }
 /* The compute's and SetAttention's bytes, and the three entries (X4's, or this hook). 1 fine; 0 with the failed RVA. */
@@ -215,6 +287,7 @@ static void prat_reset(void) {
     prat_asked=0;
     prat_raised=0;
     prat_recomputed=0;
+    prat_raised_first=0;
 }
 /* The status's part, after n bytes of it: the new length, 0 when it does not fit; nothing while the option is off. */
 static int prat_status(char *out,size_t capacity,int n) {
@@ -230,8 +303,8 @@ static int prat_status(char *out,size_t capacity,int n) {
     } else {
         snprintf(why,sizeof(why),"%s",prat_why);
     }
-    const int more=snprintf(out+n,capacity-(size_t)n," rat=%d:%lld/%lld/%lld rat_why=%s",prat_installed,(long long)prat_asked,
-        (long long)prat_raised,(long long)prat_recomputed,why);
+    const int more=snprintf(out+n,capacity-(size_t)n," rat=%d:%lld/%lld/%lld rat_why=%s rat1=%d:%lld",prat_installed,(long long)prat_asked,
+        (long long)prat_raised,(long long)prat_recomputed,why,prat_first,(long long)prat_raised_first);
     if(more<0 || (size_t)(n+more)>=capacity) {
         return 0;
     }

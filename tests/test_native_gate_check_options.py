@@ -1346,6 +1346,41 @@ class PilotSlotsRoomAttentionOptionTests(unittest.TestCase):
         self.assertIn('native_gate_pilot_slots_room_attention', [key for key, _, _ in report['skipped']])
 
 
+class RoomAttentionPlayer1OptionTests(unittest.TestCase):
+    """native_gate_room_attention_player1 (player 1's room inroom too: playtest row 74): true or false, true only with
+    native_gate_pilot_slots_room_attention; a session default after it."""
+    READY = PilotSlotsRoomAttentionOptionTests.READY+'X4LAN_CONFIG.native_gate_pilot_slots_room_attention = true\n'
+
+    def failures(self, text):
+        return [failure['rule'] for failure in module.check(text)[1] if 'room_attention_player1' in failure['rule']]
+
+    def test_true_with_the_room_attention(self):
+        self.assertEqual(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = true\n'), [])
+        self.assertEqual(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'), [])
+        for value in ('1', "'true'", "'p1'"):
+            with self.subTest(value=value):
+                self.assertEqual(len(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = %s\n' % value)), 1)
+        text = PilotSlotsRoomAttentionOptionTests.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = true\n'
+        self.assertEqual(self.failures(text), ['native_gate_room_attention_player1 needs native_gate_pilot_slots_room_attention'])
+        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'), [])
+
+    def test_a_session_default_after_the_room_attention(self):
+        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION))
+        self.assertIn('native_gate_room_attention_player1', report['applied'])
+        self.assertEqual(values['native_gate_room_attention_player1'], 'true')
+        on = dict((key, needs) for key, _, needs, _ in module.defaults.TABLE['on'])
+        self.assertEqual(on['native_gate_room_attention_player1'], ('native_gate_pilot_slots_room_attention',))
+        keys = module.defaults.ON_KEYS
+        self.assertLess(keys.index('native_gate_pilot_slots_room_attention'), keys.index('native_gate_room_attention_player1'))
+        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION+
+                                                                     'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'))
+        self.assertNotIn('native_gate_room_attention_player1', report['applied'])
+        self.assertIn('native_gate_pilot_slots_room_attention', report['applied'])
+        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION+
+                                                                     'X4LAN_CONFIG.native_gate_pilot_slots_room_attention = false\n'))
+        self.assertIn('native_gate_room_attention_player1', [key for key, _, _ in report['skipped']])
+
+
 class PilotPredictOptionTests(unittest.TestCase):
     PILOT = BASE+'X4LAN_CONFIG.native_gate_pilot_inputs = true\n'
 

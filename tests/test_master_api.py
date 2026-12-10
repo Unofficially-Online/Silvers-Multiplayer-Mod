@@ -196,6 +196,20 @@ class ContinuedGameTests(MasterCase):
                                                   'session_sha256': 'a' * 64, 'slot_keys': {'2': 'Tobi'}}, ip=HOST_IP)
         self.assertError(bad, 400, 'bad_request')
 
+    def test_a_new_player_of_a_saved_game_gets_a_new_place_first(self):
+        """add-player (9 Dec): a save of 2 continued by 3. A player whose name is no saved player's gets the place no
+        saved player's name holds, also when it joins before the returning player; then, with no such place left, the
+        first free one as before."""
+        tobi = 'a' * 32
+        game = self.host_game(players_max=3, slot_keys={'2': tobi})
+        self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 3)            # the newcomer first: the new place
+        body = {'release': RELEASE, 'name_key': tobi}
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/join', body, ip=PLAYER_IP).json['slot'], 2)
+        four = self.host_game(players_max=4, slot_keys={'2': tobi})
+        self.assertEqual([self.join(four, ip=ip).json['slot'] for ip in (OTHER_IP, PLAYER_IP)], [3, 4])
+        third = self.call('POST', f'/api/v1/games/{four["game_id"]}/join', {'release': RELEASE, 'name_key': 'c' * 32}, ip=HOST_IP)
+        self.assertEqual(third.json['slot'], 2)   # no new place left: the returning player's, as before (its launcher leaves)
+
     def test_a_start_without_a_saved_player(self):
         # Since 7 Dec (hostslot) the server's relay stands in too: a relay-mode start goes on to the relay (here: no recipe
         # was uploaded); before, a game without some of its players needed a direct start (409 stand_in).
@@ -237,6 +251,19 @@ class ContinuedGameTests(MasterCase):
         # an ordinary game's answer: slot 1, host_slot 1
         plain = self.host_game(players_max=2)
         self.assertEqual((plain['slot'], plain.get('host_slot')), (1, 1))
+
+
+    def test_the_sweep_keeps_a_lobby_hosted_by_player_2(self):
+        """The once-a-second sweep looked for the host in slot 1: a game hosted as slot 2 ended at once ('the host sent
+        nothing for 90 s') while slot 1 was empty, and with slot 1 taken it followed that joiner instead of the host."""
+        created = self.call('POST', '/api/v1/games', {'name': 'g', 'public': True, 'release': RELEASE, 'players_max': 3,
+                                                      'session_sha256': 'a' * 64, 'host_slot': 2}, ip=HOST_IP).json
+        self.master.sweep()
+        self.assertEqual(self.master.games[created['game_id']].state, 'lobby')
+        host = self.master.games[created['game_id']].players[2]
+        host.seen -= self.master.limits.player_idle_s + 1               # the host itself goes silent: the game ends
+        self.master.sweep()
+        self.assertEqual(self.master.games[created['game_id']].state, 'ended')
 
 
 class HostStartsAndSteps(MasterCase):
@@ -413,6 +440,135 @@ class ReadyStartTests(MasterCase):
         answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret']}, ip=HOST_IP)
         self.assertError(answer, 409, 'no_recipe')
         self.assertEqual(self.lobby(game, second['ticket']).json['state'], 'lobby')
+
+
+class LoadSecondTests(MasterCase):
+    """9 Dec (no long countdown before the load): a player of a launcher since then says page: true in its ready (the host in its
+    start) once its X4 shows the Multiplayer page; with every player so, the load second is page_lead_s (5 s) after the
+    start, not 20-30 s. A player without it (an older launcher) keeps the long margin for the whole game."""
+
+    def started(self, joiner_page=True, host_page=True):
+        game = self.host_game(want='relay')
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        second = self.join(game).json
+        body = {'ticket': second['ticket'], 'ready': True}
+        if joiner_page:
+            body['page'] = True
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', body, ip=PLAYER_IP).status, 200)
+        body = {'secret': game['secret']}
+        if host_page:
+            body['page'] = True
+        before = time.time()
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start', body, ip=HOST_IP)
+        self.assertEqual(answer.status, 200, answer.body)
+        load_at = self.lobby(game, second['ticket'], ip=PLAYER_IP).json['start']['load_at']
+        self.assertEqual(answer.json['load_at'], load_at)   # one second for everyone
+        return load_at - before
+
+    def test_every_page_up_loads_a_few_seconds_after_the_start(self):
+        lead = self.started()
+        self.assertGreaterEqual(lead, MasterLimits().page_lead_s - 1)
+        self.assertLessEqual(lead, MasterLimits().page_lead_s + 2)
+
+    def test_a_joiner_of_an_older_launcher_keeps_the_long_margin(self):
+        self.assertGreaterEqual(self.started(joiner_page=False), 25)   # 30 s after the last ready player
+
+    def test_a_host_of_an_older_launcher_keeps_the_long_margin(self):
+        self.assertGreaterEqual(self.started(host_page=False), 25)
+
+    def test_the_rule(self):
+        from lockstep.master import games, server
+        limits = MasterLimits()
+
+        def player(ready_at, page):
+            return games.Player(slot=1, ticket='t', host=False, ip='', joined=0, seen=0, ready=True, ready_at=ready_at, page=page)
+        self.assertEqual(server.load_second([player(90, True), player(99, True)], 100.2, limits), 106)
+        self.assertEqual(server.load_second([player(90, True), player(99, False)], 100.2, limits), 129)
+        self.assertEqual(server.load_second([player(10, False)], 100.0, limits), 120)
+        not_ready = player(99, True)
+        not_ready.ready = False
+        self.assertEqual(server.load_second([player(90, True), not_ready], 100.0, limits), 129)
+
+
+class SlotSelectTests(MasterCase):
+    """9 Dec (slot select): the lobby names each slot's last player (a continued game's slot_names, given by the host)
+    and the players by the chat names their joins said; a joiner moves to a free slot of the common load before the
+    start (POST .../slot), first come; the host's slot stays the one it hosted as."""
+
+    def continued(self, players_max=3, **fields):
+        return self.host_game(players_max=players_max, host_name='Ana', slot_names={'1': 'Ana', '2': 'Ben', '3': 'Cleo'},
+                              **fields)
+
+    def take(self, game, ticket, slot, ip=PLAYER_IP):
+        return self.call('POST', f'/api/v1/games/{game["game_id"]}/slot', {'ticket': ticket, 'slot': slot}, ip=ip)
+
+    def test_the_lobby_names_the_slots_and_the_players(self):
+        game = self.continued()
+        joined = self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {'release': RELEASE, 'name': 'Cleo'},
+                           ip=PLAYER_IP).json
+        older = self.join(game, ip=OTHER_IP).json                         # an older launcher: no name
+        payload = self.lobby(game, joined['ticket'], ip=PLAYER_IP).json
+        self.assertEqual(payload['slot_names'], {'1': 'Ana', '2': 'Ben', '3': 'Cleo'})
+        self.assertTrue(payload['slot_choice'])
+        rows = {row['slot']: row for row in payload['players']}
+        self.assertEqual((rows[1].get('name'), rows[joined['slot']].get('name')), ('Ana', 'Cleo'))
+        self.assertNotIn('name', rows[older['slot']])
+        plain = self.host_game(ip=OTHER_IP)                                 # a new game: no saved names
+        self.assertNotIn('slot_names', self.lobby(plain, plain['host_ticket'], ip=OTHER_IP).json)
+
+    def test_a_joiner_takes_another_free_slot_and_every_page_sees_it(self):
+        game = self.continued(players_max=8)
+        joined = self.join(game).json
+        self.assertEqual(joined['slot'], 2)
+        stamp = self.lobby(game, game['host_ticket'], ip=HOST_IP).json['stamp']
+        answer = self.take(game, joined['ticket'], 8)
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(answer.json['slot'], 8)
+        host_view = self.lobby(game, game['host_ticket'], since=stamp, wait=1, ip=HOST_IP).json
+        self.assertGreater(host_view['stamp'], stamp)
+        self.assertEqual([row['slot'] for row in host_view['players']], [1, 8])
+        mine = self.lobby(game, joined['ticket'], ip=PLAYER_IP).json
+        self.assertEqual(mine['slot'], 8)                                 # the joiner's own slot, from its polls too
+        self.assertEqual(self.take(game, joined['ticket'], 3).json['slot'], 3)   # again, and back to the same is fine
+        self.assertEqual(self.take(game, joined['ticket'], 3).json['slot'], 3)
+        self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 2)    # slot 2 is free again
+
+    def test_two_players_racing_for_one_slot_first_come(self):
+        game = self.continued()
+        first = self.join(game).json
+        second = self.join(game, ip=OTHER_IP).json
+        self.assertEqual((first['slot'], second['slot']), (2, 3))
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': second['ticket']}, ip=OTHER_IP)
+        third = self.join(game, ip='192.0.2.77').json
+        self.assertEqual(third['slot'], 3)
+        self.assertError(self.take(game, first['ticket'], 3), 409, 'taken')   # Cleo's place is held by whoever came first
+        self.assertError(self.take(game, third['ticket'], 1, ip='192.0.2.77'), 409, 'taken')   # the host's
+
+    def test_the_host_open_slots_and_the_start_fix_the_slots(self):
+        game = self.host_game(players_max=3, open_slots=[3])
+        joined = self.join(game).json
+        self.assertError(self.take(game, game['host_ticket'], 2, ip=HOST_IP), 409, 'host')
+        self.assertError(self.take(game, joined['ticket'], 3), 400, 'bad_request')   # a drop-in slot joins later
+        self.assertError(self.take(game, joined['ticket'], 9), 400, 'bad_request')
+        self.assertError(self.take(game, 'f' * 32, 2), 403, 'forbidden')
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe(players=3, open_slots=[3]))
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': joined['ticket']}, ip=PLAYER_IP)
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret']},
+                                   ip=HOST_IP).status, 200)
+        self.assertError(self.take(game, joined['ticket'], 2), 409, 'started')
+
+    def test_bad_names_are_refused_at_create_and_left_out_at_join(self):
+        answer = self.call('POST', '/api/v1/games', {'name': 'x', 'public': True, 'release': RELEASE, 'players_max': 2,
+                                                     'session_sha256': '0' * 64, 'slot_names': {'3': 'Zed'}}, ip=HOST_IP)
+        self.assertError(answer, 400, 'bad_request')
+        game = self.continued(new_slots=[3])
+        joined = self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {'release': RELEASE, 'name': 'x' * 300},
+                           ip=PLAYER_IP).json
+        payload = self.lobby(game, joined['ticket'], ip=PLAYER_IP).json
+        self.assertEqual(payload['new_slots'], [3])
+        self.assertNotIn('name', next(row for row in payload['players'] if row['slot'] == joined['slot']))
 
 
 class HeartbeatLeaveDeleteTests(MasterCase):

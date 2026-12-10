@@ -147,6 +147,27 @@ static void test_join_ids(void) {
             InterlockedExchange(&join_ids_active,0);join_cue_saved=saved_fn;
         }
     }
+    /* Recycling (join_ids_recycle_blocks; lockstep_runtime_ids.h rrc_*): the arming takes the package's blocks, not the next slot (a
+     * reused slot's ID carries a generation); a saved object in a reused slot takes a fresh slot of the joiner at its generation;
+     * without recycling that generation refuses as before. */
+    {
+        const int world=world_identity_installed,built=join_ids_built;world_identity_installed=1;created_installed=1;join_ids_on=1;join_ids_built=0;
+        const uint64_t reused=((uint64_t)3<<25)|0x10007u;
+        join_ids_recycle_blocks=RID_JOIN_BLOCK;assert(!join_ids_arm(reused) && !strcmp(join_ids_stage,"next"));
+        join_ids_recycle_blocks=2;assert(!join_ids_arm(reused) && strcmp(join_ids_stage,"next"));   /* past the next check: the image's */
+        join_ids_recycle_blocks=0;assert(!join_ids_arm(reused) && !strcmp(join_ids_stage,"next"));  /* without recycling a generation refuses */
+        world_identity_installed=world;join_ids_on=0;join_ids_built=built;
+        assert(!InterlockedCompareExchange(&join_ids_active,0,0));
+        test_rid_process r=test_rid_new();test_rid_append_block(r.map,1);r.blocks=2;
+        unsigned char object[16];const uint64_t in_reused=((uint64_t)3<<25)|0x150000u,last=0x200000u;
+        const uint32_t want=join_ids_want;join_ids_want=0x200001u;
+        assert(!join_ids_place(r.map,object,in_reused));                       /* without recycling: generation 0 here, refused */
+        join_ids_recycle_blocks=2;
+        assert(join_ids_place(r.map,object,in_reused)==in_reused && rid_slot_used(r.map,0x150000u) && rid_slot_generation(r.map,0x150000u)==3u);
+        assert(join_ids_place(r.map,object,last)==last && !join_ids_place(r.map,object,last) && rid_counts(r.map).free==0x200000u-2u);
+        assert(!join_ids_place(r.map,object,last+1u));                         /* past the package's blocks */
+        join_ids_recycle_blocks=0;join_ids_want=want;test_rid_free_process(&r);
+    }
     char text[160];assert(join_ids_status(text,sizeof(text))>0);
     {
         char want[96];snprintf(want,sizeof(want),",%u/%u/1,%u/3,%u/1,",(unsigned)join_ids_nodes,(unsigned)join_ids_conns,nsaved,nsaved);

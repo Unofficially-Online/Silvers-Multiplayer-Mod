@@ -553,7 +553,7 @@ static void test_opred_choice(void) {
     static opred_slot s;const unsigned saved_horizon=opred_horizon;const int saved_armed=opred_armed,saved_stop=opred_stop_rule,saved_turns=opred_turns_rule;
     opred_horizon=10;opred_armed=0;
     for(unsigned turns=0;turns<2;turns++) {
-        memset(&s,0,sizeof(s));assert(opred_feel(1,(int)turns,1,1));
+        memset(&s,0,sizeof(s));assert(opred_feel(1,(int)turns,1,1,1));
         for(unsigned i=0;i<OPRED_AXES;i++) {opred_rate_reset(&s.rate[i]);s.rate[i].steady=s.rate[i].fitted=OPRED_READY;}
         opred_rate *yaw=&s.rate[4];uint64_t T=100;
         /* Turning by hand: the rate model is the best; it draws every axis. */
@@ -595,12 +595,52 @@ static void test_opred_choice(void) {
         memcpy(pslots[slot].store+at,kept,8);pslots[slot].seated=seated;
     }
     /* The keys: before the arm any value, afterwards the same only. */
-    assert(opred_feel(0,0,0,0) && !opred_stop_rule && !opred_turns_rule && !opred_zones_rule && !opred_smooth_rule);
-    assert(opred_feel(1,0,1,1) && !opred_feel(2,0,1,1) && !opred_feel(1,-1,1,1) && !opred_feel(1,0,2,1) && !opred_feel(1,0,1,3));
-    opred_armed=1;assert(opred_feel(1,0,1,1) && !opred_feel(1,1,1,1) && !opred_feel(0,0,1,1) && !opred_feel(1,0,0,1) && !opred_feel(1,0,1,0));
-    opred_armed=0;assert(opred_feel(1,1,1,1));
+    assert(opred_feel(0,0,0,0,0) && !opred_stop_rule && !opred_turns_rule && !opred_zones_rule && !opred_smooth_rule && !opred_ramp_rule);
+    assert(opred_feel(1,0,1,1,1) && !opred_feel(2,0,1,1,1) && !opred_feel(1,-1,1,1,1) && !opred_feel(1,0,2,1,1) && !opred_feel(1,0,1,3,1) && !opred_feel(1,0,1,1,2));
+    opred_armed=1;assert(opred_feel(1,0,1,1,1) && !opred_feel(1,1,1,1,1) && !opred_feel(0,0,1,1,1) && !opred_feel(1,0,0,1,1) && !opred_feel(1,0,1,0,1) && !opred_feel(1,0,1,1,0));
+    opred_armed=0;assert(opred_feel(1,1,1,1,1) && opred_ramp_rule);
     opred_armed=saved_armed;opred_horizon=saved_horizon;opred_stop_rule=saved_stop;opred_turns_rule=saved_turns;
     puts("own predict choice: the turn model kept through straight flight, the autopilot's scores apart, slots 1, 2, 3 and 8, keys tests PASS");
+}
+/* The ramp rule (native_gate_own_predict_ramp): a step's in-band jump (what is under the bands of the continuation against
+ * the new prediction) is drawn whole at offset 0 and not at all at -1, linear between; above 0 (extrapolate) as before; the
+ * correction beyond the bands decays as before. Every slot (the own and the others' ships alike): slots 1, 2, 3 and 8. */
+static void test_opred_ramp(void) {
+    /* The in-band part: under the band the whole jump, over it the band along the jump; rotation alike. */
+    predict_pose a={{0,0,0},{1,0,0,0,1,0,0,0,1}},b=a;predict_offset band;
+    b.p[1]=0.15;opred_band_part(&a,&b,0.2,0.003,&band);assert(fabs(band.p[1]+0.15)<1e-12 && band.p[0]==0 && band.p[2]==0);
+    b.p[1]=0.5;opred_band_part(&a,&b,0.2,0.003,&band);assert(fabs(band.p[1]+0.2)<1e-12);
+    b=a;predict_exp((const double[3]){0.002,0,0},b.r);opred_band_part(&a,&b,0.2,0.003,&band);assert(fabs(fabs(band.r[0])-0.002)<1e-9 && !band.p[1]);
+    b=a;predict_exp((const double[3]){0.01,0,0},b.r);opred_band_part(&a,&b,0.2,0.003,&band);assert(fabs(fabs(band.r[0])-0.003)<1e-9);
+    /* Its consistency with opred_smooth: the correction plus the in-band part is the whole jump (lambda 1). */
+    {predict_offset c;memset(&c,0,sizeof(c));b=a;b.p[0]=0.7;b.p[2]=-0.1;assert(!opred_smooth(&c,&a,&b,1.0,20,0.2,0.003));
+     opred_band_part(&a,&b,0.2,0.003,&band);assert(fabs(c.p[0]+band.p[0]-(a.p[0]-b.p[0]))<1e-12 && fabs(c.p[2]+band.p[2]-(a.p[2]-b.p[2]))<1e-12);}
+    /* Drawn: a slot with a shown pose, no motion, a correction and an in-band part. */
+    const int saved_armed=opred_armed;const unsigned saved_tau=opred_tau_ms,saved_count=pilot_slot_count;const uint64_t saved_issued=stats.issued;
+    static const unsigned slots[]={1,2,3,8};
+    for(unsigned k=0;k<4;k++) {
+        const unsigned slot=slots[k];opred_slot *p=&opred_slots[slot-1];static opred_slot kept;kept=*p;   /* static: a slot is large */
+        opred_armed=1;opred_tau_ms=150;pilot_slot_count=8;stats.issued=500;
+        memset(p,0,sizeof(*p));p->enabled=1;p->ready=1;p->display_tick=500;p->end=a;p->end.p[0]=100;p->end.p[1]=20;
+        opred_floats(&p->end,p->shown);p->correction.p[2]=0.4;p->band.p[0]=0.3;p->band.r[1]=0.002;
+        float f[12];const double lambda1=exp(1000.0*PREDICT_DT/150.0),lambda_h=exp(0.5*1000.0*PREDICT_DT/150.0);
+        /* -1 (the step's picture with interpolate): the whole in-band part, the correction undecayed back a step */
+        assert(opred_display_pose_of(slot,-1.0,f,500,1.0) && fabs(f[0]-100.3)<1e-4 && fabs(f[1]-20)<1e-4 && fabs(f[2]-0.4*lambda1)<1e-4);
+        {double r[9],e[9],w[3];for(unsigned i=0;i<9;i++) r[i]=(double)f[3+i];predict_mul_transposed(r,a.r,e);predict_log(e,w);
+         assert(fabs(fabs(w[1])-0.002)<1e-5 && fabs(w[0])<1e-5 && fabs(w[2])<1e-5);}
+        /* -0.5: half of it */
+        assert(opred_display_pose_of(slot,-0.5,f,500,1.0) && fabs(f[0]-100.15)<1e-4 && fabs(f[2]-0.4*lambda_h)<1e-4);
+        /* 0: the step's shown pose (none of it); 0.5 (extrapolate): none of it, the correction decayed */
+        assert(opred_display_pose_of(slot,0.0,f,500,1.0) && f[0]==(float)100 && f[2]==0.0f);
+        assert(opred_display_pose_of(slot,0.5,f,500,1.0) && fabs(f[0]-100)<1e-4 && fabs(f[2]-0.4/lambda_h)<1e-4);
+        /* the rule off: no in-band part kept, so -1 draws as before */
+        memset(&p->band,0,sizeof(p->band));
+        assert(opred_display_pose_of(slot,-1.0,f,500,1.0) && fabs(f[0]-100)<1e-4);
+        *p=kept;
+    }
+    opred_armed=saved_armed;opred_tau_ms=saved_tau;pilot_slot_count=saved_count;stats.issued=saved_issued;
+    puts("own predict ramp: the in-band part (position, rotation, with opred_smooth the whole jump), drawn whole at 0 and none at -1, "
+         "half at -0.5, none above 0; slots 1, 2, 3 and 8 PASS");
 }
 /* A zone border at speed (hand test, 6 Dec): X4 hangs the ship in the next zone, its pose in other coordinates. The lead is
  * kept, whatever the turn; with the rule off, or too slow for a border, it starts over. The second border: back again. */
@@ -803,6 +843,6 @@ static void test_opred_widths(void) {
     opred_present_stale=opred_present_previous=opred_present_thread=0;pilot_slot_count=saved_count;
 }
 static void test_own_predict(void) {
-    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_stopped();test_opred_choice();test_opred_zones();test_opred_present();test_opred_arming();test_opred_widths();
+    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_stopped();test_opred_choice();test_opred_ramp();test_opred_zones();test_opred_present();test_opred_arming();test_opred_widths();
     printf("own predict features/command and response models/observe end to end/correction policy/reset causes/present swap/arming/widths tests PASS\n");
 }

@@ -6,6 +6,7 @@ session downloaded and its overlay built before X4 closes), the lobby's first st
 that takes another session in place, and the helper's stamps. X4, new-session, the master and the overlay build are
 fakes here; no X4 runs."""
 import itertools
+import json
 import shutil
 import sys
 import threading
@@ -74,6 +75,7 @@ class QuietLobbyGame(netlobby.LobbyGame):
             shutil.copytree(form.overlay, target, dirs_exist_ok=True)
         (target / 'lobby').mkdir(exist_ok=True)
         (target / 'ui').mkdir(exist_ok=True)
+        netlobby.add_placeholders(target)   # as LobbyGame.launch, before X4 starts
         self.target = target
         listed = form.overlay and (Path(form.overlay) / 'ui.xml.files').is_file()   # fake_build's overlays have none
         self.files = lobby.overlay_files(form.overlay) if listed else []
@@ -433,10 +435,10 @@ class MultiplayerProfile(Case):
     """X4 already runs in the multiplayer profile (x4ls lobby, the Start menu's "X4 Online (play)"): it waits with a kept
     session's start-time files, and takes the hosted or joined session in place."""
 
-    def page(self, kit):
+    def page(self, kit, name='page'):
         logs = []
         o = lobby.LobbyOptions(lane=1, runs=self.root / 'local' / 'runs')
-        game = QuietLobbyGame(self.root / 'page', logs.append, o)
+        game = QuietLobbyGame(self.root / name, logs.append, o)
         backend = netlobby.LobbyBackend(o, kit, game, self.root / 'run', logs.append)
         backend.installed_dlcs = lambda: None
         game.start(backend.default_form())
@@ -508,6 +510,7 @@ class MultiplayerProfile(Case):
         game, backend, logs = self.page(kit)
         game.seed_tellable = False
         for players in (3, 4, 5, 6):
+            (kit.sessions / netlobby.LAST_FORM).unlink(missing_ok=True)   # not the game played last: the default start's
             game.start(backend.default_form())   # back to the page with the 2-player session's files
             backend.install_session(netkit.cached_session(kit, players), lambda done: None)
         reasons = [line for line in logs if 'X4 starts again for the session' in line]
@@ -525,6 +528,68 @@ class MultiplayerProfile(Case):
         backend.install_session(netkit.cached_session(kit, 2), lambda done: None)   # a session's AI patches: not there
         self.assertEqual(len(game.launched), 2)
         self.assertEqual(self.restarts(logs), 1)
+
+    def test_the_page_alone_takes_a_session_with_the_releases_own_ai_patches(self):
+        """9 Dec (0.26.5-pre4, a fresh install): the first Host and the first Continue each started X4 again for
+        aiscripts/build.shiptrader.xml. The page's extension has an empty <diff/> at every patch path of the release's
+        sessions from X4's start, so X4 knows the path, and the session's patch is read at its load."""
+        kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
+        game, backend, logs = self.page(kit)                                 # no kept session: the page alone
+        self.assertIsNone(game.form.overlay)
+        names = netlobby.release_patch_paths()
+        self.assertIn('aiscripts/build.shiptrader.xml', names)
+        self.assertFalse([name for name in names if name.startswith('md/')])   # MD patches may come late: none needed
+        for name in names:
+            self.assertEqual((game.target / name).read_text(encoding='utf-8'), netlobby.PLACEHOLDER)
+        patch = b'<diff><add sel="/aiscript/attention"/></diff>\n'
+        fakes.host_session(kit.root, 2, extra={name: patch for name in names})
+        backend.install_session(netkit.cached_session(kit, 2), lambda done: None)
+        self.assertEqual(len(game.launched), 1)                              # taken in place
+        self.assertEqual((game.target / 'aiscripts/build.shiptrader.xml').read_bytes(), patch)
+        self.assertEqual(self.restarts(logs), 0)
+        fakes.host_session(kit.root, 3)                                      # a session without them: back to <diff/>
+        backend.install_session(netkit.cached_session(kit, 3), lambda done: None)
+        self.assertEqual(len(game.launched), 1)
+        self.assertEqual((game.target / 'aiscripts/build.shiptrader.xml').read_text(encoding='utf-8'), netlobby.PLACEHOLDER)
+
+    def test_the_next_x4_waits_with_the_kind_of_game_played_last(self):
+        """9 Dec (0.26.5-pre4): four of the owner's six restarts were a story game in an X4 that the icon had started with
+        the default start's session (X4 fixes the extension's load order at its start). The game played last is noted
+        in the kit (LAST_FORM); the next X4 waits with it, or with a kept game of its kind, or (none) as before."""
+        kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
+        story = {'md/x4lan_story.xml': b'<mdscript name="Story"/>\n'}
+        plain = fakes.host_session(kit.root, 2)
+        fakes.host_session(kit.root, 4, extra=story)
+        fakes.host_session(kit.root, 5, extra=story)
+        game, backend, logs = self.page(kit)
+        self.assertEqual(Path(game.form.overlay), plain / 'overlay')         # no record: the default start's, as before
+        backend.install_session(netkit.cached_session(kit, 4), lambda done: None)
+        self.assertEqual(self.restarts(logs), 1)                             # the story's load order: once
+        self.assertEqual(json.loads((kit.sessions / netlobby.LAST_FORM).read_text()),
+                         {'folder': netkit.host_session_key(kit, 4, 'coop', netkit.HOST_SESSION_START), 'story': True})
+        game.stop_process('the player closed it')
+        game, backend, logs = self.page(kit, 'page2')                                 # the next start of the icon
+        self.assertEqual(Path(game.form.overlay).parent.name, netkit.host_session_key(kit, 4, 'coop', netkit.HOST_SESSION_START))
+        backend.install_session(netkit.cached_session(kit, 5), lambda done: None)   # another story game: in place
+        self.assertEqual((len(game.launched), self.restarts(logs)), (1, 0))
+        shutil.rmtree(kit.sessions / netkit.host_session_key(kit, 5, 'coop', netkit.HOST_SESSION_START))   # played last, gone
+        game.stop_process('the player closed it')
+        game, backend, logs = self.page(kit, 'page3')
+        self.assertTrue(netlobby.story_overlay(game.form.overlay))           # one of its kind instead
+        (kit.sessions / netlobby.LAST_FORM).write_text('{"story": false, "folder": ""}')
+        game.stop_process('the player closed it')
+        game, backend, logs = self.page(kit, 'page4')
+        self.assertEqual(Path(game.form.overlay), plain / 'overlay')
+
+    def test_a_continued_game_is_kept_for_the_next_x4(self):
+        kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
+        folder = fakes.host_session(kit.root, 3, extra={'md/x4lan_story.xml': b'<mdscript name="Story"/>\n'})
+        continued = kit.sessions / ('continue-r-' + 'a' * 16 + '-' + netkit.sha256_file(kit.gate_dll)[:8] + '-c3')
+        folder.rename(continued)
+        self.assertEqual(list(netkit.continued_sessions(kit)), [continued.name])
+        (kit.sessions / netlobby.LAST_FORM).write_text(json.dumps({'folder': continued.name, 'story': True}))
+        game, backend, logs = self.page(kit)
+        self.assertEqual(Path(game.form.overlay), continued / 'overlay')
 
     def test_x4ls_lobby_page_first_hosts_in_place(self):
         kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
@@ -574,12 +639,13 @@ class SteamPieces(unittest.TestCase):
             kit = fakes.release_kit(folder.path / 'kit')
             started, seconds = [], []
             code = steamplay.play(kit, None, owner=lambda: 'handle', popen=lambda command, **kw: started.append(command),
-                                  start_second=lambda kit_dir, snapshot: seconds.append(kit_dir) or 0, clients=lambda: [])
+                                  start_second=lambda kit_dir, snapshot: seconds.append(kit_dir) or 0, x4s=lambda: [],
+                                  locate=lambda: (kit, 'steam'))
             self.assertEqual(code, 0)
             self.assertEqual(started[0][1:], [str(kit / 'helper.pyw'), '--quiet'])
             self.assertEqual(seconds, [kit])
             steamplay.play(kit, None, owner=lambda: None, popen=lambda command, **kw: started.append(command),
-                           start_second=lambda kit_dir, snapshot: 0, clients=lambda: [])
+                           start_second=lambda kit_dir, snapshot: 0, x4s=lambda: [], locate=lambda: (kit, 'steam'))
             self.assertEqual(len(started), 1)                           # a helper runs already: X4 only
         finally:
             folder.cleanup()
@@ -715,24 +781,34 @@ class Play(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
-    def play(self, clients, first=False):
+    def play(self, x4s, first=False, fits=True, free=True):
         return steamplay.play(self.kit, None, owner=lambda: None, popen=lambda command, **kw: self.started.append(command),
                               start_second=lambda kit, snapshot: self.seconds.append(kit) or 0, first=first,
-                              clients=lambda: clients, tell=lambda text, **kw: self.told.append(text))
+                              x4s=lambda: x4s, locate=lambda: (self.kit, 'steam'), fits=lambda: fits,
+                              free_mutex=lambda pids: free, alive=lambda pid: False,
+                              tell=lambda text, **kw: self.told.append(text))
 
     def test_what_runs_already(self):
+        view = self.folder.path / 'x4ls-lanes' / 'c1'
+        state = self.kit / 'repo' / '.local' / 'x4ls'
+        state.mkdir(parents=True, exist_ok=True)
+        (state / 'lobby-1.json').write_text(json.dumps({'pids': [10], 'views': [str(view)]}))
+        ours = (10, str(view / 'X4.exe'), '-personalfolderid 45850')
+        own = (11, str(self.folder.path / 'Steam' / 'X4.exe'), 'X4.exe')
         self.assertEqual(self.play([]), 0)
         self.assertEqual(len(self.seconds), 1)                              # X4 opens in the multiplayer profile
-        self.play([(10, True)])                                             # X4 Online's X4 is open: nothing more
+        self.play([ours])                                                   # X4 Online's X4 is open: nothing more
         self.assertEqual((len(self.seconds), self.told), (1, []))
-        self.play([(11, False)])                                            # the player's own X4 holds the mutex
-        self.assertEqual(len(self.seconds), 1)
-        self.assertIn('Close it, then start X4 Online again', self.told[0])
-        self.play([(11, False)], first=True)                                # the installer's last step: silent
-        self.play([(10, True)], first=True)
-        self.assertEqual((len(self.seconds), len(self.told)), (1, 1))
-        self.play([], first=True)
+        self.play([own])                                                    # the player's own X4: beside it
+        self.assertEqual((len(self.seconds), self.told), (2, []))
+        self.play([own], fits=False)                                        # ... unless the memory is short
         self.assertEqual(len(self.seconds), 2)
+        self.assertIn('Close that X4, then start X4 Online again', self.told[0])
+        self.play([own], first=True)                                        # the installer's last step: silent
+        self.play([ours], first=True)
+        self.assertEqual((len(self.seconds), len(self.told)), (2, 1))
+        self.play([], first=True)
+        self.assertEqual(len(self.seconds), 3)
 
     def test_steams_play_through_x4_online_and_single_player(self):
         game = Path('D:/Steam/steamapps/common/X4 Foundations')    # D:\\Steam\\... on Windows

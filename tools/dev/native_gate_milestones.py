@@ -426,6 +426,14 @@ def check_continue(block):
             wares = slot.get(part) or []
             if not isinstance(wares, list) or len(wares) > CONTINUE_WARES or not all(isinstance(w, str) and WARE.fullmatch(w) for w in wares)                     or len(set(wares)) != len(wares):
                 raise MilestoneError(f'continue: slot {k}: {part}')
+    late = block.get('late')   # new players of this session (src/lockstep/launcher/milestone.py late_slots): no row, no hull saved
+    if late is not None and not (isinstance(late, list) and late and late == sorted(set(late)) and all(
+            type(k) is int and 3 <= k <= MAX_SLOTS for k in late) and not set(map(str, late)) & set(slots)):
+        raise MilestoneError('continue: late')
+    fresh = block.get('fresh')   # slots open in the session that saved and never joined: their stories begin in this one
+    if fresh is not None and not (isinstance(fresh, list) and fresh and fresh == sorted(set(fresh)) and all(
+            type(k) is int and 2 <= k <= MAX_SLOTS and str(k) in slots for k in fresh)):
+        raise MilestoneError('continue: fresh')
     owners = block.get('missions')   # whose each mission of the save was, in its list's order (0 nobody's)
     if owners is not None and not (isinstance(owners, list) and len(owners) <= 4096 and all(
             type(k) is int and 0 <= k <= MAX_SLOTS for k in owners)):
@@ -462,7 +470,8 @@ def continue_lines(session):
             fields.append(f"suit='{slot['suit']}'")
         parts.append(f'[{int(k)}]={{' + ','.join(fields) + '}')
     missions = f",missions={{{','.join(str(k) for k in block['missions'])}}}" if block.get('missions') is not None else ''
-    return [f"X4LAN_CONFIG.native_gate_continue = {{name='{block['name']}',slots={{{','.join(parts)}}}{missions}}}"]
+    late = f",late={{{','.join(str(int(k)) for k in block['late'])}}}" if block.get('late') else ''
+    return [f"X4LAN_CONFIG.native_gate_continue = {{name='{block['name']}',slots={{{','.join(parts)}}}{missions}{late}}}"]
 
 
 def owned_lines(session):
@@ -471,7 +480,9 @@ def owned_lines(session):
     Only a continued session: in a new one the stories begin and the gate claims their root cues then."""
     if not (session or {}).get('continue'):
         return []
-    rows = [(path.split('.')[0], k) for k, path in story_roots(session)]
+    # new players and slots never joined (fresh): their stories begin in this session (claimed then)
+    late = set(session['continue'].get('late') or ()) | set(session['continue'].get('fresh') or ())
+    rows = [(path.split('.')[0], k) for k, path in story_roots(session) if int(k) not in late]
     if not rows:
         return []
     return ['X4LAN_CONFIG.native_gate_plot_owned = {' + ','.join(f"{{{lua_word(script)},{int(k)}}}" for script, k in rows) + '}']

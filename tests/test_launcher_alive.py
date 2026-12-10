@@ -1,0 +1,187 @@
+"""Busy is not gone (stall-1, 9 Dec jb1): the launcher says NGALIVE to the relay while its X4 lives (session.Alive).
+
+The gate answers the relay's pings on X4's main thread, so a long step (the host's 22.7 s cold read at step 2 in jb1) is
+silence at the relay; the launcher's own thread and socket keep saying the X4 process lives, and stop when it exits, its
+gate stops or its crash note names a crash. No game: a local UDP socket stands in for the relay.
+"""
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'src'))
+sys.path.insert(0, str(ROOT/'tools/dev'))
+sys.path.insert(0, str(ROOT/'tests'))
+from lockstep.launcher import profile, session  # noqa: E402
+import native_gate_adaptive as adaptive  # noqa: E402
+
+TOKEN = 'ab'*16
+
+
+class Relay:
+    """A UDP socket on 127.0.0.1 that collects what reaches it."""
+
+    def __enter__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(('127.0.0.1', 0))
+        self.sock.settimeout(0.05)
+        self.port = self.sock.getsockname()[1]
+        return self
+
+    def __exit__(self, *exc):
+        self.sock.close()
+
+    def take(self, wait=0.3):
+        got, end = [], time.monotonic()+wait
+        while time.monotonic() < end:
+            try:
+                got.append(self.sock.recvfrom(256)[0].decode())
+            except socket.timeout:
+                if got:
+                    break
+        return got
+
+
+class AliveTests(unittest.TestCase):
+    def test_the_word_names_each_slot_while_its_x4_lives(self):
+        live = {1: True, 3: True}
+        with Relay() as relay:
+            alive = session.Alive('127.0.0.1', relay.port, TOKEN, {1: 2, 3: 3}, lambda k: live[k])
+            alive.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                alive.beat()
+                self.assertEqual(sorted(relay.take()), [f'NGALIVE|5|{TOKEN}|2|1', f'NGALIVE|5|{TOKEN}|3|1'])
+                live[3] = False                       # X4 exited, its gate stopped or its session ended
+                alive.beat()
+                self.assertEqual(relay.take(), [f'NGALIVE|5|{TOKEN}|2|1'])
+            finally:
+                alive.sock.close()
+
+    def test_a_crash_in_the_crash_note_ends_the_word_a_step_hang_does_not(self):
+        with Relay() as relay, tempfile.TemporaryDirectory() as tmp:
+            note = Path(tmp)/'x4lan-crash.txt'
+            note.write_bytes(b'[X4LAN] NATIVE_GATE CRASH code=0xc0000005 (an earlier game of this profile)\r\n')
+            alive = session.Alive('127.0.0.1', relay.port, TOKEN, {1: 1}, lambda k: True, notes={1: note})
+            alive.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                alive.beat()
+                self.assertEqual(len(relay.take()), 1)                    # the older line says nothing of this game
+                with note.open('ab') as f:                                 # the step watch: busy, not gone
+                    f.write(b'[X4LAN] NATIVE_GATE STEP_HANG tick=2 ms=16235 sample=4 where=loop\r\n'
+                            b'[X4LAN] NATIVE_GATE CRASH_FIRST_CHANCE code=0xc0000005\r\n[X4LAN] NATIVE_GATE CRASH co')
+                alive.beat()
+                self.assertEqual(len(relay.take()), 1)                    # a half-written line is read again later
+                with note.open('ab') as f:
+                    f.write(b'de=0xc0000005 rva=0x12ae89b\r\n')
+                alive.beat()
+                self.assertEqual(relay.take(wait=0.15), [])
+                self.assertEqual(alive.crashed, {1})
+            finally:
+                alive.sock.close()
+
+    def test_its_own_thread_keeps_the_word_while_the_caller_is_held(self):
+        with Relay() as relay:
+            alive = session.Alive('127.0.0.1', relay.port, TOKEN, {1: 1}, lambda k: True, every=0.05).start()
+            try:
+                time.sleep(0.4)                   # the caller (or X4's main thread) does nothing meanwhile
+                self.assertGreaterEqual(len(relay.take(wait=0.2)), 3)
+            finally:
+                alive.stop()
+            relay.take(wait=0.1)
+            self.assertEqual(relay.take(wait=0.2), [])                    # stopped: no more
+            self.assertFalse(alive.thread.is_alive())
+
+    def test_alive_for_follows_the_play_options_and_the_switch(self):
+        class Proc:
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+        with Relay() as relay, tempfile.TemporaryDirectory() as tmp:
+            keep = profile.documents
+            profile.documents = lambda: Path(tmp)
+            try:
+                proc = Proc()
+                clients = [(4, profile.PROFILES[0], proc)]
+                o = session.Options(clients=2, overlay=Path(tmp), play=True)
+                self.assertIsNone(session.alive_for(o, clients, {}, {}, {}, environ={}))   # nothing set
+                o.alive_to = ('127.0.0.1', relay.port, TOKEN, {4: 2})
+                self.assertIsNone(session.alive_for(o, clients, {}, {}, {}, environ={'X4LS_ALIVE': '0'}))
+                stopped, ended, exited = {}, {}, {}
+                alive = session.alive_for(o, clients, stopped, ended, exited, environ={})
+                try:
+                    self.assertEqual(alive.slots, {4: 2})
+                    self.assertIn(f'NGALIVE|5|{TOKEN}|2|1', relay.take())
+                    self.assertTrue(alive.live(4))
+                    for state, value in ((stopped, 91), (ended, 'stop'), (exited, 0)):
+                        state[4] = value
+                        self.assertFalse(alive.live(4), state)
+                        del state[4]
+                    proc.returncode = -1
+                    self.assertFalse(alive.live(4))
+                finally:
+                    alive.stop()
+            finally:
+                profile.documents = keep
+
+    def test_monitor_play_says_it_while_its_client_plays_and_stops_with_it(self):
+        class Proc:
+            pid, returncode = 11, None
+
+            def poll(self):
+                return self.returncode
+        with Relay() as relay, tempfile.TemporaryDirectory() as tmp:
+            run_dir, docs = Path(tmp)/'run', Path(tmp)/'docs'
+            run_dir.mkdir()
+            (docs/str(profile.PROFILES[0])).mkdir(parents=True)
+            proc = Proc()
+            log = docs/str(profile.PROFILES[0])/'x4ls-c3.log'
+            log.write_text('')
+            made, seen = [], []
+            real = session.alive_for
+
+            def alive_for(*a, **k):
+                made.append(real(*a, **k))
+                return made[-1]
+            script = [
+                lambda: seen.append(('playing', made[0].live(3), relay.take())),
+                lambda: log.write_text('[X4LAN] NATIVE_GATE STOP tick=120 reason=91 restored=1\n'),
+                lambda: seen.append(('stopped', made[0].live(3))),
+                lambda: setattr(proc, 'returncode', 0),
+            ]
+
+            def sleep(_):
+                self.assertTrue(script, 'monitor_play ran past the end')
+                script.pop(0)()
+            keep = session.time.sleep, profile.documents, session.alive_for
+            session.time.sleep, profile.documents, session.alive_for = sleep, (lambda: docs), alive_for
+            try:
+                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True,
+                                    alive_to=('127.0.0.1', relay.port, TOKEN, {3: 2}))
+                session.monitor_play(o, run_dir, None, [(3, profile.PROFILES[0], proc)], lambda text: None)
+            finally:
+                session.time.sleep, profile.documents, session.alive_for = keep
+            self.assertEqual(seen[0][:2], ('playing', True))
+            self.assertIn(f'NGALIVE|5|{TOKEN}|2|1', seen[0][2])
+            self.assertEqual(seen[1], ('stopped', False))           # its gate stopped: no word (and its NGLEAVE drops it)
+            self.assertFalse(made[0].thread.is_alive())             # over with the session
+
+    def test_the_relay_and_the_launcher_agree_on_the_beat(self):
+        """The relay calls a slot gone ALIVE_QUIET_S after its last word: several beats, so a lost datagram or two is no
+        exit, and less than the stall drop's bound, so a crashed game is dropped after that bound as before."""
+        self.assertGreaterEqual(adaptive.ALIVE_QUIET_S, 4*session.ALIVE_EVERY_S)
+        self.assertLess(adaptive.ALIVE_QUIET_S, session.PLAY_STALL_DROP_S)
+        import test_native_gate_adaptive as sim
+        self.assertEqual(sim.ALIVE_EVERY_S, session.ALIVE_EVERY_S)   # the simulated launchers beat as the real one
+
+    def test_the_busy_notice_is_said_in_plain_words(self):
+        line = ('NATIVE_GATE BUSY slot=1 tick=2 waited_ms=15002 why=busy drop_after_s=120 at=2026-12-10T02:00:27.200Z')
+        self.assertTrue(session.PLAY_NOTICE.match(line))
+        self.assertEqual(session.BUSY_NOTICE.search(line).groups(), ('1', '120'))
+
+
+if __name__ == '__main__':
+    unittest.main()

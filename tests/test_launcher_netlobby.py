@@ -358,6 +358,31 @@ class SessionStart(unittest.TestCase):
             game.launch(netlobby.Form())
         self.assertEqual(calls, [('beside', set()), 'popen'])
 
+    def test_the_release_patch_paths_are_there_before_x4_starts(self):
+        """X4 remembers a patch path it found missing until it exits (reports/INPLACE-STUDY-20261126.txt 2.1): the page's
+        extension gets an empty <diff/> at each patch path of the release's sessions before X4 is started."""
+        seen = {}
+        target = self.folder.path / 'view' / 'extensions' / 'x4_lan_lab'
+
+        class Proc:
+            pid = 5152
+
+            def __init__(self, command, **kwargs):
+                seen.update({name: (target / name).is_file() for name in netlobby.release_patch_paths()})
+        game = netlobby.LobbyGame(self.options, self.folder.path / 'x4', self.folder.path / 'view', 1, self.run_dir,
+                                  {'views': []}, lambda: None, lambda text: None)
+        with mock.patch.object(netlobby.game, 'create_view', lambda install, view, leave_out=(): (view / 'extensions').mkdir(parents=True)), \
+                mock.patch.object(netlobby.profile, 'prepare', lambda *a, **k: None), \
+                mock.patch.object(netlobby.game, 'dlc_ids', lambda view: []), \
+                mock.patch.object(netlobby.session, 'client_command', lambda *a: ['X4.exe']), \
+                mock.patch.object(netlobby.session, 'full_speed', lambda proc: None), \
+                mock.patch.object(netlobby.session, 'release_beside', lambda own, log: None), \
+                mock.patch.object(netlobby.subprocess, 'Popen', Proc):
+            game.launch(netlobby.Form())
+        self.assertIn('aiscripts/build.shiptrader.xml', seen)
+        self.assertTrue(all(seen.values()), seen)
+        self.assertEqual((target / 'aiscripts/build.shiptrader.xml').read_text(encoding='utf-8'), netlobby.PLACEHOLDER)
+
     def test_the_config_is_written_before_the_page_hears_session(self):
         game = FakeGame(self.folder.path / 'game')
         game.form = netlobby.Form(self.overlay, self.snapshot, 2)
@@ -372,10 +397,14 @@ class SessionStart(unittest.TestCase):
             seen['config'] = (game.target / 'ui/config.lua').read_text()
             seen['running'] = flow.session_started.is_set()
             seen['ticks'] = play.ticks
+            seen['alive_to'], seen['clients'] = play.alive_to, clients
             return {'outcome': 'played'}
         with mock.patch.object(netlobby.session, 'monitor_play', monitor):
             result = netlobby.play_session(self.options, flow, game, start, None, self.run_dir, lambda text: None)
         self.assertTrue(seen['running'])
+        # busy is not gone: this PC's launcher says its X4 lives to the relay its gate reports to, as player 2 (session.Alive)
+        lane = seen['clients'][0][0]
+        self.assertEqual(seen['alive_to'], ('192.168.10.7', 47000, 'cd' * 16, {lane: 2}))
         for part in ('X4LAN_CONFIG.slot = "p2"', 'X4LAN_CONFIG.token = "' + 'cd' * 16 + '"', 'X4LAN_CONFIG.port = 47000',
                      "native_gate_relay_host = '192.168.10.7'", 'native_gate_arm_at = 1800000000', 'session = true'):
             self.assertIn(part, seen['config'])
@@ -442,6 +471,49 @@ class SessionStart(unittest.TestCase):
         self.assertFalse(netlobby.wait_for_page(game, time.time() + 60, lines.append, poll_s=0.1))
         game.proc = None   # no X4 of this lane (a test double): nothing to wait for
         self.assertFalse(netlobby.wait_for_page(game, time.time() + 60, lines.append))
+
+    def test_a_player_is_ready_once_its_page_is_up(self):
+        """9 Dec: the ready waits for the page (netplay.LOAD_LEAD_S): the READY row of this X4's log, at most wait_s; the
+        row of an X4 that started with the session's files, a silent log, an X4 gone: not up (the long wait)."""
+        game = FakeGame(self.folder.path / 'game')
+
+        class Running:
+            def poll(self):
+                return None
+        game.proc = Running()
+        game.log_path = self.folder.path / 'x4.log'
+        game.log_path.write_bytes(b'[General] 0.00 Entering startmenu' + NL.encode())
+        lines = []
+
+        def page_comes():
+            time.sleep(0.4)
+            with open(game.log_path, 'ab') as f:
+                f.write(b'[=ERROR=] 2.10 [X4LAN] LOBBY READY files=72' + NL.encode())
+        import threading
+        writer = threading.Thread(target=page_comes)
+        writer.start()
+        self.assertTrue(netlobby.page_up(game, 10, lines.append, poll_s=0.1))
+        writer.join()
+        backend = netlobby.LobbyBackend.__new__(netlobby.LobbyBackend)
+        backend.game, backend.log = game, lines.append
+        self.assertTrue(backend.page_up(0))                       # up already: no wait
+        game.log_path.write_bytes(b'[=ERROR=] 4.58 [X4LAN] LOBBY SESSION_FILES run=72' + NL.encode())
+        self.assertFalse(netlobby.page_up(game, 10, lines.append, poll_s=0.1))
+        game.log_path = self.folder.path / 'silent.log'
+        began = time.time()
+        self.assertFalse(netlobby.page_up(game, 0.3, lines.append, poll_s=0.1))
+        self.assertLess(time.time() - began, 3)
+        self.assertIn('the long wait', lines[-1])
+
+        class Cancelled(Exception):
+            pass
+
+        def cancel():
+            raise Cancelled()
+        with self.assertRaises(Cancelled):                        # a cancel ends the wait
+            netlobby.page_up(game, 60, lines.append, check=cancel, poll_s=0.1)
+        game.proc = None
+        self.assertFalse(netlobby.page_up(game, 60, lines.append))
 
     def test_a_drop_in_slot_closes_this_x4_and_hot_joins_the_running_game(self):
         game = FakeGame(self.folder.path / 'game')
