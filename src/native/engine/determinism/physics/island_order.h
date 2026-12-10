@@ -6,6 +6,7 @@
  * Limits: a body without a keyed owner adds its BodyID (counted unkeyed).
  * History: docs/native/history/island_order.md */
 
+#ifndef X4MP_RUST_ISLAND_ORDER /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   iorder_arm()                    Lua gate.island_order, UI thread, before the first frame (a joiner
  *                                   alike); an identical rerun after a loading-UI reload is accepted
@@ -26,15 +27,9 @@
 
 /* ---- The site, its pins and the state ---- */
 
+#include "determinism/physics/island_order/types.h"
 #define IORDER_SITE 0x13d71ddu
 #define IORDER_SORT 0x13eb190u
-#define IORDER_STRIDE 0x360u
-#define IORDER_ARRAY 0xa8u
-#define IORDER_POINTS 4u
-#define IORDER_POINT 0xc8u
-#define IORDER_STUB_SIZE 0x1000u
-#define IORDER_STOP_REASON 215u
-typedef void (*iorder_sort_fn)(uint32_t *, uint32_t *, void *);
 static const struct {
     unsigned rva, size;
     const char *sha;
@@ -59,7 +54,11 @@ static uint64_t iorder_owner_key_native(uint64_t runtime) {
 }
 static uint64_t (*iorder_owner_key)(uint64_t) = iorder_owner_key_native; /* tests replace it */
 static void (*iorder_original)(uint32_t *, uint32_t *, void *); /* tests replace it (0: the image's sort) */
+#else
+#include "determinism/physics/island_order/rust.h"
+#endif
 #include "determinism/physics/constraint_trace.h"
+#ifndef X4MP_RUST_ISLAND_ORDER
 
 /* ---- The key ---- */
 
@@ -423,3 +422,4 @@ static int iorder_status(char *out, size_t cap) {
     status_i64(&row, "failures", iorder_failures);
     return status_end(&row);
 }
+#endif

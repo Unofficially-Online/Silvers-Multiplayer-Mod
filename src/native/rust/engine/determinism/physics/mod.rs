@@ -5,5 +5,6 @@
 pub mod body;
 pub mod contact_orient;
 pub mod hit_claims;
+pub mod island_order;
 pub mod shape_order;
 pub mod shield_state;

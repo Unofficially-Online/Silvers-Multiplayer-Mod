@@ -168,3 +168,7 @@ determinism/float/exact_reciprocal c
 determinism/threads/worker_layout c
 determinism/threads/traffic_signal c
 determinism/scripts/npc/speak_timer c
+players/slots/pilot_fire c
+players/input/pilot_predict c
+determinism/physics/island_order c
+players/slots/virtual_players c

@@ -5,7 +5,8 @@ use x4::data::job_thread_manager::proposed::WORKERS;
 use x4::data::path_batch::proposed::function::{CONSTRUCT_LIST, DESTROY_RANGE, VECTOR_RESERVE};
 use x4::data::x_job_system::proposed::global::MAX_CONCURRENCY_ENTRY;
 use x4::data::x_job_system::proposed::pin::XJOB_SYSTEM_GET_MAX_CONCURRENCY;
-use x4::{Address, CText, Ordering, image, patch};
+use x4::patch::{self, PAGE_READWRITE};
+use x4::{Address, CText, Ordering, image};
 
 use super::c_api;
 use super::layout_compute::compute_layout;
@@ -23,10 +24,15 @@ pub fn jolt_native() -> Address {
     XJOB_SYSTEM_GET_MAX_CONCURRENCY.entry()
 }
 
-/// The Jolt entry from `expected` to `value` (protect, one compare-and-swap, protect back); whether it held
-/// `expected`.
+/// The Jolt entry from `expected` to `value` (the gate's code_protect read-write, one compare-and-swap, the old
+/// protection back with its answer ignored, as C's wlay_slot_swap); whether it held `expected`.
 pub fn swap_jolt(expected: Address, value: Address) -> bool {
-    patch::swap_entry(jolt_entry(), expected, value)
+    let Some(old) = patch::protect_code(jolt_entry(), 8, PAGE_READWRITE) else {
+        return false;
+    };
+    let actual = jolt_entry().compare_exchange_u64(expected.value() as u64, value.value() as u64);
+    let _ = patch::protect_code(jolt_entry(), 8, old);
+    actual == expected.value() as u64
 }
 
 /// Refused at `why`: the stage named; false.

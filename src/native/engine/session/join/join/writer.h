@@ -25,6 +25,7 @@ static uint64_t join_cap_phase_us[7];
 static HANDLE join_writer_thread;
 static uint64_t join_write_us; /* the worker's write and hash, for the status line */
 static uint64_t join_gzip_us; /* of it, the save's compression (gzip_ms=) */
+#ifndef X4MP_RUST_JOIN /* the raw save's gzip and delete; Rust: src/native/rust/engine */
 /* The raw join save (.xml) gzipped to .xml.gz, the file the joiner fetches, and the raw file removed: the
  * SHA-256 and size of the .xml.gz. Half the processors, 2 to 8 threads (session/join/deflate.h). */
 /* The raw save's delete, off the SAVED record's path: a virus scanner can hold a large file's delete for a
@@ -86,6 +87,7 @@ static int join_save_gzip(const WCHAR *raw, const WCHAR *gz, unsigned char sha[3
     }
     return ok;
 }
+#endif /* X4MP_RUST_JOIN */
 static DWORD WINAPI join_write_main(void *arg) {
     join_write_job *j = arg;
     LARGE_INTEGER a, b, f;

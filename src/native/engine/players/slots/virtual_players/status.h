@@ -1,25 +1,6 @@
 /* Virtual players, part: the status row and the measurement rows. */
 
-static int vps_status(char *out, size_t capacity) {
-    int n = snprintf(
-            out, capacity,
-            " spike=construct spike_stage=%s why=%s at=%llu due=%llu p1_refs=%d p2_refs=%d singleton=%d rng=%d render=%d "
-            "context=%d guard=%llu checks=%llu",
-            vps_stage, vps_why, (unsigned long long)vps_at, (unsigned long long)vps_tick, vps_p1_refs,
-            vps_p2_refs, vps_singleton_moved, vps_rng_moved, vps_render_moved, vps_context_moved,
-            (unsigned long long)vps_guard_bytes, (unsigned long long)vps_checks);
-    if (n <= 0 || (size_t)n >= capacity) {
-        return 0;
-    }
-    for (unsigned i = 0; i < vps_guard_listed; i++) {
-        int more = snprintf(out + n, capacity - (size_t)n, "%s%x", i ? "," : " guard_at=", vps_guard_rva[i]);
-        if (more < 0 || (size_t)(n + more) >= capacity) {
-            return 0;
-        }
-        n += more;
-    }
-    return n;
-}
+#include "players/slots/virtual_players/c_kept_construct_status.h"
 /* One observation per admitted frame (MoveWorker, pathing pass not released);
  * 0 = the spike failed (the gate stops with VPS_STOP_REASON). */
 static int vpl_pass_using(uint64_t tick, unsigned char *base) {
@@ -109,26 +90,7 @@ static int vpl_pass_using(uint64_t tick, unsigned char *base) {
 static int vpl_pass(uint64_t tick) {
     return !vpl_armed || GetCurrentThreadId() != ui_thread || vpl_pass_using(tick, vpl_e.base);
 }
-/* gate.virtual_players('construct', tick): 'observe' plus the spike; an identical
- * rerun after a loading-UI reload succeeds, any other combination is refused. */
-static int vps_arm(uint64_t tick) {
-    if (tick < 2 || tick > 18000) {
-        return 0;
-    }
-    if (vps_mode) {
-        return vpl_armed && vps_tick == tick;
-    }
-    if (vpl_armed || !vps_pins() || !vpl_arm()) {
-        return 0;
-    }
-    vps_create = (vps_create_fn)(X4P(VPS_FACTORY));
-    vps_rng_word = vps_tls_rng;
-    vps_mode = 1;
-    vps_tick = tick;
-    vps_stage = "waiting";
-    vps_why = "-";
-    return 1;
-}
+#include "players/slots/virtual_players/c_kept_construct_arm.h"
 
 static int vpl_status(char *out, size_t capacity) {
     if (!vpl_armed) {

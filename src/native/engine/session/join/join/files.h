@@ -1,5 +1,7 @@
 /* Join part: file read, write and hash. Included by session/join/join.h only. */
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
+
 /* ---- Files: UTF-8 paths from Lua ---- */
 
 static int join_wide(const char *utf8, WCHAR *out, size_t cap) {
@@ -117,3 +119,4 @@ static int join_file_write(const WCHAR *path, const unsigned char *data, size_t 
     CloseHandle(f);
     return ok && MoveFileExW(temp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+#endif /* X4MP_RUST_JOIN */

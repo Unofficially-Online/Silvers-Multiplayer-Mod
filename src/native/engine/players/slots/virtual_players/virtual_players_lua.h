@@ -5,6 +5,7 @@
  * Turn on: native_gate_virtual_players (excluded from sessions; measurement only).
  * History: docs/native/history/virtual_players.md */
 
+#ifndef X4MP_RUST_VIRTUAL_PLAYERS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points: Lua calls from tools/dev/native_gate_probe.lua when native_gate_virtual_players is set.
  *   gate.virtual_players(mode[, tick])   arming, before the first tick
  *   gate.virtual_players_status() and the rows below */
@@ -111,3 +112,9 @@ static int lua_virtual_players_raw(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/virtual_players/rust_check.h"
+#endif
+#else
+#include "players/slots/virtual_players/rust_lua.h"
+#endif

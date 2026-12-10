@@ -2,6 +2,8 @@
 //! keys' caches. The UI thread sets the switches and T (join/c_kept_lua.h); the admission and the step boundary
 //! (main thread) walk, hold, forget and count; the status row reads them. The capture (main thread) and the
 //! admission fill and reset the key caches.
+use core::sync::atomic::AtomicI32;
+
 use x4::c::c_int;
 use x4::{Address, Cell};
 
@@ -78,6 +80,24 @@ pub struct State {
     pub row_from: Cell<Address>,
     /// Its record count then.
     pub row_from_n: Cell<u32>,
+    /// Raw save deletes started (join_raw_deletes; Interlocked).
+    pub raw_deletes: AtomicI32,
+    /// Raw save deletes done (join_raw_deletes_done; Interlocked, on the delete threads).
+    pub raw_deletes_done: AtomicI32,
+    /// native_gate_join_bootev_session: a kept event goes back only when the session's EVQT names it due at T.
+    pub bootev_session_on: Cell<c_int>,
+    /// Kept events the session filter destroyed at the last repost.
+    pub bootev_session_dropped: Cell<u32>,
+    /// native_gate_join_mute_load_npcs: the load's own NPC created events are not heard and not posted again.
+    pub mute_load_npcs_on: Cell<c_int>,
+    /// NPC created events the last repost destroyed.
+    pub npc_dropped: Cell<u32>,
+    /// native_gate_join_hold_fire: a joiner's weapons make no shot between the load and the admission.
+    pub hold_fire_on: Cell<c_int>,
+    /// native_gate_join_hold_bullets: a joiner's bullets do not move between the load and the admission.
+    pub hold_bullets_on: Cell<c_int>,
+    /// First references the last repost gave back.
+    pub bootev_released: Cell<u32>,
 }
 
 /// The one state.
@@ -112,4 +132,13 @@ pub static STATE: State = State {
     row_count: Cell::new(0),
     row_from: Cell::new(Address::NULL),
     row_from_n: Cell::new(0),
+    raw_deletes: AtomicI32::new(0),
+    raw_deletes_done: AtomicI32::new(0),
+    bootev_session_on: Cell::new(0),
+    bootev_session_dropped: Cell::new(0),
+    mute_load_npcs_on: Cell::new(0),
+    npc_dropped: Cell::new(0),
+    hold_fire_on: Cell::new(0),
+    hold_bullets_on: Cell::new(0),
+    bootev_released: Cell::new(0),
 };

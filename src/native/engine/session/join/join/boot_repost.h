@@ -6,8 +6,10 @@
 /* native_gate_join_bootev_session: the hold keeps every due event of a held class, the load's own with the
  * session's. With the option a kept event goes back only when the session's EVQT names its source and class
  * due at T, as ATTN set's drop; the others are destroyed unheard. Status bootev_session=on:dropped. */
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 static int join_bootev_session_on;
 static uint32_t join_bootev_session_dropped;
+#endif /* X4MP_RUST_JOIN */
 /* native_gate_join_mute_load_npcs: a load raises an NPC created event for every loaded NPC and MD hears them
  * at once, past the boot hold. With the option a joiner's MD cues do not hear event_npc_created from the
  * package's load to the admission (script_rng_cue_event skips the check); the game's own script notes that
@@ -15,6 +17,7 @@ static uint32_t join_bootev_session_dropped;
  * session's EVQT names its NPC (PAYLOAD records); the others are destroyed unheard. A saver without PAYLOAD
  * records leaves the repost as it was. Status npc_mute=on:skipped:dropped. */
 #define JOIN_NPC_CREATED_KEYWORD 1455
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 static int join_mute_load_npcs_on;
 static uint32_t join_npc_dropped;
 /* native_gate_join_hold_fire: a joiner's weapons make no shot between the package's load and the admission
@@ -36,6 +39,7 @@ static int join_bootev_session_keep(unsigned char *source, unsigned char *event,
             source && join_read(source + 8, &runtime, 8) && runtime ? join_key(runtime, &klass) : 0;
     return portable && join_evqt_session_due(portable, (uint32_t)(X4R(vt)), now);
 }
+#endif /* X4MP_RUST_JOIN */
 
 /* ---- The kept events posted again ---- */
 
@@ -46,6 +50,7 @@ static int join_bootev_session_keep(unsigned char *source, unsigned char *event,
  * deletes the event and the destructor gives the reference back). The offsets are the Windows build's: a
  * platform with its own join sites (JOIN_OWN_PLATFORM) releases nothing until its layout is read. */
 #define JOIN_EVENT_CONTEXT 0x10u
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 static uint32_t join_bootev_released;
 static unsigned char *join_bootev_first_reference(unsigned char *event) {
 #ifdef JOIN_OWN_PLATFORM
@@ -112,6 +117,7 @@ static void join_bootev_repost(void) {
     join_bootev_items = NULL;
     join_bootev_n = join_bootev_cap = 0;
 }
+#endif /* X4MP_RUST_JOIN */
 #ifndef JOIN_OWN_PLATFORM
 
 /* ---- The hooks' install and restore ---- */

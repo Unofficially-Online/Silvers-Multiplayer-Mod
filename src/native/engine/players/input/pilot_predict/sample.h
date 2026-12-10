@@ -23,11 +23,6 @@ static int predict_sample(const pilot_slot *s, predict_pose *pose, uint64_t *fra
     }
     return 1;
 }
-static int predict_write(void *destination, const void *source, size_t bytes) {
-    SIZE_T done = 0;
-    return destination && WriteProcessMemory(GetCurrentProcess(), destination, source, bytes, &done) &&
-           done == bytes;
-}
 /* The render walk's view cache [A] of a component (MoveWorker index). */
 static int predict_view_block(unsigned char *object, unsigned char **block, unsigned char **other,
                               uint64_t *parent) {

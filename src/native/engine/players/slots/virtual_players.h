@@ -6,6 +6,7 @@
  * 'construct' is a measurement (excluded from sessions; 'construct' stops with 160 on a failure).
  * History: docs/native/history/virtual_players.md */
 
+#ifndef X4MP_RUST_VIRTUAL_PLAYERS /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   vpl_regions, vpl_gather, vpl_exchange, vps_make   players/slots/pilot_slots.h: the slots' stores and
  * players
@@ -19,17 +20,23 @@
  * VPS_STOP_REASON */
 
 /* Parts, in include order (each needs only the ones above it):
- *   players/slots/virtual_players/tables.h      globals, regions, guard pages, neighbours, handlers, pins,
- * state
+ *   players/slots/virtual_players/types.h       X4's numbers, classes, records, the factory's type
+ *   players/slots/virtual_players/c_kept_tables.h   regions, guard pages, neighbours, handlers, pins (kept C)
+ *   players/slots/virtual_players/tables.h      the handler kind, the state
  *   players/slots/virtual_players/regions.h     gather, exchange and hash the block
  *   players/slots/virtual_players/scopes.h      slot k's scope (tests only)
  *   players/slots/virtual_players/observe.h     'observe': census, arming, passes
- *   players/slots/virtual_players/construct.h   'construct' and the factory
+ *   players/slots/virtual_players/c_kept_construct.h   'construct' and the factory (kept C)
  *   players/slots/virtual_players/status.h      the rows */
 
+#include "players/slots/virtual_players/types.h"
+#include "players/slots/virtual_players/c_kept_tables.h"
 #include "players/slots/virtual_players/tables.h"
 #include "players/slots/virtual_players/regions.h"
 #include "players/slots/virtual_players/scopes.h"
 #include "players/slots/virtual_players/observe.h"
-#include "players/slots/virtual_players/construct.h"
+#include "players/slots/virtual_players/c_kept_construct.h"
 #include "players/slots/virtual_players/status.h"
+#else
+#include "players/slots/virtual_players/rust.h"
+#endif

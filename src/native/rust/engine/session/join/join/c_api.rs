@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use x4::c::*;
 use x4::crt::CBlock;
 use x4::data::{
-    ai_director, ai_script_context, ai_wake_tree, body, cue, image, md_scheduler, pathing_manager,
+    ai_director, ai_script_context, ai_wake_tree, body, cue, event, image, md_scheduler, pathing_manager,
     script_value_table,
 };
 use x4::{Address, CText, Row};
@@ -18,9 +18,10 @@ use super::types::{
     CtxRecord, CueiRecord, GoneRecord, IdRecord, KeyCache, MdRecord, ROOTS, VecRecord, WakeRecord,
 };
 use super::{
-    Classes, contexts_capture, contexts_list, cues_capture, cues_name, cues_ordinal, handover_mark,
-    identities_capture, ids_map, imports_observe, keys_cache, modules_audit, packages_refuse, probe_keep,
-    shapes_hold, shapes_reset, walk_orders, write_classes,
+    Classes, contexts_capture, contexts_list, cues_capture, cues_name, cues_ordinal, events_repost,
+    files_hash, files_read, files_write, handover_mark, identities_capture, ids_map, imports_observe,
+    keys_cache, modules_audit, packages_refuse, probe_keep, raws_delete, saves_compress, shapes_hold,
+    shapes_reset, walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -852,6 +853,177 @@ pub fn proposal_any() -> CText {
     proposal_any_c()
 }
 
+/// C's lockstep_sha256_ctx (core/sha256.h's portable SHA-256), held as bytes whose layout is C's (its size checked
+/// at the start).
+pub struct PortableSha([u64; 16]);
+
+impl PortableSha {
+    /// lockstep_sha256_init over a fresh context.
+    pub fn start() -> Self {
+        assert!(sha_context_bytes_c() <= core::mem::size_of::<Self>(), "lockstep_sha256_ctx fits");
+        let mut context = Self([0; 16]);
+        sha_init_c(context.0.as_mut_ptr().cast());
+        context
+    }
+
+    /// lockstep_sha256_update with `data`.
+    pub fn update(&mut self, data: &[u8]) {
+        sha_update_c(self.0.as_mut_ptr().cast(), data.as_ptr(), data.len());
+    }
+
+    /// lockstep_sha256_final into `out`.
+    pub fn finish(&mut self, out: &mut [u8; 32]) {
+        sha_final_c(self.0.as_mut_ptr().cast(), out.as_mut_ptr());
+    }
+}
+
+/// A wide path C hands over, with its 0 (wcslen + 1 units; empty for NULL).
+fn wide_path<'a>(path: *const u16) -> &'a [u16] {
+    if path.is_null() {
+        return &[];
+    }
+    slice(path, wide_length_c(path) + 1)
+}
+
+/// join_wide for C: `utf8` into C's `out` of `cap` units.
+fn wide_c(utf8: CText, out: *mut u16, cap: usize) -> c_int {
+    flag(files_read::wide(utf8.bytes(), slice_mut(out, cap)))
+}
+
+/// join_file_sha for C: the digest into C's 32 bytes at `sha` (NULL ends the process: C's write faults).
+fn file_sha_c(path: *const u16, sha: *mut u8, bytes: &mut u64) -> c_int {
+    let sha: &mut [u8; 32] = slice_mut(sha, 32).try_into().expect("join_file_sha: 32 bytes");
+    flag(files_hash::file_sha(wide_path(path), sha, bytes))
+}
+
+/// join_file_read for C: *data cleared first; the block (C frees it) and *size on success.
+fn file_read_c(path: *const u16, data: *mut *mut u8, size: *mut usize) -> c_int {
+    put(data, core::ptr::null_mut());
+    let Some((block, length)) = files_read::file_read(wide_path(path)) else {
+        return 0;
+    };
+    put(data, block.as_ptr());
+    put(size, length);
+    1
+}
+
+/// join_file_write for C: `size` bytes at `data` to `path` (a NULL path ends the process: C's wcslen faults).
+fn file_write_c(path: *const u16, data: *const u8, size: usize) -> c_int {
+    flag(files_write::file_write(wide_path(path), slice(data, size)))
+}
+
+/// gzd_gzip's answer: whether it packed (C's int), the C-heap gzip (C's z.data; C frees it either way) and its size.
+pub struct Gzip {
+    /// gzd_gzip answered 1.
+    pub done: bool,
+    /// z.data (None for NULL).
+    pub data: Option<CBlock<u8>>,
+    /// z.size.
+    pub size: usize,
+}
+
+/// gzd_gzip of `input` on `threads` threads (session/join/deflate's kept C part).
+pub fn gzip(input: &[u8], threads: u32) -> Gzip {
+    let mut data: *mut u8 = core::ptr::null_mut();
+    let mut size: usize = 0;
+    let done = gzip_c(input.as_ptr(), input.len(), threads, &mut data, &mut size);
+    Gzip { done: is(done), data: CBlock::from_c(data), size }
+}
+
+/// The processors Windows reports (GetSystemInfo's dwNumberOfProcessors; no core API for it yet).
+pub fn processors() -> u32 {
+    processors_c()
+}
+
+/// A C-heap wide block's address, a thread's argument (CreateThread's LPVOID).
+pub fn block_address(block: CBlock<u16>) -> Address {
+    Address::new(block.as_ptr() as usize)
+}
+
+/// join_raw_delete_main's entry: the C-heap copy of the raw save's path its starter handed over.
+pub extern "system" fn raw_delete_entry(copy: Address) -> u32 {
+    if let Some(block) = CBlock::from_c(copy.value() as *mut u16) {
+        raws_delete::delete_run(block);
+    }
+    0
+}
+
+/// join_save_gzip for C: the gzip's digest into C's 32 bytes at `sha` (NULL ends the process: C's write faults).
+fn save_gzip_c(raw: *const u16, gz: *const u16, sha: *mut u8, bytes: &mut u64) -> c_int {
+    let sha: &mut [u8; 32] = slice_mut(sha, 32).try_into().expect("join_save_gzip: 32 bytes");
+    flag(saves_compress::save_gzip(wide_path(raw), wide_path(gz), sha, bytes))
+}
+
+/// One kept boot event (C's join_bootev_item): its source, the event and its time.
+pub struct KeptItem {
+    /// The object the event was posted to.
+    pub source: Address,
+    /// The event.
+    pub event: Address,
+    /// Its time.
+    pub time: f64,
+}
+
+/// How many boot events the hold kept (join_bootev_n; read each pass as C's loop does).
+pub fn kept_count() -> u32 {
+    kept_count_c()
+}
+
+/// Kept boot event `i` (join_bootev_items[i]).
+pub fn kept_item(i: u32) -> KeptItem {
+    KeptItem { source: kept_source_c(i), event: kept_event_c(i), time: kept_time_c(i) }
+}
+
+/// The kept list freed and emptied (join_bootev_items, join_bootev_n, join_bootev_cap).
+pub fn kept_clear() {
+    kept_clear_c();
+}
+
+/// One more kept event posted again (join_bootev_reposted, boot_events.h's count).
+pub fn reposted_bump() {
+    reposted_bump_c();
+}
+
+/// The package's GATE game time at T as its bits (join_rx.t.gate.game).
+pub fn rx_game_bits() -> u64 {
+    rx_game_c()
+}
+
+/// Whether the session's EVQT names `portable` with class `class` due at `now` (join_evqt_session_due).
+pub fn session_due(portable: u64, class: u32, now: f64) -> bool {
+    is(session_due_c(portable, class, now))
+}
+
+/// The NPCs the session's EVQT PAYLOAD records name due at `now` (join_npc_payloads; 0: a saver without them).
+pub fn npc_payloads(now: f64) -> u32 {
+    npc_payloads_c(now)
+}
+
+/// Whether `event` is an NPC created event (join_npc_event_is).
+pub fn npc_event_is(event: Address) -> bool {
+    is(npc_event_is_c(event))
+}
+
+/// Whether the session's EVQT names the NPC of the NPC created `event` due at `now` (join_npc_event_session).
+pub fn npc_event_session(event: Address, now: f64) -> bool {
+    is(npc_event_session_c(event, now))
+}
+
+/// `event` destroyed unheard (join_event_destroy: X4's destructor unless a test set another).
+pub fn event_destroy(event: Address) {
+    event_destroy_c(event);
+}
+
+/// `event` posted to `source` at `time`, not immediate (join_evqt_post: X4's PostEvent unless a test set another).
+pub fn event_post(source: Address, event: Address, time: f64) {
+    event_post_c(source, event, time);
+}
+
+/// The address C's `unsigned char *` names.
+fn address_of(pointer: *mut u8) -> Address {
+    Address::new(pointer as usize)
+}
+
 /// join_lua_put for C: the text as a slice only when not NULL and at most TEXT_MAX bytes (C reads no byte else).
 fn lua_put_c(tick: u64, text: *const c_char, length: usize) -> c_int {
     let text = if text.is_null() || length > probe_keep::TEXT_MAX {
@@ -1037,6 +1209,15 @@ x4::c_api! {
         join_cuei_cap: u32 = STATE.cuei_cap;
         join_cuei_table_test: Address = STATE.cuei_table_test;
         join_cap_site: c_uint = STATE.cap_site;
+        join_raw_deletes: Volatile<c_long> = STATE.raw_deletes;
+        join_raw_deletes_done: Volatile<c_long> = STATE.raw_deletes_done;
+        join_bootev_session_on: c_int = STATE.bootev_session_on;
+        join_bootev_session_dropped: u32 = STATE.bootev_session_dropped;
+        join_mute_load_npcs_on: c_int = STATE.mute_load_npcs_on;
+        join_npc_dropped: u32 = STATE.npc_dropped;
+        join_hold_fire_on: c_int = STATE.hold_fire_on;
+        join_hold_bullets_on: c_int = STATE.hold_bullets_on;
+        join_bootev_released: u32 = STATE.bootev_released;
     }
     functions {
         fn join_pord_walk(drop: c_int, v: *mut u32, n: *mut u32) -> i64 = walk_c(drop, v, n);
@@ -1098,6 +1279,19 @@ x4::c_api! {
         fn join_row_keys(keys: *mut *const u64) -> u32 = row_keys_c(keys);
         fn join_gone_keys(keys: *mut *const u64) -> u32 = gone_keys_c(keys);
         fn join_fixture_any(g: *const JoinGate) -> c_int = flag(identities_capture::fixture_any(Gate(g)));
+        fn join_wide(utf8: CText, out: *mut u16, cap: usize) -> c_int = wide_c(utf8, out, cap);
+        fn join_file_sha(path: *const u16, sha: *mut u8, bytes: &mut u64) -> c_int = file_sha_c(path, sha, bytes);
+        fn join_file_read(path: *const u16, data: *mut *mut u8, size: *mut usize) -> c_int =
+            file_read_c(path, data, size);
+        fn join_file_write(path: *const u16, data: *const u8, size: usize) -> c_int = file_write_c(path, data, size);
+        fn join_save_gzip(raw: *const u16, gz: *const u16, sha: *mut u8, bytes: &mut u64) -> c_int =
+            save_gzip_c(raw, gz, sha, bytes);
+        fn join_bootev_session_keep(source: *mut u8, event: *mut u8, now: f64) -> c_int =
+            flag(events_repost::session_keep(address_of(source), address_of(event), now));
+        fn join_bootev_first_reference(event: *mut u8) -> *mut u8 =
+            events_repost::first_reference(address_of(event)).map_or(core::ptr::null_mut(), |h| h.value() as *mut u8);
+        fn join_rcnt_kept_refs(object: *mut u8, now: f64) -> u32 = events_repost::kept_references(address_of(object), now);
+        fn join_bootev_repost() = events_repost::repost();
     }
     imports {
         fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "join_read";
@@ -1339,6 +1533,29 @@ x4::c_api! {
         fn armed_mass_c() -> c_int = "mass_installed != 0";
         fn armed_flight_c() -> c_int = "flight_installed != 0";
         fn armed_spline_c() -> c_int = "spline_installed != 0";
+        fn wide_length_c(path: *const u16) -> usize = "wcslen(path)";
+        fn sha_context_bytes_c() -> usize = "sizeof(lockstep_sha256_ctx)";
+        fn sha_init_c(c: *mut c_void) = "lockstep_sha256_init((lockstep_sha256_ctx *)c)";
+        fn sha_update_c(c: *mut c_void, data: *const u8, length: usize) =
+            "lockstep_sha256_update((lockstep_sha256_ctx *)c, data, length)";
+        fn sha_final_c(c: *mut c_void, out: *mut u8) = "lockstep_sha256_final((lockstep_sha256_ctx *)c, out)";
+        fn gzip_c(input: *const u8, n: usize, threads: u32, data: *mut *mut u8, size: *mut usize) -> c_int =
+            "({ gzd_out z; const int done = gzd_gzip(input, n, threads, &z); *data = z.data; *size = z.size; done; })";
+        fn processors_c() -> u32 = "({ SYSTEM_INFO si; GetSystemInfo(&si); (uint32_t)si.dwNumberOfProcessors; })";
+        fn kept_count_c() -> u32 = "join_bootev_n";
+        fn kept_source_c(i: u32) -> Address = "join_bootev_items[i].source";
+        fn kept_event_c(i: u32) -> Address = "join_bootev_items[i].event";
+        fn kept_time_c(i: u32) -> f64 = "join_bootev_items[i].time";
+        fn kept_clear_c() =
+            "(void)(free(join_bootev_items), join_bootev_items = NULL, join_bootev_n = join_bootev_cap = 0)";
+        fn reposted_bump_c() = "(void)++join_bootev_reposted";
+        fn rx_game_c() -> u64 = "join_rx.t.gate.game";
+        fn session_due_c(portable: u64, class: u32, now: f64) -> c_int = "join_evqt_session_due(portable, class, now)";
+        fn npc_payloads_c(now: f64) -> u32 = "join_npc_payloads(now)";
+        fn npc_event_is_c(event: Address) -> c_int = "join_npc_event_is(event)";
+        fn npc_event_session_c(event: Address, now: f64) -> c_int = "join_npc_event_session(event, now)";
+        fn event_destroy_c(event: Address) = "join_event_destroy(event)";
+        fn event_post_c(source: Address, event: Address, time: f64) = "join_evqt_post(source, event, time, 0)";
     }
     constants {
         JOIN_PORD_MANAGER = pathing_manager::global::INSTANCE.rva;
@@ -1392,6 +1609,7 @@ x4::c_api! {
         JOIN_MD_HEAP = md_scheduler::HEAP;
         JOIN_MD_RELEASE = md_scheduler::RELEASE_LIST;
         JOIN_MD_QUEUED = md_scheduler::proposed::QUEUED_LIST;
+        JOIN_EVENT_CONTEXT = event::CONTEXT;
     }
     layouts {
         type join_ctx_rec = CtxRecord { owner: owner, script: script, klass: klass, version: version };

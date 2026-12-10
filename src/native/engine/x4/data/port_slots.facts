@@ -45,3 +45,7 @@ field time  0x8  status=proposed  -- a time value's double (the cover ability's 
 
 class ship_macro_data
 const kind_deployable  0x6  status=proposed  -- the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch
+
+class input_mapping
+field node_parent  0x0  status=proposed  -- multimap node +0: its parent (the in-order walk climbs it until it arrives from a left child; d898c0's maps)
+field node_left  0x8  status=proposed  -- multimap node +8: its left child (the walk descends it to the smallest key; the map's own head node's +8 is the root, as 1255cd0 walks it)

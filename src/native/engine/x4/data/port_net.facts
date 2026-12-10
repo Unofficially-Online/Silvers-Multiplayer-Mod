@@ -8,3 +8,6 @@ class ai_wake_tree
 field leftmost  0x20  type=address  status=proposed  -- header: the leftmost node (AIDirector::Move walks the timed wakes from it in due order)
 field node_left  0x8  type=address  status=proposed  -- node: left child (the in-order successor's descent)
 field node_context  0x28  type=address  status=proposed  -- node: the AIScriptContext whose timed wake it holds
+
+class component_handle
+const state_destroying  0x3  status=proposed  -- the handle's state while its object is being destroyed: PostEvent then deletes the event at once and the event's destructor gives the reference back (join's boot event repost releases no reference then)

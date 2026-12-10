@@ -2,31 +2,7 @@
 
 /* ---- Pins ---- */
 
-static int pfire_pins(void) {
-    if (!pfire_pins_checked) {
-        pfire_pins_checked = 1;
-        for (unsigned i = 0; i < sizeof(pfire_pins_list) / sizeof(*pfire_pins_list); i++) {
-            if (!hash_ok(X4P(pfire_pins_list[i].rva), pfire_pins_list[i].size, pfire_pins_list[i].sha)) {
-                pfire_pins_checked = -1;
-            }
-        }
-        for (unsigned i = 0; i < sizeof(pfire_vtable_slots) / sizeof(*pfire_vtable_slots); i++) {
-            uintptr_t entry = 0;
-            if (!read_local(X4P(PFIRE_MINDLESS_VTABLE) + pfire_vtable_slots[i].slot, &entry, 8) ||
-                entry != (uintptr_t)(X4P(pfire_vtable_slots[i].target))) {
-                pfire_pins_checked = -1;
-            }
-        }
-        for (unsigned i = 0; i < sizeof(pfire_player_slots) / sizeof(*pfire_player_slots); i++) {
-            uintptr_t entry = 0;
-            if (!read_local(X4P(pfire_player_slots[i].vtable) + pfire_player_slots[i].slot, &entry, 8) ||
-                entry != (uintptr_t)(X4P(pfire_player_slots[i].target))) {
-                pfire_pins_checked = -1;
-            }
-        }
-    }
-    return pfire_pins_checked == 1;
-}
+#include "players/slots/pilot_fire/c_kept_pins.h"
 
 /* ---- The stop and the tick check ---- */
 

@@ -1,20 +1,10 @@
-/* Virtual players, part: 'construct' and the factory: one more U::Player, X4's own way (vps_make serves the
+/* Virtual players, kept C part (C in both builds; the Rust build includes it after its shell): 'construct'
+ * and the factory: one more U::Player, X4's own way (vps_make serves the
  * pilot slots). */
 
 /* 'construct': at the first pass at or after the admitted tick, one more U::Player from X4's own factory, as
  * Universe::CreateComponent calls it; every side effect on the canonical player is put back or accounted.
  * Afterwards every pass checks the singleton and the new player. The steps: docs/native/history. */
-#define VPS_STOP_REASON 160u
-#define VPS_FACTORY 0x8e0250u /* U::ComponentFactory::Create */
-#define VPS_PLAYER_VTABLE 0x2b329a8u /* U::Player, primary vtable */
-#define VPS_PLAYER_CLASS 0x4c
-#define VPS_EMPTY_STRING 0x31c0f60u /* the engine's empty std::string (size at +0x10) */
-#define VPS_RENDER_FLAG 0x6cf1580u /* pointer; +8 written by 6fa8e0 */
-#define VPS_CONTEXT_FLAG 0x38f0719u /* 730df0: context 0x46 requested */
-#define VPS_SINGLETON 0x230u /* Universe player */
-typedef void **(*vps_create_fn)(void *, void **, void *, void *, void *, void *, void *, void *, uint64_t,
-                                void *, uint64_t, const void *, const void *, const void *, void *, uint64_t,
-                                uint64_t);
 static const struct {
     unsigned rva, size;
     const char *sha;
@@ -46,7 +36,6 @@ static uint64_t vps_tick, vps_at, vps_checks, vps_guard_bytes;
 static const char *vps_stage = "off", *vps_why = "-";
 static unsigned char *vps_p1, *vps_p2;
 static int vps_p1_refs, vps_p2_refs, vps_rng_moved, vps_render_moved, vps_context_moved, vps_singleton_moved;
-#define VPS_GUARD_LIST 8u
 static unsigned vps_guard_rva[VPS_GUARD_LIST], vps_guard_listed; /* the first guard bytes the call moved */
 static uint64_t *vps_tls_rng(void) {
     void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);

@@ -2699,6 +2699,7 @@ int64_t x4join_const_JOIN_CTX_NODE(void);
 int64_t x4join_const_JOIN_MD_HEAP(void);
 int64_t x4join_const_JOIN_MD_RELEASE(void);
 int64_t x4join_const_JOIN_MD_QUEUED(void);
+int64_t x4join_const_JOIN_EVENT_CONTEXT(void);
 uint64_t x4join_layout_join_ctx_rec(uint32_t index);
 uint64_t x4join_layout_join_md_rec(uint32_t index);
 uint64_t x4join_layout_join_key_cache(uint32_t index);
@@ -3039,6 +3040,131 @@ int64_t x4spt_const_SPEAK_LIPSYNC_ORIGINAL(void);
 int64_t x4spt_const_SPEAK_LIPSYNC_PATCHED(void);
 int64_t x4spt_const_SPEAK_TIMER_SITES(void);
 uint64_t x4spt_layout_speak_timer_site_t(uint32_t index);
+int64_t x4pfire_const_PILOT_SLOTS(void);
+int64_t x4pfire_const_PFIRE_GUNS(void);
+int64_t x4pfire_const_PFIRE_DOMAIN(void);
+int64_t x4pfire_const_PFIRE_OFF(void);
+int64_t x4pfire_const_PFIRE_RECORD(void);
+int64_t x4pfire_const_PFIRE_SCRIPT(void);
+int64_t x4pfire_const_PFIRE_CONTROLLER(void);
+int64_t x4pfire_const_PFIRE_FIRING(void);
+int64_t x4pfire_const_PFIRE_LAST_SHOT(void);
+int64_t x4pfire_const_PFIRE_MAGAZINE(void);
+int64_t x4pfire_const_PFIRE_FLAG(void);
+int64_t x4pfire_const_PFIRE_GROUPS(void);
+int64_t x4pfire_const_PFIRE_ACTIVE(void);
+int64_t x4pfire_const_PFIRE_GROUPS2(void);
+int64_t x4pfire_const_PFIRE_ACTIVE2(void);
+int64_t x4pfire_const_PFIRE_SOFT_TARGET(void);
+int64_t x4pfire_const_PFIRE_WEAPON_VTABLE(void);
+int64_t x4pfire_const_PFIRE_MINDLESS_VTABLE(void);
+int64_t x4pfire_const_PFIRE_PLAYER_VTABLE(void);
+int64_t x4pfire_const_PFIRE_PLAYER_BOMB_VTABLE(void);
+int64_t x4pfire_const_PFIRE_LAUNCHER_VTABLE(void);
+int64_t x4pfire_const_PFIRE_START(void);
+int64_t x4pfire_const_PFIRE_STOP(void);
+int64_t x4pfire_const_PFIRE_RELOAD(void);
+int64_t x4pfire_const_PFIRE_SHOOT_AT(void);
+uint64_t x4pfire_layout_pfire_gun(uint32_t index);
+uint64_t x4pfire_layout_pfire_slot(uint32_t index);
+uint64_t x4pfire_layout_pfire_missile_slot(uint32_t index);
+uint64_t x4pfire_layout_pfire_why_entry(uint32_t index);
+int64_t x4ppred_const_PREDICT_AXES(void);
+int64_t x4ppred_const_PREDICT_HORIZON_MAX(void);
+int64_t x4ppred_const_PREDICT_MIN_SAMPLES(void);
+int64_t x4ppred_const_PREDICT_OVERSHOOT(void);
+int64_t x4ppred_const_PREDICT_LINEAR_NOISE(void);
+int64_t x4ppred_const_PREDICT_ANGULAR_NOISE(void);
+int64_t x4ppred_const_PREDICT_SNAP_POSITION(void);
+int64_t x4ppred_const_PREDICT_SNAP_ANGLE(void);
+int64_t x4ppred_const_PREDICT_SATURATED(void);
+int64_t x4ppred_const_PREDICT_RISE(void);
+int64_t x4ppred_const_PREDICT_SETTLE(void);
+int64_t x4ppred_const_PREDICT_GAIN_ALPHA(void);
+int64_t x4ppred_const_PREDICT_BUCKETS(void);
+int64_t x4ppred_const_PILOT_RECORD_BYTES(void);
+int64_t x4ppred_const_PILOT_LOCAL_RING(void);
+int64_t x4ppred_const_PILOT_SOURCE_SCRIPT(void);
+int64_t x4ppred_const_PILOT_MODE_ASSIST(void);
+int64_t x4ppred_const_PILOT_SLOTS(void);
+int64_t x4ppred_const_PILOT_SOURCE_WIRE(void);
+int64_t x4ppred_const_PILOT_LIMITS(void);
+int64_t x4ppred_const_PREDICT_RING(void);
+int64_t x4ppred_const_PREDICT_TAU_MAX_MS(void);
+int64_t x4ppred_const_PREDICT_VIEW_POSITION(void);
+int64_t x4ppred_const_PREDICT_VIEW_ROTATION(void);
+int64_t x4ppred_const_PREDICT_PRESENT_POSITION(void);
+int64_t x4ppred_const_PREDICT_PRESENT_ANGLE(void);
+int64_t x4ppred_const_PREDICT_OFF(void);
+int64_t x4ppred_const_PREDICT_OBSERVE(void);
+int64_t x4ppred_const_PREDICT_PRESENT(void);
+int64_t x4ppred_const_PREDICT_MODEL(void);
+int64_t x4ppred_const_PREDICT_DEAD(void);
+int64_t x4ppred_const_PREDICT_NONE(void);
+int64_t x4ppred_const_PREDICT_DISPLAY(void);
+int64_t x4ppred_const_PREDICT_KINDS(void);
+int64_t x4ppred_const_PREDICT_VIEW_INDEX(void);
+int64_t x4ppred_const_PREDICT_VIEW_CACHE(void);
+int64_t x4ppred_const_PREDICT_VIEW_STRIDE(void);
+int64_t x4ppred_const_PREDICT_VIEW_BLOCK(void);
+int64_t x4ppred_const_PREDICT_UNIVERSE(void);
+int64_t x4ppred_const_PREDICT_PLAYER_CAMERA(void);
+int64_t x4ppred_const_PREDICT_CAMERA_ATTACHED(void);
+int64_t x4ppred_const_PREDICT_CAMERA_BLOCKS(void);
+uint64_t x4ppred_layout_predict_pose(uint32_t index);
+uint64_t x4ppred_layout_predict_offset(uint32_t index);
+uint64_t x4ppred_layout_predict_stat(uint32_t index);
+uint64_t x4ppred_layout_predict_model(uint32_t index);
+uint64_t x4ppred_layout_pilot_record(uint32_t index);
+uint64_t x4ppred_layout_predict_entry(uint32_t index);
+uint64_t x4ppred_layout_predict_slot(uint32_t index);
+int64_t x4iorder_const_IORDER_STRIDE(void);
+int64_t x4iorder_const_IORDER_ARRAY(void);
+int64_t x4iorder_const_IORDER_POINTS(void);
+int64_t x4iorder_const_IORDER_POINT(void);
+int64_t x4iorder_const_IORDER_STUB_SIZE(void);
+int64_t x4iorder_const_IORDER_STOP_REASON(void);
+int64_t x4vpl_const_VPL_SLOTS_MAX(void);
+int64_t x4vpl_const_VPL_STORES(void);
+int64_t x4vpl_const_VPL_BLOCK_MAX(void);
+int64_t x4vpl_const_VPL_GUARD_COUNT(void);
+int64_t x4vpl_const_VPL_CENSUS_LIST(void);
+int64_t x4vpl_const_VPL_REGION_COUNT(void);
+int64_t x4vpl_const_VPL_NEIGHBOUR_COUNT(void);
+int64_t x4vpl_const_VPL_HANDLER_COUNT(void);
+int64_t x4vpl_const_VPL_SIM(void);
+int64_t x4vpl_const_VPL_DEVICE(void);
+int64_t x4vpl_const_VPL_LOCAL(void);
+int64_t x4vpl_const_VPL_OPTION(void);
+int64_t x4vpl_const_VPL_SHARED(void);
+int64_t x4vpl_const_VPL_CONFIG(void);
+int64_t x4vpl_const_VPL_CLASSES(void);
+int64_t x4vpl_const_VPL_BASE_IMAGE(void);
+int64_t x4vpl_const_VPL_BASE_PLAYER(void);
+int64_t x4vpl_const_VPL_H_UNKNOWN(void);
+int64_t x4vpl_const_VPL_H_FLIGHT(void);
+int64_t x4vpl_const_VPL_H_PLAYER(void);
+int64_t x4vpl_const_VPL_H_WEAPON(void);
+int64_t x4vpl_const_VPL_H_HUD(void);
+int64_t x4vpl_const_VPL_H_WALK(void);
+int64_t x4vpl_const_VPL_H_CLIENT(void);
+int64_t x4vpl_const_VPL_H_UI(void);
+int64_t x4vpl_const_VPL_H_ADDON(void);
+int64_t x4vpl_const_VPL_H_KINDS(void);
+int64_t x4vpl_const_VPL_UNIVERSE(void);
+int64_t x4vpl_const_VPL_PLAYER_NONE(void);
+int64_t x4vpl_const_VPL_GAME(void);
+int64_t x4vpl_const_VPL_CONTROLLER_RVA(void);
+int64_t x4vpl_const_VPL_CONTROLLER_VTABLE(void);
+int64_t x4vpl_const_VPL_INPUT(void);
+int64_t x4vpl_const_VPL_MAPPING(void);
+int64_t x4vpl_const_VPL_REENTRY(void);
+int64_t x4vpl_const_VPL_IMAGE_SPAN(void);
+uint64_t x4vpl_layout_vpl_region(uint32_t index);
+uint64_t x4vpl_layout_vpl_neighbour(uint32_t index);
+uint64_t x4vpl_layout_vpl_census_entry(uint32_t index);
+uint64_t x4vpl_layout_vpl_store(uint32_t index);
+uint64_t x4vpl_layout_vpl_env(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -25191,6 +25317,11 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4join_const_JOIN_EVENT_CONTEXT() != X4_RUST_CONST_BITS(JOIN_EVENT_CONTEXT)) {
+        printf("rust shells: session/join/join: JOIN_EVENT_CONTEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4join_layout_join_ctx_rec(0u) != (uint64_t)(sizeof(join_ctx_rec))) {
         printf("rust shells: session/join/join: join_ctx_rec: sizeof(join_ctx_rec) differs\n");
         abort();
@@ -28193,6 +28324,1181 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4spt_layout_speak_timer_site_t(4u) != (uint64_t)(offsetof(speak_timer_site_t, on))) {
         printf("rust shells: determinism/scripts/npc/speak_timer: speak_timer_site_t: offsetof(speak_timer_site_t, on) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_fire: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_GUNS() != X4_RUST_CONST_BITS(PFIRE_GUNS)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_GUNS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_DOMAIN() != X4_RUST_CONST_BITS(PFIRE_DOMAIN)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_OFF() != X4_RUST_CONST_BITS(PFIRE_OFF)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_RECORD() != X4_RUST_CONST_BITS(PFIRE_RECORD)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_RECORD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_SCRIPT() != X4_RUST_CONST_BITS(PFIRE_SCRIPT)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_SCRIPT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_CONTROLLER() != X4_RUST_CONST_BITS(PFIRE_CONTROLLER)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_CONTROLLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_FIRING() != X4_RUST_CONST_BITS(PFIRE_FIRING)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_FIRING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_LAST_SHOT() != X4_RUST_CONST_BITS(PFIRE_LAST_SHOT)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_LAST_SHOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_MAGAZINE() != X4_RUST_CONST_BITS(PFIRE_MAGAZINE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_MAGAZINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_FLAG() != X4_RUST_CONST_BITS(PFIRE_FLAG)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_GROUPS() != X4_RUST_CONST_BITS(PFIRE_GROUPS)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_GROUPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_ACTIVE() != X4_RUST_CONST_BITS(PFIRE_ACTIVE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_GROUPS2() != X4_RUST_CONST_BITS(PFIRE_GROUPS2)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_GROUPS2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_ACTIVE2() != X4_RUST_CONST_BITS(PFIRE_ACTIVE2)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_ACTIVE2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_SOFT_TARGET() != X4_RUST_CONST_BITS(PFIRE_SOFT_TARGET)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_SOFT_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_WEAPON_VTABLE() != X4_RUST_CONST_BITS(PFIRE_WEAPON_VTABLE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_WEAPON_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_MINDLESS_VTABLE() != X4_RUST_CONST_BITS(PFIRE_MINDLESS_VTABLE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_MINDLESS_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_PLAYER_VTABLE() != X4_RUST_CONST_BITS(PFIRE_PLAYER_VTABLE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_PLAYER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_PLAYER_BOMB_VTABLE() != X4_RUST_CONST_BITS(PFIRE_PLAYER_BOMB_VTABLE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_PLAYER_BOMB_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_LAUNCHER_VTABLE() != X4_RUST_CONST_BITS(PFIRE_LAUNCHER_VTABLE)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_LAUNCHER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_START() != X4_RUST_CONST_BITS(PFIRE_START)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_STOP() != X4_RUST_CONST_BITS(PFIRE_STOP)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_RELOAD() != X4_RUST_CONST_BITS(PFIRE_RELOAD)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_RELOAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_const_PFIRE_SHOOT_AT() != X4_RUST_CONST_BITS(PFIRE_SHOOT_AT)) {
+        printf("rust shells: players/slots/pilot_fire: PFIRE_SHOOT_AT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(0u) != (uint64_t)(sizeof(pfire_gun))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: sizeof(pfire_gun) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(1u) != (uint64_t)(offsetof(pfire_gun, object))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: offsetof(pfire_gun, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(2u) != (uint64_t)(offsetof(pfire_gun, controller))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: offsetof(pfire_gun, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(3u) != (uint64_t)(offsetof(pfire_gun, runtime))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: offsetof(pfire_gun, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(4u) != (uint64_t)(offsetof(pfire_gun, flag))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: offsetof(pfire_gun, flag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_gun(5u) != (uint64_t)(offsetof(pfire_gun, foreign))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_gun: offsetof(pfire_gun, foreign) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(0u) != (uint64_t)(sizeof(pfire_slot))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: sizeof(pfire_slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(1u) != (uint64_t)(offsetof(pfire_slot, count))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: offsetof(pfire_slot, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(2u) != (uint64_t)(offsetof(pfire_slot, leased))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: offsetof(pfire_slot, leased) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(3u) != (uint64_t)(offsetof(pfire_slot, empty))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: offsetof(pfire_slot, empty) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(4u) != (uint64_t)(offsetof(pfire_slot, group))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: offsetof(pfire_slot, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_slot(5u) != (uint64_t)(offsetof(pfire_slot, guns))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_slot: offsetof(pfire_slot, guns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(0u) != (uint64_t)(sizeof(pfire_missile_slot))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: sizeof(pfire_missile_slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(1u) != (uint64_t)(offsetof(pfire_missile_slot, count))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: offsetof(pfire_missile_slot, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(2u) != (uint64_t)(offsetof(pfire_missile_slot, shooting))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: offsetof(pfire_missile_slot, shooting) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(3u) != (uint64_t)(offsetof(pfire_missile_slot, group))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: offsetof(pfire_missile_slot, group) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(4u) != (uint64_t)(offsetof(pfire_missile_slot, target))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: offsetof(pfire_missile_slot, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_missile_slot(5u) != (uint64_t)(offsetof(pfire_missile_slot, launchers))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_missile_slot: offsetof(pfire_missile_slot, launchers) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(0u) != (uint64_t)(sizeof(pfire_why_entry))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: sizeof(pfire_why_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(1u) != (uint64_t)(offsetof(pfire_why_entry, groups))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, groups) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(2u) != (uint64_t)(offsetof(pfire_why_entry, active))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, active) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(3u) != (uint64_t)(offsetof(pfire_why_entry, ids))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, ids) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(4u) != (uint64_t)(offsetof(pfire_why_entry, vtable))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, vtable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(5u) != (uint64_t)(offsetof(pfire_why_entry, found))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, found) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfire_layout_pfire_why_entry(6u) != (uint64_t)(offsetof(pfire_why_entry, under))) {
+        printf("rust shells: players/slots/pilot_fire: pfire_why_entry: offsetof(pfire_why_entry, under) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_AXES() != X4_RUST_CONST_BITS(PREDICT_AXES)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_AXES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_HORIZON_MAX() != X4_RUST_CONST_BITS(PREDICT_HORIZON_MAX)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_HORIZON_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_MIN_SAMPLES() != X4_RUST_CONST_BITS(PREDICT_MIN_SAMPLES)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_MIN_SAMPLES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_OVERSHOOT() != X4_RUST_CONST_BITS(PREDICT_OVERSHOOT)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_OVERSHOOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_LINEAR_NOISE() != X4_RUST_CONST_BITS(PREDICT_LINEAR_NOISE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_LINEAR_NOISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_ANGULAR_NOISE() != X4_RUST_CONST_BITS(PREDICT_ANGULAR_NOISE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_ANGULAR_NOISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_SNAP_POSITION() != X4_RUST_CONST_BITS(PREDICT_SNAP_POSITION)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_SNAP_POSITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_SNAP_ANGLE() != X4_RUST_CONST_BITS(PREDICT_SNAP_ANGLE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_SNAP_ANGLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_SATURATED() != X4_RUST_CONST_BITS(PREDICT_SATURATED)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_SATURATED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_RISE() != X4_RUST_CONST_BITS(PREDICT_RISE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_RISE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_SETTLE() != X4_RUST_CONST_BITS(PREDICT_SETTLE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_SETTLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_GAIN_ALPHA() != X4_RUST_CONST_BITS(PREDICT_GAIN_ALPHA)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_GAIN_ALPHA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_BUCKETS() != X4_RUST_CONST_BITS(PREDICT_BUCKETS)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_BUCKETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_RECORD_BYTES() != X4_RUST_CONST_BITS(PILOT_RECORD_BYTES)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_RECORD_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_LOCAL_RING() != X4_RUST_CONST_BITS(PILOT_LOCAL_RING)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_LOCAL_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_SOURCE_SCRIPT() != X4_RUST_CONST_BITS(PILOT_SOURCE_SCRIPT)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_SOURCE_SCRIPT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_MODE_ASSIST() != X4_RUST_CONST_BITS(PILOT_MODE_ASSIST)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_MODE_ASSIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_SOURCE_WIRE() != X4_RUST_CONST_BITS(PILOT_SOURCE_WIRE)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_SOURCE_WIRE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PILOT_LIMITS() != X4_RUST_CONST_BITS(PILOT_LIMITS)) {
+        printf("rust shells: players/input/pilot_predict: PILOT_LIMITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_RING() != X4_RUST_CONST_BITS(PREDICT_RING)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_TAU_MAX_MS() != X4_RUST_CONST_BITS(PREDICT_TAU_MAX_MS)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_TAU_MAX_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_POSITION() != X4_RUST_CONST_BITS(PREDICT_VIEW_POSITION)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_POSITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_ROTATION() != X4_RUST_CONST_BITS(PREDICT_VIEW_ROTATION)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_ROTATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_PRESENT_POSITION() != X4_RUST_CONST_BITS(PREDICT_PRESENT_POSITION)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_PRESENT_POSITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_PRESENT_ANGLE() != X4_RUST_CONST_BITS(PREDICT_PRESENT_ANGLE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_PRESENT_ANGLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_OFF() != X4_RUST_CONST_BITS(PREDICT_OFF)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_OBSERVE() != X4_RUST_CONST_BITS(PREDICT_OBSERVE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_PRESENT() != X4_RUST_CONST_BITS(PREDICT_PRESENT)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_PRESENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_MODEL() != X4_RUST_CONST_BITS(PREDICT_MODEL)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_MODEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_DEAD() != X4_RUST_CONST_BITS(PREDICT_DEAD)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_DEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_NONE() != X4_RUST_CONST_BITS(PREDICT_NONE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_DISPLAY() != X4_RUST_CONST_BITS(PREDICT_DISPLAY)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_DISPLAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_KINDS() != X4_RUST_CONST_BITS(PREDICT_KINDS)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_INDEX() != X4_RUST_CONST_BITS(PREDICT_VIEW_INDEX)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_INDEX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_CACHE() != X4_RUST_CONST_BITS(PREDICT_VIEW_CACHE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_CACHE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_STRIDE() != X4_RUST_CONST_BITS(PREDICT_VIEW_STRIDE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_STRIDE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_VIEW_BLOCK() != X4_RUST_CONST_BITS(PREDICT_VIEW_BLOCK)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_VIEW_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_UNIVERSE() != X4_RUST_CONST_BITS(PREDICT_UNIVERSE)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_PLAYER_CAMERA() != X4_RUST_CONST_BITS(PREDICT_PLAYER_CAMERA)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_PLAYER_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_CAMERA_ATTACHED() != X4_RUST_CONST_BITS(PREDICT_CAMERA_ATTACHED)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_CAMERA_ATTACHED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_const_PREDICT_CAMERA_BLOCKS() != X4_RUST_CONST_BITS(PREDICT_CAMERA_BLOCKS)) {
+        printf("rust shells: players/input/pilot_predict: PREDICT_CAMERA_BLOCKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_pose(0u) != (uint64_t)(sizeof(predict_pose))) {
+        printf("rust shells: players/input/pilot_predict: predict_pose: sizeof(predict_pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_pose(1u) != (uint64_t)(offsetof(predict_pose, p))) {
+        printf("rust shells: players/input/pilot_predict: predict_pose: offsetof(predict_pose, p) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_pose(2u) != (uint64_t)(offsetof(predict_pose, r))) {
+        printf("rust shells: players/input/pilot_predict: predict_pose: offsetof(predict_pose, r) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_offset(0u) != (uint64_t)(sizeof(predict_offset))) {
+        printf("rust shells: players/input/pilot_predict: predict_offset: sizeof(predict_offset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_offset(1u) != (uint64_t)(offsetof(predict_offset, p))) {
+        printf("rust shells: players/input/pilot_predict: predict_offset: offsetof(predict_offset, p) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_offset(2u) != (uint64_t)(offsetof(predict_offset, r))) {
+        printf("rust shells: players/input/pilot_predict: predict_offset: offsetof(predict_offset, r) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(0u) != (uint64_t)(sizeof(predict_stat))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: sizeof(predict_stat) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(1u) != (uint64_t)(offsetof(predict_stat, n))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: offsetof(predict_stat, n) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(2u) != (uint64_t)(offsetof(predict_stat, sum))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: offsetof(predict_stat, sum) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(3u) != (uint64_t)(offsetof(predict_stat, sq))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: offsetof(predict_stat, sq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(4u) != (uint64_t)(offsetof(predict_stat, max))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: offsetof(predict_stat, max) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_stat(5u) != (uint64_t)(offsetof(predict_stat, bucket))) {
+        printf("rust shells: players/input/pilot_predict: predict_stat: offsetof(predict_stat, bucket) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(0u) != (uint64_t)(sizeof(predict_model))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: sizeof(predict_model) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(1u) != (uint64_t)(offsetof(predict_model, gain))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, gain) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(2u) != (uint64_t)(offsetof(predict_model, up))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, up) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(3u) != (uint64_t)(offsetof(predict_model, down))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, down) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(4u) != (uint64_t)(offsetof(predict_model, corr))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, corr) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(5u) != (uint64_t)(offsetof(predict_model, sign))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, sign) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(6u) != (uint64_t)(offsetof(predict_model, samples))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, samples) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(7u) != (uint64_t)(offsetof(predict_model, refused))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, refused) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_model(8u) != (uint64_t)(offsetof(predict_model, flips))) {
+        printf("rust shells: players/input/pilot_predict: predict_model: offsetof(predict_model, flips) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(0u) != (uint64_t)(sizeof(pilot_record))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: sizeof(pilot_record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(1u) != (uint64_t)(offsetof(pilot_record, mode))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: offsetof(pilot_record, mode) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(2u) != (uint64_t)(offsetof(pilot_record, buttons))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: offsetof(pilot_record, buttons) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(3u) != (uint64_t)(offsetof(pilot_record, capture16))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: offsetof(pilot_record, capture16) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(4u) != (uint64_t)(offsetof(pilot_record, q))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: offsetof(pilot_record, q) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_pilot_record(5u) != (uint64_t)(offsetof(pilot_record, target))) {
+        printf("rust shells: players/input/pilot_predict: pilot_record: offsetof(pilot_record, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(0u) != (uint64_t)(sizeof(predict_entry))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: sizeof(predict_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(1u) != (uint64_t)(offsetof(predict_entry, tick))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(2u) != (uint64_t)(offsetof(predict_entry, frame))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, frame) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(3u) != (uint64_t)(offsetof(predict_entry, valid))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(4u) != (uint64_t)(offsetof(predict_entry, rates_valid))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, rates_valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(5u) != (uint64_t)(offsetof(predict_entry, driven))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, driven) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(6u) != (uint64_t)(offsetof(predict_entry, sim))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, sim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(7u) != (uint64_t)(offsetof(predict_entry, rates))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, rates) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(8u) != (uint64_t)(offsetof(predict_entry, native))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, native) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(9u) != (uint64_t)(offsetof(predict_entry, predicted))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, predicted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(10u) != (uint64_t)(offsetof(predict_entry, made))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, made) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(11u) != (uint64_t)(offsetof(predict_entry, pframe))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, pframe) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_entry(12u) != (uint64_t)(offsetof(predict_entry, made_pose))) {
+        printf("rust shells: players/input/pilot_predict: predict_entry: offsetof(predict_entry, made_pose) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(0u) != (uint64_t)(sizeof(predict_slot))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: sizeof(predict_slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(1u) != (uint64_t)(offsetof(predict_slot, enabled))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, enabled) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(2u) != (uint64_t)(offsetof(predict_slot, have_end))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, have_end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(3u) != (uint64_t)(offsetof(predict_slot, applied_known))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, applied_known) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(4u) != (uint64_t)(offsetof(predict_slot, model))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, model) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(5u) != (uint64_t)(offsetof(predict_slot, ring))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, ring) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(6u) != (uint64_t)(offsetof(predict_slot, correction))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, correction) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(7u) != (uint64_t)(offsetof(predict_slot, end))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(8u) != (uint64_t)(offsetof(predict_slot, display))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, display) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(9u) != (uint64_t)(offsetof(predict_slot, end_rates))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, end_rates) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(10u) != (uint64_t)(offsetof(predict_slot, end_tick))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, end_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(11u) != (uint64_t)(offsetof(predict_slot, display_tick))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, display_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(12u) != (uint64_t)(offsetof(predict_slot, applied_prev))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, applied_prev) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(13u) != (uint64_t)(offsetof(predict_slot, pos))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, pos) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(14u) != (uint64_t)(offsetof(predict_slot, ang))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, ang) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(15u) != (uint64_t)(offsetof(predict_slot, samples))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, samples) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(16u) != (uint64_t)(offsetof(predict_slot, bad_reads))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, bad_reads) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(17u) != (uint64_t)(offsetof(predict_slot, frame_changes))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, frame_changes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(18u) != (uint64_t)(offsetof(predict_slot, resets))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, resets) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(19u) != (uint64_t)(offsetof(predict_slot, snaps))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, snaps) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(20u) != (uint64_t)(offsetof(predict_slot, undriven))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, undriven) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(21u) != (uint64_t)(offsetof(predict_slot, predictions))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, predictions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(22u) != (uint64_t)(offsetof(predict_slot, missing_records))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, missing_records) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(23u) != (uint64_t)(offsetof(predict_slot, checked))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, checked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(24u) != (uint64_t)(offsetof(predict_slot, skipped))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, skipped) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(25u) != (uint64_t)(offsetof(predict_slot, last_pos))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, last_pos) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(26u) != (uint64_t)(offsetof(predict_slot, last_ang))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, last_ang) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(27u) != (uint64_t)(offsetof(predict_slot, view_ok))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_ok) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(28u) != (uint64_t)(offsetof(predict_slot, view_mismatch))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_mismatch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(29u) != (uint64_t)(offsetof(predict_slot, view_shared))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_shared) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(30u) != (uint64_t)(offsetof(predict_slot, view_missing))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_missing) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(31u) != (uint64_t)(offsetof(predict_slot, view_parent))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_parent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(32u) != (uint64_t)(offsetof(predict_slot, present_bounds))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, present_bounds) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(33u) != (uint64_t)(offsetof(predict_slot, view_deviation))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, view_deviation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(34u) != (uint64_t)(offsetof(predict_slot, present_ready))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, present_ready) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(35u) != (uint64_t)(offsetof(predict_slot, present_tick))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, present_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(36u) != (uint64_t)(offsetof(predict_slot, present_sim))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, present_sim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ppred_layout_predict_slot(37u) != (uint64_t)(offsetof(predict_slot, present_shown))) {
+        printf("rust shells: players/input/pilot_predict: predict_slot: offsetof(predict_slot, present_shown) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_STRIDE() != X4_RUST_CONST_BITS(IORDER_STRIDE)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_STRIDE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_ARRAY() != X4_RUST_CONST_BITS(IORDER_ARRAY)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_ARRAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_POINTS() != X4_RUST_CONST_BITS(IORDER_POINTS)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_POINTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_POINT() != X4_RUST_CONST_BITS(IORDER_POINT)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_POINT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_STUB_SIZE() != X4_RUST_CONST_BITS(IORDER_STUB_SIZE)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4iorder_const_IORDER_STOP_REASON() != X4_RUST_CONST_BITS(IORDER_STOP_REASON)) {
+        printf("rust shells: determinism/physics/island_order: IORDER_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_SLOTS_MAX() != X4_RUST_CONST_BITS(VPL_SLOTS_MAX)) {
+        printf("rust shells: players/slots/virtual_players: VPL_SLOTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_STORES() != X4_RUST_CONST_BITS(VPL_STORES)) {
+        printf("rust shells: players/slots/virtual_players: VPL_STORES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_BLOCK_MAX() != X4_RUST_CONST_BITS(VPL_BLOCK_MAX)) {
+        printf("rust shells: players/slots/virtual_players: VPL_BLOCK_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_GUARD_COUNT() != X4_RUST_CONST_BITS(VPL_GUARD_COUNT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_GUARD_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_CENSUS_LIST() != X4_RUST_CONST_BITS(VPL_CENSUS_LIST)) {
+        printf("rust shells: players/slots/virtual_players: VPL_CENSUS_LIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_REGION_COUNT() != X4_RUST_CONST_BITS(VPL_REGION_COUNT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_REGION_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_NEIGHBOUR_COUNT() != X4_RUST_CONST_BITS(VPL_NEIGHBOUR_COUNT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_NEIGHBOUR_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_HANDLER_COUNT() != X4_RUST_CONST_BITS(VPL_HANDLER_COUNT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_HANDLER_COUNT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_SIM() != X4_RUST_CONST_BITS(VPL_SIM)) {
+        printf("rust shells: players/slots/virtual_players: VPL_SIM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_DEVICE() != X4_RUST_CONST_BITS(VPL_DEVICE)) {
+        printf("rust shells: players/slots/virtual_players: VPL_DEVICE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_LOCAL() != X4_RUST_CONST_BITS(VPL_LOCAL)) {
+        printf("rust shells: players/slots/virtual_players: VPL_LOCAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_OPTION() != X4_RUST_CONST_BITS(VPL_OPTION)) {
+        printf("rust shells: players/slots/virtual_players: VPL_OPTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_SHARED() != X4_RUST_CONST_BITS(VPL_SHARED)) {
+        printf("rust shells: players/slots/virtual_players: VPL_SHARED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_CONFIG() != X4_RUST_CONST_BITS(VPL_CONFIG)) {
+        printf("rust shells: players/slots/virtual_players: VPL_CONFIG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_CLASSES() != X4_RUST_CONST_BITS(VPL_CLASSES)) {
+        printf("rust shells: players/slots/virtual_players: VPL_CLASSES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_BASE_IMAGE() != X4_RUST_CONST_BITS(VPL_BASE_IMAGE)) {
+        printf("rust shells: players/slots/virtual_players: VPL_BASE_IMAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_BASE_PLAYER() != X4_RUST_CONST_BITS(VPL_BASE_PLAYER)) {
+        printf("rust shells: players/slots/virtual_players: VPL_BASE_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_UNKNOWN() != X4_RUST_CONST_BITS(VPL_H_UNKNOWN)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_UNKNOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_FLIGHT() != X4_RUST_CONST_BITS(VPL_H_FLIGHT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_FLIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_PLAYER() != X4_RUST_CONST_BITS(VPL_H_PLAYER)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_WEAPON() != X4_RUST_CONST_BITS(VPL_H_WEAPON)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_WEAPON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_HUD() != X4_RUST_CONST_BITS(VPL_H_HUD)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_HUD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_WALK() != X4_RUST_CONST_BITS(VPL_H_WALK)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_WALK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_CLIENT() != X4_RUST_CONST_BITS(VPL_H_CLIENT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_CLIENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_UI() != X4_RUST_CONST_BITS(VPL_H_UI)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_UI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_ADDON() != X4_RUST_CONST_BITS(VPL_H_ADDON)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_ADDON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_H_KINDS() != X4_RUST_CONST_BITS(VPL_H_KINDS)) {
+        printf("rust shells: players/slots/virtual_players: VPL_H_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_UNIVERSE() != X4_RUST_CONST_BITS(VPL_UNIVERSE)) {
+        printf("rust shells: players/slots/virtual_players: VPL_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_PLAYER_NONE() != X4_RUST_CONST_BITS(VPL_PLAYER_NONE)) {
+        printf("rust shells: players/slots/virtual_players: VPL_PLAYER_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_GAME() != X4_RUST_CONST_BITS(VPL_GAME)) {
+        printf("rust shells: players/slots/virtual_players: VPL_GAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_CONTROLLER_RVA() != X4_RUST_CONST_BITS(VPL_CONTROLLER_RVA)) {
+        printf("rust shells: players/slots/virtual_players: VPL_CONTROLLER_RVA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_CONTROLLER_VTABLE() != X4_RUST_CONST_BITS(VPL_CONTROLLER_VTABLE)) {
+        printf("rust shells: players/slots/virtual_players: VPL_CONTROLLER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_INPUT() != X4_RUST_CONST_BITS(VPL_INPUT)) {
+        printf("rust shells: players/slots/virtual_players: VPL_INPUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_MAPPING() != X4_RUST_CONST_BITS(VPL_MAPPING)) {
+        printf("rust shells: players/slots/virtual_players: VPL_MAPPING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_REENTRY() != X4_RUST_CONST_BITS(VPL_REENTRY)) {
+        printf("rust shells: players/slots/virtual_players: VPL_REENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_const_VPL_IMAGE_SPAN() != X4_RUST_CONST_BITS(VPL_IMAGE_SPAN)) {
+        printf("rust shells: players/slots/virtual_players: VPL_IMAGE_SPAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(0u) != (uint64_t)(sizeof(vpl_region))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: sizeof(vpl_region) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(1u) != (uint64_t)(offsetof(vpl_region, base))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, base) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(2u) != (uint64_t)(offsetof(vpl_region, cls))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, cls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(3u) != (uint64_t)(offsetof(vpl_region, offset))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, offset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(4u) != (uint64_t)(offsetof(vpl_region, size))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(5u) != (uint64_t)(offsetof(vpl_region, name))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_region(6u) != (uint64_t)(offsetof(vpl_region, pointer))) {
+        printf("rust shells: players/slots/virtual_players: vpl_region: offsetof(vpl_region, pointer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_neighbour(0u) != (uint64_t)(sizeof(vpl_neighbour))) {
+        printf("rust shells: players/slots/virtual_players: vpl_neighbour: sizeof(vpl_neighbour) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_neighbour(1u) != (uint64_t)(offsetof(vpl_neighbour, offset))) {
+        printf("rust shells: players/slots/virtual_players: vpl_neighbour: offsetof(vpl_neighbour, offset) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_neighbour(2u) != (uint64_t)(offsetof(vpl_neighbour, size))) {
+        printf("rust shells: players/slots/virtual_players: vpl_neighbour: offsetof(vpl_neighbour, size) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_neighbour(3u) != (uint64_t)(offsetof(vpl_neighbour, name))) {
+        printf("rust shells: players/slots/virtual_players: vpl_neighbour: offsetof(vpl_neighbour, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_census_entry(0u) != (uint64_t)(sizeof(vpl_census_entry))) {
+        printf("rust shells: players/slots/virtual_players: vpl_census_entry: sizeof(vpl_census_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_census_entry(1u) != (uint64_t)(offsetof(vpl_census_entry, kind))) {
+        printf("rust shells: players/slots/virtual_players: vpl_census_entry: offsetof(vpl_census_entry, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_census_entry(2u) != (uint64_t)(offsetof(vpl_census_entry, cls))) {
+        printf("rust shells: players/slots/virtual_players: vpl_census_entry: offsetof(vpl_census_entry, cls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_census_entry(3u) != (uint64_t)(offsetof(vpl_census_entry, id))) {
+        printf("rust shells: players/slots/virtual_players: vpl_census_entry: offsetof(vpl_census_entry, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_census_entry(4u) != (uint64_t)(offsetof(vpl_census_entry, rva))) {
+        printf("rust shells: players/slots/virtual_players: vpl_census_entry: offsetof(vpl_census_entry, rva) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_store(0u) != (uint64_t)(sizeof(vpl_store))) {
+        printf("rust shells: players/slots/virtual_players: vpl_store: sizeof(vpl_store) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_store(1u) != (uint64_t)(offsetof(vpl_store, data))) {
+        printf("rust shells: players/slots/virtual_players: vpl_store: offsetof(vpl_store, data) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_store(2u) != (uint64_t)(offsetof(vpl_store, length))) {
+        printf("rust shells: players/slots/virtual_players: vpl_store: offsetof(vpl_store, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_store(3u) != (uint64_t)(offsetof(vpl_store, valid))) {
+        printf("rust shells: players/slots/virtual_players: vpl_store: offsetof(vpl_store, valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_env(0u) != (uint64_t)(sizeof(vpl_env))) {
+        printf("rust shells: players/slots/virtual_players: vpl_env: sizeof(vpl_env) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_env(1u) != (uint64_t)(offsetof(vpl_env, base))) {
+        printf("rust shells: players/slots/virtual_players: vpl_env: offsetof(vpl_env, base) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4vpl_layout_vpl_env(2u) != (uint64_t)(offsetof(vpl_env, controller))) {
+        printf("rust shells: players/slots/virtual_players: vpl_env: offsetof(vpl_env, controller) differs\n");
         abort();
     }
     ++checked;

@@ -1,0 +1,95 @@
+//! The step at path_release (MoveWorker, after the pilot frame for the tick is published): each present slot's
+//! guns leased, following its active group, and their triggers held at the record's want.
+use x4::CText;
+use x4::data::defensible;
+
+use super::c_api;
+use super::lease_apply::{follow, lease};
+use super::missiles_apply;
+use super::state::STATE;
+use super::trigger_compute::wanted;
+use super::triggers_write::{end, hold};
+
+/// Fails the step at `stage`: false.
+fn fail(stage: &'static core::ffi::CStr) -> bool {
+    STATE.stage.set(CText::of(stage));
+    false
+}
+
+/// One slot's step (`i` 0-based); false: the session stops.
+fn slot_step(i: usize, tick: u64) -> bool {
+    let s = c_api::slot_at(i as u32);
+    let f = &STATE.slots[i];
+    let slot = i as u32 + 1;
+    if tick < c_api::pilot_start() || !c_api::slot_resolved(s) || !c_api::slot_enrolled(slot, tick) {
+        return true; // absent: its guns stay its AI's
+    }
+    if (STATE.stock_mask.get() >> i) & 1 != 0 {
+        return true; // test: a stock reference, X4's own controllers
+    }
+    if c_api::replay_missiles() {
+        missiles_apply::tick(s, slot, tick, tick > c_api::pilot_stop());
+    }
+    if tick > c_api::pilot_stop() {
+        return end(s, f, slot);
+    }
+    if f.leased.get() == 0 && !lease(i, c_api::slot_object(s)) {
+        return fail(c"lease");
+    }
+    if f.leased.get() == 0 {
+        return true;
+    }
+    // The UI replay's weapon family changes a slot's active group, the same tick on every client: the old guns'
+    // triggers are cleared and the new group is leased.
+    let changed = c_api::replay_weapons()
+        && c_api::slot_object(s)
+            .offset(defensible::ACTIVE_WEAPON_GROUPS)
+            .read::<i32>()
+            .is_some_and(|group| group != f.group.get());
+    if changed {
+        if !end(s, f, slot) {
+            return false;
+        }
+        f.leased.set(0);
+        f.count.set(0);
+        STATE.counts.relets.bump();
+        if !lease(i, c_api::slot_object(s)) {
+            return fail(c"lease");
+        }
+        if f.leased.get() == 0 {
+            return true;
+        }
+    } else if c_api::replay_weapons() && !follow(f, c_api::slot_object(s)) {
+        return fail(c"follow");
+    }
+    let want = wanted(s, slot, tick);
+    if !hold(s, f, slot, want) {
+        return false;
+    }
+    if want != 0 {
+        STATE.counts.triggered.bump();
+    }
+    true
+}
+
+/// path_release, MoveWorker: every slot's step; false stops the session (pfire_before_release).
+pub fn before_release() -> bool {
+    if c_api::armed() == 0 {
+        return true;
+    }
+    let tick = c_api::issued();
+    if c_api::pilot_frame_tick() != tick {
+        return fail(c"frame");
+    }
+    let mut i = 0;
+    while i < c_api::slot_count() as usize {
+        if !slot_step(i, tick) {
+            return false;
+        }
+        i += 1;
+    }
+    STATE.counts.tick.set(tick);
+    STATE.counts.frames.bump();
+    STATE.stage.set(CText::of(c"live"));
+    true
+}

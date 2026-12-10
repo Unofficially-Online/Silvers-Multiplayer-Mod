@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/island_order.md */
 
+#ifndef X4MP_RUST_ISLAND_ORDER /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* 1 armed, 0 refused. */
@@ -22,3 +23,9 @@ static int lua_island_order_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/island_order/rust_check.h"
+#endif
+#else
+#include "determinism/physics/island_order/rust_lua.h"
+#endif

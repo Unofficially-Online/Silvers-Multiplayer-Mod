@@ -95,18 +95,7 @@ static int vpl_census_take(unsigned char *base) {
     }
     return 1;
 }
-static int vpl_pins(void) {
-    if (!vpl_pins_checked) {
-        int ok = 1;
-        for (unsigned i = 0; ok && i < VPL_PIN_COUNT; i++) {
-            if (!(ok = hash_ok(X4P(vpl_pin_table[i].rva), vpl_pin_table[i].size, vpl_pin_table[i].sha))) {
-                pin_failed_rva = vpl_pin_table[i].rva;
-            }
-        }
-        vpl_pins_checked = ok ? 1 : -1;
-    }
-    return vpl_pins_checked == 1;
-}
+#include "players/slots/virtual_players/c_kept_pins.h"
 static void vpl_guard_setup(void) {
     memset(vpl_guard_declared, 0, sizeof(vpl_guard_declared));
     for (unsigned g = 0; g < VPL_GUARD_COUNT; g++) {

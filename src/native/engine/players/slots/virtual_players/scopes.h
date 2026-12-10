@@ -4,12 +4,7 @@
 /* While slot k's scope is open the live SIM regions hold slot k's state and its store the canonical (slot 1)
  * state. Only the MoveWorker opens one, never nested, never inside d95180 (reentry flag 0); leaving gives back
  * exactly the canonical bytes it took. Reached from tests only, hence the unused attributes. */
-typedef struct {
-    unsigned char data[VPL_BLOCK_MAX];
-    unsigned length;
-    int valid;
-} vpl_store;
-static vpl_store vpl_stores[VPL_SLOTS_MAX + 1];
+static vpl_store vpl_stores[VPL_STORES];
 static unsigned vpl_scope_slot; /* 0: none open */
 static DWORD vpl_scope_thread;
 static uint64_t vpl_scope_hash;

@@ -23,10 +23,6 @@ static double predict_noise(unsigned axis) {
 }
 /* One driven tick: v_prev -> v_now under target raw. A change near the limit estimate fits the limit (rise
  * fast, settle slowly); any other fits the gain (exponential mean). Implausible samples are not fitted. */
-#define PREDICT_SATURATED 0.9
-#define PREDICT_RISE 0.5
-#define PREDICT_SETTLE 0.05
-#define PREDICT_GAIN_ALPHA 0.05
 static void predict_calibrate(predict_model *m, const double v_prev[PREDICT_AXES],
                               const double v_now[PREDICT_AXES], const double raw[PREDICT_AXES]) {
     for (unsigned i = 0; i < PREDICT_AXES; i++) {

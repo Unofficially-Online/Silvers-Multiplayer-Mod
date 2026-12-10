@@ -103,6 +103,7 @@ typedef struct { uintptr_t raw; } x4_platform_api;
 typedef struct { uintptr_t raw; } x4_input_mapping; /*  */
 typedef struct { uintptr_t raw; } x4_script_value_table; /*  */
 typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
+typedef struct { uintptr_t raw; } x4_component_handle; /*  */
 typedef struct { uintptr_t raw; } x4_destructible; /*  */
 typedef struct { uintptr_t raw; } x4_shield_recharge_source; /*  */
 typedef struct { uintptr_t raw; } x4_motion_solver; /*  */
@@ -173,7 +174,6 @@ typedef struct { uintptr_t raw; } x4_component_factory; /*  */
 typedef struct { uintptr_t raw; } x4_component_filter; /*  */
 typedef struct { uintptr_t raw; } x4_component_filter_by_is_in_view_of; /*  */
 typedef struct { uintptr_t raw; } x4_component_filter_by_template; /*  */
-typedef struct { uintptr_t raw; } x4_component_handle; /*  */
 typedef struct { uintptr_t raw; } x4_component_registry; /*  */
 typedef struct { uintptr_t raw; } x4_component_view_cache; /*  */
 typedef struct { uintptr_t raw; } x4_controllable_defaults; /*  */
@@ -6019,6 +6019,10 @@ static const x4_function x4_pin_presentation_click_pick_retry_cast = {0x71950au,
 
 /* unverified: InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18) */
 #define X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON 0x11u
+/* unverified: multimap node +0: its parent (the in-order walk climbs it until it arrives from a left child; d898c0's maps) */
+#define X4_OFF_INPUT_MAPPING_NODE_PARENT 0x0u
+/* unverified: multimap node +8: its left child (the walk descends it to the smallest key; the map's own head node's +8 is the root, as 1255cd0 walks it) */
+#define X4_OFF_INPUT_MAPPING_NODE_LEFT 0x8u
 /* unverified: InputMapping action dispatcher (equal range, every handler); pinned 0xf9 */
 #define X4_RVA_INPUT_MAPPING_DISPATCH_ACTION 0x1255cd0u
 static const x4_function x4_fn_input_mapping_dispatch_action = {0x1255cd0u, 0x0u, "", "input_mapping.dispatch_action"};
@@ -6247,6 +6251,13 @@ static const x4_function x4_fn_script_value_table_clear = {0xcbdc30u, 0x0u, "", 
 #define X4_OFF_AI_WAKE_TREE_NODE_RIGHT 0x10u /* unverified: node: right */
 #define X4_OFF_AI_WAKE_TREE_NODE_KEY 0x20u /* unverified: node: key (double due time) */
 #define X4_OFF_AI_WAKE_TREE_SIZE 0x28u /* unverified: header: node count */
+
+/* ---- component_handle ---- */
+
+/* unverified: the handle's state while its object is being destroyed: PostEvent then deletes the event at once and the event's destructor gives the reference back (join's boot event repost releases no reference then) */
+#define X4_COMPONENT_HANDLE_STATE_DESTROYING 0x3u
+#define X4_OFF_COMPONENT_HANDLE_COUNT 0x8u /* unverified: handle reference count */
+#define X4_OFF_COMPONENT_HANDLE_STATE 0xcu /* unverified: handle state (3: being destroyed) */
 
 /* ---- destructible ---- */
 
@@ -7775,11 +7786,6 @@ static const x4_function x4_fn_component_filter_destroy = {0x11ded0u, 0x0u, "", 
 #define X4_OFF_COMPONENT_FILTER_BY_TEMPLATE_MACRO 0x40u /* unverified: description +0x40: the macro */
 /* checked: the install description's vtable (inline list of four +0x28, macro +0x40) */
 #define X4_RVA_COMPONENT_FILTER_BY_TEMPLATE_VTABLE 0x2ac18a0u
-
-/* ---- component_handle ---- */
-
-#define X4_OFF_COMPONENT_HANDLE_COUNT 0x8u /* unverified: handle reference count */
-#define X4_OFF_COMPONENT_HANDLE_STATE 0xcu /* unverified: handle state (3: being destroyed) */
 
 /* ---- component_registry ---- */
 
@@ -21784,6 +21790,10 @@ static inline void *x4_input_mapping_pointer(x4_input_mapping input_mapping) {
 static inline int x4_input_mapping_is_handle(x4_input_mapping handle) {
     return handle.raw != 0;
 }
+#define x4_input_mapping_read_node_parent(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_PARENT), (out), (size)))
+#define x4_input_mapping_read_node_parent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_PARENT, (out), (size))
+#define x4_input_mapping_read_node_left(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_LEFT), (out), (size)))
+#define x4_input_mapping_read_node_left_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_LEFT, (out), (size))
 #define x4_input_mapping_read_node_right(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_RIGHT), (out), (size)))
 #define x4_input_mapping_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_MAPPING_NODE_RIGHT, (out), (size))
 #define x4_input_mapping_read_node_key(handle, out, size) ((void)sizeof(x4_input_mapping_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_MAPPING_NODE_KEY), (out), (size)))
@@ -21873,6 +21883,33 @@ static inline int x4_ai_wake_tree_is_handle(x4_ai_wake_tree handle) {
 #define x4_ai_wake_tree_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_KEY, (out), (size))
 #define x4_ai_wake_tree_read_size(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_SIZE), (out), (size)))
 #define x4_ai_wake_tree_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_SIZE, (out), (size))
+
+/* ---- component_handle: sites, tables and accessors ---- */
+
+static inline x4_component_handle x4_component_handle_none(void) {
+    x4_component_handle none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_component_handle x4_component_handle_from_raw(uintptr_t raw) {
+    x4_component_handle handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_component_handle x4_component_handle_from_pointer(const void *pointer) {
+    x4_component_handle handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_component_handle_pointer(x4_component_handle component_handle) {
+    return (void *)component_handle.raw;
+}
+static inline int x4_component_handle_is_handle(x4_component_handle handle) {
+    return handle.raw != 0;
+}
+#define x4_component_handle_read_count(handle, out, size) ((void)sizeof(x4_component_handle_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_HANDLE_COUNT), (out), (size)))
+#define x4_component_handle_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_HANDLE_COUNT, (out), (size))
+#define x4_component_handle_read_state(handle, out, size) ((void)sizeof(x4_component_handle_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_HANDLE_STATE), (out), (size)))
+#define x4_component_handle_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_HANDLE_STATE, (out), (size))
 
 /* ---- destructible: sites, tables and accessors ---- */
 
@@ -24134,33 +24171,6 @@ static inline int x4_component_filter_by_template_is_handle(x4_component_filter_
 }
 #define x4_component_filter_by_template_read_macro(handle, out, size) ((void)sizeof(x4_component_filter_by_template_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_FILTER_BY_TEMPLATE_MACRO), (out), (size)))
 #define x4_component_filter_by_template_read_macro_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_FILTER_BY_TEMPLATE_MACRO, (out), (size))
-
-/* ---- component_handle: sites, tables and accessors ---- */
-
-static inline x4_component_handle x4_component_handle_none(void) {
-    x4_component_handle none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_component_handle x4_component_handle_from_raw(uintptr_t raw) {
-    x4_component_handle handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_component_handle x4_component_handle_from_pointer(const void *pointer) {
-    x4_component_handle handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_component_handle_pointer(x4_component_handle component_handle) {
-    return (void *)component_handle.raw;
-}
-static inline int x4_component_handle_is_handle(x4_component_handle handle) {
-    return handle.raw != 0;
-}
-#define x4_component_handle_read_count(handle, out, size) ((void)sizeof(x4_component_handle_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_HANDLE_COUNT), (out), (size)))
-#define x4_component_handle_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_HANDLE_COUNT, (out), (size))
-#define x4_component_handle_read_state(handle, out, size) ((void)sizeof(x4_component_handle_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_HANDLE_STATE), (out), (size)))
-#define x4_component_handle_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_HANDLE_STATE, (out), (size))
 
 /* ---- component_registry: sites, tables and accessors ---- */
 

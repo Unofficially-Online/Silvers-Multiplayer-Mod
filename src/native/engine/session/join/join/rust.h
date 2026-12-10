@@ -56,6 +56,24 @@ unsigned char **x4join_state_join_cuei_table_test(void);
 #define join_cuei_table_test (*x4join_state_join_cuei_table_test())
 unsigned *x4join_state_join_cap_site(void);
 #define join_cap_site (*x4join_state_join_cap_site())
+volatile long *x4join_state_join_raw_deletes(void);
+#define join_raw_deletes (*x4join_state_join_raw_deletes())
+volatile long *x4join_state_join_raw_deletes_done(void);
+#define join_raw_deletes_done (*x4join_state_join_raw_deletes_done())
+int *x4join_state_join_bootev_session_on(void);
+#define join_bootev_session_on (*x4join_state_join_bootev_session_on())
+uint32_t *x4join_state_join_bootev_session_dropped(void);
+#define join_bootev_session_dropped (*x4join_state_join_bootev_session_dropped())
+int *x4join_state_join_mute_load_npcs_on(void);
+#define join_mute_load_npcs_on (*x4join_state_join_mute_load_npcs_on())
+uint32_t *x4join_state_join_npc_dropped(void);
+#define join_npc_dropped (*x4join_state_join_npc_dropped())
+int *x4join_state_join_hold_fire_on(void);
+#define join_hold_fire_on (*x4join_state_join_hold_fire_on())
+int *x4join_state_join_hold_bullets_on(void);
+#define join_hold_bullets_on (*x4join_state_join_hold_bullets_on())
+uint32_t *x4join_state_join_bootev_released(void);
+#define join_bootev_released (*x4join_state_join_bootev_released())
 
 /* ---- Functions ---- */
 
@@ -226,4 +244,40 @@ static inline uint32_t join_gone_keys(const uint64_t **keys) {
 int x4join_join_fixture_any(const join_gate_rec *g);
 static inline int join_fixture_any(const join_gate_rec *g) {
     return x4join_join_fixture_any(g);
+}
+int x4join_join_wide(const char *utf8, uint16_t *out, size_t cap);
+static inline int join_wide(const char *utf8, uint16_t *out, size_t cap) {
+    return x4join_join_wide(utf8, out, cap);
+}
+int x4join_join_file_sha(const uint16_t *path, uint8_t *sha, uint64_t *bytes);
+static inline int join_file_sha(const uint16_t *path, uint8_t *sha, uint64_t *bytes) {
+    return x4join_join_file_sha(path, sha, bytes);
+}
+int x4join_join_file_read(const uint16_t *path, uint8_t **data, size_t *size);
+static inline int join_file_read(const uint16_t *path, uint8_t **data, size_t *size) {
+    return x4join_join_file_read(path, data, size);
+}
+int x4join_join_file_write(const uint16_t *path, const uint8_t *data, size_t size);
+static inline int join_file_write(const uint16_t *path, const uint8_t *data, size_t size) {
+    return x4join_join_file_write(path, data, size);
+}
+int x4join_join_save_gzip(const uint16_t *raw, const uint16_t *gz, uint8_t *sha, uint64_t *bytes);
+static inline int join_save_gzip(const uint16_t *raw, const uint16_t *gz, uint8_t *sha, uint64_t *bytes) {
+    return x4join_join_save_gzip(raw, gz, sha, bytes);
+}
+int x4join_join_bootev_session_keep(uint8_t *source, uint8_t *event, double now);
+static inline int join_bootev_session_keep(uint8_t *source, uint8_t *event, double now) {
+    return x4join_join_bootev_session_keep(source, event, now);
+}
+uint8_t *x4join_join_bootev_first_reference(uint8_t *event);
+static inline uint8_t *join_bootev_first_reference(uint8_t *event) {
+    return x4join_join_bootev_first_reference(event);
+}
+uint32_t x4join_join_rcnt_kept_refs(uint8_t *object, double now);
+static inline uint32_t join_rcnt_kept_refs(uint8_t *object, double now) {
+    return x4join_join_rcnt_kept_refs(object, now);
+}
+void x4join_join_bootev_repost(void);
+static inline void join_bootev_repost(void) {
+    x4join_join_bootev_repost();
 }

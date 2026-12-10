@@ -11,10 +11,7 @@ static void *pfire_find(uint64_t runtime) {
                    ? ((pilot_find_fn)(X4P(0xced70)))(map, runtime, 4)
                    : NULL;
 }
-static int pfire_write_byte(unsigned char *at, unsigned char value) {
-    SIZE_T done = 0;
-    return WriteProcessMemory(GetCurrentProcess(), at, &value, 1, &done) && done == 1;
-}
+#include "players/slots/pilot_fire/c_kept_write.h"
 static int pfire_is(const unsigned char *object, unsigned vtable_rva) {
     uintptr_t vtable = 0;
     return object && read_local(object, &vtable, 8) && vtable == (uintptr_t)(X4P(vtable_rva));
@@ -80,10 +77,7 @@ static unsigned pfire_collect_in(unsigned char *ship, pfire_gun out[PFIRE_GUNS],
 
 /* Why a slot's ship had no gun to lease, for the status (e<k>=groups/active/ids in the active group/first
  * id's vtable RVA/found/under the ship): the last empty lease's look at the ship's groups. */
-static struct {
-    uint32_t groups, active, ids, vtable;
-    unsigned char found, under;
-} pfire_why[PILOT_SLOTS];
+static pfire_why_entry pfire_why[PILOT_SLOTS];
 static void pfire_look(unsigned slot, unsigned char *ship) {
     unsigned char *groups[2] = {NULL, NULL}, *ids[2] = {NULL, NULL}, *gun = NULL;
     uint32_t active = 0;

@@ -6,3 +6,4 @@ pub mod input_times;
 pub mod pilot_aim;
 pub mod pilot_fresh;
 pub mod pilot_native;
+pub mod pilot_predict;

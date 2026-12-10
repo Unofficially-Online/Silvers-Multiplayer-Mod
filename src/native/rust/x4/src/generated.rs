@@ -284,6 +284,9 @@ crate::handle!(
     AiWakeTree
 );
 crate::handle!(
+    ComponentHandle
+);
+crate::handle!(
     Destructible
 );
 crate::handle!(
@@ -492,9 +495,6 @@ crate::handle!(
 );
 crate::handle!(
     ComponentFilterByTemplate
-);
-crate::handle!(
-    ComponentHandle
 );
 crate::handle!(
     ComponentRegistry
@@ -13700,6 +13700,10 @@ pub mod input_mapping {
         use super::*;
         /// unverified: InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18)
         pub const RANGE_FIRE_PRIMARY_WEAPON: u32 = 0x11;
+        /// unverified: multimap node +0: its parent (the in-order walk climbs it until it arrives from a left child; d898c0's maps)
+        pub const NODE_PARENT: usize = 0x0;
+        /// unverified: multimap node +8: its left child (the walk descends it to the smallest key; the map's own head node's +8 is the root, as 1255cd0 walks it)
+        pub const NODE_LEFT: usize = 0x8;
         /// unverified: InputMapping range id STEERING_YAW
         pub const RANGE_STEERING_YAW: u32 = 0x1;
         /// unverified: replayed range 2 (likely STEERING_PITCH)
@@ -14015,6 +14019,22 @@ pub mod ai_wake_tree {
         pub const NODE_KEY: usize = 0x20;
         /// unverified: header: node count
         pub const SIZE: usize = 0x28;
+    }
+}
+
+pub mod component_handle {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the handle's state while its object is being destroyed: PostEvent then deletes the event at once and the event's destructor gives the reference back (join's boot event repost releases no reference then)
+        pub const STATE_DESTROYING: u32 = 0x3;
+        /// unverified: handle reference count
+        pub const COUNT: usize = 0x8;
+        /// unverified: handle state (3: being destroyed)
+        pub const STATE: usize = 0xc;
     }
 }
 
@@ -17754,20 +17774,6 @@ pub mod component_filter_by_template {
         use super::*;
         /// unverified: description +0x40: the macro
         pub const MACRO: usize = 0x40;
-    }
-}
-
-pub mod component_handle {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: handle reference count
-        pub const COUNT: usize = 0x8;
-        /// unverified: handle state (3: being destroyed)
-        pub const STATE: usize = 0xc;
     }
 }
 
