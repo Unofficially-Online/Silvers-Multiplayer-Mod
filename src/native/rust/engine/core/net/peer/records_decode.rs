@@ -74,9 +74,10 @@ fn decode_sealed_record(slot: u32, data: &[u8]) -> u32 {
     let opened = if keys_ready() {
         let keys = STATE.wc_keys.get();
         let roster = crypto_roster();
+        // decode_peer_datagram asks by the sender's slot, 1..clients; both arrays hold slot 1 at index 0.
         decode_peer_datagram(
-            Some(|s: usize| &keys[s]),
-            Some(|s: usize| &roster[s]),
+            Some(|s: usize| &keys[s - 1]),
+            Some(|s: usize| &roster[s - 1]),
             Some(&crypto_sid()),
             clients(),
             window_k(),
