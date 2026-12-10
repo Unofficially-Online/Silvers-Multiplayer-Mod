@@ -165,6 +165,7 @@ static double md_resume_run(uintptr_t back, md_resume_fn original, uint64_t *rng
     }
     return delay;
 }
+#include "determinism/scripts/md/md_resume_rng/c_kept_entry.h"
 #include "determinism/scripts/md/md_resume_rng/c_kept.h"
 
 /* ---- Status and rows ---- */

@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/engine_rng.md */
 
+#ifndef X4MP_RUST_ENGINE_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_engine_refresh_rng(lua_State *L) {
@@ -23,3 +24,9 @@ static int lua_engine_refresh_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/engine_rng/rust_check.h"
+#endif
+#else
+#include "determinism/random/engine_rng/rust_lua.h"
+#endif

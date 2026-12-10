@@ -3,6 +3,7 @@
  * Turn on: with the build family of native_gate_ui_replay (on in every session).
  * History: docs/native/history/ui_construct.md */
 
+#ifndef X4MP_RUST_UI_CONSTRUCT /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points.
  *   lua_runtime_ids_probe(1|0)    tools/dev/native_gate_probe.lua, at the start and end of its frame */
 
@@ -17,3 +18,9 @@ static int lua_runtime_ids_probe(lua_State *L) {
     }
     return 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/menus/ui_construct/rust_check.h"
+#endif
+#else
+#include "presentation/ui/menus/ui_construct/rust_lua.h"
+#endif

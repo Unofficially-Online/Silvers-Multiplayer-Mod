@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/ship.md */
 
+#ifndef X4MP_RUST_SHIP /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Rows ---- */
 
 /* A fixture ship's Move calls and its RNG word before and after. */
@@ -42,3 +43,9 @@ static int lua_actor_rng_ml_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/ship/rust_check.h"
+#endif
+#else
+#include "determinism/random/ship/rust_lua.h"
+#endif

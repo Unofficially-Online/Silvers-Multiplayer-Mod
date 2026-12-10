@@ -5,9 +5,13 @@
 
 // Modules (one line each, sorted).
 pub mod actor_all;
+pub mod build_rng;
+pub mod engine_rng;
 pub mod event_rng;
 pub mod move_rng;
 pub mod present_rng;
 pub mod region_rng;
+pub mod ship;
+pub mod spawn_rng;
 pub mod swarm_seed;
 pub mod turret_boot;

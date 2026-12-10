@@ -3,6 +3,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/gate_sweep.md */
 
+#ifndef X4MP_RUST_GATE_SWEEP /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.gate_sweep(): before the snapshot load; 1 armed. */
@@ -21,3 +22,9 @@ static int lua_gate_sweep_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/gate_sweep/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/gate_sweep/rust_lua.h"
+#endif

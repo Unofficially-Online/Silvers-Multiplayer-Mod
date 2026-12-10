@@ -378,6 +378,15 @@ crate::handle!(
     ActivityEntry
 );
 crate::handle!(
+    XLibObject
+);
+crate::handle!(
+    MapBehavior
+);
+crate::handle!(
+    BuildTask
+);
+crate::handle!(
     /// a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0)
     EquipmentCandidate
 );
@@ -2117,9 +2126,6 @@ crate::handle!(
     XLib
 );
 crate::handle!(
-    XLibObject
-);
-crate::handle!(
     XPhysBody
 );
 crate::handle!(
@@ -2786,9 +2792,6 @@ crate::handle!(
     BuildStorage
 );
 crate::handle!(
-    BuildTask
-);
-crate::handle!(
     ConstructionEntry
 );
 crate::handle!(
@@ -2880,9 +2883,6 @@ crate::handle!(
 );
 crate::handle!(
     Map
-);
-crate::handle!(
-    MapBehavior
 );
 crate::handle!(
     MapInput
@@ -4700,6 +4700,9 @@ pub mod camera {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move)
+            pub const PREPASS_WHOLE: Function =
+                Function::new(0x97a160, 0xde, c"2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6", c"camera.prepass_whole");
             /// unverified: pin Camera::GetOffset (the chain's test), sha 917a4cccca3ee8fb...
             pub const GET_OFFSET: Function =
                 Function::new(0x97a300, 0x1d0, c"917a4cccca3ee8fb79c3b118ecfa6c2741423b2c097b21402f420f56abe5729e", c"camera.get_offset");
@@ -5032,6 +5035,8 @@ pub mod ui_controller {
         pub const FRAME_NAMED_OR_GENERIC_EVENT_SITE: u32 = 0xb384b6;
         pub mod slot {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the XVbiHandler vtable 0x2bc07d0 (UI::CUIController+8, VBI table entry 6) slot 1 at 0x2bc07d8: the handler's Move, which X4's MoveWorker runs for VBI slot 6 every step
+            pub const VBI_HANDLER_MOVE: Slot = Slot(1);
             /// unverified: XVbiHandler vtable + 8: slot 6's move (own_predict_hud names the entry 0x2bc07d8 x4_ui_controller_vbi_slot_move)
             pub const VBI_HANDLER_SLOT_MOVE: Slot = Slot(8);
             /// unverified: HUDEV_RAISE_SLOT: slot 64 of the CUIController vtable
@@ -8145,6 +8150,12 @@ pub mod anark_scene {
             /// unverified: HBOX_SCENE_UPDATE: Anark::CScene slot 5, the presentation's dirty elements into the scene's nodes and the draw lists; pinned, 0x5d bytes (up to its first call by address)
             pub const UPDATE: Function =
                 Function::new(0x13aa510, 0x0, c"", c"anark_scene.update");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: Anark::CScene slot 5 (the presentation's dirty elements into the scene's nodes and the draw lists) up to its first call by address: hud_boxes runs it once more in a drawn frame
+            pub const UPDATE_START: Function =
+                Function::new(0x13aa510, 0x5d, c"887a9bc2b25830e342b56fb29782b059fe31aed162655fb67aca492b76cc0222", c"anark_scene.update_start");
         }
     }
 }
@@ -14779,6 +14790,9 @@ pub mod steering_flight_control_model {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests
+            pub const STEP_WHOLE: Function =
+                Function::new(0xec7200, 0x277d, c"bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796", c"steering_flight_control_model.step_whole");
             /// unverified: SHA-256 pin of the 5-byte call of the first request (returns to 0xec91cc)
             pub const STEP_REQUEST_CALL_1: Function =
                 Function::new(0xec91c7, 0x5, c"63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e", c"steering_flight_control_model.step_request_call_1");
@@ -15744,6 +15758,84 @@ pub mod activity_entry {
         pub const PRIORITY: usize = 0x0;
         /// unverified: byte: the camera draws while its highest-priority entry's byte is set
         pub const ON: usize = 0x4;
+    }
+}
+
+pub mod x_lib_object {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the reference interface; its vtable slot 0 is called at release (line 440)
+        pub const XLIB_REFERENCE_INTERFACE: usize = 0x38;
+        /// unverified: XLib reference count (+0x40), state (+0x44), interface at +0x38 (UICONS_REFS)
+        pub const XLIB_REFERENCE_COUNT: usize = 0x40;
+        /// unverified: reference state (CAS 1->2, 2->3) at line 434/439
+        pub const XLIB_REFERENCE_STATE: usize = 0x44;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the XLib reference interface's (+0x38) vtable slot 0: X4's own construction commit calls it when a reference count drops to 0 and the state moves from 2 to 3
+            pub const REFERENCE_INTERFACE_RELEASE: Slot = Slot(0);
+        }
+    }
+}
+
+pub mod map_behavior {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the kind a construction map's behaviour answers yes to at its slot 3 kind test (SetConstructionSequenceFromConstructionMap asks it)
+        pub const KIND_CONSTRUCTION_MAP: u32 = 2;
+        /// unverified: the kind argument meaning a construction map (line 294)
+        pub const KIND_CONSTRUCTION: u32 = 0x2;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND)
+            pub const IS_KIND: Slot = Slot(3);
+        }
+    }
+}
+
+pub mod build_task {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the task's ID
+    pub const ID: usize = 0x8;
+    /// checked: BuildTask field read for the validity test (uint32) (line 474)
+    pub const VALID_COUNT: usize = 0x10;
+    /// checked: BuildTask field read for the validity test
+    pub const VALID_FIRST: usize = 0x18;
+    /// checked: BuildTask field read for the validity test
+    pub const VALID_SECOND: usize = 0x20;
+    /// checked: BuildTask byte read for the validity test
+    pub const VALID_FLAG: usize = 0x28;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable slot 0 (deleting destructor) called with 1 when X4 kept no task
+        pub const DELETE: Slot = Slot(0);
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the flag X4's construction commit passes to a BuildTask's slot 0 deleter for a task it does not keep: the memory goes too
+        pub const DELETE_FREE: u32 = 1;
+        /// unverified: bytes allocated for a U::BuildTask (UICONS_BUILD_TASK_SIZE)
+        pub const SIZE: u32 = 0x390;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: makes the build task of one ship (add_build_to_construct_ship; atlas unnamed)
+            pub const CONSTRUCT: Function =
+                Function::new(0x3a92c0, 0x0, c"", c"build_task.construct");
+            /// unverified: U::BuildTask's constructor per the source (the atlas names it ConstructionPlan::SetCurrentBookmark) (UICONS_BUILD_TASK); pinned, 0x200 bytes
+            pub const CONSTRUCT_3AA1D0: Function =
+                Function::new(0x3aa1d0, 0x0, c"", c"build_task.construct_3aa1d0");
+        }
     }
 }
 
@@ -39494,22 +39586,6 @@ pub mod x_lib {
     }
 }
 
-pub mod x_lib_object {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the reference interface; its vtable slot 0 is called at release (line 440)
-        pub const XLIB_REFERENCE_INTERFACE: usize = 0x38;
-        /// unverified: XLib reference count (+0x40), state (+0x44), interface at +0x38 (UICONS_REFS)
-        pub const XLIB_REFERENCE_COUNT: usize = 0x40;
-        /// unverified: reference state (CAS 1->2, 2->3) at line 434/439
-        pub const XLIB_REFERENCE_STATE: usize = 0x44;
-    }
-}
-
 pub mod x_phys_body {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -46954,42 +47030,6 @@ pub mod build_storage {
     }
 }
 
-pub mod build_task {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the task's ID
-    pub const ID: usize = 0x8;
-    /// checked: BuildTask field read for the validity test (uint32) (line 474)
-    pub const VALID_COUNT: usize = 0x10;
-    /// checked: BuildTask field read for the validity test
-    pub const VALID_FIRST: usize = 0x18;
-    /// checked: BuildTask field read for the validity test
-    pub const VALID_SECOND: usize = 0x20;
-    /// checked: BuildTask byte read for the validity test
-    pub const VALID_FLAG: usize = 0x28;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable slot 0 (deleting destructor) called with 1 when X4 kept no task
-        pub const DELETE: Slot = Slot(0);
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: bytes allocated for a U::BuildTask (UICONS_BUILD_TASK_SIZE)
-        pub const SIZE: u32 = 0x390;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: makes the build task of one ship (add_build_to_construct_ship; atlas unnamed)
-            pub const CONSTRUCT: Function =
-                Function::new(0x3a92c0, 0x0, c"", c"build_task.construct");
-            /// unverified: U::BuildTask's constructor per the source (the atlas names it ConstructionPlan::SetCurrentBookmark) (UICONS_BUILD_TASK); pinned, 0x200 bytes
-            pub const CONSTRUCT_3AA1D0: Function =
-                Function::new(0x3aa1d0, 0x0, c"", c"build_task.construct_3aa1d0");
-        }
-    }
-}
-
 pub mod construction_entry {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -48285,23 +48325,6 @@ pub mod map {
             /// unverified: the map's display of a ship's order queue (comment)
             pub const ORDER_QUEUE_DISPLAY: Function =
                 Function::new(0xded080, 0x0, c"", c"map.order_queue_display");
-        }
-    }
-}
-
-pub mod map_behavior {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the kind argument meaning a construction map (line 294)
-        pub const KIND_CONSTRUCTION: u32 = 0x2;
-        pub mod slot {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND)
-            pub const IS_KIND: Slot = Slot(3);
         }
     }
 }

@@ -2,8 +2,9 @@
  * Rust keeps its C inside its file under #ifndef X4MP_RUST_JOIN. Included by session/join/join.h after its
  * switch. */
 
-#include "session/join/join/records.h"
-#include "session/join/join/tables.h"
+#ifndef X4MP_RUST_JOIN /* in Rust: rust.h includes it */
+#include "session/join/join/types.h"
+#endif
 #include "session/join/join/state.h"
 #include "session/join/join/keys.h"
 #include "session/join/join/capture.h"

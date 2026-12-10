@@ -6,6 +6,8 @@
  * On in every session: native_gate_gate_sweep (off in a session with the Linux gate: no twin). Stop: 229.
  * History: docs/native/history/gate_sweep.md */
 
+#ifndef X4MP_RUST_GATE_SWEEP /* the C module; Rust: src/native/rust/engine */
+
 /* Entry points (callers in core/gate.c).
  *   gsw_arm()                     gate.gate_sweep: UI thread, before the snapshot load and the first frame
  *   gsw_update(gate)              called by X4 through Gate slot 674 (the gate's frame update)
@@ -24,46 +26,10 @@
 
 /* ---- X4 facts ---- */
 
-#define GSW_GATE_VT 0x2b13b50u /* U::Gate::vftable */
-#define GSW_UPDATE_SLOT 674u
-#define GSW_TRIGGER_SLOT 1068u
-#define GSW_UPDATE 0x5cd320u /* U::Gate::vfunc674: the gate's frame update */
-/* first 0x40 bytes */
-#define GSW_UPDATE_SHA "ef502bd01afb0ce035769ee5982ae7bb784e76f46f5ce7a750015e7f10321bc9"
-#define GSW_TRIGGER 0x5cf940u /* U::Gate::vfunc1068: an object entered the trigger -> the gate pass */
-#define GSW_TRIGGER_SIZE 0xd1u
-#define GSW_TRIGGER_SHA "75c52273273071230d2e7527f709bd9743c0837e26c59d4ebf144bf193f641a6"
-#define GSW_GTR 0x3db8a0u /* U::Component::GetTransformRelativeTo */
-#define GSW_GTR_SHA "bb8585368571f53e76ee392e85d1477845539c1e2db1ad1abf3a37c8c4dec521" /* first 0x40 bytes */
-typedef void (*gsw_update_fn)(void *gate);
-typedef void (*gsw_trigger_fn)(void *gate, void *object);
-typedef void (*gsw_gtr_fn)(void *component, float *inout, double time, void *space, unsigned char flag);
-/* The trigger discs by the gate's macro (9.00 game data; radius: the mesh's inner vertices, half thickness: its z). */
-static const struct {
-    const char *macro;
-    float radius, half;
-} gsw_discs[] = {{"props_gates_orb_accelerator_01_macro", 1577.0f, 25.0f},
-                 {"props_gates_orb_accelerator_02_macro", 1577.0f, 25.0f},
-                 {"props_ter_accelerator_01_macro", 1577.0f, 25.0f},
-                 {"props_gates_anc_gate_macro", 1761.0f, 26.28f},
-                 {"props_gates_anc_gate_anim_macro", 1761.0f, 26.28f},
-                 {"props_ter_gate_01_macro", 1761.0f, 26.28f}};
-#define GSW_DISCS (sizeof(gsw_discs) / sizeof(*gsw_discs))
+#include "determinism/navigation/gate_sweep/types.h"
 
 /* ---- Constants and state ---- */
 
-#define GSW_STOP_REASON 229u
-#define GSW_ENTRIES 64u
-#define GSW_DELAY 3u /* ticks between a noted crossing and its hand-over */
-#define GSW_GAP 4u /* the most ticks between two updates of a gate that still make a pair */
-#define GSW_NEAR 20000.0f /* a ship farther from a gate is not measured */
-typedef struct {
-    uint64_t gate_id, ship_id, tick, noted;
-    void *gate, *ship;
-    float x, y, z; /* the ship's last point outside the slab, on side `side` */
-    signed char side; /* +1 / -1: that side; 0: none yet (or a gap in the updates) */
-    unsigned char used, pending, taken, touched;
-} gsw_entry;
 static gsw_entry gsw_entries[GSW_ENTRIES];
 /* The entries are under gsw_lock, any thread. */
 static CRITICAL_SECTION gsw_lock;
@@ -73,15 +39,7 @@ static int gsw_armed, gsw_installed;
 static const char *gsw_why = "-", *gsw_check_why = "-";
 static volatile LONG64 gsw_updates, gsw_crossings, gsw_taken, gsw_fired, gsw_left;
 /* X4's functions (gsw_pins), or a test's. */
-static struct {
-    gsw_update_fn update;
-    gsw_trigger_fn trigger;
-    gsw_gtr_fn gtr;
-    double *(*now)(void);
-    uint64_t (*tick)(void);
-    int (*is_class)(void *component, int cls);
-    int (*disc)(void *gate, float *radius, float *half);
-} gsw_fn;
+static gsw_fns gsw_fn;
 
 /* ---- X4's functions ---- */
 
@@ -97,52 +55,7 @@ static void gsw_lock_on(void) {
 static void gsw_lock_off(void) {
     LeaveCriticalSection(&gsw_lock);
 }
-/* The thread's game time (TLS+0x300), NULL before X4 set the thread up (+0x10). */
-static double *gsw_now_native(void) {
-    void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    unsigned char *block = tls ? (unsigned char *)tls[0] : NULL;
-    return block && block[0x10] ? (double *)(block + 0x300) : NULL;
-}
-static uint64_t gsw_tick_native(void) {
-    return stats.issued;
-}
-static int gsw_is_class_native(void *component, int cls) {
-    void **vtable = NULL;
-    if (!component || !read_local(component, &vtable, 8) || !vtable) {
-        return 0;
-    }
-    return ((unsigned char (*)(void *, int))vtable[573])(component, cls) != 0;
-}
-/* The gate's disc by its macro's id (the component's macro at +0x60, its id an MSVC std::string at +0x20). */
-static int gsw_disc_native(void *gate, float *radius, float *half) {
-    unsigned char *macro = NULL, s[0x20];
-    uint64_t size = 0, capacity = 0, p = 0;
-    char name[64];
-    if (!gate || !read_local((unsigned char *)gate + 0x60, &macro, 8) || !macro ||
-        !read_local(macro + 0x20, s, sizeof(s))) {
-        return 0;
-    }
-    memcpy(&size, s + 0x10, 8);
-    memcpy(&capacity, s + 0x18, 8);
-    memcpy(&p, s, 8);
-    if (!size || size >= sizeof(name) || capacity < size) {
-        return 0;
-    }
-    if (capacity < 16) {
-        memcpy(name, s, (size_t)size);
-    } else if (!read_local((const void *)(uintptr_t)p, name, (size_t)size)) {
-        return 0;
-    }
-    name[size] = 0;
-    for (unsigned i = 0; i < GSW_DISCS; i++) {
-        if (!strcmp(name, gsw_discs[i].macro)) {
-            *radius = gsw_discs[i].radius;
-            *half = gsw_discs[i].half;
-            return 1;
-        }
-    }
-    return 0;
-}
+#include "determinism/navigation/gate_sweep/c_kept_fns.h"
 /* The sector ancestor (class 0x58). */
 static void *gsw_sector_of(void *component) {
     unsigned char *a = (unsigned char *)component;
@@ -156,33 +69,7 @@ static void *gsw_sector_of(void *component) {
     }
     return NULL;
 }
-static int gsw_pins(void) {
-    static const struct {
-        unsigned rva, size;
-        const char *sha;
-    } pins[] = {{GSW_UPDATE, 0x40u, GSW_UPDATE_SHA},
-                {GSW_TRIGGER, GSW_TRIGGER_SIZE, GSW_TRIGGER_SHA},
-                {GSW_GTR, 0x40u, GSW_GTR_SHA}};
-    for (unsigned i = 0; i < sizeof(pins) / sizeof(*pins); i++) {
-        if (!hash_ok(X4P(pins[i].rva), pins[i].size, pins[i].sha)) {
-            pin_failed_rva = pins[i].rva;
-            return 0;
-        }
-    }
-    void *const *vt = (void *const *)(void *)X4P(GSW_GATE_VT);
-    if (vt[GSW_UPDATE_SLOT] != (void *)X4P(GSW_UPDATE) || vt[GSW_TRIGGER_SLOT] != (void *)X4P(GSW_TRIGGER)) {
-        pin_failed_rva = GSW_GATE_VT;
-        return 0;
-    }
-    gsw_fn.update = (gsw_update_fn)(void *)X4P(GSW_UPDATE);
-    gsw_fn.trigger = (gsw_trigger_fn)(void *)X4P(GSW_TRIGGER);
-    gsw_fn.gtr = (gsw_gtr_fn)(void *)X4P(GSW_GTR);
-    gsw_fn.now = gsw_now_native;
-    gsw_fn.tick = gsw_tick_native;
-    gsw_fn.is_class = gsw_is_class_native;
-    gsw_fn.disc = gsw_disc_native;
-    return 1;
-}
+#include "determinism/navigation/gate_sweep/c_kept_pins.h"
 
 /* ---- The sweep ---- */
 
@@ -378,61 +265,7 @@ static void gsw_tick(void) {
 
 /* ---- Install, check, restore ---- */
 
-static int gsw_swap(unsigned slot, void *expected, void *value) {
-    void *volatile *at = (void *volatile *)(void *)(X4P(GSW_GATE_VT) + slot * 8u);
-    DWORD old, ignored;
-    if (!VirtualProtect((void *)at, 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer(at, value, expected);
-    VirtualProtect((void *)at, 8, old, &ignored);
-    return actual == expected;
-}
-static void gsw_uninstall(void) {
-    if (!gsw_installed) {
-        return;
-    }
-    gsw_installed = 0;
-    if (!gsw_swap(GSW_UPDATE_SLOT, (void *)gsw_update, (void *)X4P(GSW_UPDATE))) {
-        gsw_why = "restore";
-    }
-    if (!gsw_swap(GSW_TRIGGER_SLOT, (void *)gsw_trigger, (void *)X4P(GSW_TRIGGER))) {
-        gsw_why = "restore";
-    }
-}
-static int gsw_install(void) {
-    if (gsw_installed) {
-        return 1;
-    }
-    memset(gsw_entries, 0, sizeof(gsw_entries));
-    gsw_installed = 1;
-    if (!gsw_swap(GSW_TRIGGER_SLOT, (void *)X4P(GSW_TRIGGER), (void *)gsw_trigger)) {
-        gsw_installed = 0;
-        gsw_why = "entry";
-        return 0;
-    }
-    if (!gsw_swap(GSW_UPDATE_SLOT, (void *)X4P(GSW_UPDATE), (void *)gsw_update)) {
-        gsw_swap(GSW_TRIGGER_SLOT, (void *)gsw_trigger, (void *)X4P(GSW_TRIGGER));
-        gsw_installed = 0;
-        gsw_why = "entry";
-        return 0;
-    }
-    return 1;
-}
-/* The tick check (core/gate.c, stop 229). */
-static int gsw_check(void) {
-    if (!gsw_installed) {
-        return 1;
-    }
-    void *const *vt = (void *const *)(void *)X4P(GSW_GATE_VT);
-    if (vt[GSW_UPDATE_SLOT] == (void *)gsw_update && vt[GSW_TRIGGER_SLOT] == (void *)gsw_trigger) {
-        return 1;
-    }
-    if (!strcmp(gsw_check_why, "-")) {
-        gsw_check_why = "entry_lost";
-    }
-    return 0;
-}
+#include "determinism/navigation/gate_sweep/c_kept.h"
 /* gate.gate_sweep(): before the snapshot load and the first admitted frame, on the UI thread; 1 armed. */
 static int gsw_arm(void) {
     if (gsw_installed) {
@@ -467,3 +300,6 @@ static int gsw_status(char *out, size_t capacity) {
     status_text(&row, "check", gsw_check_why);
     return status_end(&row);
 }
+#else
+#include "determinism/navigation/gate_sweep/rust.h"
+#endif

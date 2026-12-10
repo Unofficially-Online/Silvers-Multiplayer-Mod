@@ -13,3 +13,21 @@ field finished  0x50  status=proposed  -- the manager's cutscenes that end in it
 class activity_entry
 field priority  0x0  status=proposed  -- int: an activity tree entry's priority; the camera's recompute takes the highest entry
 field on  0x4  status=proposed  -- byte: the camera draws while its highest-priority entry's byte is set
+
+area ui_controller
+slot vbi_handler_move  1  status=proposed  -- the XVbiHandler vtable 0x2bc07d0 (UI::CUIController+8, VBI table entry 6) slot 1 at 0x2bc07d8: the handler's Move, which X4's MoveWorker runs for VBI slot 6 every step
+
+class anark_scene
+pin update_start  0x13aa510  len=0x5d  status=proposed  -- Anark::CScene slot 5 (the presentation's dirty elements into the scene's nodes and the draw lists) up to its first call by address: hud_boxes runs it once more in a drawn frame
+
+class camera
+pin prepass_whole  0x97a160  len=0xde  status=proposed  -- the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move)
+
+class x_lib_object
+slot reference_interface_release  0  status=proposed  -- the XLib reference interface's (+0x38) vtable slot 0: X4's own construction commit calls it when a reference count drops to 0 and the state moves from 2 to 3
+
+class map_behavior
+const kind_construction_map  2  status=proposed  -- the kind a construction map's behaviour answers yes to at its slot 3 kind test (SetConstructionSequenceFromConstructionMap asks it)
+
+class build_task
+const delete_free  1  status=proposed  -- the flag X4's construction commit passes to a BuildTask's slot 0 deleter for a task it does not keep: the memory goes too

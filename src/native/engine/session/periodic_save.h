@@ -6,6 +6,7 @@
  * Limits: a client that cannot save says why and plays on.
  * History: docs/native/history/periodic_save.md */
 
+#ifndef X4MP_RUST_PERIODIC_SAVE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The save is the join save's GameClass::Save call (session/join/join.h), on the main thread with the
  * MoveWorker's clock, after the same checks. The file is X4's own, <save folder>/mpsave/s<T>.xml.gz.
@@ -35,40 +36,8 @@
 
 /* ---- X4's flag and the state ---- */
 
-#include <winioctl.h> /* the save folder's volume: StorageDeviceSeekPenaltyProperty (WIN32_LEAN_AND_MEAN leaves it out) */
-#define PSAVE_FLAG_READ 0x9f0f3au /* in GameClass::Save (JOIN_SAVE): movzx r14d, byte [rip+d32] */
-/* free bytes the save folder's volume needs for the raw XML (the largest saves: ~1.6 GB) */
-#define PSAVE_GZIP_FREE ((uint64_t)8u << 30)
-enum {
-    PSAVE_IDLE,
-    PSAVE_ARMED,
-    PSAVE_DONE,
-    PSAVE_FAILED,
-    PSAVE_SAVED,
-    PSAVE_HASHING
-};
+#include "session/periodic_save/types.h"
 static const char *const psave_states[] = {"idle", "armed", "done", "failed", "saved", "hashing"};
-typedef struct {
-    int state, raw, level, gzip;
-    uint64_t tick, drop, save_us;
-    uintptr_t mw_tls;
-    WCHAR folder[MAX_PATH];
-    char name[32], why[64];
-} psave_state;
-/* A save X4 made: its hash and the older save's drop, on its own thread. The job's thread writes the result first and
- * the state last (interlocked); the step's side reads the state first. */
-typedef struct {
-    volatile LONG state;
-    int first_gz, written_raw, gzip;
-    unsigned seq;
-    uint64_t tick, drop, bytes, save_us, gzip_us;
-    WCHAR folder[MAX_PATH];
-    char name[32], why[64];
-    unsigned char sha[32];
-    HANDLE thread;
-} psave_job;
-/* with threads; one more (the last) for a save while all eight still hash, on the step */
-#define PSAVE_JOBS 8
 static psave_state psave;
 static psave_job psave_jobs[PSAVE_JOBS + 1];
 static unsigned psave_job_seq;
@@ -83,37 +52,7 @@ static volatile LONG64 psave_gzip_us_last;
 /* The save folder's volume for gzip off the step: 1 when it has no seek penalty (an SSD) and PSAVE_GZIP_FREE free; tests set
  * their own answer (psave_gzip_volume_test: 1 or 0). */
 static int psave_gzip_volume_test = -1;
-static int psave_gzip_volume(const WCHAR *folder) {
-    if (psave_gzip_volume_test >= 0) {
-        return psave_gzip_volume_test;
-    }
-    WCHAR root[MAX_PATH], device[MAX_PATH];
-    ULARGE_INTEGER avail;
-    if (!GetVolumePathNameW(folder, root, MAX_PATH) || !GetDiskFreeSpaceExW(folder, &avail, NULL, NULL) ||
-        avail.QuadPart < PSAVE_GZIP_FREE) {
-        return 0;
-    }
-    size_t n = wcslen(root);
-    if (n < 2 || root[1] != L':') {
-        return 0; /* a drive letter only (a mounted folder or a share: the level) */
-    }
-    _snwprintf(device, MAX_PATH, L"\\\\.\\%c:", root[0]);
-    HANDLE h = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (h == INVALID_HANDLE_VALUE) {
-        return 0;
-    }
-    STORAGE_PROPERTY_QUERY q;
-    memset(&q, 0, sizeof(q));
-    q.PropertyId = StorageDeviceSeekPenaltyProperty;
-    q.QueryType = PropertyStandardQuery;
-    DEVICE_SEEK_PENALTY_DESCRIPTOR d;
-    memset(&d, 0, sizeof(d));
-    DWORD got = 0;
-    const BOOL ok =
-            DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), &d, sizeof(d), &got, NULL);
-    CloseHandle(h);
-    return ok && got >= sizeof(d) && !d.IncursSeekPenalty;
-}
+#include "session/periodic_save/c_kept_volume.h"
 static HANDLE psave_hold_test; /* tests: a job's thread waits for this event first (its 'hashing' seen) */
 static int psave_job_state(psave_job *j) {
     return (int)InterlockedCompareExchange(&j->state, 0, 0x7fffffff);
@@ -121,52 +60,11 @@ static int psave_job_state(psave_job *j) {
 /* X4's compresssaves byte, found through the save's own read of it (NULL when that instruction is not there); tests set
  * their own. */
 static unsigned char *psave_flag_test;
-static unsigned char *psave_compress_flag(void) {
-    if (psave_flag_test) {
-        return psave_flag_test;
-    }
-    static const unsigned char form[4] = {0x44, 0x0f, 0xb6, 0x35};
-    if (!image) {
-        return NULL;
-    }
-    const unsigned char *at = X4P(PSAVE_FLAG_READ);
-    if (memcmp(at, form, 4)) {
-        return NULL;
-    }
-    int32_t d;
-    memcpy(&d, at + 4, 4);
-    return (unsigned char *)(at + 8 + d);
-}
+#include "session/periodic_save/c_kept_flag.h"
 
 /* ---- Engine checks and save ---- */
 
-/* The engine's side of the boundary; tests put their own in. */
-static int psave_checks_native(char *why, size_t capacity) {
-    if (!join_pins_check(why, capacity)) {
-        return 0;
-    }
-    if (*(volatile int *)(X4P(JOIN_SAVE_COUNTDOWN))) {
-        snprintf(why, capacity, "engine_save_pending");
-        return 0;
-    }
-    /* X4's answer is a code (1 = yes); 8 = an animation camera on X4's player (a sit-down or stand-up still playing), 5 no
-     * player, 6/7 another save or load running, 9 a cutscene, 10 a conversation: kept in the row as is_saving_possible_<code>. */
-    {
-        const unsigned possible =
-                (unsigned)((join_possible_fn)(X4P(JOIN_SAVE_POSSIBLE)))(X4P(JOIN_SAVE_GAME), 0);
-        if (possible != 1u) {
-            snprintf(why, capacity, "is_saving_possible_%u", possible);
-            return 0;
-        }
-    }
-    if (*(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED))) {
-        *(volatile unsigned char *)(X4P(JOIN_SAVE_MODIFIED)) = 0; /* as the join save */
-    }
-    return 1;
-}
-static int psave_save_native(const char *file, const char *title) {
-    return join_save_with_tls(file, title, psave.mw_tls);
-}
+#include "session/periodic_save/c_kept_engine.h"
 static int (*psave_checks)(char *, size_t) = psave_checks_native;
 static int (*psave_save)(const char *, const char *) = psave_save_native;
 
@@ -219,62 +117,7 @@ static int psave_arm(uint64_t tick, const char *folder, uint64_t drop, int raw, 
 
 /* ---- Jobs ---- */
 
-/* A job: the file's hash (the form written first: a stale file of the other form may lie there from an older session),
- * the older save's drop, then its state. */
-static void psave_job_run(psave_job *j) {
-    WCHAR dir[MAX_PATH], path[MAX_PATH];
-    int found = 0;
-    if (j->gzip && _snwprintf(dir, MAX_PATH, L"%lsmpsave", j->folder) >=
-                           0) { /* the XML X4 wrote -> s<T>.xml.gz, its hash the .gz's */
-        WCHAR gz[MAX_PATH];
-        LARGE_INTEGER a, b, f;
-        QueryPerformanceFrequency(&f);
-        QueryPerformanceCounter(&a);
-        if (_snwprintf(path, MAX_PATH, L"%ls\\%hs.xml", dir, j->name) >= 0 &&
-            _snwprintf(gz, MAX_PATH, L"%ls\\%hs.xml.gz", dir, j->name) >= 0 &&
-            GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
-            found = join_save_gzip(path, gz, j->sha, &j->bytes);
-            if (found) {
-                j->written_raw = 0;
-                InterlockedIncrement(&psave_gzip_saves);
-                QueryPerformanceCounter(&b);
-                j->gzip_us = f.QuadPart ? (uint64_t)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart) : 0;
-                InterlockedExchange64(&psave_gzip_us_last, (LONG64)j->gzip_us);
-            } else {
-                InterlockedIncrement(&psave_gzip_failed); /* the XML stays: hashed below as a raw save */
-            }
-        }
-    }
-    if (!found && _snwprintf(dir, MAX_PATH, L"%lsmpsave", j->folder) >= 0) {
-        for (int k = 0; k < 2 && !found; k++) {
-            const int gz = k ? !j->first_gz : j->first_gz;
-            if (_snwprintf(path, MAX_PATH, L"%ls\\%hs.%ls", dir, j->name, gz ? L"xml.gz" : L"xml") < 0) {
-                break;
-            }
-            found = join_file_sha(path, j->sha, &j->bytes);
-            if (found) {
-                j->written_raw = !gz;
-            }
-        }
-    }
-    if (!found) {
-        snprintf(j->why, sizeof(j->why), "save_file");
-        InterlockedIncrement(&psave_failures);
-        InterlockedExchange(&j->state, PSAVE_FAILED);
-        return;
-    }
-    if (j->drop) {
-        for (int gz = 1; gz >= 0;
-             gz--) { /* the save K saves back (the launcher may have collected it already) */
-            if (_snwprintf(path, MAX_PATH, L"%ls\\s%llu.%ls", dir, (unsigned long long)j->drop,
-                           gz ? L"xml.gz" : L"xml") > 0) {
-                DeleteFileW(path);
-            }
-        }
-    }
-    InterlockedIncrement(&psave_saves);
-    InterlockedExchange(&j->state, PSAVE_DONE);
-}
+#include "session/periodic_save/c_kept_job.h"
 static DWORD WINAPI psave_job_main(LPVOID arg) {
     if (psave_hold_test) {
         WaitForSingleObject(psave_hold_test, INFINITE);
@@ -420,3 +263,6 @@ static size_t psave_result(uint64_t tick, char *out, size_t capacity) {
     }
     return n > 0 && (size_t)n < capacity ? (size_t)n : 0;
 }
+#else
+#include "session/periodic_save/rust.h"
+#endif

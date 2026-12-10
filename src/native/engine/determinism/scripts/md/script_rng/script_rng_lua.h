@@ -2,6 +2,7 @@
  * mask 1..7, rows 0 or 1; _status() and _row(index) read it.
  * Module: determinism/scripts/md/script_rng.h. */
 
+#ifndef X4MP_RUST_SCRIPT_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_script_rng(lua_State *L) {
@@ -47,3 +48,9 @@ static int lua_script_rng_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/md/script_rng/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/md/script_rng/rust_lua.h"
+#endif

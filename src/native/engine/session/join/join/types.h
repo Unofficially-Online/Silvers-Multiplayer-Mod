@@ -1,5 +1,7 @@
-/* Join part: the tables of one capture or one package, and the engine's pointers.
- * Included by session/join/join.h only. */
+/* Join types part: the records (records.h), the tables of one capture or one package, and the engine's
+ * pointers. Included by session/join/join_parts.h in the C build, by the Rust shell rust.h otherwise. */
+
+#include "session/join/join/records.h"
 
 /* ---- The tables ---- */
 

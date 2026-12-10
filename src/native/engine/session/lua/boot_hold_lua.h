@@ -2,6 +2,7 @@
  * Turn on: native_gate_boot_hold = true, on in every session.
  * Module: session/boot_hold.h. History: docs/native/history/boot_hold.md */
 
+#ifndef X4MP_RUST_BOOT_HOLD /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_boot_hold(lua_State *L) {
@@ -23,3 +24,9 @@ static int lua_boot_hold_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/boot_hold/rust_check.h"
+#endif
+#else
+#include "session/boot_hold/rust_lua.h"
+#endif

@@ -5,6 +5,7 @@
  * state and put back after. On in every session: native_gate_spawn_rng = 'key'.
  * Limits: a null or unreadable state keeps X4's word (counted). History: docs/native/history/spawn_rng.md */
 
+#ifndef X4MP_RUST_SPAWN_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   spawn_rng_arm(mode)                 Lua gate.spawn_rng(mode), UI thread, before the load
  *   spawn_rng_begin(), spawn_rng_end()  the shared Generate wrapper behind thunk slot 3072
@@ -22,32 +23,7 @@
 
 /* ---- Constants and records ---- */
 
-#ifndef SPAWN_RNG_OWN_PLATFORM
-#define SPAWN_RNG_ENTRY 0xc841b0u
-#define SPAWN_RNG_THUNK 3072u
-#endif
-#define SPAWN_RNG_DOMAIN 0x58344c5350574e31ULL /* "X4LSPWN1" */
-#define SPAWN_RNG_RING 1024u
-#define SPAWN_RNG_STOP_REASON 110u
-enum {
-    SPAWN_RNG_OBSERVE = 0,
-    SPAWN_RNG_KEY = 1
-};
-typedef struct {
-    uint64_t *word;
-    uint64_t saved, state, key, entry, tick;
-    unsigned phase, ui, active;
-    uint64_t site;
-    uint32_t chain[4];
-    uintptr_t at;
-} spawn_rng_scope;   /* site: Generate's return RVA; chain: the image frames above it */
-typedef struct {
-    uint64_t tick, state, key, caller, entry, exit;
-    uint32_t draws, phase, ui, normal, mode;
-    uint64_t site;
-    uint32_t chain[4];
-    uintptr_t at;
-} spawn_rng_row_t;
+#include "determinism/random/spawn_rng/types.h"
 static volatile LONG spawn_rng_active;
 static int spawn_rng_armed, spawn_rng_installed, spawn_rng_restored, spawn_rng_mode;
 static uint64_t spawn_rng_original_word, spawn_rng_patched_word;
@@ -135,30 +111,10 @@ static void spawn_rng_end(spawn_rng_scope *s, int normal) {
 /* ---- The Windows site ---- */
 
 #ifndef SPAWN_RNG_OWN_PLATFORM
-static int spawn_rng_pins(void) {
-    static const unsigned char entry[8] = {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74};
-    return hash_ok(X4P(SPAWN_RNG_ENTRY), 1090,
-                   "ed86616b763698739cd1635d6de0e430f804971eb10f63e9c1ae78e856b7cb5e") &&
-           hash_ok(X4P(0xc82060), 3073, "fbfd2881e3e95f5225c74c2646046cf2ca3b7f27f9c9f3f77fb3e37becdf78ba") &&
-           hash_ok(X4P(0x50e4a0), 4119, "bb77fd0b832098a6478588b40f756ee84ab6c6a9af321826c742900ae428761c") &&
-           !memcmp(X4P(SPAWN_RNG_ENTRY), entry, sizeof(entry));
-}
-static int spawn_rng_swap(uint64_t expected, uint64_t value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(SPAWN_RNG_ENTRY), 8, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    uint64_t actual = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(X4P(SPAWN_RNG_ENTRY)),
-                                                             (LONG64)value, (LONG64)expected);
-    VirtualProtect(X4P(SPAWN_RNG_ENTRY), 8, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(SPAWN_RNG_ENTRY), 8);
-    return actual == expected;
-}
+#include "determinism/random/spawn_rng/c_kept.h"
 static int spawn_rng_owned(void) {
     return !spawn_rng_installed || *(volatile uint64_t *)(X4P(SPAWN_RNG_ENTRY)) == spawn_rng_patched_word;
 }
-/* diagnostics/traces/creation_trace.h: the other owner of this entry */
-static volatile LONG creation_started;
 /* Armed before loading, so the load's job spawns are covered; a loading-UI reload that reruns the
  * configuration with the same mode is accepted. */
 static int spawn_rng_arm(int mode) {
@@ -262,3 +218,6 @@ static int spawn_rng_row(uint64_t index, char *out, size_t cap) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/random/spawn_rng/rust.h"
+#endif

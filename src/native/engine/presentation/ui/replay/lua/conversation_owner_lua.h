@@ -3,6 +3,7 @@
  * Turn on: native_gate_conversation_slots, native_gate_conversation_ends (on in every session).
  * History: docs/native/history/conversation_owner.md */
 
+#ifndef X4MP_RUST_CONVERSATION_OWNER /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread).
  *   lua_conversation_owner(1)          the probe, before the first tick; 1 armed
  *   lua_conversation_ends(1)           the probe, after it: a finished event in the ticks after its owner's
@@ -68,3 +69,9 @@ static int lua_conversation_owner_restore(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && text && cvo_join_restore(text, length));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/conversation_owner/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/conversation_owner/rust_lua.h"
+#endif

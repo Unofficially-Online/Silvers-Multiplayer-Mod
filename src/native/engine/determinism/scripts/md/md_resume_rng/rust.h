@@ -65,6 +65,8 @@ double x4mdres_md_resume_run(size_t back, double (*original)(void *, uint64_t), 
 static inline double md_resume_run(size_t back, double (*original)(void *, uint64_t), uint64_t *rng, void *cue, uint64_t slot) {
     return x4mdres_md_resume_run(back, original, rng, cue, slot);
 }
+double x4mdres_md_resume_delay(void *cue, uint64_t slot);
+#define md_resume_delay x4mdres_md_resume_delay
 int x4mdres_md_resume_status(char *out, size_t capacity);
 static inline int md_resume_status(char *out, size_t capacity) {
     return x4mdres_md_resume_status(out, capacity);

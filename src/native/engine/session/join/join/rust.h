@@ -8,6 +8,7 @@
 #ifndef X4_GATE_UNIT
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
+#include "session/join/join/types.h"
 
 /* ---- State: the Rust fields under the C names ---- */
 
@@ -21,6 +22,28 @@ uint32_t (*x4join_state_join_pord_vt(void))[4];
 #define join_pord_vt (*x4join_state_join_pord_vt())
 uint32_t (*x4join_state_join_pord_vtn(void))[4];
 #define join_pord_vtn (*x4join_state_join_pord_vtn())
+uint64_t *x4join_state_join_shape_at(void);
+#define join_shape_at (*x4join_state_join_shape_at())
+int *x4join_state_join_shape_joiner(void);
+#define join_shape_joiner (*x4join_state_join_shape_joiner())
+uint32_t *x4join_state_join_shape_resets(void);
+#define join_shape_resets (*x4join_state_join_shape_resets())
+int *x4join_state_join_shape_hold_on(void);
+#define join_shape_hold_on (*x4join_state_join_shape_hold_on())
+uint64_t *x4join_state_join_shape_hold_calls(void);
+#define join_shape_hold_calls (*x4join_state_join_shape_hold_calls())
+uint64_t *x4join_state_join_shape_hold_forced(void);
+#define join_shape_hold_forced (*x4join_state_join_shape_hold_forced())
+uint64_t *x4join_state_join_shape_hold_held(void);
+#define join_shape_hold_held (*x4join_state_join_shape_hold_held())
+void (*(*x4join_state_join_shape_update(void)))(unsigned char *, uint8_t);
+#define join_shape_update (*x4join_state_join_shape_update())
+unsigned char *(*(*x4join_state_join_shape_tls(void)))(void);
+#define join_shape_tls (*x4join_state_join_shape_tls())
+unsigned char *(*x4join_state_join_shape_scene_test(void))[3];
+#define join_shape_scene_test (*x4join_state_join_shape_scene_test())
+int *x4join_state_join_boot_job_hold(void);
+#define join_boot_job_hold (*x4join_state_join_boot_job_hold())
 
 /* ---- Functions ---- */
 
@@ -31,4 +54,76 @@ static inline int64_t join_pord_walk(int drop, uint32_t *v, uint32_t *n) {
 void x4join_join_pord_text(char *out, size_t cap, const uint32_t *v, const uint32_t *n);
 static inline void join_pord_text(char *out, size_t cap, const uint32_t *v, const uint32_t *n) {
     x4join_join_pord_text(out, cap, v, n);
+}
+unsigned x4join_join_shape_forget(void);
+static inline unsigned join_shape_forget(void) {
+    return x4join_join_shape_forget();
+}
+void x4join_join_shape_hold(uint64_t completed, double now, int force);
+static inline void join_shape_hold(uint64_t completed, double now, int force) {
+    x4join_join_shape_hold(completed, now, force);
+}
+void x4join_join_shape_reset(uint64_t completed);
+static inline void join_shape_reset(uint64_t completed) {
+    x4join_join_shape_reset(completed);
+}
+void x4join_join_shape_hold_admit(const join_tables *s);
+static inline void join_shape_hold_admit(const join_tables *s) {
+    x4join_join_shape_hold_admit(s);
+}
+int x4join_join_idmap_build(void);
+static inline int join_idmap_build(void) {
+    return x4join_join_idmap_build();
+}
+int x4join_join_import_active(void);
+static inline int join_import_active(void) {
+    return x4join_join_import_active();
+}
+void x4join_join_unmapped_note(uint64_t runtime);
+static inline void join_unmapped_note(uint64_t runtime) {
+    x4join_join_unmapped_note(runtime);
+}
+int x4join_join_unmapped_has(uint64_t runtime);
+static inline int join_unmapped_has(uint64_t runtime) {
+    return x4join_join_unmapped_has(runtime);
+}
+void x4join_join_boot_frame(void);
+static inline void join_boot_frame(void) {
+    x4join_join_boot_frame();
+}
+int x4join_join_import(uint64_t saved, uint64_t runtime, uint64_t *portable);
+static inline int join_import(uint64_t saved, uint64_t runtime, uint64_t *portable) {
+    return x4join_join_import(saved, runtime, portable);
+}
+int x4join_join_config_refused(const join_tables *t, char *why, size_t cap);
+static inline int join_config_refused(const join_tables *t, char *why, size_t cap) {
+    return x4join_join_config_refused(t, why, cap);
+}
+int x4join_join_version_refused(const join_tables *t, int mode);
+static inline int join_version_refused(const join_tables *t, int mode) {
+    return x4join_join_version_refused(t, mode);
+}
+const char *x4join_join_version_name(uint32_t version);
+static inline const char *join_version_name(uint32_t version) {
+    return x4join_join_version_name(version);
+}
+const char *x4join_join_unpaired_row(unsigned i);
+static inline const char *join_unpaired_row(unsigned i) {
+    return x4join_join_unpaired_row(i);
+}
+int x4join_join_lua_put(uint64_t tick, const char *text, size_t length);
+static inline int join_lua_put(uint64_t tick, const char *text, size_t length) {
+    return x4join_join_lua_put(tick, text, length);
+}
+const char *x4join_join_own(uint64_t source, const char *proposal);
+static inline const char *join_own(uint64_t source, const char *proposal) {
+    return x4join_join_own(source, proposal);
+}
+int x4join_join_unsealed_ok(uint64_t source);
+static inline int join_unsealed_ok(uint64_t source) {
+    return x4join_join_unsealed_ok(source);
+}
+int x4join_join_handover(uint64_t tick);
+static inline int join_handover(uint64_t tick) {
+    return x4join_join_handover(tick);
 }

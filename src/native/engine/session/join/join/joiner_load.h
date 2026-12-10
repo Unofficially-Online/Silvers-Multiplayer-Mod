@@ -138,6 +138,7 @@ static int join_load(const char *path, const char *sha_hex, int mode) {
     return 1;
 }
 
+#ifndef X4MP_RUST_JOIN /* the rest of the part's C; Rust: src/native/rust/engine (join_load: both builds) */
 /* ---- The saver's Lua state, the permits' stand-in, the handover ---- */
 
 /* gate.join_lua(T, text) in frame T on an armed saver: the probe's providers' state, written with the
@@ -185,3 +186,4 @@ static int join_handover(uint64_t tick) {
     noct_join_replay_until = tick;
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */

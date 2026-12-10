@@ -134,6 +134,9 @@ typedef struct { uintptr_t raw; } x4_ship_macro_data; /*  */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
 typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_activity_entry; /*  */
+typedef struct { uintptr_t raw; } x4_x_lib_object; /*  */
+typedef struct { uintptr_t raw; } x4_map_behavior; /*  */
+typedef struct { uintptr_t raw; } x4_build_task; /*  */
 /* a 0x28-byte loadout candidate (GenerateLoadout 0x505fb0) */
 typedef struct { uintptr_t raw; } x4_equipment_candidate;
 typedef struct { uintptr_t raw; } x4_std_list; /* MSVC std::list header */
@@ -714,7 +717,6 @@ typedef struct { uintptr_t raw; } x4_world_queue_job; /*  */
 typedef struct { uintptr_t raw; } x4_x_anark_text_render_object; /*  */
 typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_x_lib; /*  */
-typedef struct { uintptr_t raw; } x4_x_lib_object; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_body; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys_child_shape; /*  */
 typedef struct { uintptr_t raw; } x4_x_sfx; /*  */
@@ -937,7 +939,6 @@ typedef struct { uintptr_t raw; } x4_build_parent; /*  */
 typedef struct { uintptr_t raw; } x4_build_plot_placement_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_build_processor; /*  */
 typedef struct { uintptr_t raw; } x4_build_storage; /*  */
-typedef struct { uintptr_t raw; } x4_build_task; /*  */
 typedef struct { uintptr_t raw; } x4_construction_entry; /*  */
 typedef struct { uintptr_t raw; } x4_construction_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_construction_plan; /*  */
@@ -969,7 +970,6 @@ typedef struct { uintptr_t raw; } x4_lua_runtime; /*  */
 typedef struct { uintptr_t raw; } x4_lua_state; /*  */
 typedef struct { uintptr_t raw; } x4_lua_ui; /*  */
 typedef struct { uintptr_t raw; } x4_map; /*  */
-typedef struct { uintptr_t raw; } x4_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_map_input; /*  */
 typedef struct { uintptr_t raw; } x4_map_node; /*  */
 typedef struct { uintptr_t raw; } x4_map_palette; /*  */
@@ -1733,6 +1733,9 @@ static const x4_function x4_fn_camera_post_events = {0x97dff0u, 0xe50u, "169f349
 /* unverified: the camera view-bank refill: fills a camera's view bank, an entry per ancestor (GetOffset relative to each); pinned whole (0x2e6 bytes) */
 #define X4_RVA_CAMERA_REFILL_VIEW_BANK 0x9799f0u
 static const x4_function x4_fn_camera_refill_view_bank = {0x9799f0u, 0x2e6u, "5f15d5c3f7ab81f3f044910eade398bf4aec1a6acd019490797f985bcb1fd46f", "camera.refill_view_bank"};
+/* unverified: the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move) */
+#define X4_RVA_CAMERA_PREPASS_WHOLE 0x97a160u
+static const x4_function x4_pin_camera_prepass_whole = {0x97a160u, 0xdeu, "2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6", "camera.prepass_whole"};
 /* unverified: pin: an AnimationCameraController (class 6) on the chain, sha aa7e69d816c8b34b... */
 #define X4_RVA_CAMERA_HAS_ANIMATION_CONTROLLER 0x70eaa0u
 static const x4_function x4_fn_camera_has_animation_controller = {0x70eaa0u, 0x6au, "aa7e69d816c8b34b9f316a55e55d612ff848e6e999ab36bcfd31413e97697d6d", "camera.has_animation_controller"};
@@ -1878,6 +1881,8 @@ static const x4_function x4_fn_camera_drop_first_cockpit_head = {0xd89840u, 0x0u
 #define X4_RVA_UI_CONTROLLER_MOVE 0xb3bad0u /* its per-frame update */
 #define X4_RVA_UI_CONTROLLER_MOVE_END 0xb3bb9eu
 static const x4_function x4_fn_ui_controller_move = {0xb3bad0u, 0xceu, "87a23ed23ef4be0fdf493a983342282860054eb3eb14f2388e134abc88762261", "ui_controller.move"};
+/* unverified: the XVbiHandler vtable 0x2bc07d0 (UI::CUIController+8, VBI table entry 6) slot 1 at 0x2bc07d8: the handler's Move, which X4's MoveWorker runs for VBI slot 6 every step */
+#define X4_SLOT_UI_CONTROLLER_VBI_HANDLER_MOVE 1u
 #define X4_RVA_UI_CONTROLLER_MOVE_B3BAD0 0xb3bad0u /* unverified: pin of a routed body (rid_local_bodies) */
 static const x4_function x4_pin_ui_controller_move_b3bad0 = {0xb3bad0u, 0xceu, "87a23ed23ef4be0fdf493a983342282860054eb3eb14f2388e134abc88762261", "ui_controller.move_b3bad0"};
 /* unverified: the UI's frame: hands an unnamed event on as genericEvent (comment only) */
@@ -3357,6 +3362,9 @@ static const x4_function x4_fn_player_is_flight_assist_active = {0xb09880u, 0x0u
 
 /* unverified: step, clear draw lists and update: slot 5 of UI::XAnark::AnarkScene; shows a clear, then an update step */
 #define X4_SLOT_ANARK_SCENE_STEP_CLEAR_DRAW_LISTS_AND_UPDATE 5u
+/* unverified: Anark::CScene slot 5 (the presentation's dirty elements into the scene's nodes and the draw lists) up to its first call by address: hud_boxes runs it once more in a drawn frame */
+#define X4_RVA_ANARK_SCENE_UPDATE_START 0x13aa510u
+static const x4_function x4_pin_anark_scene_update_start = {0x13aa510u, 0x5du, "887a9bc2b25830e342b56fb29782b059fe31aed162655fb67aca492b76cc0222", "anark_scene.update_start"};
 /* unverified: HBOX_SCENE_UPDATE: Anark::CScene slot 5, the presentation's dirty elements into the scene's nodes and the draw lists; pinned, 0x5d bytes (up to its first call by address) */
 #define X4_RVA_ANARK_SCENE_UPDATE 0x13aa510u
 static const x4_function x4_fn_anark_scene_update = {0x13aa510u, 0x0u, "", "anark_scene.update"};
@@ -6372,6 +6380,9 @@ static const x4_function x4_fn_effect_object_scale = {0xd7b280u, 0x0u, "", "effe
 
 /* unverified: int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318 */
 #define X4_OFF_STEERING_FLIGHT_CONTROL_MODEL_DOCK_ALLOWED 0x68u
+/* unverified: the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests */
+#define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP_WHOLE 0xec7200u
+static const x4_function x4_pin_steering_flight_control_model_step_whole = {0xec7200u, 0x277du, "bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796", "steering_flight_control_model.step_whole"};
 /* unverified: SHA-256 pin of its first 0x331 bytes on 9.00 */
 #define X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_SET_STATE 0xec5170u
 static const x4_function x4_fn_steering_flight_control_model_set_state = {0xec5170u, 0x331u, "c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e", "steering_flight_control_model.set_state"};
@@ -6838,6 +6849,47 @@ static const x4_function x4_fn_entity_speak_data_set_insert = {0x5b65f0u, 0x0u, 
 #define X4_OFF_ACTIVITY_ENTRY_PRIORITY 0x0u
 /* unverified: byte: the camera draws while its highest-priority entry's byte is set */
 #define X4_OFF_ACTIVITY_ENTRY_ON 0x4u
+
+/* ---- x_lib_object ---- */
+
+/* unverified: the XLib reference interface's (+0x38) vtable slot 0: X4's own construction commit calls it when a reference count drops to 0 and the state moves from 2 to 3 */
+#define X4_SLOT_X_LIB_OBJECT_REFERENCE_INTERFACE_RELEASE 0u
+/* unverified: the reference interface; its vtable slot 0 is called at release (line 440) */
+#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE 0x38u
+/* unverified: XLib reference count (+0x40), state (+0x44), interface at +0x38 (UICONS_REFS) */
+#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT 0x40u
+/* unverified: reference state (CAS 1->2, 2->3) at line 434/439 */
+#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE 0x44u
+
+/* ---- map_behavior ---- */
+
+/* unverified: the kind a construction map's behaviour answers yes to at its slot 3 kind test (SetConstructionSequenceFromConstructionMap asks it) */
+#define X4_MAP_BEHAVIOR_KIND_CONSTRUCTION_MAP 2u
+/* unverified: the kind argument meaning a construction map (line 294) */
+#define X4_MAP_BEHAVIOR_KIND_CONSTRUCTION 0x2u
+/* unverified: behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND) */
+#define X4_SLOT_MAP_BEHAVIOR_IS_KIND 3u
+
+/* ---- build_task ---- */
+
+/* unverified: the flag X4's construction commit passes to a BuildTask's slot 0 deleter for a task it does not keep: the memory goes too */
+#define X4_BUILD_TASK_DELETE_FREE 1u
+/* unverified: makes the build task of one ship (add_build_to_construct_ship; atlas unnamed) */
+#define X4_RVA_BUILD_TASK_CONSTRUCT 0x3a92c0u
+static const x4_function x4_fn_build_task_construct = {0x3a92c0u, 0x0u, "", "build_task.construct"};
+/* unverified: U::BuildTask's constructor per the source (the atlas names it ConstructionPlan::SetCurrentBookmark) (UICONS_BUILD_TASK); pinned, 0x200 bytes */
+#define X4_RVA_BUILD_TASK_CONSTRUCT_3AA1D0 0x3aa1d0u
+static const x4_function x4_fn_build_task_construct_3aa1d0 = {0x3aa1d0u, 0x0u, "", "build_task.construct_3aa1d0"};
+/* checked: vtable slot 0 (deleting destructor) called with 1 when X4 kept no task */
+#define X4_SLOT_BUILD_TASK_DELETE 0u
+#define X4_OFF_BUILD_TASK_ID 0x8u /* checked: the task's ID */
+/* checked: BuildTask field read for the validity test (uint32) (line 474) */
+#define X4_OFF_BUILD_TASK_VALID_COUNT 0x10u
+#define X4_OFF_BUILD_TASK_VALID_FIRST 0x18u /* checked: BuildTask field read for the validity test */
+#define X4_OFF_BUILD_TASK_VALID_SECOND 0x20u /* checked: BuildTask field read for the validity test */
+#define X4_OFF_BUILD_TASK_VALID_FLAG 0x28u /* checked: BuildTask byte read for the validity test */
+/* unverified: bytes allocated for a U::BuildTask (UICONS_BUILD_TASK_SIZE) */
+#define X4_BUILD_TASK_SIZE 0x390u
 
 /* ---- equipment_candidate ---- */
 
@@ -12816,15 +12868,6 @@ static const x4_function x4_pin_x_job_system_xjob_system_get_max_concurrency = {
 /* unverified: return address of the trampoline's Runnable slot 1 call (+0x5a) */
 #define X4_X_LIB_THREAD_ENTRY_TRAMPOLINE_RUN_RETURN 0x14b779au
 
-/* ---- x_lib_object ---- */
-
-/* unverified: the reference interface; its vtable slot 0 is called at release (line 440) */
-#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE 0x38u
-/* unverified: XLib reference count (+0x40), state (+0x44), interface at +0x38 (UICONS_REFS) */
-#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT 0x40u
-/* unverified: reference state (CAS 1->2, 2->3) at line 434/439 */
-#define X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE 0x44u
-
 /* ---- x_phys_body ---- */
 
 /* unverified: pin 227 bytes; called by the shape update */
@@ -15492,25 +15535,6 @@ static const x4_function x4_fn_build_storage_schedule_update = {0x428800u, 0x0u,
 #define X4_BUILD_STORAGE_SCHEDULE_STORAGE_REGISTER 0x4c8bc7u
 #define X4_RVA_BUILD_STORAGE_VTABLE 0x2aaca18u /* checked: U::BuildStorage vtable (reach 6 km) */
 
-/* ---- build_task ---- */
-
-/* unverified: makes the build task of one ship (add_build_to_construct_ship; atlas unnamed) */
-#define X4_RVA_BUILD_TASK_CONSTRUCT 0x3a92c0u
-static const x4_function x4_fn_build_task_construct = {0x3a92c0u, 0x0u, "", "build_task.construct"};
-/* unverified: U::BuildTask's constructor per the source (the atlas names it ConstructionPlan::SetCurrentBookmark) (UICONS_BUILD_TASK); pinned, 0x200 bytes */
-#define X4_RVA_BUILD_TASK_CONSTRUCT_3AA1D0 0x3aa1d0u
-static const x4_function x4_fn_build_task_construct_3aa1d0 = {0x3aa1d0u, 0x0u, "", "build_task.construct_3aa1d0"};
-/* checked: vtable slot 0 (deleting destructor) called with 1 when X4 kept no task */
-#define X4_SLOT_BUILD_TASK_DELETE 0u
-#define X4_OFF_BUILD_TASK_ID 0x8u /* checked: the task's ID */
-/* checked: BuildTask field read for the validity test (uint32) (line 474) */
-#define X4_OFF_BUILD_TASK_VALID_COUNT 0x10u
-#define X4_OFF_BUILD_TASK_VALID_FIRST 0x18u /* checked: BuildTask field read for the validity test */
-#define X4_OFF_BUILD_TASK_VALID_SECOND 0x20u /* checked: BuildTask field read for the validity test */
-#define X4_OFF_BUILD_TASK_VALID_FLAG 0x28u /* checked: BuildTask byte read for the validity test */
-/* unverified: bytes allocated for a U::BuildTask (UICONS_BUILD_TASK_SIZE) */
-#define X4_BUILD_TASK_SIZE 0x390u
-
 /* ---- construction_entry ---- */
 
 /* unverified: the entry: layout, the ID counter and its lock; pinned, 0xd8 bytes */
@@ -16011,13 +16035,6 @@ static const x4_function x4_fn_map_order_queue_display = {0xded080u, 0x0u, "", "
 #define X4_MAP_ORDER_DISPLAY_RETURN_CREATE 0xded500u
 /* unverified: the map's build plot placement's call returns here */
 #define X4_MAP_BUILD_PLOT_PLACEMENT_RETURN_CREATE 0xe032ebu
-
-/* ---- map_behavior ---- */
-
-/* unverified: the kind argument meaning a construction map (line 294) */
-#define X4_MAP_BEHAVIOR_KIND_CONSTRUCTION 0x2u
-/* unverified: behaviour vtable slot 3 (+0x18): kind test; kind 2 = a construction map (UICONS_BEHAVIOR_KIND) */
-#define X4_SLOT_MAP_BEHAVIOR_IS_KIND 3u
 
 /* ---- map_input ---- */
 
@@ -22766,6 +22783,91 @@ static inline int x4_activity_entry_is_handle(x4_activity_entry handle) {
 #define x4_activity_entry_read_priority_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ACTIVITY_ENTRY_PRIORITY, (out), (size))
 #define x4_activity_entry_read_on(handle, out, size) ((void)sizeof(x4_activity_entry_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ACTIVITY_ENTRY_ON), (out), (size)))
 #define x4_activity_entry_read_on_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ACTIVITY_ENTRY_ON, (out), (size))
+
+/* ---- x_lib_object: sites, tables and accessors ---- */
+
+static inline x4_x_lib_object x4_x_lib_object_none(void) {
+    x4_x_lib_object none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_x_lib_object x4_x_lib_object_from_raw(uintptr_t raw) {
+    x4_x_lib_object handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_x_lib_object x4_x_lib_object_from_pointer(const void *pointer) {
+    x4_x_lib_object handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_x_lib_object_pointer(x4_x_lib_object x_lib_object) {
+    return (void *)x_lib_object.raw;
+}
+static inline int x4_x_lib_object_is_handle(x4_x_lib_object handle) {
+    return handle.raw != 0;
+}
+#define x4_x_lib_object_read_xlib_reference_interface(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE), (out), (size)))
+#define x4_x_lib_object_read_xlib_reference_interface_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE, (out), (size))
+#define x4_x_lib_object_read_xlib_reference_count(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT), (out), (size)))
+#define x4_x_lib_object_read_xlib_reference_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT, (out), (size))
+#define x4_x_lib_object_read_xlib_reference_state(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE), (out), (size)))
+#define x4_x_lib_object_read_xlib_reference_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE, (out), (size))
+
+/* ---- map_behavior: sites, tables and accessors ---- */
+
+static inline x4_map_behavior x4_map_behavior_none(void) {
+    x4_map_behavior none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_map_behavior x4_map_behavior_from_raw(uintptr_t raw) {
+    x4_map_behavior handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_map_behavior x4_map_behavior_from_pointer(const void *pointer) {
+    x4_map_behavior handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_map_behavior_pointer(x4_map_behavior map_behavior) {
+    return (void *)map_behavior.raw;
+}
+static inline int x4_map_behavior_is_handle(x4_map_behavior handle) {
+    return handle.raw != 0;
+}
+
+/* ---- build_task: sites, tables and accessors ---- */
+
+static inline x4_build_task x4_build_task_none(void) {
+    x4_build_task none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_build_task x4_build_task_from_raw(uintptr_t raw) {
+    x4_build_task handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_build_task x4_build_task_from_pointer(const void *pointer) {
+    x4_build_task handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_build_task_pointer(x4_build_task build_task) {
+    return (void *)build_task.raw;
+}
+static inline int x4_build_task_is_handle(x4_build_task handle) {
+    return handle.raw != 0;
+}
+#define x4_build_task_read_id(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_ID), (out), (size)))
+#define x4_build_task_read_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_ID, (out), (size))
+#define x4_build_task_read_valid_count(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_COUNT), (out), (size)))
+#define x4_build_task_read_valid_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_COUNT, (out), (size))
+#define x4_build_task_read_valid_first(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_FIRST), (out), (size)))
+#define x4_build_task_read_valid_first_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_FIRST, (out), (size))
+#define x4_build_task_read_valid_second(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_SECOND), (out), (size)))
+#define x4_build_task_read_valid_second_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_SECOND, (out), (size))
+#define x4_build_task_read_valid_flag(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_FLAG), (out), (size)))
+#define x4_build_task_read_valid_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_FLAG, (out), (size))
 
 /* ---- equipment_candidate: sites, tables and accessors ---- */
 
@@ -40919,35 +41021,6 @@ static inline int x4_x_lib_is_handle(x4_x_lib handle) {
     return handle.raw != 0;
 }
 
-/* ---- x_lib_object: sites, tables and accessors ---- */
-
-static inline x4_x_lib_object x4_x_lib_object_none(void) {
-    x4_x_lib_object none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_x_lib_object x4_x_lib_object_from_raw(uintptr_t raw) {
-    x4_x_lib_object handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_x_lib_object x4_x_lib_object_from_pointer(const void *pointer) {
-    x4_x_lib_object handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_x_lib_object_pointer(x4_x_lib_object x_lib_object) {
-    return (void *)x_lib_object.raw;
-}
-static inline int x4_x_lib_object_is_handle(x4_x_lib_object handle) {
-    return handle.raw != 0;
-}
-#define x4_x_lib_object_read_xlib_reference_interface(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE), (out), (size)))
-#define x4_x_lib_object_read_xlib_reference_interface_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_INTERFACE, (out), (size))
-#define x4_x_lib_object_read_xlib_reference_count(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT), (out), (size)))
-#define x4_x_lib_object_read_xlib_reference_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_COUNT, (out), (size))
-#define x4_x_lib_object_read_xlib_reference_state(handle, out, size) ((void)sizeof(x4_x_lib_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE), (out), (size)))
-#define x4_x_lib_object_read_xlib_reference_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_X_LIB_OBJECT_XLIB_REFERENCE_STATE, (out), (size))
-
 /* ---- x_phys_body: sites, tables and accessors ---- */
 
 /* unverified: XPhys::Body_UpdateShape entry (jmp to thunk slot 384) */
@@ -47549,39 +47622,6 @@ static inline int x4_build_storage_is_handle(x4_build_storage handle) {
     return handle.raw != 0;
 }
 
-/* ---- build_task: sites, tables and accessors ---- */
-
-static inline x4_build_task x4_build_task_none(void) {
-    x4_build_task none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_build_task x4_build_task_from_raw(uintptr_t raw) {
-    x4_build_task handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_build_task x4_build_task_from_pointer(const void *pointer) {
-    x4_build_task handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_build_task_pointer(x4_build_task build_task) {
-    return (void *)build_task.raw;
-}
-static inline int x4_build_task_is_handle(x4_build_task handle) {
-    return handle.raw != 0;
-}
-#define x4_build_task_read_id(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_ID), (out), (size)))
-#define x4_build_task_read_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_ID, (out), (size))
-#define x4_build_task_read_valid_count(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_COUNT), (out), (size)))
-#define x4_build_task_read_valid_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_COUNT, (out), (size))
-#define x4_build_task_read_valid_first(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_FIRST), (out), (size)))
-#define x4_build_task_read_valid_first_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_FIRST, (out), (size))
-#define x4_build_task_read_valid_second(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_SECOND), (out), (size)))
-#define x4_build_task_read_valid_second_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_SECOND, (out), (size))
-#define x4_build_task_read_valid_flag(handle, out, size) ((void)sizeof(x4_build_task_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BUILD_TASK_VALID_FLAG), (out), (size)))
-#define x4_build_task_read_valid_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BUILD_TASK_VALID_FLAG, (out), (size))
-
 /* ---- construction_entry: sites, tables and accessors ---- */
 
 static inline x4_construction_entry x4_construction_entry_none(void) {
@@ -48530,29 +48570,6 @@ static inline void *x4_map_pointer(x4_map map) {
     return (void *)map.raw;
 }
 static inline int x4_map_is_handle(x4_map handle) {
-    return handle.raw != 0;
-}
-
-/* ---- map_behavior: sites, tables and accessors ---- */
-
-static inline x4_map_behavior x4_map_behavior_none(void) {
-    x4_map_behavior none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_map_behavior x4_map_behavior_from_raw(uintptr_t raw) {
-    x4_map_behavior handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_map_behavior x4_map_behavior_from_pointer(const void *pointer) {
-    x4_map_behavior handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_map_behavior_pointer(x4_map_behavior map_behavior) {
-    return (void *)map_behavior.raw;
-}
-static inline int x4_map_behavior_is_handle(x4_map_behavior handle) {
     return handle.raw != 0;
 }
 

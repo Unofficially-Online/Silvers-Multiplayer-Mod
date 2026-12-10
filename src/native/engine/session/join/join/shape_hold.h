@@ -1,5 +1,8 @@
 /* Join part: shape refresh and hold around T. Included by session/join/join.h only. */
 
+#define JOIN_SHAPE_UPDATE 0xbff80u /* both builds: the Rust's fact is checked against it */
+
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 /* ---- Shape refresh: the fixture holders forgotten after T+1 ---- */
 
 /* native_gate_join_shape_refresh: a body's compound holds its parts' poses as of its last shape refresh, due
@@ -23,7 +26,6 @@ static uint32_t join_shape_resets;
  *   both, after T+1      the reset below: every body refreshes in the scene step of T+2
  * A session client that learns T after the boundary of T-1 does the hold alone.
  * Crash note JOIN_SHAPE_HOLD; status shape_hold=on:calls:forced:held. */
-#define JOIN_SHAPE_UPDATE 0xbff80u
 static const uint32_t join_shape_scenes[3] = {0x38f0748u, 0x38f0740u, 0x38f0738u};
 static int join_shape_hold_on;
 static uint64_t join_shape_hold_calls, join_shape_hold_forced, join_shape_hold_held;
@@ -148,3 +150,4 @@ static void join_shape_reset(uint64_t completed) {
         crash_note_write(row, n < (int)sizeof(row) ? n : (int)sizeof(row) - 1);
     }
 }
+#endif /* X4MP_RUST_JOIN */

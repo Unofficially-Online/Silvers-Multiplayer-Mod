@@ -3,13 +3,7 @@
 
 /* ---- The construction ID counter ---- */
 
-/* X4's counter and its lock. */
-static volatile uint64_t *uicons_cid_counter(void) {
-    return (volatile uint64_t *)(X4B(pnat_base, UICONS_CID_COUNTER));
-}
-static CRITICAL_SECTION *uicons_cid_lock(void) {
-    return (CRITICAL_SECTION *)(void *)(X4B(pnat_base, UICONS_CID_LOCK));
-}
+#include "presentation/ui/menus/ui_construct/c_kept.h" /* X4's counter and its lock, for C callers */
 /* The counter is kept: armed, not stopped, on the UI thread. */
 static int uicons_cid_live(void) {
     return uicons_cid_on && uibuild_armed && !uirep_stopped && GetCurrentThreadId() == ui_thread;

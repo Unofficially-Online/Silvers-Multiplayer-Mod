@@ -1,0 +1,230 @@
+//! What the C unit sees of the conversation owner while C code still reads it (tools/dev/rust_shell.py): the
+//! state under its C names, the four dispatch wrappers X4's event vtables point at, the functions its neighbours
+//! and tests call; and what it asks of C: the session's figures, missions per player's scope and generation, the
+//! kept C parts (the events' slots and pins, the owner's screen with the menu hook, the hot join's text) and the
+//! cancel (conversation_cancel).
+use core::ffi::{c_char, c_int, c_uint, c_void};
+
+use x4::c::*;
+use x4::{Address, CText};
+
+use super::state::STATE;
+use super::types::{ANSWER_GRACE, ENDED, EVENTS, FINISHED, GRACE, IDLE};
+use super::{events_dispatch, lua_export, owner_arm, owner_take, slots_install, status_write};
+
+/// The player slots (pilot_slots' PILOT_SLOTS).
+pub fn player_slots() -> u32 {
+    pilot_slots()
+}
+
+/// The pointer `at` (the image, or a test's copy) as an address.
+fn at_address(at: *const u8) -> Address {
+    Address::new(at as usize)
+}
+
+/// Event `i`'s dispatch slot's word at `at` (C's `*cvo_slot(at, i)`).
+pub fn slot_word(at: Address, i: usize) -> Address {
+    slot_word_c(at, i as c_uint)
+}
+
+/// Event `i`'s slot at `at` from `expected` to `value` (kept C: cvo_swap); true when it held `expected`.
+pub fn slot_swap(at: Address, i: usize, expected: Address, value: Address) -> bool {
+    slot_swap_c(at, i as c_uint, expected, value) != 0
+}
+
+/// Event `i`'s wrapper as X4 calls it (the kept C table cvo_wrappers).
+pub fn wrapper(i: usize) -> Address {
+    wrapper_c(i as c_uint)
+}
+
+/// A vtable entry from `expected` to `value` (kept C: cvo_slot_swap); true when it held `expected`.
+pub fn entry_swap(entry: Address, expected: Address, value: Address) -> bool {
+    entry_swap_c(entry, expected, value) != 0
+}
+
+/// The hot join's text into `out`; its length, 0 when it does not fit (kept C: cvo_join_state).
+pub fn join_state(out: &mut [u8]) -> c_int {
+    join_state_c(out.as_mut_ptr(), out.len())
+}
+
+/// The hot join's text restored (kept C: cvo_join_restore).
+pub fn join_restore(text: &[u8]) -> bool {
+    join_restore_c(text.as_ptr(), text.len()) != 0
+}
+
+x4::c_api! {
+    module "presentation/ui/replay/conversation_owner" prefix x4cvo;
+    state {
+        cvo_armed: c_int = STATE.armed;
+        cvo_installed: c_int = STATE.installed;
+        cvo_owner: c_uint = STATE.owner;
+        cvo_owner_tick: u64 = STATE.owner_tick;
+        cvo_owner_grace: c_uint = STATE.owner_grace;
+        cvo_again: Volatile<i64> = STATE.again;
+        cvo_owner_left_idle: c_int = STATE.owner_left_idle;
+        cvo_ends_on: c_int = STATE.ends_on;
+        cvo_ended: c_uint = STATE.ended;
+        cvo_ended_tick: u64 = STATE.ended_tick;
+        cvo_ended_dispatches: Volatile<i64> = STATE.ended_dispatches;
+        cvo_original: [Option<extern "C" fn(Opaque, Opaque, Opaque, f64) -> u64>; 4] = STATE.original;
+        cvo_state: Option<extern "C" fn(&mut c_int, &mut c_int) -> c_int> = STATE.state_reader;
+        cvo_taken: Volatile<i64> = STATE.taken;
+        cvo_busy: Volatile<i64> = STATE.busy;
+        cvo_released: Volatile<i64> = STATE.released;
+        cvo_expired: Volatile<i64> = STATE.expired;
+        cvo_dispatches: Volatile<i64> = STATE.dispatches;
+        cvo_scoped: Volatile<i64> = STATE.scoped;
+        cvo_inside: Volatile<i64> = STATE.inside;
+        cvo_unscoped: Volatile<i64> = STATE.unscoped;
+        cvo_leave_failed: Volatile<i64> = STATE.leave_failed;
+        cvo_refused: Volatile<i64> = STATE.refused;
+        cvo_why: CText = STATE.why;
+        cvo_dialog_original: Option<extern "C" fn(Opaque, Opaque, f64)> = STATE.dialog_original;
+        cvo_menu_original: Option<extern "C" fn(Opaque, Opaque, Opaque, Opaque) -> u64> = STATE.menu_original;
+        cvo_dialog_installed: c_int = STATE.dialog_installed;
+        cvo_menu_installed: c_int = STATE.menu_installed;
+        cvo_menu_vtable_rva: usize = STATE.menu_vtable_rva;
+        cvo_dialogs_shown: Volatile<i64> = STATE.dialogs_shown;
+        cvo_dialogs_hidden: Volatile<i64> = STATE.dialogs_hidden;
+        cvo_menus_shown: Volatile<i64> = STATE.menus_shown;
+        cvo_menus_hidden: Volatile<i64> = STATE.menus_hidden;
+    }
+    functions {
+        fn cvo_frame(tick: u64) -> c_uint = owner_take::frame(tick);
+        fn cvo_take_for(slot: c_uint, tick: u64, grace: c_uint) -> c_int = flag(owner_take::take_for(slot, tick, grace));
+        fn cvo_take(slot: c_uint, tick: u64) -> c_int = flag(owner_take::take_for(slot, tick, GRACE));
+        fn cvo_owner_now() -> c_uint = owner_take::owner_now();
+        fn cvo_may(slot: c_uint) -> c_int = flag(owner_take::may(slot));
+        fn cvo_foreign() -> c_int = flag(owner_take::foreign());
+        fn cvo_intact_at(at: *const u8) -> c_int = flag(slots_install::intact_at(at_address(at)));
+        fn cvo_restore_at(at: *mut u8) = slots_install::restore_at(at_address(at));
+        fn cvo_install_at(at: *mut u8) -> c_int = flag(slots_install::install_at(at_address(at)));
+        fn cvo_restore() = owner_arm::restore();
+        fn cvo_arm() -> c_int = flag(owner_arm::arm());
+        fn cvo_check() -> c_int = flag(owner_arm::check());
+        fn cvo_ends_arm() -> c_int = flag(owner_arm::ends_arm());
+        fn cvo_status(out: *mut c_char, cap: usize) -> c_int = row(out, cap, status_write::status);
+        #[hook] fn cvo_dispatch_0(e: *mut c_void, l: *mut c_void, s: *mut c_void, t: f64) -> u64 = events_dispatch::dispatch(0, Opaque::of_value(e as usize), Opaque::of_value(l as usize), Opaque::of_value(s as usize), t);
+        #[hook] fn cvo_dispatch_1(e: *mut c_void, l: *mut c_void, s: *mut c_void, t: f64) -> u64 = events_dispatch::dispatch(1, Opaque::of_value(e as usize), Opaque::of_value(l as usize), Opaque::of_value(s as usize), t);
+        #[hook] fn cvo_dispatch_2(e: *mut c_void, l: *mut c_void, s: *mut c_void, t: f64) -> u64 = events_dispatch::dispatch(2, Opaque::of_value(e as usize), Opaque::of_value(l as usize), Opaque::of_value(s as usize), t);
+        #[hook] fn cvo_dispatch_3(e: *mut c_void, l: *mut c_void, s: *mut c_void, t: f64) -> u64 = events_dispatch::dispatch(3, Opaque::of_value(e as usize), Opaque::of_value(l as usize), Opaque::of_value(s as usize), t);
+    }
+    lua {
+        lua_conversation_owner = lua_export::conversation_owner;
+        lua_conversation_ends = lua_export::conversation_ends;
+        lua_conversation_owner_frame = lua_export::conversation_owner_frame;
+        lua_conversation_owner_take = lua_export::conversation_owner_take;
+        lua_conversation_owner_may = lua_export::conversation_owner_may;
+        lua_conversation_owner_status = lua_export::conversation_owner_status;
+        lua_conversation_owner_state = lua_export::conversation_owner_state;
+        lua_conversation_owner_restore = lua_export::conversation_owner_restore;
+    }
+    imports {
+        fn accept_ui_c() -> c_int = "accept_ui()";
+        fn pilot_slots() -> c_uint = "PILOT_SLOTS";
+        fn issued() -> u64 = "stats.issued";
+        fn own_slot() -> c_uint = "stats.slot";
+        fn ui_thread() -> c_uint = "ui_thread";
+        fn image_base() -> Address = "image";
+        fn missions_armed_c() -> c_int = "mpp_armed";
+        fn missions_generating_c() -> c_int = "mpp_generating != 0";
+        fn missions_generate_c(k: c_uint) -> c_int = "mpp_generate(k)";
+        fn missions_enter_c(k: c_uint) -> c_int = "mpp_call_enter(k)";
+        fn missions_leave_c(k: c_uint) -> c_int = "mpp_call_leave(k)";
+        fn scope_slot() -> c_uint = "pstk_scope_slot";
+        fn conversation_family_c() -> c_int = "(uirep_families & UIREP_FAMILY_CONVERSATION) != 0";
+        fn manager_state_reader() -> Option<extern "C" fn(&mut c_int, &mut c_int) -> c_int> = "uimis_conv_state";
+        fn pins_hold_c() -> c_int = "cvo_pins(image, (uintptr_t)image)";
+        fn screen_pins_hold_c() -> c_int = "cvo_screen_pins(image, (uintptr_t)image)";
+        fn slot_word_c(at: Address, i: c_uint) -> Address = "(unsigned char *)*cvo_slot(at, i)";
+        fn slot_swap_c(at: Address, i: c_uint, expected: Address, value: Address) -> c_int = "cvo_swap(at, i, expected, value)";
+        fn wrapper_c(i: c_uint) -> Address = "(unsigned char *)(void *)cvo_wrappers[i]";
+        fn dialog_entry() -> Address = "X4P(CVO_DIALOG_VTABLE) + 8u * CVO_DIALOG_SLOT";
+        fn entry_word(entry: Address) -> Address = "(unsigned char *)*(void **)entry";
+        fn entry_swap_c(entry: Address, expected: Address, value: Address) -> c_int = "cvo_slot_swap((void **)entry, expected, value)";
+        fn dialog_hook() -> Address = "(unsigned char *)(void *)cvo_dialog_start";
+        fn menu_hook() -> Address = "(unsigned char *)(void *)cvo_menu_open";
+        fn menu_slot_find() -> Address = "(unsigned char *)cvo_menu_slot_find()";
+        fn join_state_c(out: *mut u8, cap: usize) -> c_int = "cvo_join_state((char *)out, cap)";
+        fn join_restore_c(text: *const u8, length: usize) -> c_int = "cvo_join_restore((const char *)text, length)";
+        fn cancel_install_c() -> c_int = "cvc_install()";
+        fn cancel_restore() = "cvc_restore()";
+        fn cancel_intact_c() -> c_int = "cvc_intact()";
+        fn cancel_installed() -> c_int = "cvc_installed";
+        fn cancel_kept() -> i64 = "cvc_kept";
+        fn cancel_refused() -> i64 = "cvc_refused";
+        fn cancel_passed() -> i64 = "cvc_passed";
+        fn cancel_why() -> CText = "cvc_why";
+    }
+    constants {
+        CVO_EVENTS = EVENTS;
+        CVO_GRACE = GRACE;
+        CVO_ANSWER_GRACE = ANSWER_GRACE;
+        CVO_IDLE = IDLE;
+        CVO_FINISHED = FINISHED;
+        CVO_ENDED = ENDED;
+    }
+    c_includes {
+        // Kept C parts (CORE-REQUESTS.md, ui-a block conversation_owner): the wrappers' table, the events' slots
+        // and pins, the owner's screen with the menu hook (its return address, four arguments), the hot join's text.
+        "presentation/ui/replay/conversation_owner/c_kept_wrappers.h";
+        "presentation/ui/replay/conversation_owner/c_kept_slots.h";
+        "presentation/ui/replay/conversation_owner/c_kept_screen.h";
+        "presentation/ui/replay/conversation_owner/c_kept_join.h";
+    }
+}
+
+/// C's `accept_ui()`.
+pub fn accept_ui() -> bool {
+    accept_ui_c() != 0
+}
+
+/// Missions per player is armed (mpp_armed).
+pub fn missions_armed() -> bool {
+    missions_armed_c() != 0
+}
+
+/// Missions per player is inside a generation now (mpp_generating).
+pub fn missions_generating() -> bool {
+    missions_generating_c() != 0
+}
+
+/// Missions per player's generation opened for slot k (0 closes it) (mpp_generate).
+pub fn missions_generate(k: u32) -> bool {
+    missions_generate_c(k) != 0
+}
+
+/// Slot k's call scope entered (mpp_call_enter).
+pub fn missions_enter(k: u32) -> bool {
+    missions_enter_c(k) != 0
+}
+
+/// Slot k's call scope left (mpp_call_leave).
+pub fn missions_leave(k: u32) -> bool {
+    missions_leave_c(k) != 0
+}
+
+/// The replay records the conversation family (uirep_families).
+pub fn conversation_family() -> bool {
+    conversation_family_c() != 0
+}
+
+/// The four event vtables as we believe them (kept C: cvo_pins on the image).
+pub fn pins_hold() -> bool {
+    pins_hold_c() != 0
+}
+
+/// The conversation branch's call site and the dialog slot as we believe them (kept C: cvo_screen_pins).
+pub fn screen_pins_hold() -> bool {
+    screen_pins_hold_c() != 0
+}
+
+/// The cancel armed (conversation_cancel's cvc_install; its answer is the cancel's own row).
+pub fn cancel_install() {
+    cancel_install_c();
+}
+
+/// The cancel's entry is still ours, or it is off (conversation_cancel's cvc_intact).
+pub fn cancel_intact() -> bool {
+    cancel_intact_c() != 0
+}

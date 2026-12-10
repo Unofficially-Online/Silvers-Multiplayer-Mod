@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/spawn_rng.md */
 
+#ifndef X4MP_RUST_SPAWN_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* mode: 1 keys ship loadouts by the generator state the caller passed, 0 observes (the same keys and
@@ -44,3 +45,9 @@ static int lua_spawn_rng_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/spawn_rng/rust_check.h"
+#endif
+#else
+#include "determinism/random/spawn_rng/rust_lua.h"
+#endif

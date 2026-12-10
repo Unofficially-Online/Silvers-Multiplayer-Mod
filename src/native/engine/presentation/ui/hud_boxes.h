@@ -6,6 +6,7 @@
  * Limits: a failed chunk or call turns it off for the session; a closed Lua state is never called.
  * History: docs/native/history/hud_boxes.md */
 
+#ifndef X4MP_RUST_HUD_BOXES /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The getElapsedTime hook of player_colours passes the target system's onUpdate here: the chunk runs once in
  * its environment and leaves X4LAN_BOXES in the registry, with a sentinel whose __gc forgets the state when
@@ -23,43 +24,13 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_hud_boxes   default on; needs native_gate_player_colours */
 
-/* ---- Constants ---- */
-
-#define HBOX_MARKER "X4LAN_HBOX"
-#define HBOX_SENTINEL "X4LAN_HBOX_STATE"
-#define HBOX_CHUNK_MAX 8192u
-#define HBOX_REGISTRY (-10000) /* LUA_REGISTRYINDEX (Lua 5.1) */
-#define HBOX_NOREF (-2)
-#define HBOX_TFUNCTION 6
-#define HBOX_RESULTS 12
-#define HBOX_SCENE_UPDATE 0x13aa510u /* Anark::CScene slot 5 */
-#define HBOX_SCENE_PIN 0x5du /* up to its first call by address: the same bytes in every build */
-#define HBOX_SCENE_SHA "887a9bc2b25830e342b56fb29782b059fe31aed162655fb67aca492b76cc0222"
-/* a camera's view matrices emptied (X4's pre-pass; presentation/render/render_midstep.h pins it too) */
-#define HBOX_BLOCKS 0x97a160u
-#define HBOX_BLOCKS_SHA "2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6"
-#define HBOX_UI_LOCK 0x70u /* CUIController+78, from slot 6's object at +8 */
-#define HBOX_SCENES_MAX 256u
-#define HBOX_NODE_XY 0x18u /* a scene node's position.x, position.y (element+8: its node) */
-/* LuaJIT's lua_State up to its top (GC64: base +0x20, top +0x28): what gettop reads */
-#define HBOX_STATE_HEAD 0x30u
+#include "presentation/ui/hud_boxes/types.h" /* X4's numbers, the Lua constants, the function table's type */
 
 /* ---- State (UI thread: the hook and slot 10 both run on it) ---- */
 
-static struct {
-    const char *(*getupvalue)(lua_State *, int, int);
-    void (*setfield)(lua_State *, int, const char *);
-    int (*ref)(lua_State *, int);
-    double (*tonumber)(lua_State *, int);
-    void *(*newuserdata)(lua_State *, size_t);
-    void (*createtable)(lua_State *, int, int);
-    void (*pushcclosure)(lua_State *, int (*)(lua_State *), int);
-    int (*setmetatable)(lua_State *, int);
-    void *(*touserdata)(lua_State *, int);
-    int (*cpcall)(lua_State *, int (*)(lua_State *), void *);
-} hbox_lua;
+#include "presentation/ui/hud_boxes/c_shared.h" /* the Lua API table (C-owned) */
 static int hbox_armed, hbox_off, hbox_ref = HBOX_NOREF;
-static lua_State *hbox_L;
+static void *hbox_L; /* the target system's lua_State */
 static uint64_t hbox_generation; /* the sentinel of the current state carries this */
 static uint64_t hbox_closed, hbox_gone;
 static uint64_t hbox_seen_tick, hbox_injected, hbox_notes, hbox_frames, hbox_calls, hbox_thread, hbox_stale,
@@ -68,11 +39,8 @@ static double hbox_sum, hbox_max, hbox_last_max, hbox_jitter_sq, hbox_jitter_max
 static uint64_t hbox_jitter_n;
 static uint64_t hbox_links_up, hbox_links_down,
         hbox_links_back; /* the HUD's target elements by object: got, lost, back soon */
-/* The scene's update: X4's functions, resolved at the first frame; the tests put their own in. */
-typedef void (*hbox_obj_fn)(void *);
-static struct {
-    hbox_obj_fn update, blocks;
-} hbox_fn;
+/* The scene's update and the camera's pre-pass (types.h). */
+static hbox_functions hbox_fn;
 static unsigned char *(*hbox_scene_override)(void *presentation);
 static int hbox_pins_checked, hbox_step_valid;
 static uint64_t hbox_commits, hbox_commit_us_sum, hbox_commit_us_max, hbox_no_scene, hbox_blocks_n,
@@ -87,33 +55,7 @@ static char hbox_error[96];
 
 /* ---- Lua API and the sentinel ---- */
 
-static int hbox_lua_api(void) {
-    HMODULE runtime = GetModuleHandleW(L"lua51_64.dll");
-    if (hbox_lua.getupvalue) {
-        return 1;
-    }
-    if (!runtime) {
-        return 0;
-    }
-    __typeof__(hbox_lua) api;
-#define HBOX_RESOLVE(field, name)                      \
-    api.field = (void *)GetProcAddress(runtime, name); \
-    if (!api.field)                                    \
-    return 0
-    HBOX_RESOLVE(getupvalue, "lua_getupvalue");
-    HBOX_RESOLVE(setfield, "lua_setfield");
-    HBOX_RESOLVE(ref, "luaL_ref");
-    HBOX_RESOLVE(tonumber, "lua_tonumber");
-    HBOX_RESOLVE(newuserdata, "lua_newuserdata");
-    HBOX_RESOLVE(createtable, "lua_createtable");
-    HBOX_RESOLVE(pushcclosure, "lua_pushcclosure");
-    HBOX_RESOLVE(setmetatable, "lua_setmetatable");
-    HBOX_RESOLVE(touserdata, "lua_touserdata");
-    HBOX_RESOLVE(cpcall, "lua_cpcall");
-#undef HBOX_RESOLVE
-    hbox_lua = api;
-    return 1;
-}
+#include "presentation/ui/hud_boxes/c_kept.h" /* the Lua API resolved by name */
 /* The sentinel's __gc: the state it lives in is ending (lua_close) or it was replaced. Only the current one
  * forgets. */
 static int hbox_sentinel_gc(lua_State *L) {
@@ -611,3 +553,9 @@ static int lua_hud_boxes_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/hud_boxes/rust_check.h"
+#endif
+#else
+#include "presentation/ui/hud_boxes/rust.h"
+#endif

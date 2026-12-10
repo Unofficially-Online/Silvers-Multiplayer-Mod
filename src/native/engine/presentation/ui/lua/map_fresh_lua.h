@@ -3,6 +3,7 @@
  * Turn on: native_gate_map_fresh (on in every session); native_gate_map_fresh_rows for the diagnostic rows.
  * History: docs/native/history/map_fresh.md */
 
+#ifndef X4MP_RUST_MAP_FRESH /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua).
  *   lua_map_fresh_wants()      what this client's map asked for: ten hex digits each, ',' between; nil none
  *   lua_map_fresh_add(id)      X4's refresh of a place; 1 done, 0 it is not here
@@ -53,3 +54,9 @@ static int lua_map_fresh_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/map_fresh/rust_check.h"
+#endif
+#else
+#include "presentation/ui/map_fresh/rust_lua.h"
+#endif

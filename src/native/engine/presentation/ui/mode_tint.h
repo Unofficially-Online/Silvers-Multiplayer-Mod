@@ -5,34 +5,17 @@
  * Limits: steady colour, without X4's pulse while the travel drive charges; nothing reaches the simulation.
  * History: docs/native/history/mode_tint.md */
 
+#ifndef X4MP_RUST_MODE_TINT /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/ui/lua/mode_tint_lua.h).
  *   mtint_apply(activity)       gate.mode_tint: the UI replay's mode sounds, when this client's own slot's
  *                               mode changes (UI thread); 1..3 a mode's colour, 0 X4's reset
  *   mtint_look(out, capacity)   gate.mode_tint_look: the tint as the cockpit reads it, for tests */
 
-/* ---- X4 code and data this module needs ---- */
-
-#define MTINT_ACTION 0xc08b80u
-#define MTINT_ACTION_SIZE 0x444u
-#define MTINT_ACTION_SHA "08168a66b01065031faffa57681e349cda3be67556745167a76160c111dab2d9"
-#define MTINT_TRANSFORM 0x1238c20u /* (colour map, &argb): the colour-blind transform, in place */
-#define MTINT_TRANSFORM_SIZE 0x2bcu
-#define MTINT_TRANSFORM_SHA "5ee8b7809045fce54da6ee3e42ba15e3cb4c13481689ef74609ed67d5b7b9ca2"
-#define MTINT_COLOUR 0x6adfb40u /* four floats */
-#define MTINT_FREQUENCY 0x6adfb50u /* float */
-#define MTINT_END_FREQUENCY 0x6adfb54u /* float */
-#define MTINT_AMPLITUDE 0x6adfb58u /* float */
-#define MTINT_DURATION 0x6adfb60u /* double, -1 none */
-#define MTINT_UI 0x6cf1520u /* +0x3b8 -> -> the HUD's colour object */
-#define MTINT_UI_HUD 0x3b8u
-#define MTINT_HUD_SET 0x340u
-#define MTINT_HUD_RESET 0x348u
-#define MTINT_COLOURS 0x6cf1588u /* the colour map */
+#include "presentation/ui/mode_tint/types.h" /* the X4 code and data, the count of modes */
 
 /* ---- The mode colours ---- */
 
 /* Each mode's colour as X4 9.00's libraries/colors.xml has it (ARGB), before the colour-blind transform. */
-#define MTINT_MODES 4u
 static const uint32_t mtint_argb[MTINT_MODES] = {0u, 0xffb36100u, 0xff4dfcffu,
                                                  0xffb300b3u}; /* none, travel, long-range scan, scan */
 
@@ -166,3 +149,6 @@ static int mtint_look(char *out, size_t capacity) {
     status_text(&row, "why", mtint_why);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/mode_tint/rust.h"
+#endif

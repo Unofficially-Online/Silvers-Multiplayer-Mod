@@ -5,6 +5,7 @@
  * (needs native_gate_world_identities). Limits: a storage without a portable key draws by its class and
  * the time. History: docs/native/history/build_rng.md */
 
+#ifndef X4MP_RUST_BUILD_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   brng_arm()                       Lua gate.build_rng, UI thread, before the snapshot load
  *   brng_draw(word, range, storage)  called by X4 through the trampoline, loading or simulation thread
@@ -14,23 +15,12 @@
  * (a class outside the image: X4's draw), fallback (no portable key: keyed by class).
  * The Lua methods are in determinism/random/lua/build_rng_lua.h. */
 
-/* ---- The site ---- */
-
-#define BRNG_DOMAIN 0x58344c4255494c44ULL /* "X4LBUILD" */
-/* call Random::FloatRange in the build storage's update scheduler */
-#define BRNG_SITE X4_RVA_CONTAINER_SCHEDULE_BUILD_UPDATE_DRAW_CALL
-#define BRNG_DRAW X4_RVA_RANDOM_FLOAT_RANGE /* Random::FloatRange(uint64_t *word, float range) */
-#define BRNG_SCHEDULER 0x428800u
-#define BRNG_STOP_REASON 152u /* 150 gravidar wide, 151 event RNG */
-typedef float (*brng_draw_fn)(uint64_t *, float);
+#include "determinism/random/build_rng/types.h"
 static int brng_installed, brng_restored, brng_done;
 static unsigned char *brng_page;
 static uint64_t brng_keyed, brng_loading, brng_native, brng_unmapped, brng_fallback;
 static volatile LONG64 brng_failures;
 static const char *brng_stage = "idle";
-static int32_t brng_rel(const void *target) {
-    return (int32_t)((intptr_t)target - (intptr_t)(X4P(BRNG_SITE) + 5));
-}
 
 /* ---- The keyed draw ---- */
 
@@ -69,75 +59,10 @@ static float brng_draw(uint64_t *word, float range, void *storage) {
     return brng_run((brng_draw_fn)(void *)(X4P(BRNG_DRAW)), word, range, storage);
 }
 
-/* ---- The trampoline ---- */
-
-/* mov r8, rdi; jmp [rip]; abs64 brng_draw */
-static void brng_write_trampoline(unsigned char *p) {
-    static const unsigned char code[9] = {0x4c, 0x8b, 0xc7, 0xff, 0x25, 0, 0, 0, 0};
-    void *t = (void *)brng_draw;
-    memcpy(p, code, 9);
-    memcpy(p + 9, &t, 8);
-}
-static int brng_trampoline_ok(const unsigned char *p) {
-    unsigned char want[17];
-    brng_write_trampoline(want);
-    return p && !memcmp(p, want, 17);
-}
+#include "determinism/random/build_rng/c_kept.h"
 
 /* ---- Arm, check, restore ---- */
 
-/* 0 original, 1 ours, -1 anything else. */
-static int brng_state(void) {
-    unsigned char now[5];
-    if (!read_local(X4P(BRNG_SITE), now, 5) || now[0] != 0xe8) {
-        return -1;
-    }
-    int32_t d;
-    memcpy(&d, now + 1, 4);
-    if (d == brng_rel(X4P(BRNG_DRAW))) {
-        return 0;
-    }
-    if (brng_page && d == brng_rel(brng_page)) {
-        return 1;
-    }
-    return -1;
-}
-/* The scheduler with our displacement read as the original, and X4's draw. */
-static int brng_pins(void) {
-    static unsigned char copy[0x170];
-    if (brng_state() < 0 || !read_local(X4P(BRNG_SCHEDULER), copy, sizeof(copy))) {
-        return 0;
-    }
-    int32_t d = brng_rel(X4P(BRNG_DRAW));
-    memcpy(copy + (BRNG_SITE - BRNG_SCHEDULER) + 1, &d, 4);
-    return hash_ok(copy, sizeof(copy), "33a993a1da6cfc2c3ec78e34133f0d8eba867b88e67b22b9bbbd596468a49a11") &&
-           hash_ok(X4P(BRNG_DRAW), 0x78, "584854a7bdbf956043c7756157888674152bd0ffc0a307c00f29537332e8780e");
-}
-static unsigned char *brng_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4P(BRNG_SITE)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            uintptr_t candidate = sign < 0 ? at - distance : at + distance;
-            unsigned char *p =
-                    VirtualAlloc((void *)candidate, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            intptr_t d = (intptr_t)p - (intptr_t)(X4P(BRNG_SITE) + 5);
-            if (d > INT32_MIN + 0x1000 && d < INT32_MAX - 0x1000) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-static int brng_cas(int32_t expected, int32_t value) {
-    unsigned char e[4], v[4];
-    memcpy(e, &expected, 4);
-    memcpy(v, &value, 4);
-    return view_cas_bytes(BRNG_SITE + 1, e, v, 4);
-}
 /* Before the snapshot load and the first admitted frame, on the MoveWorker; needs the world identities. */
 static int brng_arm(void) {
     if (brng_installed) {
@@ -229,3 +154,6 @@ static int brng_status(char *out, size_t capacity) {
     status_i64(&row, "failures", brng_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/random/build_rng/rust.h"
+#endif

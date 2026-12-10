@@ -5,7 +5,9 @@
 pub mod join;
 
 // Modules (one line each, sorted).
+pub mod boot_hold;
 pub mod leave;
+pub mod periodic_save;
 pub mod seta;
 pub mod userdata;
 pub mod world_hash;

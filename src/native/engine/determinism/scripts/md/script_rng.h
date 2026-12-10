@@ -6,6 +6,7 @@
  * Limits: an owner with no portable ID is keyed by rank or not at all; failures stop the gate (82).
  * History: docs/native/history/script_rng.md */
 
+#ifndef X4MP_RUST_SCRIPT_RNG /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A scope saves the thread's word and sets it to lockstep_seed(domain + source, tick, owner, stream, ordinal,
  * detail); leaving restores the word, also when X4 unwinds.
@@ -54,3 +55,6 @@
 #include "determinism/scripts/md/script_rng/tallies.h"
 #include "determinism/scripts/md/script_rng/scope.h"
 #include "determinism/scripts/md/script_rng/rows.h"
+#else
+#include "determinism/scripts/md/script_rng/rust.h"
+#endif

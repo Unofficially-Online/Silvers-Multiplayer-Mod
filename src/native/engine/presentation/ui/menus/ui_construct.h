@@ -6,6 +6,7 @@
  * Limits: at most 200 entries per plan; a plan made against another base or plot is skipped everywhere.
  * History: docs/native/history/ui_construct.md */
 
+#ifndef X4MP_RUST_UI_CONSTRUCT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The confirm (SetConstructionSequenceFromConstructionMap) is a claim of the build family. At the capture the
  * construction map's sequence becomes a record: per entry its ID, names, predecessor, transform bits, flags
@@ -47,3 +48,6 @@
 #include "presentation/ui/menus/ui_construct/decode.h"
 #include "presentation/ui/menus/ui_construct/commit.h"
 #include "presentation/ui/menus/ui_construct/arming.h"
+#else
+#include "presentation/ui/menus/ui_construct/rust.h"
+#endif

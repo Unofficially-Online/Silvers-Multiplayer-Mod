@@ -6,6 +6,7 @@
  * Limits: when X4's code differs from the pinned build it stays off; the CONVERSATION_OWNER row says so.
  * History: docs/native/history/conversation_cancel.md */
 
+#ifndef X4MP_RUST_CONVERSATION_CANCEL /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in presentation/ui/replay/conversation_owner.h).
  *   cvc_install()            cvo_arm: at arming, before the first tick; when it fails, cvc_why says why
  *   cvc_intact()             cvo_check, every tick: else conversation_owner stops with slot_changed
@@ -13,20 +14,8 @@
  *   cvc_cancel(manager, f)   called by X4 in place of CancelConversation, through the page's stub
  *   cvo_status reads cvc_installed, the three counters and cvc_why: cancel= in the CONVERSATION_OWNER row. */
 
-/* ---- X4 code: the cancel's entry, its menu-open call sites, its first bytes ---- */
-
-#define CVC_ENTRY 0x1179b10u
-#define CVC_HEAD 6u
-#define CVC_SITES 5u
-#define CVC_STUB 0x00u          /* on the page: mov rax,cvc_cancel; jmp rax */
-#define CVC_TRAMPOLINE 0x20u    /* the entry's first two instructions, then on at +6 */
-static const unsigned cvc_sites[CVC_SITES] = {
-        0x2d4863u,   /* Lua OpenMenu (0x2d46a0), the keep argument false */
-        0x8c8593u,   /* 0x8c8550 (open a menu by name, the menu helper's own keep argument false) */
-        0x8c86eeu, 0x8c88afu, 0x8c8c55u};   /* 0x8c85f0, the menu by name's own branches */
-static const unsigned char cvc_head[CVC_HEAD] = {0x40, 0x53, 0x48,
-                                                 0x83, 0xec, 0x30};   /* push rbx; sub rsp,0x30 */
-typedef unsigned char (*cvc_fn)(void *manager, unsigned char force);
+#include "presentation/ui/replay/conversation_cancel/types.h"
+#include "presentation/ui/replay/conversation_cancel/c_shared.h" /* cvc_sites, cvc_head: both builds */
 
 /* ---- State ---- */
 
@@ -70,10 +59,7 @@ static unsigned char cvc_dispatch(uintptr_t ret_rva, void *manager, unsigned cha
     return (cvc_original_test ? cvc_original_test : (cvc_fn)(void *)(cvc_page + CVC_TRAMPOLINE))(manager,
                                                                                                  force);
 }
-/* The stub's target: the caller's return address tells a menu open from X4's other callers. */
-__attribute__((noinline)) static unsigned char cvc_cancel(void *manager, unsigned char force) {
-    return cvc_dispatch(X4RB(image, (uintptr_t)__builtin_return_address(0)), manager, force);
-}
+#include "presentation/ui/replay/conversation_cancel/c_kept.h" /* cvc_cancel: both builds */
 /* ---- Install, check, restore ---- */
 
 /* The entry's bytes and every site a call of the entry. */
@@ -174,3 +160,9 @@ static void cvc_restore(void) {
 static int cvc_intact(void) {
     return !cvc_installed || !memcmp(X4P(CVC_ENTRY), cvc_patched, 5);
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/replay/conversation_cancel/rust_check.h"
+#endif
+#else
+#include "presentation/ui/replay/conversation_cancel/rust.h"
+#endif

@@ -199,6 +199,7 @@ camera.post_events	0x97dff0	0xe50	169f3497927deb82c786530a07a7d6b4ab98266fdc7516
 camera.post_events_entry	0x97dff0	0x0	-	0x97e110	-
 camera.destructor_post_call	0x9794d2	0x0	-	0x9795f2	-
 camera.refill_view_bank	0x9799f0	0x2e6	5f15d5c3f7ab81f3f044910eade398bf4aec1a6acd019490797f985bcb1fd46f	0x979b10	c7e19ad1edea361de7c5e368e38479ff2247687a4476482f328876c8861e7c48
+camera.prepass_whole	0x97a160	0xde	2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6	0x97a280	0a04d65771d0c40fffcc97f93267ae6bfc8c5faa452d43dba9348238bdc9cb65
 camera.has_animation_controller	0x70eaa0	0x6a	aa7e69d816c8b34b9f316a55e55d612ff848e6e999ab36bcfd31413e97697d6d	0x70ebc0	db333a0b0272ec750088112ffbb21282652cc2ee1c1dcdbc033d966ac182a860
 camera.refill_view_banks	0x979ce0	0xdd	dbcedb05d414d1b42c092b8ac98f15ad81442e524a020496c4a59bf94150c1e7	0x979e00	301a61c542ab0320df9bc0d3432fb6faeb5caca4efa41efb8e38a34e2dba1fd6
 camera.get_cached_transform	0x979ef0	0x264	81de8348fb8fc02d3c34c7a8a35b225a0c29b0a1b2ac668597f57da80ecd88ca	0x97a010	04280223b777fd13735aad6fa8cf306115896dbfdbeff88a95e80af090b6eaae
@@ -650,6 +651,7 @@ player.on_highway	0x6b661d0	0x0	-	0x6b661d0	-
 player.render_flag	0x6cf1580	0x0	-	0x6cf1580	-
 player.soft_target_manager	0x6cf2210	0x0	-	0x6cf2268	-
 player.control_position_none	0x6d113d0	0x0	-	0x6d113c0	-
+anark_scene.update_start	0x13aa510	0x5d	887a9bc2b25830e342b56fb29782b059fe31aed162655fb67aca492b76cc0222	0x13aa680	887a9bc2b25830e342b56fb29782b059fe31aed162655fb67aca492b76cc0222
 anark_scene.update	0x13aa510	0x0	-	0x13aa680	-
 anark_scene.vtable	0x2bc0e10	0x0	-	0x2bc1020	-
 random.float_range	0x14ddc90	0x20	b979e629881a2dacae664e2e1849bc808bf1f2e12be10ab9deeb875f076fc027	0x14dde00	63eafc59fff87b21f32276f9fc200953e3eb3c1367653128492c671077c90473
@@ -1581,6 +1583,7 @@ effect_object.spawn_create_creator_site	0xd74ac6	0x0	-	0xd74be6	-
 effect_object.vtable	0x2c39778	0x0	-	0x2c396e8	-
 effect_object.create_attempts	0x6adfd28	0x0	-	0x6adfd28	-
 effect_object.create_culls	0x6adfd2c	0x0	-	0x6adfd2c	-
+steering_flight_control_model.step_whole	0xec7200	0x277d	bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796	0xec7320	7aa10df68c78f0ff2828c4ad661dee206a8365df7556415955270c2e556a0b0c
 steering_flight_control_model.set_state	0xec5170	0x331	c85544125d12764df08c3c112d7a751fe184f63e122527bbf7e9fa85630ed08e	0xec5290	d1afa2cade16500795b45ae90e4d38ad69eec230dd29c55c231c36c3280063f5
 steering_flight_control_model.step_request_call_1	0xec91c7	0x5	63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e	0xec92e7	63d718a279939ef0f627d716dc194730c66e61ce05bb42bb382696d27046fe2e
 steering_flight_control_model.step_request_call_2	0xec91e9	0x5	c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3	0xec9309	c01b130a5c7534d91ce911815a4170b2e65f81a382cc79afff72100623a729c3
@@ -1690,6 +1693,8 @@ entity_speak_data.tick_clock_read_site	0x5640d4	0x0	-	0x5641f4	-
 entity_speak_data.tick_speak_next_line_call_site	0x564108	0x0	-	0x564228	-
 entity_speak_data.set	0x2f57660	0x0	-	0x2f57660	-
 entity_speak_data.set_first	0x2f57680	0x0	-	0x2f57680	-
+build_task.construct	0x3a92c0	0x0	-	0x3a93e0	-
+build_task.construct_3aa1d0	0x3aa1d0	0x0	-	0x3aa2f0	-
 event_source.destruct_batch_scan	0x998f83	0x37	6a3f4d8e6edf314e86efc269ee3745a5549ae4ad5b506ab86b1c69f20bb79c75	0x9990a3	19fba0f07e6af52228dbef11245a799639f4ccb104210c3637d6e0e789311085
 event_source.add_listener_to_entry	0x999120	0x11b	c4f267c8a2081d152d2742cc150477fdcf04a2e72aa46d46fcaf13f3dcb76b4c	0x999240	62d08d32d538185621f2d978f1d21c753691dbf3751339caa52fe86280c9359c
 event_source.get_listeners_for_type	0x999ae0	0x265	084258cbc58aec67bc26725e55bf8b8af8e2a3294900f6dda6cda4df102e6954	0x999c00	860ff1f0df511bbd868a257d4fdc859f5731f0cbacb0159efccee5b0daacb203
@@ -4537,8 +4542,6 @@ build_processor.run	0x393d70	0x0	-	0x393e90	-
 build_processor.vtable	0x2aaa9d8	0x0	-	0x2aaab10	-
 build_storage.schedule_update	0x428800	0x0	-	0x428920	-
 build_storage.vtable	0x2aaca18	0x0	-	0x2aaca48	-
-build_task.construct	0x3a92c0	0x0	-	0x3a93e0	-
-build_task.construct_3aa1d0	0x3aa1d0	0x0	-	0x3aa2f0	-
 construction_entry.construct	0xd57880	0x0	-	0xd579a0	-
 construction_map_behavior.exact_reciprocal_window_e0821a_site	0xe0821a	0x0	-	0xe0833a	-
 construction_map_behavior.exact_reciprocal_window_e08cc7_site	0xe08cc7	0x0	-	0xe08de7	-

@@ -24,3 +24,6 @@ const stored_pose  0x10  status=proposed  -- four 16-byte rows the pose getter 0
 
 class thread_block -- X4's per-thread block (TEB +0x58, slot 0)
 field game_time  0x300  status=proposed  -- this thread's game time copy; the canonical shields read it as their clock
+
+class steering_flight_control_model
+pin step_whole  0xec7200  len=0x277d  in=step  status=proposed  -- the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests

@@ -8,7 +8,12 @@
 static int mpp_armed;
 static int mpp_call_enter(unsigned k);
 static int mpp_call_leave(unsigned k);
+#ifndef X4MP_RUST_CONVERSATION_OWNER
 static int cvo_armed;
+#else /* the Rust state as presentation/ui/replay/conversation_owner/rust.h declares it, needed before it */
+int *x4cvo_state_cvo_armed(void);
+#define cvo_armed (*x4cvo_state_cvo_armed())
+#endif
 /* presentation/ui/replay/conversation_owner.h: may this slot act on the conversation (its owner). */
 static int cvo_may(unsigned slot);
 

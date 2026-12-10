@@ -6,6 +6,7 @@
  * Limits: a conversation MD starts by itself has no owner (player 1's, shown everywhere).
  * History: docs/native/history/conversation_owner.md */
 
+#ifndef X4MP_RUST_CONVERSATION_OWNER /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/replay/lua/conversation_owner_lua.h).
  *   cvo_arm()                     gate.conversation_owner(1): before the first tick; arms the cancel too
  *   cvo_ends_arm()                gate.conversation_ends(1): after cvo_arm, before the first tick
@@ -28,38 +29,8 @@
  *   native_gate_conversation_ends    default on; needs the one above. Off in play sessions with Linux players
  *                                    (tools/build_play_overlay.py): the Linux gate has no twin. */
 
-/* ---- Constants and X4 code: the four conversation events ---- */
-
-#define CVO_EVENTS 4u
-#define CVO_DISPATCH_SLOT 2u
-/* ticks a start holds the conversation while the manager stays idle */
-#define CVO_GRACE 150u
-/* ticks an answer holds the conversation while nothing starts (about a second) */
-#define CVO_ANSWER_GRACE 30u
-#define CVO_IDLE 1
-#define CVO_FINISHED 3u /* cvo_events' finished event */
-#define CVO_ENDED 2u /* ticks after the release in which a finished event is the ended owner's */
-static const struct {
-    unsigned vtable, type, dispatch;
-    const char *name;
-} cvo_events[CVO_EVENTS] = {{0x2ba7f30u, 0x7c7610u, 0x9c6df0u, "started"},
-                            {0x2ba7e18u, 0x7c7ba0u, 0x9c7040u, "next_section"},
-                            {0x2ba7e88u, 0x5be920u, 0x9c7410u, "returned"},
-                            {0x2ba7e50u, 0x7c8470u, 0x9c7680u, "finished"}};
-typedef uint64_t (*cvo_dispatch_fn)(void *, void *, void *, double); /* (event, listener, source, time) */
-
-/* ---- X4 code: the dialog listener and the conversation menu's call site ---- */
-
-#define CVO_DIALOG_VTABLE 0x2bd2cd0u
-#define CVO_DIALOG_SLOT 322u
-#define CVO_DIALOG_FN 0xaf5270u
-#define CVO_MENU_HOLDER 0x38f52b0u
-#define CVO_MENU_SLOT 59u
-#define CVO_MENU_CALL 0xbf4569u
-#define CVO_MENU_RET 0xbf456fu
-#define CVO_IMAGE_SIZE 0x6fa9000u
-typedef void (*cvo_dialog_fn)(void *, void *, double);
-typedef uint64_t (*cvo_menu_fn)(void *, void *, void *, void *);
+#include "presentation/ui/replay/conversation_owner/types.h"
+#include "presentation/ui/replay/conversation_owner/c_shared.h" /* cvo_events: both builds */
 
 /* ---- State ---- */
 
@@ -212,36 +183,11 @@ static uint64_t cvo_dispatch_2(void *e, void *l, void *s, double t) {
 static uint64_t cvo_dispatch_3(void *e, void *l, void *s, double t) {
     return cvo_dispatch(3, e, l, s, t);
 }
-static const cvo_dispatch_fn cvo_wrappers[CVO_EVENTS] = {cvo_dispatch_0, cvo_dispatch_1, cvo_dispatch_2,
-                                                         cvo_dispatch_3};
+#include "presentation/ui/replay/conversation_owner/c_kept_wrappers.h" /* cvo_wrappers: both builds */
 
 /* ---- The four dispatch slots: pins, install, check, restore ---- */
 
-static void **cvo_slot(const unsigned char *at, unsigned i) {
-    return (void **)(X4B(at, cvo_events[i].vtable) + 8u * CVO_DISPATCH_SLOT);
-}
-/* The four vtables as we believe them: type at slot 1, dispatch at slot 2.
- * base is where the image's pointers point: the image itself in the game. */
-static int cvo_pins(const unsigned char *at, uintptr_t base) {
-    for (unsigned i = 0; i < CVO_EVENTS; i++) {
-        uintptr_t slots[3];
-        memcpy(slots, X4B(at, cvo_events[i].vtable), sizeof(slots));
-        if (slots[1] != X4B(base, cvo_events[i].type) || slots[2] != X4B(base, cvo_events[i].dispatch)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-static int cvo_swap(unsigned char *at, unsigned i, void *expected, void *value) {
-    void **p = cvo_slot(at, i);
-    DWORD old, ignored;
-    if (!VirtualProtect(p, 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer((void *volatile *)p, value, expected);
-    VirtualProtect(p, 8, old, &ignored);
-    return actual == expected;
-}
+#include "presentation/ui/replay/conversation_owner/c_kept_slots.h" /* both builds */
 static int cvo_intact_at(const unsigned char *at) {
     for (unsigned i = 0; i < CVO_EVENTS; i++) {
         if (*cvo_slot(at, i) != (void *)cvo_wrappers[i]) {
@@ -284,72 +230,7 @@ static int cvo_install_at(unsigned char *at) {
 static int cvo_foreign(void) {
     return cvo_armed && cvo_owner && cvo_owner != stats.slot;
 }
-/* The menu slot's verdict for one call: 1 hold it back, a foreign conversation's call from its branch. */
-static int cvo_menu_hide(uintptr_t return_address) {
-    return return_address == (uintptr_t)X4P(CVO_MENU_RET) && cvo_foreign();
-}
-static void cvo_dialog_start(void *listener, void *source, double time) {
-    if (cvo_foreign()) {
-        InterlockedIncrement64(&cvo_dialogs_hidden);
-        return;
-    }
-    InterlockedIncrement64(&cvo_dialogs_shown);
-    cvo_dialog_original(listener, source, time);
-}
-static uint64_t cvo_menu_open(void *ui, void *name, void *c, void *d) {
-    const uintptr_t from = (uintptr_t)__builtin_return_address(0);
-    if (cvo_menu_hide(from)) {
-        InterlockedIncrement64(&cvo_menus_hidden);
-        return 0;
-    }
-    if (from == (uintptr_t)X4P(CVO_MENU_RET)) {
-        InterlockedIncrement64(&cvo_menus_shown);
-    }
-    return cvo_menu_original(ui, name, c, d);
-}
-
-/* ---- The owner's screen: pins, install, check, restore ---- */
-
-static int cvo_slot_swap(void **p, void *expected, void *value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(p, 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer((void *volatile *)p, value, expected);
-    VirtualProtect(p, 8, old, &ignored);
-    return actual == expected;
-}
-/* The call site of the conversation branch as we believe it: mov rcx,[rip->0x38f52b0] at 0xbf454f and
- * call [rax+0x1d8] at 0xbf4569; the dialog listener's slot (base: where the image's pointers point). */
-static int cvo_screen_pins(const unsigned char *at, uintptr_t base) {
-    static const unsigned char call[6] = {0xff, 0x90, 0xd8, 0x01, 0x00, 0x00};
-    int32_t rel;
-    memcpy(&rel, X4B(at, 0xbf4552u), 4);
-    uintptr_t slot;
-    memcpy(&slot, X4B(at, CVO_DIALOG_VTABLE) + 8u * CVO_DIALOG_SLOT, 8);
-    return !memcmp(X4B(at, CVO_MENU_CALL), call, 6) && X4B(at, 0xbf454fu)[0] == 0x48 &&
-           X4B(at, 0xbf4550u)[0] == 0x8b && X4B(at, 0xbf4551u)[0] == 0x0d &&
-           X4REL(0xbf4556u, rel) == CVO_MENU_HOLDER && slot == X4B(base, CVO_DIALOG_FN);
-}
-/* The menu interface of now: [[holder]] and its vtable inside the image, or NULL. */
-static void **cvo_menu_slot_find(void) {
-    void *holder = NULL, *ui = NULL, *vtable = NULL;
-    if (!read_local(X4P(CVO_MENU_HOLDER), &holder, 8) || !holder || !read_local(holder, &ui, 8) || !ui ||
-        !read_local(ui, &vtable, 8)) {
-        return NULL;
-    }
-    if ((uintptr_t)vtable < (uintptr_t)image || (uintptr_t)vtable >= (uintptr_t)X4P(CVO_IMAGE_SIZE)) {
-        return NULL;
-    }
-    void *fn = NULL;
-    void **slot = (void **)vtable + CVO_MENU_SLOT;
-    if (!read_local(slot, &fn, 8) || (uintptr_t)fn < (uintptr_t)image ||
-        (uintptr_t)fn >= (uintptr_t)X4P(CVO_IMAGE_SIZE)) {
-        return NULL;
-    }
-    cvo_menu_vtable_rva = X4R((uintptr_t)vtable);
-    return slot;
-}
+#include "presentation/ui/replay/conversation_owner/c_kept_screen.h" /* both builds */
 static int cvo_screen_install(void) {
     void **dialog = (void **)(X4P(CVO_DIALOG_VTABLE) + 8u * CVO_DIALOG_SLOT);
     cvo_dialog_original = (cvo_dialog_fn)*dialog;
@@ -453,48 +334,7 @@ static int cvo_check(void) {
 
 /* ---- Hot join ---- */
 
-/* "v3|owner:tick:left_idle:ended:ended_tick:grace". Read too: "v2|..." with the grace CVO_GRACE, and
- * "v1|owner:tick:left_idle" with nothing ended. */
-static int cvo_join_state(char *out, size_t cap) {
-    int n = snprintf(out, cap, "v3|%u:%llu:%d:%u:%llu:%u", cvo_owner, (unsigned long long)cvo_owner_tick,
-                     cvo_owner_left_idle, cvo_ended, (unsigned long long)cvo_ended_tick, cvo_owner_grace);
-    return n > 0 && (size_t)n < cap ? n : 0;
-}
-static int cvo_join_restore(const char *text, size_t length) {
-    char copy[64];
-    unsigned owner = 0, left = 0, ended = 0, grace = CVO_GRACE;
-    unsigned long long tick = 0, ended_tick = 0;
-    char end = 0;
-    if (!cvo_armed || length < 4 || length >= sizeof(copy)) {
-        return 0;
-    }
-    memcpy(copy, text, length);
-    copy[length] = 0;
-    if (!strncmp(copy, "v3|", 3)) {
-        if (sscanf(copy, "v3|%u:%llu:%u:%u:%llu:%u%c", &owner, &tick, &left, &ended, &ended_tick, &grace,
-                   &end) != 6 ||
-            ended > PILOT_SLOTS || (grace != CVO_GRACE && grace != CVO_ANSWER_GRACE)) {
-            return 0;
-        }
-    } else if (!strncmp(copy, "v2|", 3)) {
-        if (sscanf(copy, "v2|%u:%llu:%u:%u:%llu%c", &owner, &tick, &left, &ended, &ended_tick, &end) != 5 ||
-            ended > PILOT_SLOTS) {
-            return 0;
-        }
-    } else if (sscanf(copy, "v1|%u:%llu:%u%c", &owner, &tick, &left, &end) != 3) {
-        return 0;
-    }
-    if (owner > PILOT_SLOTS || left > 1) {
-        return 0;
-    }
-    cvo_owner = owner;
-    cvo_owner_tick = tick;
-    cvo_owner_left_idle = (int)left;
-    cvo_ended = ended;
-    cvo_ended_tick = ended_tick;
-    cvo_owner_grace = grace;
-    return 1;
-}
+#include "presentation/ui/replay/conversation_owner/c_kept_join.h" /* both builds */
 
 /* ---- Status ---- */
 
@@ -572,3 +412,6 @@ static int cvo_ends_arm(void) {
     cvo_ends_on = 1;
     return 1;
 }
+#else
+#include "presentation/ui/replay/conversation_owner/rust.h"
+#endif

@@ -1,6 +1,7 @@
 /* Join part: the joiner's ID map, the import observer and its refusals.
  * Included by session/join/join.h only. */
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 /* ---- The joiner's ID map ---- */
 
 static uint32_t join_idmap_slot(uint64_t runtime) {
@@ -201,3 +202,4 @@ static const char *join_version_name(uint32_t version) {
            : version < 12 ? "package_v11"
                           : "package_v12";
 }
+#endif /* X4MP_RUST_JOIN */

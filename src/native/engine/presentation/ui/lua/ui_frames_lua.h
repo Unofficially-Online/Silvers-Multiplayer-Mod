@@ -3,6 +3,7 @@
  * Turn on: native_gate_ui_frames (on in every session; needs native_gate_render_fps).
  * History: docs/native/history/ui_frames.md */
 
+#ifndef X4MP_RUST_UI_FRAMES /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_ui_frames(mode)       at arming, after gate.render_frames: 1 on, 2 'observe', 0 off
  *   lua_ui_frames_status()    the UI_FRAMES row (tick log) and UI_FRAMES_STOP at the end
@@ -30,3 +31,9 @@ static int lua_ui_frames_extra(lua_State *L) {
     p_lua_pushnumber(L, InterlockedCompareExchange(&uif_extra, 0, 0) != 0);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/ui/ui_frames/rust_check.h"
+#endif
+#else
+#include "presentation/ui/ui_frames/rust_lua.h"
+#endif

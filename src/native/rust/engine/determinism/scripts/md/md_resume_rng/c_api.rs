@@ -1,10 +1,12 @@
 //! What the C unit sees of MD resume RNG while C code still reads it (tools/dev/rust_shell.py).
+use x4::Address;
 use x4::c::{Opaque, Volatile, Word, c_char, c_int, c_long, c_uint};
+use x4::data::md_cue;
 
 use super::state::STATE;
 use super::types::{
-    DOMAIN, DrawRow, Identity, KIND_MD, PROBES, REASON_OK, REASON_UNNAMED, REASON_UNREADABLE, RING, Slot,
-    TABLE,
+    DOMAIN, DrawRow, EvaluateFn, Identity, KIND_MD, PROBES, REASON_OK, REASON_UNNAMED, REASON_UNREADABLE,
+    RING, Slot, TABLE,
 };
 use super::{delays_apply, lua_export, status_write};
 
@@ -41,6 +43,13 @@ pub fn cue_refusals() -> i64 {
 /// The last refused cue path's reason (C's cue_path_refusal, cue_name.h).
 pub fn cue_refusal() -> *const c_char {
     cue_refusal_c()
+}
+
+/// X4's call through thunk slot MD_RESUME_THUNK (C's md_resume_delay): X4's evaluator, the thread's RNG word.
+fn delay_enter(cue: Opaque, slot: u64, back: Address) -> f64 {
+    let original =
+        md_cue::proposed::function::EVALUATE_DELAY.entry().as_c_fn::<EvaluateFn>().expect("delay evaluator");
+    delays_apply::delay_apply(back.value(), original, Word::from_c(interrupt_rng_c()), cue, slot)
 }
 
 x4::c_api! {
@@ -81,6 +90,7 @@ x4::c_api! {
             let original = original.expect("delay evaluator");
             delays_apply::delay_apply(back, original, Word::from_c(rng), cue, slot)
         };
+        #[return_address] fn md_resume_delay(cue: Opaque, slot: u64, ret: Address) -> f64 = delay_enter(cue, slot, ret);
         fn md_resume_status(out: *mut c_char, capacity: usize) -> c_int =
             x4::c::row(out, capacity, status_write::status_write);
         fn md_resume_row(index: u64, out: *mut c_char, capacity: usize) -> c_int = {
@@ -105,6 +115,7 @@ x4::c_api! {
         fn lockstep_mix_c(x: u64) -> u64 = "lockstep_mix(x)";
         fn script_rng_steps_c(from: u64, to: u64) -> u32 = "script_rng_steps(from, to)";
         fn arm_c() -> c_int = "md_resume_arm()";
+        fn interrupt_rng_c() -> *mut u64 = "interrupt_rng()";
         fn cue_refusals_c() -> i64 = "InterlockedCompareExchange64(&cue_path_refusals, 0, 0)";
         fn cue_refusal_c() -> *const c_char = "cue_path_refusal";
     }

@@ -4,6 +4,7 @@
  * functions stood in the unit.
  * History: docs/native/history/nav_search.md */
 
+#ifndef X4MP_RUST_NAV_SEARCH /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.nav_search(mode, rate): 'steps' stops a search after a count of its steps (rate: steps a second of its
@@ -37,3 +38,9 @@ static int lua_nav_search_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/nav_search/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/nav_search/rust_lua.h"
+#endif

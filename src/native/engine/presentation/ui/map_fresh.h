@@ -5,6 +5,7 @@
  * Turn on: native_gate_map_fresh (on in every session; needs native_gate_map_specs and protocol 3 input).
  * Diagnostic: native_gate_map_fresh_rows = N (off). History: docs/native/history/map_fresh.md */
 
+#ifndef X4MP_RUST_MAP_FRESH /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the Lua surface is presentation/ui/lua/map_fresh_lua.h; the probe's map_fresh section).
  *   mfresh_wants(out, capacity)    gate.map_fresh_wants: the places this client's map asked for (input)
  *   mfresh_add(id)                 gate.map_fresh_add: at the apply tick, every client, every player's places
@@ -18,10 +19,7 @@
 
 /* ---- Places ---- */
 
-#define MFRESH_HISTORY 30u /* ticks a place stays wanted after the map's last request */
-#define MFRESH_OBJECTS 2048u /* a row's objects at most */
-#define MFRESH_CONTROLLER 0x200u
-#define MFRESH_BANK 0x38f4ee0u /* the view cache bank the frame thread reads */
+#include "presentation/ui/map_fresh/types.h" /* MFRESH_HISTORY, MFRESH_OBJECTS, the X4 numbers */
 static unsigned char *(*mfresh_object_test)(uint64_t runtime);
 /* Counts of the refreshes: the frame thread, interlocked. */
 static volatile LONG64 mfresh_added, mfresh_missing, mfresh_faults;
@@ -238,3 +236,6 @@ static int mfresh_status(char *out, size_t capacity) {
     status_append_i64(&row, mspec_wants_full);
     return status_end(&row);
 }
+#else
+#include "presentation/ui/map_fresh/rust.h"
+#endif

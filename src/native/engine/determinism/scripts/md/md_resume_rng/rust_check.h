@@ -48,6 +48,7 @@ _Static_assert(_Generic(&(md_resume_cursor), volatile int64_t *: 1, default: 0) 
 _Static_assert(__builtin_types_compatible_p(__typeof__(md_resume_failures), volatile int64_t), "c_api.rs state md_resume_failures: not the C type");
 _Static_assert(_Generic(&(md_resume_failures), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state md_resume_failures: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(md_resume_run), double (size_t back, double (*original)(void *, uint64_t), uint64_t *rng, void *cue, uint64_t slot)), "c_api.rs function md_resume_run: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(md_resume_delay), double (void *cue, uint64_t slot)), "c_api.rs function md_resume_delay: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(md_resume_status), int (char *out, size_t capacity)), "c_api.rs function md_resume_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(md_resume_row), int (uint64_t index, char *out, size_t capacity)), "c_api.rs function md_resume_row: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_md_resume_rng), int(lua_State *)), "c_api.rs lua lua_md_resume_rng: not a Lua method");

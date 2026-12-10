@@ -1,13 +1,6 @@
-/* MD resume RNG, kept C part (both builds; RESHAPE CORE-REQUESTS "md_resume_rng"): X4 enters md_resume_delay
- * through thunk slot MD_RESUME_THUNK, which needs the native return address (a return-address hook, which the
- * core keeps out of the portable test programs), and the Windows patch: pins, the rel32 swap, arming, the
- * owned check and the restore. The Linux gate defines the patch itself (linux/gate_md_resume.h). */
-
-/* noinline: the return address is the native caller's (the thunk jumps). */
-static __attribute__((noinline)) double md_resume_delay(void *cue, uint64_t slot) {
-    return md_resume_run((uintptr_t)__builtin_return_address(0), (md_resume_fn)(X4P(MD_RESUME_DELAY)),
-                         interrupt_rng(), cue, slot);
-}
+/* MD resume RNG, kept C part (both builds; RESHAPE CORE-REQUESTS "md_resume_rng"): the Windows patch: pins,
+ * the rel32 swap, arming, the owned check and the restore. The Linux gate defines the patch itself
+ * (linux/gate_md_resume.h). */
 
 /* ---- The patch (Windows; the Linux gate has its own) ---- */
 

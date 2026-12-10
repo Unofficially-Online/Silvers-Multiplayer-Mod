@@ -2,6 +2,7 @@
  * Turn on: native_gate_save_every (ticks), set by tools/build_play_overlay.py.
  * Module: session/periodic_save.h. History: docs/native/history/periodic_save.md */
 
+#ifndef X4MP_RUST_PERIODIC_SAVE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.save_arm(T, save_folder[, drop[, raw[, level]]]): native_gate_save_every = T.
@@ -54,3 +55,9 @@ static int lua_save_result(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/periodic_save/rust_check.h"
+#endif
+#else
+#include "session/periodic_save/rust_lua.h"
+#endif

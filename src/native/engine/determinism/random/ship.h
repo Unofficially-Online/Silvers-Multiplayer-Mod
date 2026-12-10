@@ -5,6 +5,7 @@
  * On in every session: native_gate_ship_rng, native_gate_actor_rng_ml (off in mixed Windows and Linux games).
  * History: docs/native/history/ship.md */
 
+#ifndef X4MP_RUST_SHIP /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   ship_install(seed)              core/gate.c at boot (boot option bits 10, 11), else stop 33
  *   ship_move(self)                 called by X4 through the ShipSmall and ShipExtraLarge Move slots
@@ -24,14 +25,7 @@
 
 /* ---- Fixture ships: sites and records ---- */
 
-/* The scope covers X4's own Move and its recursive child walk; it does not cover event delivery. */
-#define SHIP_ENTRY 0x2b813c8u
-#define SHIP_XL_ENTRY 0x2b9af98u
-#define SHIP_MOVE X4_RVA_SHIP_MOVE
-typedef void (*ship_fn)(void *);
-typedef struct {
-    uint64_t tick, calls, rng_before, rng_after;
-} ship_sample;
+#include "determinism/random/ship/types.h"
 static ship_sample ship_samples[ACTOR_CAPACITY];
 static int ship_installed, ship_restored, ship_seeded;
 static unsigned ship_owned_slots;
@@ -105,16 +99,7 @@ static void ship_move(void *self) {
 
 /* ---- Fixture ships: the vtable slots ---- */
 
-/* One pointer compare-and-swap of a vtable entry. */
-static int ship_swap_at(unsigned entry, void *expected, void *value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(entry), 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer((void *volatile *)(X4P(entry)), value, expected);
-    VirtualProtect(X4P(entry), 8, old, &ignored);
-    return actual == expected;
-}
+#include "determinism/random/ship/c_kept.h"
 static int ship_swap(void *expected, void *value) {
     return ship_swap_at(SHIP_ENTRY, expected, value);
 }
@@ -162,8 +147,6 @@ static int ship_install(int seed) {
  * ship_ml_move: a fixture actor's Move runs as X4's; every other one, in an admitted frame on the simulation
  * thread, runs in actor_all's scope, keyed by (tick, portable ID, Move ordinal).
  * Limits: not U::Ship's own entry (an abstract base) nor U::ShipExtraSmall (its own Move). */
-#define SHIP_M_ENTRY 0x2b83950u
-#define SHIP_L_ENTRY 0x2b9d508u
 static const unsigned ship_ml_entries[2] = {SHIP_M_ENTRY, SHIP_L_ENTRY};
 static int ship_ml_installed;
 static unsigned ship_ml_slots;
@@ -260,3 +243,6 @@ static int ship_ml_status(char *out, size_t capacity) {
     status_int(&row, "owned", ship_ml_owned());
     return status_end(&row);
 }
+#else
+#include "determinism/random/ship/rust.h"
+#endif
