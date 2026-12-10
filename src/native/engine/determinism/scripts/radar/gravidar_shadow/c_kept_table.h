@@ -1,4 +1,6 @@
-/* Gravidar shadow, part: the side table of unit copies, keyed by (ID, unit), emptied at each window. */
+/* Gravidar shadow, kept C part (both builds; RESHAPE CORE-REQUESTS gravidar_shadow): the side table of unit
+ * copies, keyed by (ID, unit), emptied at each window: entries in our own chunks whose contact lists X4
+ * reads. It reads the counters by their C names. */
 
 static unsigned gshadow_slot(uint64_t id) {
     return (unsigned)((id * 0x9e3779b97f4a7c15ULL) >> 50);

@@ -114,6 +114,7 @@ typedef struct { uintptr_t raw; } x4_value; /*  */
 typedef struct { uintptr_t raw; } x4_node_chunk; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_list_node; /*  */
 typedef struct { uintptr_t raw; } x4_job_payload; /*  */
+typedef struct { uintptr_t raw; } x4_avoidance_cache; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
@@ -359,7 +360,6 @@ typedef struct { uintptr_t raw; } x4_attachment; /*  */
 typedef struct { uintptr_t raw; } x4_attacked_event; /*  */
 typedef struct { uintptr_t raw; } x4_auto_id_map; /*  */
 typedef struct { uintptr_t raw; } x4_autopilot; /*  */
-typedef struct { uintptr_t raw; } x4_avoidance_cache; /*  */
 typedef struct { uintptr_t raw; } x4_avoidance_contact; /*  */
 typedef struct { uintptr_t raw; } x4_basic_message_source; /*  */
 typedef struct { uintptr_t raw; } x4_basic_scan_action; /*  */
@@ -2178,6 +2178,9 @@ static const x4_function x4_fn_exec_state_step = {0xb58b00u, 0x0u, "", "exec_sta
 /* unverified: the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped */
 #define X4_RVA_ACTIVE_GRAVIDAR_UNIT_APPLY_SCAN_ENTRY_WHOLE 0x10acd70u
 static const x4_function x4_pin_active_gravidar_unit_apply_scan_entry_whole = {0x10acd70u, 0x8d6u, "a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df", "active_gravidar_unit.apply_scan_entry_whole"};
+/* unverified: the whole of the copy of an active unit's contacts into the avoidance cache 0x10ac970 (391 bytes), which reads gravidar_shadow's stand-in unit */
+#define X4_RVA_ACTIVE_GRAVIDAR_UNIT_COPY_CONTACTS_WHOLE 0x10ac970u
+static const x4_function x4_pin_active_gravidar_unit_copy_contacts_whole = {0x10ac970u, 0x187u, "ffcdf95f78eb05d0a4930ededcb31daa737ea807ca02d4cc57026c16a1f94f45", "active_gravidar_unit.copy_contacts_whole"};
 /* audited: AI::ActiveGravidarUnit constructor (writes -1.0 scan times) */
 #define X4_RVA_ACTIVE_GRAVIDAR_UNIT_CONSTRUCT 0x10ac0c0u
 static const x4_function x4_fn_active_gravidar_unit_construct = {0x10ac0c0u, 0x0u, "", "active_gravidar_unit.construct"};
@@ -4492,6 +4495,9 @@ static const x4_function x4_pin_gravidar_run_whole = {0x10ae0e0u, 0x124eu, "7fdb
 /* unverified: the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame */
 #define X4_RVA_GRAVIDAR_PUBLISH_RESULTS_WHOLE 0x10b12c0u
 static const x4_function x4_pin_gravidar_publish_results_whole = {0x10b12c0u, 0x13du, "89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa", "gravidar.publish_results_whole"};
+/* unverified: the whole of the Gravidar list apply 0x10abc70 (1093 bytes) that writes a unit's +0x10, +0x4c and +0x54; gravidar_shadow's copies stand on it */
+#define X4_RVA_GRAVIDAR_APPLY_LIST_WHOLE 0x10abc70u
+static const x4_function x4_pin_gravidar_apply_list_whole = {0x10abc70u, 0x445u, "500a4debc45a6fca1121f2ba69393931aa2e397f17955d278ecf0038da5b82d8", "gravidar.apply_list_whole"};
 /* unverified: SHA-256 pin of its first 0x22b bytes on 9.00 */
 #define X4_RVA_GRAVIDAR_NEW_PASSIVE_UNIT 0x10b2aa0u
 static const x4_function x4_fn_gravidar_new_passive_unit = {0x10b2aa0u, 0x22bu, "3a4635c46f9ca1a6aeb62d46cd02ceed6e7a9fa05b437e7cb80b3768928d3248", "gravidar.new_passive_unit"};
@@ -6423,6 +6429,17 @@ static const x4_function x4_fn_value_script_value_format_name = {0xccc890u, 0x0u
 /* unverified: the pathing batch a RunPass job payload carries (next to BODY at +8, the batch job 0xeaeb60) */
 #define X4_OFF_JOB_PAYLOAD_BATCH 0x0u
 #define X4_OFF_JOB_PAYLOAD_BODY 0x8u /* unverified: the inner body pointer of a job's payload */
+
+/* ---- avoidance_cache ---- */
+
+/* unverified: the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers */
+#define X4_RVA_AVOIDANCE_CACHE_REFRESH_WHOLE 0xeaf660u
+static const x4_function x4_pin_avoidance_cache_refresh_whole = {0xeaf660u, 0xe57u, "36298ef739653940d9d234e26cd1250fac0fc0a700b5c85ca955ba685a3ba54b", "avoidance_cache.refresh_whole"};
+/* audited: the avoidance cache refresh: the pathing pass's one reader of radar units */
+#define X4_RVA_AVOIDANCE_CACHE_REFRESH 0xeaf660u
+static const x4_function x4_fn_avoidance_cache_refresh = {0xeaf660u, 0x0u, "", "avoidance_cache.refresh"};
+/* unverified: the refresh's path for a missing or passive unit (named in the comment) */
+#define X4_AVOIDANCE_CACHE_REFRESH_SKIP_UNIT 0xeb03c6u
 
 /* ---- notification_manager ---- */
 
@@ -9761,14 +9778,6 @@ static const x4_function x4_pin_autopilot_stop_block = {0x72bb20u, 0x190u, "fdff
 static const x4_function x4_pin_autopilot_start_block = {0x72bf40u, 0x171u, "b80da66133fb3a0946916ecba2d8541ba67b340aa2eb7f42c1fef77464652302", "autopilot.start_block"};
 /* unverified: call 0x99a3f0: the engaged post (resume address) */
 #define X4_AUTOPILOT_START_ENGAGED_POST_CALL 0x72c0acu
-
-/* ---- avoidance_cache ---- */
-
-/* audited: the avoidance cache refresh: the pathing pass's one reader of radar units */
-#define X4_RVA_AVOIDANCE_CACHE_REFRESH 0xeaf660u
-static const x4_function x4_fn_avoidance_cache_refresh = {0xeaf660u, 0x0u, "", "avoidance_cache.refresh"};
-/* unverified: the refresh's path for a missing or passive unit (named in the comment) */
-#define X4_AVOIDANCE_CACHE_REFRESH_SKIP_UNIT 0xeb03c6u
 
 /* ---- avoidance_contact ---- */
 
@@ -22063,6 +22072,32 @@ static inline int x4_job_payload_is_handle(x4_job_payload handle) {
 #define x4_job_payload_read_body(handle, out, size) ((void)sizeof(x4_job_payload_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_JOB_PAYLOAD_BODY), (out), (size)))
 #define x4_job_payload_read_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_JOB_PAYLOAD_BODY, (out), (size))
 
+/* ---- avoidance_cache: sites, tables and accessors ---- */
+
+/* audited: call (E8) of the unit lookup in the avoidance cache refresh (+0x1fb); rel32 re-pointed to our stub; returns to 0xeaf860 */
+#define X4_RVA_AVOIDANCE_CACHE_REFRESH_UNIT_LOOKUP_SITE 0xeaf85bu
+static const x4_site x4_site_avoidance_cache_refresh_unit_lookup_site = {0xeaf85bu, 0u, NULL, &x4_fn_avoidance_cache_refresh, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_avoidance_cache x4_avoidance_cache_none(void) {
+    x4_avoidance_cache none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_avoidance_cache x4_avoidance_cache_from_raw(uintptr_t raw) {
+    x4_avoidance_cache handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_avoidance_cache x4_avoidance_cache_from_pointer(const void *pointer) {
+    x4_avoidance_cache handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_avoidance_cache_pointer(x4_avoidance_cache avoidance_cache) {
+    return (void *)avoidance_cache.raw;
+}
+static inline int x4_avoidance_cache_is_handle(x4_avoidance_cache handle) {
+    return handle.raw != 0;
+}
+
 /* ---- notification_manager: sites, tables and accessors ---- */
 
 static inline x4_notification_manager x4_notification_manager_none(void) {
@@ -29346,32 +29381,6 @@ static inline void *x4_autopilot_pointer(x4_autopilot autopilot) {
     return (void *)autopilot.raw;
 }
 static inline int x4_autopilot_is_handle(x4_autopilot handle) {
-    return handle.raw != 0;
-}
-
-/* ---- avoidance_cache: sites, tables and accessors ---- */
-
-/* audited: call (E8) of the unit lookup in the avoidance cache refresh (+0x1fb); rel32 re-pointed to our stub; returns to 0xeaf860 */
-#define X4_RVA_AVOIDANCE_CACHE_REFRESH_UNIT_LOOKUP_SITE 0xeaf85bu
-static const x4_site x4_site_avoidance_cache_refresh_unit_lookup_site = {0xeaf85bu, 0u, NULL, &x4_fn_avoidance_cache_refresh, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_avoidance_cache x4_avoidance_cache_none(void) {
-    x4_avoidance_cache none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_avoidance_cache x4_avoidance_cache_from_raw(uintptr_t raw) {
-    x4_avoidance_cache handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_avoidance_cache x4_avoidance_cache_from_pointer(const void *pointer) {
-    x4_avoidance_cache handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_avoidance_cache_pointer(x4_avoidance_cache avoidance_cache) {
-    return (void *)avoidance_cache.raw;
-}
-static inline int x4_avoidance_cache_is_handle(x4_avoidance_cache handle) {
     return handle.raw != 0;
 }
 

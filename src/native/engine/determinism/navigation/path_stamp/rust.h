@@ -89,6 +89,10 @@ void x4pstamp_pstamp_joined(uint8_t *manager, const uint8_t *nav_vtable);
 static inline void pstamp_joined(uint8_t *manager, const uint8_t *nav_vtable) {
     x4pstamp_pstamp_joined(manager, nav_vtable);
 }
+unsigned long x4pstamp_pstamp_wait(uint8_t *manager, const uint8_t *nav_vtable, void *done, unsigned long ms);
+static inline unsigned long pstamp_wait(uint8_t *manager, const uint8_t *nav_vtable, void *done, unsigned long ms) {
+    return x4pstamp_pstamp_wait(manager, nav_vtable, done, ms);
+}
 void x4pstamp_pstamp_list(uint8_t *manager, const uint8_t *nav_vtable);
 static inline void pstamp_list(uint8_t *manager, const uint8_t *nav_vtable) {
     x4pstamp_pstamp_list(manager, nav_vtable);
@@ -113,7 +117,3 @@ int x4pstamp_pstamp_status(char *out, size_t capacity);
 static inline int pstamp_status(char *out, size_t capacity) {
     return x4pstamp_pstamp_status(out, capacity);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "determinism/navigation/path_stamp/c_kept.h"

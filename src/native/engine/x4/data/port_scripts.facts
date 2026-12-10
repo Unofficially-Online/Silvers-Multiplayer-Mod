@@ -13,9 +13,11 @@ const refresh_limit_load_opcode  0x5100ff2  status=proposed  -- the four bytes a
 class gravidar
 pin run_whole  0x10ae0e0  len=0x124e  in=run  status=proposed  -- the whole of AI::Gravidar::Run 0x10ae0e0 (slot 1, the radar thread loop), 4686 bytes, hashed before the publish call is moved to the thunk
 pin publish_results_whole  0x10b12c0  len=0x13d  in=publish_results  status=proposed  -- the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame
+pin apply_list_whole  0x10abc70  len=0x445  in=apply_list  status=proposed  -- the whole of the Gravidar list apply 0x10abc70 (1093 bytes) that writes a unit's +0x10, +0x4c and +0x54; gravidar_shadow's copies stand on it
 
 class active_gravidar_unit
 pin apply_scan_entry_whole  0x10acd70  len=0x8d6  in=apply_scan_entry  status=proposed  -- the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped
+pin copy_contacts_whole  0x10ac970  len=0x187  in=copy_contacts  status=proposed  -- the whole of the copy of an active unit's contacts into the avoidance cache 0x10ac970 (391 bytes), which reads gravidar_shadow's stand-in unit
 
 class find_space_in_range_action
 pin execute_whole  0xb8a890  len=0x6f3  in=execute  status=proposed  -- the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk
@@ -47,3 +49,6 @@ const move_full_attention  0x5  type=int  status=proposed  -- U::Sector::Move 0x
 
 class player_controller
 slot assist_active  49  status=proposed  -- PlayerController vfunc49 0xd9bf70 (this, 0): the frame update's authority test 0xd98201 calls it through +0x188 and takes the Agent branch when it answers nonzero while flight control is parked and the ship is off a highway
+
+class avoidance_cache
+pin refresh_whole  0xeaf660  len=0xe57  in=refresh  status=proposed  -- the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers

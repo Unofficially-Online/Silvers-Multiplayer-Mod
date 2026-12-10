@@ -1776,6 +1776,86 @@ void x4grav_c_world_identity_key_c(void);
 void x4grav_c_world_identity_key_c(void) {
     __builtin_trap();
 }
+void x4gsh_c_caller_rva(void);
+void x4gsh_c_caller_rva(void) {
+    __builtin_trap();
+}
+void x4gsh_c_entry_hook(void);
+void x4gsh_c_entry_hook(void) {
+    __builtin_trap();
+}
+void x4gsh_c_gravidar_failure_count(void);
+void x4gsh_c_gravidar_failure_count(void) {
+    __builtin_trap();
+}
+void x4gsh_c_gravidar_find_slot(void);
+void x4gsh_c_gravidar_find_slot(void) {
+    __builtin_trap();
+}
+void x4gsh_c_gravidar_thread_slot(void);
+void x4gsh_c_gravidar_thread_slot(void) {
+    __builtin_trap();
+}
+void x4gsh_c_gravidar_unit_installed(void);
+void x4gsh_c_gravidar_unit_installed(void) {
+    __builtin_trap();
+}
+void x4gsh_c_image_base(void);
+void x4gsh_c_image_base(void) {
+    __builtin_trap();
+}
+void x4gsh_c_lookup_hook(void);
+void x4gsh_c_lookup_hook(void) {
+    __builtin_trap();
+}
+void x4gsh_c_marking_exchange(void);
+void x4gsh_c_marking_exchange(void) {
+    __builtin_trap();
+}
+void x4gsh_c_replacing_hook(void);
+void x4gsh_c_replacing_hook(void) {
+    __builtin_trap();
+}
+void x4gsh_c_stats_active(void);
+void x4gsh_c_stats_active(void) {
+    __builtin_trap();
+}
+void x4gsh_c_stats_issued(void);
+void x4gsh_c_stats_issued(void) {
+    __builtin_trap();
+}
+void x4gsh_c_table_restart(void);
+void x4gsh_c_table_restart(void) {
+    __builtin_trap();
+}
+void x4gsh_c_thread_class(void);
+void x4gsh_c_thread_class(void) {
+    __builtin_trap();
+}
+void x4gsh_c_thread_name(void);
+void x4gsh_c_thread_name(void) {
+    __builtin_trap();
+}
+void x4gsh_c_ui_thread(void);
+void x4gsh_c_ui_thread(void) {
+    __builtin_trap();
+}
+void x4gsh_c_view_cas4(void);
+void x4gsh_c_view_cas4(void) {
+    __builtin_trap();
+}
+void x4gsh_c_view_cas5(void);
+void x4gsh_c_view_cas5(void) {
+    __builtin_trap();
+}
+void x4gsh_c_view_cas8(void);
+void x4gsh_c_view_cas8(void) {
+    __builtin_trap();
+}
+void x4gsh_c_wide_pinned_c(void);
+void x4gsh_c_wide_pinned_c(void) {
+    __builtin_trap();
+}
 void x4gzd_c_code_length_order_c(void);
 void x4gzd_c_code_length_order_c(void) {
     __builtin_trap();
@@ -6690,6 +6770,10 @@ void x4pstamp_c_path_det_created(void) {
 }
 void x4pstamp_c_path_det_direct_count(void);
 void x4pstamp_c_path_det_direct_count(void) {
+    __builtin_trap();
+}
+void x4pstamp_c_path_det_early_every(void);
+void x4pstamp_c_path_det_early_every(void) {
     __builtin_trap();
 }
 void x4pstamp_c_path_det_elapsed_us(void);

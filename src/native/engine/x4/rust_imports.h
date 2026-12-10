@@ -10222,6 +10222,10 @@ X4_API unsigned x4pstamp_c_path_det_mask(void);
 X4_API unsigned x4pstamp_c_path_det_mask(void) {
     return path_det_mask;
 }
+X4_API unsigned x4pstamp_c_path_det_early_every(void);
+X4_API unsigned x4pstamp_c_path_det_early_every(void) {
+    return path_det_early_every;
+}
 X4_API long x4pstamp_c_path_det_fast(void);
 X4_API long x4pstamp_c_path_det_fast(void) {
     return path_det_fast;
@@ -11679,5 +11683,100 @@ X4_API int x4jpr_c_exponent_raw(const uint8_t *text);
 X4_API int x4jpr_c_exponent_raw(const uint8_t *text) {
     (void)text;
     return atoi((const char *)text);
+}
+
+/* ---- determinism/scripts/radar/gravidar_shadow ---- */
+
+X4_API int x4gsh_c_stats_active(void);
+X4_API int x4gsh_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint64_t x4gsh_c_stats_issued(void);
+X4_API uint64_t x4gsh_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API uint32_t x4gsh_c_ui_thread(void);
+X4_API uint32_t x4gsh_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API unsigned char *x4gsh_c_image_base(void);
+X4_API unsigned char *x4gsh_c_image_base(void) {
+    return image;
+}
+X4_API int x4gsh_c_gravidar_unit_installed(void);
+X4_API int x4gsh_c_gravidar_unit_installed(void) {
+    return gravidar_unit_installed;
+}
+X4_API unsigned char *x4gsh_c_gravidar_thread_slot(void);
+X4_API unsigned char *x4gsh_c_gravidar_thread_slot(void) {
+    return gravidar_thread_slot;
+}
+X4_API unsigned char *x4gsh_c_gravidar_find_slot(void);
+X4_API unsigned char *x4gsh_c_gravidar_find_slot(void) {
+    return gravidar_find_slot();
+}
+X4_API void x4gsh_c_gravidar_failure_count(void);
+X4_API void x4gsh_c_gravidar_failure_count(void) {
+    (void)InterlockedIncrement64(&gravidar_failures);
+}
+X4_API int x4gsh_c_wide_pinned_c(void);
+X4_API int x4gsh_c_wide_pinned_c(void) {
+    return gwide_pinned();
+}
+X4_API unsigned x4gsh_c_thread_class(void);
+X4_API unsigned x4gsh_c_thread_class(void) {
+    return path_thread_class();
+}
+X4_API const char *x4gsh_c_thread_name(unsigned class);
+X4_API const char *x4gsh_c_thread_name(unsigned class) {
+    (void)class;
+    return path_thread_name(class);
+}
+X4_API uint64_t x4gsh_c_caller_rva(size_t caller);
+X4_API uint64_t x4gsh_c_caller_rva(size_t caller) {
+    (void)caller;
+    return image && caller >= (uintptr_t)image && caller < (uintptr_t)X4P(X4_RVA_IMAGE_END) ? (uint64_t)X4R(caller) : 0xffffffffu;
+}
+X4_API size_t x4gsh_c_lookup_hook(void);
+X4_API size_t x4gsh_c_lookup_hook(void) {
+    return (uintptr_t)gshadow_lookup;
+}
+X4_API size_t x4gsh_c_replacing_hook(void);
+X4_API size_t x4gsh_c_replacing_hook(void) {
+    return (uintptr_t)gshadow_replacing;
+}
+X4_API size_t x4gsh_c_entry_hook(void);
+X4_API size_t x4gsh_c_entry_hook(void) {
+    return (uintptr_t)gshadow_entry_hook;
+}
+X4_API long x4gsh_c_marking_exchange(long value);
+X4_API long x4gsh_c_marking_exchange(long value) {
+    (void)value;
+    return InterlockedExchange(&gshadow_marking, value);
+}
+X4_API void x4gsh_c_table_restart(void);
+X4_API void x4gsh_c_table_restart(void) {
+    (AcquireSRWLockExclusive(&gshadow_lock), (void)(++gshadow_gen || (gshadow_gen = 1)), gshadow_chunk_now = NULL, gshadow_entries = gshadow_ids = 0, ReleaseSRWLockExclusive(&gshadow_lock));
+}
+X4_API int x4gsh_c_view_cas4(unsigned rva, const uint8_t (*expected)[4], const uint8_t (*value)[4]);
+X4_API int x4gsh_c_view_cas4(unsigned rva, const uint8_t (*expected)[4], const uint8_t (*value)[4]) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    return view_cas_bytes(rva, *expected, *value, 4);
+}
+X4_API int x4gsh_c_view_cas5(unsigned rva, const uint8_t (*expected)[5], const uint8_t (*value)[5]);
+X4_API int x4gsh_c_view_cas5(unsigned rva, const uint8_t (*expected)[5], const uint8_t (*value)[5]) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    return view_cas_bytes(rva, *expected, *value, 5);
+}
+X4_API int x4gsh_c_view_cas8(unsigned rva, const uint8_t (*expected)[8], const uint8_t (*value)[8]);
+X4_API int x4gsh_c_view_cas8(unsigned rva, const uint8_t (*expected)[8], const uint8_t (*value)[8]) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    return view_cas_bytes(rva, *expected, *value, 8);
 }
 #endif

@@ -1904,6 +1904,23 @@ int64_t x4pnat_const_PNAT_STOP_IN_MENU(void);
 int64_t x4pnat_const_PNAT_COUNTER(void);
 int64_t x4pnat_const_PNAT_CONTEXTS(void);
 int64_t x4pnat_const_PNAT_INPUT(void);
+int64_t x4gsh_const_GSHADOW_READ_SITE(void);
+int64_t x4gsh_const_GSHADOW_LOOKUP(void);
+int64_t x4gsh_const_GSHADOW_CREATE_SITE(void);
+int64_t x4gsh_const_GSHADOW_ACTIVE_VT(void);
+int64_t x4gsh_const_GSHADOW_ALWAYS_TRUE(void);
+int64_t x4gsh_const_GSHADOW_PAGE(void);
+int64_t x4gsh_const_GSHADOW_READ_STUB(void);
+int64_t x4gsh_const_GSHADOW_CREATE_STUB(void);
+int64_t x4gsh_const_GSHADOW_CREATE_STUB_SIZE(void);
+int64_t x4gsh_const_GSHADOW_ENTRY_STUB(void);
+int64_t x4gsh_const_GSHADOW_TRAMPOLINE(void);
+int64_t x4gsh_const_GSHADOW_CODE(void);
+int64_t x4gsh_const_GSHADOW_CENSUS(void);
+int64_t x4gsh_const_GSHADOW_VERIFY_EVERY(void);
+int64_t x4gsh_const_GSHADOW_BUCKETS(void);
+uint64_t x4gsh_layout_gshadow_census_t(uint32_t index);
+uint64_t x4gsh_layout_gshadow_bucket(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -18273,6 +18290,121 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pnat_const_PNAT_INPUT() != X4_RUST_CONST_BITS(PNAT_INPUT)) {
         printf("rust shells: players/input/pilot_native: PNAT_INPUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_READ_SITE() != X4_RUST_CONST_BITS(GSHADOW_READ_SITE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_READ_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_LOOKUP() != X4_RUST_CONST_BITS(GSHADOW_LOOKUP)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_LOOKUP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_CREATE_SITE() != X4_RUST_CONST_BITS(GSHADOW_CREATE_SITE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_CREATE_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_ACTIVE_VT() != X4_RUST_CONST_BITS(GSHADOW_ACTIVE_VT)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_ACTIVE_VT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_ALWAYS_TRUE() != X4_RUST_CONST_BITS(GSHADOW_ALWAYS_TRUE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_ALWAYS_TRUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_PAGE() != X4_RUST_CONST_BITS(GSHADOW_PAGE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_READ_STUB() != X4_RUST_CONST_BITS(GSHADOW_READ_STUB)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_READ_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_CREATE_STUB() != X4_RUST_CONST_BITS(GSHADOW_CREATE_STUB)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_CREATE_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_CREATE_STUB_SIZE() != X4_RUST_CONST_BITS(GSHADOW_CREATE_STUB_SIZE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_CREATE_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_ENTRY_STUB() != X4_RUST_CONST_BITS(GSHADOW_ENTRY_STUB)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_ENTRY_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_TRAMPOLINE() != X4_RUST_CONST_BITS(GSHADOW_TRAMPOLINE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_CODE() != X4_RUST_CONST_BITS(GSHADOW_CODE)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_CODE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_CENSUS() != X4_RUST_CONST_BITS(GSHADOW_CENSUS)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_CENSUS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_VERIFY_EVERY() != X4_RUST_CONST_BITS(GSHADOW_VERIFY_EVERY)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_VERIFY_EVERY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_const_GSHADOW_BUCKETS() != X4_RUST_CONST_BITS(GSHADOW_BUCKETS)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: GSHADOW_BUCKETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_census_t(0u) != (uint64_t)(sizeof(gshadow_census_t))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_census_t: sizeof(gshadow_census_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_census_t(1u) != (uint64_t)(offsetof(gshadow_census_t, key))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_census_t: offsetof(gshadow_census_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_census_t(2u) != (uint64_t)(offsetof(gshadow_census_t, calls))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_census_t: offsetof(gshadow_census_t, calls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_census_t(3u) != (uint64_t)(offsetof(gshadow_census_t, active))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_census_t: offsetof(gshadow_census_t, active) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_bucket(0u) != (uint64_t)(sizeof(gshadow_bucket))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_bucket: sizeof(gshadow_bucket) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_bucket(1u) != (uint64_t)(offsetof(gshadow_bucket, gen))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_bucket: offsetof(gshadow_bucket, gen) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_bucket(2u) != (uint64_t)(offsetof(gshadow_bucket, pad))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_bucket: offsetof(gshadow_bucket, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gsh_layout_gshadow_bucket(3u) != (uint64_t)(offsetof(gshadow_bucket, head))) {
+        printf("rust shells: determinism/scripts/radar/gravidar_shadow: gshadow_bucket: offsetof(gshadow_bucket, head) differs\n");
         abort();
     }
     ++checked;

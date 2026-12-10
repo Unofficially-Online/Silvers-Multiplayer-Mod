@@ -110,3 +110,4 @@ players/factions/research_owner c
 players/factions/faction_notices c
 players/input/pilot_native c
 session/join/join_precise c
+determinism/scripts/radar/gravidar_shadow c

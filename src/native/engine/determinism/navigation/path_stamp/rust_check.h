@@ -54,6 +54,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_drop), void (void)
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_frame), int (uint8_t *manager)), "c_api.rs function pstamp_frame: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_identities_same), int (void)), "c_api.rs function pstamp_identities_same: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_joined), void (uint8_t *manager, const uint8_t *nav_vtable)), "c_api.rs function pstamp_joined: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_wait), unsigned long (uint8_t *manager, const uint8_t *nav_vtable, void *done, unsigned long ms)), "c_api.rs function pstamp_wait: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_list), void (uint8_t *manager, const uint8_t *nav_vtable)), "c_api.rs function pstamp_list: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_plain), int (void (*sync)(void), uint8_t *tls, const volatile uint32_t *read_bank, int check)), "c_api.rs function pstamp_plain: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstamp_read_limit), int (void)), "c_api.rs function pstamp_read_limit: not the C prototype");

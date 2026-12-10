@@ -323,6 +323,9 @@ crate::handle!(
     JobPayload
 );
 crate::handle!(
+    AvoidanceCache
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -1056,9 +1059,6 @@ crate::handle!(
 );
 crate::handle!(
     Autopilot
-);
-crate::handle!(
-    AvoidanceCache
 );
 crate::handle!(
     AvoidanceContact
@@ -5671,6 +5671,9 @@ pub mod active_gravidar_unit {
             /// unverified: the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped
             pub const APPLY_SCAN_ENTRY_WHOLE: Function =
                 Function::new(0x10acd70, 0x8d6, c"a1f8ae33a9b8c9494c231878651d7a146767b3a44b5fd94f651afcafc04ab6df", c"active_gravidar_unit.apply_scan_entry_whole");
+            /// unverified: the whole of the copy of an active unit's contacts into the avoidance cache 0x10ac970 (391 bytes), which reads gravidar_shadow's stand-in unit
+            pub const COPY_CONTACTS_WHOLE: Function =
+                Function::new(0x10ac970, 0x187, c"ffcdf95f78eb05d0a4930ededcb31daa737ea807ca02d4cc57026c16a1f94f45", c"active_gravidar_unit.copy_contacts_whole");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -10557,6 +10560,9 @@ pub mod gravidar {
             /// unverified: the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame
             pub const PUBLISH_RESULTS_WHOLE: Function =
                 Function::new(0x10b12c0, 0x13d, c"89362a2325ff0149e2e41e08628ad92eb2405e592c3dfc6f3e3e148667399daa", c"gravidar.publish_results_whole");
+            /// unverified: the whole of the Gravidar list apply 0x10abc70 (1093 bytes) that writes a unit's +0x10, +0x4c and +0x54; gravidar_shadow's copies stand on it
+            pub const APPLY_LIST_WHOLE: Function =
+                Function::new(0x10abc70, 0x445, c"500a4debc45a6fca1121f2ba69393931aa2e397f17955d278ecf0038da5b82d8", c"gravidar.apply_list_whole");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -14855,6 +14861,42 @@ pub mod job_payload {
         pub const BATCH: usize = 0x0;
         /// unverified: the inner body pointer of a job's payload
         pub const BODY: usize = 0x8;
+    }
+}
+
+pub mod avoidance_cache {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the avoidance cache refresh: the pathing pass's one reader of radar units
+        pub const REFRESH: Function =
+            Function::new(0xeaf660, 0x0, c"", c"avoidance_cache.refresh");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: call (E8) of the unit lookup in the avoidance cache refresh (+0x1fb); rel32 re-pointed to our stub; returns to 0xeaf860
+        pub const REFRESH_UNIT_LOOKUP_SITE: Site = Site::new(
+            0xeaf85b,
+            &[],
+            Some(&crate::generated::avoidance_cache::function::REFRESH),
+            0x0,
+            SiteKind::Other,
+            0x00,
+        );
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the refresh's path for a missing or passive unit (named in the comment)
+        pub const REFRESH_SKIP_UNIT: u32 = 0xeb03c6;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers
+            pub const REFRESH_WHOLE: Function =
+                Function::new(0xeaf660, 0xe57, c"36298ef739653940d9d234e26cd1250fac0fc0a700b5c85ca955ba685a3ba54b", c"avoidance_cache.refresh_whole");
+        }
     }
 }
 
@@ -24143,36 +24185,6 @@ pub mod autopilot {
                 0x00,
             );
         }
-    }
-}
-
-pub mod avoidance_cache {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the avoidance cache refresh: the pathing pass's one reader of radar units
-        pub const REFRESH: Function =
-            Function::new(0xeaf660, 0x0, c"", c"avoidance_cache.refresh");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: call (E8) of the unit lookup in the avoidance cache refresh (+0x1fb); rel32 re-pointed to our stub; returns to 0xeaf860
-        pub const REFRESH_UNIT_LOOKUP_SITE: Site = Site::new(
-            0xeaf85b,
-            &[],
-            Some(&crate::generated::avoidance_cache::function::REFRESH),
-            0x0,
-            SiteKind::Other,
-            0x00,
-        );
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the refresh's path for a missing or passive unit (named in the comment)
-        pub const REFRESH_SKIP_UNIT: u32 = 0xeb03c6;
     }
 }
 

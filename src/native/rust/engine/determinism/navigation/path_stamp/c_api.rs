@@ -5,7 +5,7 @@ use x4::c::*;
 use x4::thread::Handle;
 use x4::{Address, CText};
 
-use super::list_compute::{before_release, cursor_after, drop_list, identities_same, make_list};
+use super::list_compute::{before_release, cursor_after, drop_list, identities_same, make_list, wait};
 use super::lua_export;
 use super::refresh_verify::check_refresh;
 use super::rest_apply::{frame, rest};
@@ -109,6 +109,13 @@ x4::c_api! {
         fn pstamp_identities_same() -> c_int = flag(identities_same());
         fn pstamp_joined(manager: *mut u8, nav_vtable: *const u8) =
             joined(Address::new(manager as usize), Address::new(nav_vtable as usize));
+        fn pstamp_wait(manager: *mut u8, nav_vtable: *const u8, done: *mut c_void, ms: c_ulong) -> c_ulong =
+            wait(
+                Address::new(manager as usize),
+                Address::new(nav_vtable as usize),
+                Handle::from_raw(done),
+                ms,
+            );
         fn pstamp_list(manager: *mut u8, nav_vtable: *const u8) =
             make_list(Address::new(manager as usize), Address::new(nav_vtable as usize));
         fn pstamp_plain(sync: Option<extern "C" fn()>, tls: *mut u8, read_bank: *const Volatile<u32>,
@@ -139,6 +146,7 @@ x4::c_api! {
         fn nrw_walk_refresh() -> Option<extern "C" fn(Opaque)> = "(path_det_refresh_fn)nrw_walk_refresh()";
         fn path_det_armed() -> c_long = "path_det_armed";
         fn path_det_mask() -> c_uint = "path_det_mask";
+        fn path_det_early_every() -> c_uint = "path_det_early_every";
         fn path_det_fast() -> c_long = "path_det_fast";
         fn path_det_restamp() -> c_long = "path_det_restamp";
         fn path_det_pins() -> c_int = "path_det_pins()";
@@ -193,8 +201,5 @@ x4::c_api! {
         PSTAMP_CURRENT = Kind::Current.byte();
         PSTAMP_STALE = Kind::Stale.byte();
         PSTAMP_EVENT = Kind::Event.byte();
-    }
-    c_includes {
-        "determinism/navigation/path_stamp/c_kept.h";
     }
 }

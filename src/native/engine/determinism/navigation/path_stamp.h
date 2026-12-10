@@ -141,7 +141,7 @@ static void pstamp_before_release(void) {
         ResetEvent(ppar_lists_event);
     }
 }
-#include "determinism/navigation/path_stamp/c_kept.h"
+#include "determinism/navigation/path_stamp/pass_wait.h"
 
 /* ---- 2. The plain stamps, right after the pathing join ---- */
 

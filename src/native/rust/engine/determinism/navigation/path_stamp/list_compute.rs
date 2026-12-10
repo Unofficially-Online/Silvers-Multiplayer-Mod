@@ -1,5 +1,6 @@
 //! Step one: the walk's sorted list, made in the wait for the pathing pass (C: pstamp_cursor, pstamp_drop, pstamp_list,
-//! pstamp_identities_same, pstamp_before_release).
+//! pstamp_identities_same, pstamp_before_release, pstamp_wait).
+use x4::thread::{Handle, WAIT_FAILED, WAIT_SIGNALLED, wait_any};
 use x4::{Address, Ordering};
 
 use super::c_api;
@@ -75,4 +76,36 @@ pub fn before_release() {
     {
         event.reset();
     }
+}
+
+/// path_release's wait for the pass (its semaphore `done`), the list made on the way when path_parallel signals
+/// that the batches are laid out (C's pstamp_wait); Windows' answers as C's waits give them.
+pub fn wait(manager: Address, nav_vtable: Address, done: Option<Handle>, ms: u32) -> u32 {
+    // C's WaitForSingleObject(done, ms): a NULL handle answers WAIT_FAILED.
+    let wait_done = |ms: u32| done.map_or(WAIT_FAILED, |handle| handle.wait(ms));
+    let lists = c_api::ppar_lists_event();
+    let (Some(lists), true) = (
+        lists,
+        STATE.switches.mode.load(Ordering::Relaxed) != 0
+            && c_api::path_det_mask() & c_api::PATH_DET_REFRESH_MASK != 0
+            && c_api::path_det_early_every() == 0
+            && c_api::stats_active() != 0,
+    ) else {
+        return wait_done(ms);
+    };
+    let Some(done_handle) = done else {
+        // C hands WaitForMultipleObjects a NULL handle: Windows refuses the wait.
+        return WAIT_FAILED;
+    };
+    let first = wait_any(&[lists, done_handle], ms);
+    if first == WAIT_SIGNALLED + 1 {
+        // The pass is over and laid out nothing.
+        STATE.counts.inline.set(STATE.counts.inline.get() + 1);
+        return WAIT_SIGNALLED;
+    }
+    if first != WAIT_SIGNALLED {
+        return first;
+    }
+    make_list(manager, nav_vtable);
+    wait_done(ms)
 }

@@ -1,6 +1,5 @@
-/* Path stamp, kept C part (included by path_stamp.h in the C build and by rust.h in the Rust build): the wait
- * for the pathing pass on two handles (WaitForMultipleObjects is not in the core yet). It reads the Rust
- * state by its C names and calls pstamp_list. RESHAPE CORE-REQUESTS: path_stamp. */
+/* Path stamp, part (the C module only; Rust: list_compute.rs): the wait for the pathing pass on two
+ * handles. */
 
 /* path_release's wait for the pass (its semaphore done), the list made on the way. */
 static DWORD pstamp_wait(unsigned char *manager, const unsigned char *nav_vtable, HANDLE done, DWORD ms) {
