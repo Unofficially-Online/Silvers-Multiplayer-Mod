@@ -672,9 +672,9 @@ void x4c_require(void);
 void x4c_require(void) {
     __builtin_trap();
 }
-void x4c_row_widest(void);
-void x4c_row_widest(void) {
-    __builtin_trap();
+int x4c_row_widest(void);
+int x4c_row_widest(void) {
+    return 0;
 }
 void x4c_rva(void);
 void x4c_rva(void) {

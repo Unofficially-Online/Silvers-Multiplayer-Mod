@@ -571,6 +571,11 @@ def rust_symbols():
     return names
 
 
+# Getters every Rust module may ask in a standalone test program: C's answer there instead of a trap
+# (x4::Row asks x4c_row_widest on every row; rust_bridge.h answers 0 outside test_wide_snprintf.h).
+STANDALONE_ANSWERS = {'x4c_row_widest': ('int', '0')}
+
+
 def standalone(apis):
     names = rust_symbols()
     for api in apis:
@@ -583,6 +588,13 @@ def standalone(apis):
              ' * every C symbol it asks for is here as a trap (never called by such a program). */',
              '#ifndef X4_RUST_STANDALONE_H', '#define X4_RUST_STANDALONE_H']
     for name in sorted(names):
+        if name in STANDALONE_ANSWERS:
+            kind, value = STANDALONE_ANSWERS[name]
+            lines.append(f'{kind} {name}(void);')
+            lines.append(f'{kind} {name}(void) {{')
+            lines.append(f'    return {value};')
+            lines.append('}')
+            continue
         lines.append(f'void {name}(void);')
         lines.append(f'void {name}(void) {{')
         lines.append('    __builtin_trap();')

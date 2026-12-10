@@ -87,7 +87,7 @@ pub fn counts(map: Address) -> Counts {
     let generation = map.offset(id_registry::proposed::HIGHEST_GENERATION).load_plain::<u32>();
     let head = map.offset(id_registry::proposed::HEAD).load_plain::<u32>();
     let tail = map.offset(id_registry::proposed::TAIL).load_plain::<u32>();
-    Counts { inserts, live, free, head, tail, generation }
+    Counts { inserts, live, free, head, tail, generation, pad: 0 }
 }
 
 /// The ID the next allocation gets (under X4's map lock; AssignNewID unless a new block is due first).

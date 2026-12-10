@@ -95,6 +95,8 @@ pub struct Counts {
     pub tail: u32,
     /// The highest generation.
     pub generation: u32,
+    /// C's tail padding, zero as C's memset leaves it (callers compare the record bytewise).
+    pub pad: u32,
 }
 
 /// The shared list's fields kept aside while a local list is in the map (C's rid_fields_t).
