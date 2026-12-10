@@ -1,4 +1,4 @@
-/* Pilot foot slots, part: the pins' check (C in both builds: c_kept.h; X4EXPECT has no Rust form yet). */
+/* Pilot foot slots, part: the pins' check (C only; Rust: pins_verify.rs). */
 
 static int fpcb_pin_hash(const unsigned char *base, unsigned rva, unsigned size,
                          const char *sha); /* players/camera/fpc_base.h: its hooked function as X4 has it */

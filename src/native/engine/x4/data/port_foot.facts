@@ -8,6 +8,12 @@ const state_fp_strafe_right  0x21  status=proposed  -- input state FP_STRAFE_RIG
 const range_mouselook_pitch  0x8  status=proposed  -- input range MOUSELOOK_PITCH (X4's range name table at 0x22b9530 + 0x10 * id)
 const range_fp_yaw  0xd  status=proposed  -- input range FP_YAW, the first of the first-person axes 0xd..0x10 (yaw, pitch, walk, strafe)
 const range_fp_pitch  0xe  status=proposed  -- input range FP_PITCH (X4's range name table at 0x22b9530 + 0x10 * id); d7ed80 reads its mouse sensitivity
+pin process_events_a_whole  0x1251fe0  len=0x337  in=process_events_a  status=proposed  -- the whole of process_events_a 0x1251fe0: 0x337 bytes (the atlas's function bounds; .pdata start chunk 0x26)
+pin process_events_b_whole  0x1252320  len=0x337  in=process_events_b  status=proposed  -- the whole of process_events_b 0x1252320: 0x337 bytes (the atlas's function bounds; .pdata start chunk 0x26)
+pin update_whole  0x1250170  len=0x5fb  in=update  status=proposed  -- the whole of update 0x1250170: 0x5fb bytes (the atlas's function bounds; .pdata start chunk 0x5fb)
+pin set_mouse_steering_mode_whole  0xdd030  len=0x49  in=set_mouse_steering_mode  status=proposed  -- the whole of set_mouse_steering_mode 0xdd030: 0x49 bytes (the atlas's function bounds; .pdata start chunk 0x49)
+pin set_direct_mouse_steering_whole  0xdd080  len=0x72  in=set_direct_mouse_steering  status=proposed  -- the whole of set_direct_mouse_steering 0xdd080: 0x72 bytes (the atlas's function bounds; .pdata start chunk 0x72)
+pin reset_cursor_mode_whole  0xddb60  len=0x291  in=reset_cursor_mode  status=proposed  -- the whole of reset_cursor_mode 0xddb60: 0x291 bytes (the atlas's function bounds; .pdata start chunk 0x291)
 
 class walking_bank
 global pitch_triple_head  0x38f4e4c  status=proposed  -- 8 bytes: the two lanes before look_pitch (a 12-byte triple ending in it); FP's first update 0xd7cdb0 zeroes them, the walking update 0xd7f8d0 writes them
@@ -22,6 +28,20 @@ global held_state_byte_end  0x38f4e90  status=proposed  -- 1 byte after the held
 
 class player_controller
 field controlled  0x28  type=address  status=proposed  -- the ship the PlayerController flies: X4's take (ship vtable slot 1074) sets it to the ship that made it
+pin agent_has_authority_whole  0xd8dd50  len=0x51  in=agent_has_authority  status=proposed  -- the whole of agent_has_authority 0xd8dd50: 0x51 bytes (the atlas's function bounds; .pdata start chunk 0x51)
+pin state_handler_whole  0xd870b0  len=0xa76  in=state_handler  status=proposed  -- the whole of state_handler 0xd870b0: 0xa76 bytes (the atlas's function bounds; .pdata start chunk 0x1f)
+pin range_handler_whole  0xd87f70  len=0x8b0  in=range_handler  status=proposed  -- the whole of range_handler 0xd87f70: 0x8b0 bytes (the atlas's function bounds; .pdata start chunk 0x21)
+pin action_handler_whole  0xd86c80  len=0x422  in=action_handler  status=proposed  -- the whole of action_handler 0xd86c80: 0x422 bytes (the atlas's function bounds; .pdata start chunk 0x422)
+pin throttle_step_whole  0xd88fe0  len=0x55b  in=throttle_step  status=proposed  -- the whole of throttle_step 0xd88fe0: 0x55b bytes (the atlas's function bounds; .pdata start chunk 0xc9)
+pin match_speed_reset_whole  0xd97b50  len=0x76  in=match_speed_reset  status=proposed  -- the whole of match_speed_reset 0xd97b50: 0x76 bytes (the atlas's function bounds; .pdata start chunk 0x76)
+pin register_inputs_whole  0xd898c0  len=0x45b  in=register_inputs  status=proposed  -- the whole of register_inputs 0xd898c0: 0x45b bytes (the atlas's function bounds; .pdata start chunk 0x45b)
+pin update_whole  0xd95180  len=0x1c35  in=update  status=proposed  -- the whole of update 0xd95180: 0x1c35 bytes (the atlas's function bounds; .pdata start chunk 0x1c35)
+pin get_velocity_whole  0xd8b3e0  len=0x3a4  in=get_velocity  status=proposed  -- the whole of get_velocity 0xd8b3e0: 0x3a4 bytes (the atlas's function bounds; .pdata start chunk 0x87)
+pin get_acceleration_whole  0xd8b790  len=0x218  in=get_acceleration  status=proposed  -- the whole of get_acceleration 0xd8b790: 0x218 bytes (the atlas's function bounds; .pdata start chunk 0x218)
+pin set_flight_assist_whole  0xd9bf70  len=0xa3  in=set_flight_assist  status=proposed  -- the whole of set_flight_assist 0xd9bf70: 0xa3 bytes (the atlas's function bounds; .pdata start chunk 0xa3)
+pin in_highway_or_stop_ship_in_menu_test_whole  0xd9c020  len=0x2b  status=proposed  -- the whole of in_highway_or_stop_ship_in_menu_test 0xd9c020: 0x2b bytes (the atlas's function bounds; no .pdata start)
+pin frame_update_whole  0xd97e80  len=0xf56  in=frame_update  status=proposed  -- the whole of frame_update 0xd97e80: 0xf56 bytes (the atlas's function bounds; .pdata start chunk 0xf56)
+pin update_coefficients_whole  0xd924d0  len=0xc95  in=update_coefficients  status=proposed  -- the whole of update_coefficients 0xd924d0: 0xc95 bytes (the atlas's function bounds; .pdata start chunk 0xc95)
 
 class presentation
 pin hover_pick_cast_span  0x7181f9  len=0x3d  status=proposed  -- the hover pick's cast call (0x718231) with the 0x38 bytes before it: the exclude argument's store and the call, as foot_figure pins them
@@ -36,6 +56,13 @@ const inline_capacity  2  status=proposed  -- the capacity while the faction poi
 
 class player
 const blueprint_entry_size  0x40  status=proposed  -- one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride)
+pin post_flight_started_whole  0x70eb10  len=0xe6  in=post_flight_started  status=proposed  -- the whole of post_flight_started 0x70eb10: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
+pin post_flight_stopped_whole  0x70ec00  len=0xe6  in=post_flight_stopped  status=proposed  -- the whole of post_flight_stopped 0x70ec00: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
+pin input_action_handler_whole  0x71bac0  len=0xb77  in=input_action_handler  status=proposed  -- the whole of input_action_handler 0x71bac0: 0xb77 bytes (the atlas's function bounds; .pdata start chunk 0xb77)
+pin input_state_handler_whole  0x71c640  len=0x2d7  in=input_state_handler  status=proposed  -- the whole of input_state_handler 0x71c640: 0x2d7 bytes (the atlas's function bounds; .pdata start chunk 0x2d7)
+pin camera_cursor_ray_whole  0x719750  len=0x11e  in=camera_cursor_ray  status=proposed  -- the whole of camera_cursor_ray 0x719750: 0x11e bytes (the atlas's function bounds; .pdata start chunk 0x53)
+pin ship_whole  0x55aeb0  len=0x8e  in=ship  status=proposed  -- the whole of ship 0x55aeb0: 0x8e bytes (the atlas's function bounds; .pdata start chunk 0x8e)
+site get_up_event_handler_body  0x706cc0  in=handle_get_up_event  kind=other  bytes=483bd17533534883ec20488bd9e8ae00010084c0741d488b0553751e0383b8a001000001750d4533c0b201488bcbe82d0101004883c4205bc3  status=proposed  -- the GetUpEvent handler whole as studied (0x39 bytes): may_stand_up 0x716d80, the conversation manager's idle test, then 0x716e20(player, 1, 0)
 
 class container
 pin owner_update_player_owner_test  0x3f6464  len=0x4b  status=proposed  -- in Container vfunc 9 (0x3f61d0): the true-owner call (slot 708), its compare with g_PlayerFaction 0x38f4bd0 and the load of g into rdx as the money's destination
@@ -62,3 +89,45 @@ field transform_copy  0x100  status=proposed  -- a copy of the current transform
 
 class input_mapping
 const range_fire_primary_weapon  0x11  status=proposed  -- InputMapping range id FIRE_PRIMARY_WEAPON (refused while live; pilot native's fire latch 2, beside state 0x18)
+pin dispatch_action_whole  0x1255cd0  len=0xf9  in=dispatch_action  status=proposed  -- the whole of dispatch_action 0x1255cd0: 0xf9 bytes (the atlas's function bounds; .pdata start chunk 0xf9)
+pin dispatch_state_whole  0x1255dd0  len=0x103  in=dispatch_state  status=proposed  -- the whole of dispatch_state 0x1255dd0: 0x103 bytes (the atlas's function bounds; .pdata start chunk 0x103)
+pin dispatch_range_whole  0x1255ee0  len=0x101  in=dispatch_range  status=proposed  -- the whole of dispatch_range 0x1255ee0: 0x101 bytes (the atlas's function bounds; .pdata start chunk 0x101)
+
+class options
+pin get_bool_whole  0x1265960  len=0x14e  in=get_bool  status=proposed  -- the whole of get_bool 0x1265960: 0x14e bytes (the atlas's function bounds; .pdata start chunk 0x14e)
+
+class navigation_controller
+pin get_velocity_whole  0xea6280  len=0x10  status=proposed  -- the whole of get_velocity 0xea6280: 0x10 bytes (the atlas's function bounds; no .pdata start)
+pin get_velocity_impl_whole  0xea6290  len=0x429  in=get_velocity_impl  status=proposed  -- the whole of get_velocity_impl 0xea6290: 0x429 bytes (the atlas's function bounds; .pdata start chunk 0x429)
+pin get_acceleration_whole  0xea66c0  len=0x66  status=proposed  -- the whole of get_acceleration 0xea66c0: 0x66 bytes (the atlas's function bounds; no .pdata start)
+
+class input_config
+pin response_curve_whole  0x14e0180  len=0xbc  status=proposed  -- the whole of response_curve 0x14e0180: 0xbc bytes (the atlas's function bounds; no .pdata start)
+
+class game
+pin player_controller_whole  0x9fc550  len=0x115  in=player_controller  status=proposed  -- the whole of player_controller 0x9fc550: 0x115 bytes (the atlas's function bounds; .pdata start chunk 0x115)
+
+class player_shoot_controller
+pin aim_whole  0x7e8650  len=0x563  in=aim  status=proposed  -- the whole of aim 0x7e8650: 0x563 bytes (the atlas's function bounds; .pdata start chunk 0x23b)
+pin manual_aim_whole  0x7e8e60  len=0x28  status=proposed  -- the whole of manual_aim 0x7e8e60: 0x28 bytes (the atlas's function bounds; no .pdata start)
+
+class engine
+pin cockpit_factor_whole  0x54ee80  len=0x1bb  in=cockpit_factor  status=proposed  -- the whole of cockpit_factor 0x54ee80: 0x1bb bytes (the atlas's function bounds; .pdata start chunk 0x17)
+
+class ship
+pin is_player_ship_and_controller_bit32_set_whole  0x7d4d40  len=0x17f  in=is_player_ship_and_controller_bit32_set  status=proposed  -- the whole of is_player_ship_and_controller_bit32_set 0x7d4d40: 0x17f bytes (the atlas's function bounds; .pdata start chunk 0x17f)
+
+class weapon
+pin aim_indicator_wanted_whole  0x81bb50  len=0x6c  in=aim_indicator_wanted  status=proposed  -- the whole of aim_indicator_wanted 0x81bb50: 0x6c bytes (the atlas's function bounds; .pdata start chunk 0x6c)
+
+class missile_launcher
+pin aim_indicator_wanted_whole  0x6093e0  len=0x79  in=aim_indicator_wanted  status=proposed  -- the whole of aim_indicator_wanted 0x6093e0: 0x79 bytes (the atlas's function bounds; .pdata start chunk 0x79)
+
+class camera
+pin is_floating_view_whole  0x9fbf50  len=0x147  in=is_floating_view  status=proposed  -- the whole of is_floating_view 0x9fbf50: 0x147 bytes (the atlas's function bounds; .pdata start chunk 0x5d)
+pin fov_factor_entry  0x97c140  len=0x40  in=fov_factor  status=proposed  -- the first 0x40 bytes of fov_factor 0x97c140 (of 0x1f4): its entry as studied
+
+class animation
+global trigger_name_activate_chair  0x2a10e08  status=proposed  -- the text "activate_chair" the trigger table entry 0x22b8680 names (trigger id 6)
+global trigger_name_chairconfig_default  0x2a10f10  status=proposed  -- the text "chairconfig_default" the trigger table entry 0x22b8730 names (trigger id 0x11)
+global trigger_name_deactivate_chair  0x2a11078  status=proposed  -- the text "deactivate_chair" the trigger table entry 0x22b8870 names (trigger id 0x25)

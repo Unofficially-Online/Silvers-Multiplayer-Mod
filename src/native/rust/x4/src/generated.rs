@@ -278,6 +278,27 @@ crate::handle!(
     InputMapping
 );
 crate::handle!(
+    Options
+);
+crate::handle!(
+    InputConfig
+);
+crate::handle!(
+    Game
+);
+crate::handle!(
+    PlayerShootController
+);
+crate::handle!(
+    Engine
+);
+crate::handle!(
+    MissileLauncher
+);
+crate::handle!(
+    Animation
+);
+crate::handle!(
     ScriptValueTable
 );
 crate::handle!(
@@ -593,9 +614,6 @@ crate::handle!(
     InputAction
 );
 crate::handle!(
-    InputConfig
-);
-crate::handle!(
     InputContextNode
 );
 crate::handle!(
@@ -833,9 +851,6 @@ crate::handle!(
     EventTreeNode
 );
 crate::handle!(
-    Game
-);
-crate::handle!(
     GameClass
 );
 crate::handle!(
@@ -1029,9 +1044,6 @@ crate::handle!(
 );
 crate::handle!(
     PlayerResearchAddedEvent
-);
-crate::handle!(
-    PlayerShootController
 );
 crate::handle!(
     PlayerWeaponControl
@@ -2411,9 +2423,6 @@ crate::handle!(
     Missile
 );
 crate::handle!(
-    MissileLauncher
-);
-crate::handle!(
     MissileTurret
 );
 crate::handle!(
@@ -2442,9 +2451,6 @@ crate::handle!(
 );
 crate::handle!(
     TurretManager
-);
-crate::handle!(
-    Animation
 );
 crate::handle!(
     AnimationChannel
@@ -2732,9 +2738,6 @@ crate::handle!(
     DockingBayFenceStateListener
 );
 crate::handle!(
-    Engine
-);
-crate::handle!(
     EngineMod
 );
 crate::handle!(
@@ -2901,9 +2904,6 @@ crate::handle!(
 );
 crate::handle!(
     Notification
-);
-crate::handle!(
-    Options
 );
 crate::handle!(
     Radar
@@ -4700,6 +4700,12 @@ pub mod camera {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of is_floating_view 0x9fbf50: 0x147 bytes (the atlas's function bounds; .pdata start chunk 0x5d)
+            pub const IS_FLOATING_VIEW_WHOLE: Function =
+                Function::new(0x9fbf50, 0x147, c"4d1a9d4f7ef426b13b73a81b627af6091350cc16bcd0dc77338b959d0eee8dce", c"camera.is_floating_view_whole");
+            /// unverified: the first 0x40 bytes of fov_factor 0x97c140 (of 0x1f4): its entry as studied
+            pub const FOV_FACTOR_ENTRY: Function =
+                Function::new(0x97c140, 0x40, c"77e5a7025cc9214fb24212fd50f05f2f158e159ab000d24ae649826227b5e11b", c"camera.fov_factor_entry");
             /// unverified: the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move)
             pub const PREPASS_WHOLE: Function =
                 Function::new(0x97a160, 0xde, c"2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6", c"camera.prepass_whole");
@@ -5938,6 +5944,15 @@ pub mod navigation_controller {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of get_velocity 0xea6280: 0x10 bytes (the atlas's function bounds; no .pdata start)
+            pub const GET_VELOCITY_WHOLE: Function =
+                Function::new(0xea6280, 0x10, c"143b55e46279245a9ebd64c4d06aaaddb4d9c17be6de135b2c62327c9f15750b", c"navigation_controller.get_velocity_whole");
+            /// unverified: the whole of get_velocity_impl 0xea6290: 0x429 bytes (the atlas's function bounds; .pdata start chunk 0x429)
+            pub const GET_VELOCITY_IMPL_WHOLE: Function =
+                Function::new(0xea6290, 0x429, c"de93c2c309e8cf5260428962447feffdb5873c08992b8fbbc322a814f5c133bf", c"navigation_controller.get_velocity_impl_whole");
+            /// unverified: the whole of get_acceleration 0xea66c0: 0x66 bytes (the atlas's function bounds; no .pdata start)
+            pub const GET_ACCELERATION_WHOLE: Function =
+                Function::new(0xea66c0, 0x66, c"2750f7c7998f61e698dfbc98c71f0e0596ca99f1514bc13eac4f124a4d202326", c"navigation_controller.get_acceleration_whole");
             /// unverified: the first 32 bytes of NavigationController's per-frame update (vfunc 33), checked before its vtable entry is swapped
             pub const UPDATE_HEAD: Function =
                 Function::new(0xea77f0, 0x20, c"acc248e006b7b6889930478f2b42aa2d7a011fc1107095b78229142f08336964", c"navigation_controller.update_head");
@@ -7763,6 +7778,24 @@ pub mod player {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of post_flight_started 0x70eb10: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
+            pub const POST_FLIGHT_STARTED_WHOLE: Function =
+                Function::new(0x70eb10, 0xe6, c"1a4d39658051fd2b3ad9856415fd425850f0f5093798fe1f4cba798dfba84a6e", c"player.post_flight_started_whole");
+            /// unverified: the whole of post_flight_stopped 0x70ec00: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
+            pub const POST_FLIGHT_STOPPED_WHOLE: Function =
+                Function::new(0x70ec00, 0xe6, c"2865ebcc782e41edae8e5a8f87ab1ce21656f4bde4236f33849a4c70ead0c82c", c"player.post_flight_stopped_whole");
+            /// unverified: the whole of input_action_handler 0x71bac0: 0xb77 bytes (the atlas's function bounds; .pdata start chunk 0xb77)
+            pub const INPUT_ACTION_HANDLER_WHOLE: Function =
+                Function::new(0x71bac0, 0xb77, c"a491b89effdc2077f03828adaa8efa6aad734413f50f833d5b0bbef6c1063698", c"player.input_action_handler_whole");
+            /// unverified: the whole of input_state_handler 0x71c640: 0x2d7 bytes (the atlas's function bounds; .pdata start chunk 0x2d7)
+            pub const INPUT_STATE_HANDLER_WHOLE: Function =
+                Function::new(0x71c640, 0x2d7, c"73d5dc691616f3479bb21e38bb9aff2dbb8e03b1c3b1cc213ecf3f7f1a238815", c"player.input_state_handler_whole");
+            /// unverified: the whole of camera_cursor_ray 0x719750: 0x11e bytes (the atlas's function bounds; .pdata start chunk 0x53)
+            pub const CAMERA_CURSOR_RAY_WHOLE: Function =
+                Function::new(0x719750, 0x11e, c"291c0efe3d419fb4640c464a7528a070e2903e76a9c4588c9cce2603fe796ab7", c"player.camera_cursor_ray_whole");
+            /// unverified: the whole of ship 0x55aeb0: 0x8e bytes (the atlas's function bounds; .pdata start chunk 0x8e)
+            pub const SHIP_WHOLE: Function =
+                Function::new(0x55aeb0, 0x8e, c"b95c394b389e23c19cd668e9d15d5210cafde0810e5ebe1d3d957a73757b2a51", c"player.ship_whole");
             /// unverified: the teleport event's handler whole: its tests of the room and the success event
             pub const ON_TELEPORT_WHOLE: Function =
                 Function::new(0x7052f0, 0x7ad, c"c1344ac923adb1aca9fcf4ef5ed44173145a42631183992a873e131a6d61443c", c"player.on_teleport_whole");
@@ -7875,6 +7908,15 @@ pub mod player {
                 Some(&crate::generated::player::proposed::function::ENTER_CONTROL_POSITION),
                 0x3d8420,
                 SiteKind::Call,
+                0x00,
+            );
+            /// unverified: the GetUpEvent handler whole as studied (0x39 bytes): may_stand_up 0x716d80, the conversation manager's idle test, then 0x716e20(player, 1, 0)
+            pub const GET_UP_EVENT_HANDLER_BODY: Site = Site::new(
+                0x706cc0,
+                &[0x48, 0x3b, 0xd1, 0x75, 0x33, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0xe8, 0xae, 0x00, 0x01, 0x00, 0x84, 0xc0, 0x74, 0x1d, 0x48, 0x8b, 0x05, 0x53, 0x75, 0x1e, 0x03, 0x83, 0xb8, 0xa0, 0x01, 0x00, 0x00, 0x01, 0x75, 0x0d, 0x45, 0x33, 0xc0, 0xb2, 0x01, 0x48, 0x8b, 0xcb, 0xe8, 0x2d, 0x01, 0x01, 0x00, 0x48, 0x83, 0xc4, 0x20, 0x5b, 0xc3],
+                Some(&crate::generated::player::proposed::function::HANDLE_GET_UP_EVENT),
+                0x0,
+                SiteKind::Other,
                 0x00,
             );
             /// unverified: the player constructor's write of the level (comment only)
@@ -9244,6 +9286,48 @@ pub mod player_controller {
             /// unverified: the whole of get_transform (slot 6 of U::PlayerController) 0xd8a680 over its .pdata chunks: 0xd58 bytes
             pub const GET_TRANSFORM_WHOLE: Function =
                 Function::new(0xd8a680, 0xd58, c"b0b97f49d47dc07a8093fce44c74184f39020b66a00b67ea8c26953db9a32f6d", c"player_controller.get_transform_whole");
+            /// unverified: the whole of agent_has_authority 0xd8dd50: 0x51 bytes (the atlas's function bounds; .pdata start chunk 0x51)
+            pub const AGENT_HAS_AUTHORITY_WHOLE: Function =
+                Function::new(0xd8dd50, 0x51, c"d819afff6cb97c4b41d44bfb9a52a6290cf93cc53659d34ac994e1428cbc0600", c"player_controller.agent_has_authority_whole");
+            /// unverified: the whole of state_handler 0xd870b0: 0xa76 bytes (the atlas's function bounds; .pdata start chunk 0x1f)
+            pub const STATE_HANDLER_WHOLE: Function =
+                Function::new(0xd870b0, 0xa76, c"8969d883e70ae2a200c26920930a32bc12828c1cec13ff60f71cdc8d76c8d48e", c"player_controller.state_handler_whole");
+            /// unverified: the whole of range_handler 0xd87f70: 0x8b0 bytes (the atlas's function bounds; .pdata start chunk 0x21)
+            pub const RANGE_HANDLER_WHOLE: Function =
+                Function::new(0xd87f70, 0x8b0, c"93622b2cb9a655baf7be620258715f6261fff210e06d9c0af87fcb14d3fb2fce", c"player_controller.range_handler_whole");
+            /// unverified: the whole of action_handler 0xd86c80: 0x422 bytes (the atlas's function bounds; .pdata start chunk 0x422)
+            pub const ACTION_HANDLER_WHOLE: Function =
+                Function::new(0xd86c80, 0x422, c"1fb85a66fe1f2d78992805a4c5226901e47242a26476de1258214dc88393a3a6", c"player_controller.action_handler_whole");
+            /// unverified: the whole of throttle_step 0xd88fe0: 0x55b bytes (the atlas's function bounds; .pdata start chunk 0xc9)
+            pub const THROTTLE_STEP_WHOLE: Function =
+                Function::new(0xd88fe0, 0x55b, c"d30e434ac0bf2d4c61a5a06581240bf18a7560759775b206c42d690d611d8355", c"player_controller.throttle_step_whole");
+            /// unverified: the whole of match_speed_reset 0xd97b50: 0x76 bytes (the atlas's function bounds; .pdata start chunk 0x76)
+            pub const MATCH_SPEED_RESET_WHOLE: Function =
+                Function::new(0xd97b50, 0x76, c"93bd60ff6d99194488dcb262ef08259c55751ef1565e912d155e1ef1fbc68800", c"player_controller.match_speed_reset_whole");
+            /// unverified: the whole of register_inputs 0xd898c0: 0x45b bytes (the atlas's function bounds; .pdata start chunk 0x45b)
+            pub const REGISTER_INPUTS_WHOLE: Function =
+                Function::new(0xd898c0, 0x45b, c"53766ee9ce21098b21408c31564e9f7269968034675e837994b3c6bf758f580c", c"player_controller.register_inputs_whole");
+            /// unverified: the whole of update 0xd95180: 0x1c35 bytes (the atlas's function bounds; .pdata start chunk 0x1c35)
+            pub const UPDATE_WHOLE: Function =
+                Function::new(0xd95180, 0x1c35, c"c55c35cea23632e2ab86e60c68f3222b7cab0160a788e662d67cde1309e63d33", c"player_controller.update_whole");
+            /// unverified: the whole of get_velocity 0xd8b3e0: 0x3a4 bytes (the atlas's function bounds; .pdata start chunk 0x87)
+            pub const GET_VELOCITY_WHOLE: Function =
+                Function::new(0xd8b3e0, 0x3a4, c"1263a86c343dcf94c13414cd826c3772db6f1623d886d4f8a23626473900e25b", c"player_controller.get_velocity_whole");
+            /// unverified: the whole of get_acceleration 0xd8b790: 0x218 bytes (the atlas's function bounds; .pdata start chunk 0x218)
+            pub const GET_ACCELERATION_WHOLE: Function =
+                Function::new(0xd8b790, 0x218, c"00d51884aa385b3e085f78e78c754d7de98a664281fd0f7276932cc3481f0792", c"player_controller.get_acceleration_whole");
+            /// unverified: the whole of set_flight_assist 0xd9bf70: 0xa3 bytes (the atlas's function bounds; .pdata start chunk 0xa3)
+            pub const SET_FLIGHT_ASSIST_WHOLE: Function =
+                Function::new(0xd9bf70, 0xa3, c"b8c0b8b83decfbed296f7de7dc147d4d8e81e16a9ee811f4be000a88cd36b4c8", c"player_controller.set_flight_assist_whole");
+            /// unverified: the whole of in_highway_or_stop_ship_in_menu_test 0xd9c020: 0x2b bytes (the atlas's function bounds; no .pdata start)
+            pub const IN_HIGHWAY_OR_STOP_SHIP_IN_MENU_TEST_WHOLE: Function =
+                Function::new(0xd9c020, 0x2b, c"b4e8add47540eeaeff0a325d5cb821aeceae4bc8c9d11b37e30d71e065ed4654", c"player_controller.in_highway_or_stop_ship_in_menu_test_whole");
+            /// unverified: the whole of frame_update 0xd97e80: 0xf56 bytes (the atlas's function bounds; .pdata start chunk 0xf56)
+            pub const FRAME_UPDATE_WHOLE: Function =
+                Function::new(0xd97e80, 0xf56, c"2b297f805f6795a221c5c4ab139615e396380a46d000085902f41cca2aa50724", c"player_controller.frame_update_whole");
+            /// unverified: the whole of update_coefficients 0xd924d0: 0xc95 bytes (the atlas's function bounds; .pdata start chunk 0xc95)
+            pub const UPDATE_COEFFICIENTS_WHOLE: Function =
+                Function::new(0xd924d0, 0xc95, c"63cf643f55130eb8c05098e93155fd88b2d42a36a1cbba73c96ce6fd27343403", c"player_controller.update_coefficients_whole");
             /// unverified: PlayerController's integration, whole: it fills the block and calls the solver at the call site the gate takes, checked first
             pub const INTEGRATE_WHOLE: Function =
                 Function::new(0xd93440, 0x1231, c"b6342c28509fe6964c27cea83c31e82867b38b5e20634afafb93d0d38bb4e5af", c"player_controller.integrate_whole");
@@ -9753,6 +9837,9 @@ pub mod ship {
             /// unverified: the whole of 0x44f380 over its .pdata chunks (0x7d bytes)
             pub const AIPILOT_ENTITY_WHOLE: Function =
                 Function::new(0x44f380, 0x7d, c"5ea9558b071339b62bec0f93d264f363e9bbab72cb013009fab931a4ed9a544c", c"ship.aipilot_entity_whole");
+            /// unverified: the whole of is_player_ship_and_controller_bit32_set 0x7d4d40: 0x17f bytes (the atlas's function bounds; .pdata start chunk 0x17f)
+            pub const IS_PLAYER_SHIP_AND_CONTROLLER_BIT32_SET_WHOLE: Function =
+                Function::new(0x7d4d40, 0x17f, c"be9dd487351f9d994c463aabb7e42c88fabd5e710ead1b547330a8a55b7c72da", c"ship.is_player_ship_and_controller_bit32_set_whole");
             /// unverified: pin of the 250 km constant (SBODY_RANGE_SHA; size on line 75)
             pub const BODIES_RANGE_SQUARED: Function =
                 Function::new(0x2cbef20, 0x4, c"a5a31df40962a98e411a9e40c3bd57c5c02621a5e9c54ecfa0ee2c431ef58986", c"ship.bodies_range_squared");
@@ -11585,6 +11672,9 @@ pub mod weapon {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of aim_indicator_wanted 0x81bb50: 0x6c bytes (the atlas's function bounds; .pdata start chunk 0x6c)
+            pub const AIM_INDICATOR_WANTED_WHOLE: Function =
+                Function::new(0x81bb50, 0x6c, c"82bf6a4b51b01ca86081f1d577f2f5e28b432434305316f6fe1229e7724def36", c"weapon.aim_indicator_wanted_whole");
             /// unverified: the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674
             pub const MOVE_HEAD: Function =
                 Function::new(0x8132d0, 0x20, c"2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993", c"weapon.move_head");
@@ -13483,6 +13573,27 @@ pub mod input {
             pub const FEEDBACK: Function =
                 Function::new(0x1257a20, 0x0, c"", c"input.feedback");
         }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of process_events_a 0x1251fe0: 0x337 bytes (the atlas's function bounds; .pdata start chunk 0x26)
+            pub const PROCESS_EVENTS_A_WHOLE: Function =
+                Function::new(0x1251fe0, 0x337, c"bc6db3411bd918f6a3839f3b41b8def54544c4b53e390ef5e825fbe52768109b", c"input.process_events_a_whole");
+            /// unverified: the whole of process_events_b 0x1252320: 0x337 bytes (the atlas's function bounds; .pdata start chunk 0x26)
+            pub const PROCESS_EVENTS_B_WHOLE: Function =
+                Function::new(0x1252320, 0x337, c"1c648d2881f5769cb3f3af586072818deb29ad174a60f2fe23efa3d3c35b9eed", c"input.process_events_b_whole");
+            /// unverified: the whole of update 0x1250170: 0x5fb bytes (the atlas's function bounds; .pdata start chunk 0x5fb)
+            pub const UPDATE_WHOLE: Function =
+                Function::new(0x1250170, 0x5fb, c"6e5b37c6a65e7ea7dad86edc214cbea96184fa87f92d35fd1dbc368de4f18ab6", c"input.update_whole");
+            /// unverified: the whole of set_mouse_steering_mode 0xdd030: 0x49 bytes (the atlas's function bounds; .pdata start chunk 0x49)
+            pub const SET_MOUSE_STEERING_MODE_WHOLE: Function =
+                Function::new(0xdd030, 0x49, c"ef27179544a73e5ce72198b6f02879370c283c7711e0669a90238bf0b6cbf1ce", c"input.set_mouse_steering_mode_whole");
+            /// unverified: the whole of set_direct_mouse_steering 0xdd080: 0x72 bytes (the atlas's function bounds; .pdata start chunk 0x72)
+            pub const SET_DIRECT_MOUSE_STEERING_WHOLE: Function =
+                Function::new(0xdd080, 0x72, c"f57d25b8bacb6b6347102c18bd52c8c8ff74202408c85b92e9f1895b8e62a8eb", c"input.set_direct_mouse_steering_whole");
+            /// unverified: the whole of reset_cursor_mode 0xddb60: 0x291 bytes (the atlas's function bounds; .pdata start chunk 0x291)
+            pub const RESET_CURSOR_MODE_WHOLE: Function =
+                Function::new(0xddb60, 0x291, c"743d435181b28145c49675ac223471429a37bd8aa5134e7d7d9a6035d6f81662", c"input.reset_cursor_mode_whole");
+        }
     }
 }
 
@@ -13918,6 +14029,18 @@ pub mod input_mapping {
             pub const DISPATCH_RANGE: Function =
                 Function::new(0x1255ee0, 0x0, c"", c"input_mapping.dispatch_range");
         }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of dispatch_action 0x1255cd0: 0xf9 bytes (the atlas's function bounds; .pdata start chunk 0xf9)
+            pub const DISPATCH_ACTION_WHOLE: Function =
+                Function::new(0x1255cd0, 0xf9, c"dd68eff14ac7f102e961be6d0a2664b7919e333de8477cf6e83279e45199db5f", c"input_mapping.dispatch_action_whole");
+            /// unverified: the whole of dispatch_state 0x1255dd0: 0x103 bytes (the atlas's function bounds; .pdata start chunk 0x103)
+            pub const DISPATCH_STATE_WHOLE: Function =
+                Function::new(0x1255dd0, 0x103, c"21c54fb4bc0b12b0da42f5ba984f0c6f952621748e3d9a2491671dd90c4d2c0b", c"input_mapping.dispatch_state_whole");
+            /// unverified: the whole of dispatch_range 0x1255ee0: 0x101 bytes (the atlas's function bounds; .pdata start chunk 0x101)
+            pub const DISPATCH_RANGE_WHOLE: Function =
+                Function::new(0x1255ee0, 0x101, c"aed9220ab8c1fd3b5ab649b587d579661a4f879e40b9e68f57877ac56c4c17c3", c"input_mapping.dispatch_range_whole");
+        }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: 16-byte entry patch to pnat_dispatch_action; expected bytes in pnat_patches
@@ -13947,6 +14070,365 @@ pub mod input_mapping {
                 SiteKind::Other,
                 0x00,
             );
+        }
+    }
+}
+
+pub mod options {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the option name "persistentmousesteering"
+        pub const STRING_PERSISTENT_MOUSE_STEERING: Global = Global { rva: 0x2a6c098 };
+        /// checked: option byte: auto roll
+        pub const OPTION_AUTOROLL: Global = Global { rva: 0x2f4b9be };
+        /// checked: game option byte: PlayerController vfunc33's Agent branch zeroes the setpoint every update
+        pub const OPTION_STOP_SHIP_IN_MENUS: Global = Global { rva: 0x2f4b9bf };
+        /// checked: the other aim assist word, used when the mode is 3
+        pub const OPTION_AIM_ASSIST: Global = Global { rva: 0x2f4b9c0 };
+        /// checked: the aim assist option as X4's aim reads it (3: use the other word)
+        pub const OPTION_AIM_ASSIST_MODE: Global = Global { rva: 0x2f4b9c4 };
+        /// checked: Head Movement Intensity option, float (config cockpitcamerascale)
+        pub const OPTION_COCKPIT_CAMERA_SCALE: Global = Global { rva: 0x2f4b9c8 };
+        /// checked: option byte: collision avoidance
+        pub const OPTION_COLLISION_ASSIST: Global = Global { rva: 0x2f4b9cc };
+        /// checked: option byte: toggle boost
+        pub const OPTION_TOGGLE_BOOST: Global = Global { rva: 0x38f52d7 };
+        /// checked: option byte: force shooting at the cursor (0x7e8e60)
+        pub const OPTION_FORCE_SHOOT_AT_CURSOR: Global = Global { rva: 0x38f52d8 };
+        /// checked: 0x30 bytes of flight settings (9e7dc0 at load)
+        pub const FLIGHT_SETTINGS: Global = Global { rva: 0x3d19b10 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the option table the option getter reads
+        pub const TABLE: usize = 0x118;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: an option by name (table, name, default)
+            pub const GET_BOOL: Function =
+                Function::new(0x1265960, 0x0, c"", c"options.get_bool");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of get_bool 0x1265960: 0x14e bytes (the atlas's function bounds; .pdata start chunk 0x14e)
+            pub const GET_BOOL_WHOLE: Function =
+                Function::new(0x1265960, 0x14e, c"7cde4c286b0764bfc93dde6a8ca3eca2be8061b7e674b8bedec0732f3216d490", c"options.get_bool_whole");
+        }
+    }
+}
+
+pub mod input_config {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: control settings fields 0x68, 0x6c, 0x80, 0x88, 0x90, 0x94 (hold / mix timings, wheel step)
+        pub const SETTINGS: usize = 0x68;
+        /// unverified: float: the mouse wheel's throttle step
+        pub const WHEEL_STEP: usize = 0x6c;
+        /// unverified: config +0xc8: the aim assist cone's cosine (parameters.xml playerflight/aimassist angle)
+        pub const AIM_ASSIST_ANGLE: usize = 0xc8;
+        /// unverified: config +0x190: the factor on a gun's range in Weapon::Move's gate
+        pub const WEAPON_RANGE_FACTOR: usize = 0x190;
+        /// unverified: config +0x294: the lock's minimum distance (weapons/player/autoaim mindistance)
+        pub const AIM_ASSIST_RANGE: usize = 0x294;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of response_curve 0x14e0180: 0xbc bytes (the atlas's function bounds; no .pdata start)
+            pub const RESPONSE_CURVE_WHOLE: Function =
+                Function::new(0x14e0180, 0xbc, c"4da5ae6c797fe2ad25f6d3abaccf33ac1e2d0d97a92036b173660554da0e969b", c"input_config.response_curve_whole");
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: evaluates the mouse response curve (config +8, x); pinned 0xbc
+            pub const RESPONSE_CURVE: u32 = 0x14e0180;
+        }
+    }
+}
+
+pub mod game {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: 8 bytes: NewGame / Load / Save
+        pub const LOAD_SAVE_STATE: Global = Global { rva: 0x38f0ae8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: X4::FrameTick's call of the publish (comment)
+        pub const FRAME_TICK_PUBLISH_CALL: u32 = 0xfa338b;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin of LeaveLoadingMode (atlas candidate name)
+            pub const LEAVE_LOADING_MODE: Function =
+                Function::new(0xac2c70, 0x1be, c"a2c4f27ac6dacdce5a58800b74dc3708db0cf10bdf03f1dabbed4760f99813a7", c"game.leave_loading_mode");
+            /// unverified: the game over: IsGameOver flag, SETA off, GameOverEvents, the showGameOver UI event and menu; pinned 1726 bytes
+            pub const OVER: Function =
+                Function::new(0x5c3660, 0x0, c"", c"game.over");
+            /// unverified: X4's own player's PlayerController from the game object (PSLOT_LOOKUP_RVA elsewhere); pinned 0x115 bytes
+            pub const PLAYER_CONTROLLER: Function =
+                Function::new(0x9fc550, 0x0, c"", c"game.player_controller");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of player_controller 0x9fc550: 0x115 bytes (the atlas's function bounds; .pdata start chunk 0x115)
+            pub const PLAYER_CONTROLLER_WHOLE: Function =
+                Function::new(0x9fc550, 0x115, c"fca3a29a2c0ca40fafa27dac44da67e9b8bd0aa52b3d812c72b72f4ed212ca67", c"game.player_controller_whole");
+            /// unverified: pin of X4::EnterLoadingMode (name from the atlas: maybe_)
+            pub const ENTER_LOADING_MODE: Function =
+                Function::new(0xac2a50, 0x20a, c"2202cc0f6f274b684ad3535ea62549911d5f751778bf014b9120ba9aaa66746b", c"game.enter_loading_mode");
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pinned 0xc9 bytes on the player fire path
+            pub const PLAYER_FIRE_9FEDF0: u32 = 0x9fedf0;
+        }
+    }
+}
+
+pub mod player_shoot_controller {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: primary flag (comment only)
+    pub const PRIMARY: usize = 0xa1;
+    /// checked: secondary flag (comment only)
+    pub const SECONDARY: usize = 0xa2;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: set aim ray distance: slot 10 of PlayerShootController; As above.
+        pub const SET_AIM_RAY_DISTANCE: Slot = Slot(10);
+        /// checked: get aim ray distance: slot 11 of PlayerShootController; As above.
+        pub const GET_AIM_RAY_DISTANCE: Slot = Slot(11);
+        /// audited: slot 28 of PlayerShootController 0x7e8640: forwards to the weapon, whose slot 1003 tells whether its ammo (+0x2e0) is non-zero; other shoot controllers return false (0xb38c0)
+        pub const FORWARD_WEAPON_HAS_USABLE_AMMO_QUERY: Slot = Slot(28);
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: X4's player's gun controller (one client's alone)
+        pub const VTABLE: Global = Global { rva: 0x2b7d1a8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: PlayerShootController slot 21: X4's player aim rules, taken over here (pinned, never called); pinned 1379 bytes
+            pub const AIM: Function =
+                Function::new(0x7e8650, 0x0, c"", c"player_shoot_controller.aim");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of aim 0x7e8650: 0x563 bytes (the atlas's function bounds; .pdata start chunk 0x23b)
+            pub const AIM_WHOLE: Function =
+                Function::new(0x7e8650, 0x563, c"f20d8c3f389550961e8198ce56ee827dd4c612acdfd13ce6c5dbfd52f73893dd", c"player_shoot_controller.aim_whole");
+            /// unverified: the whole of manual_aim 0x7e8e60: 0x28 bytes (the atlas's function bounds; no .pdata start)
+            pub const MANUAL_AIM_WHOLE: Function =
+                Function::new(0x7e8e60, 0x28, c"f98e25330df0d4fd58bc9216ee921abea58906f1d77f560b7231e580dadb7f2f", c"player_shoot_controller.manual_aim_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: rsqrtss + copy in U::PlayerShootController::vfunc21 +0x35a
+            pub const EXACT_RECIPROCAL_WINDOW_7E89AA_SITE: Site = Site::new(
+                0x7e89aa,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss + copy in U::PlayerShootController::vfunc21 +0x369
+            pub const EXACT_RECIPROCAL_WINDOW_7E89B9_SITE: Site = Site::new(
+                0x7e89b9,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: set aim ray distance: slot 10 of PlayerShootController; Code shows store at +0xa8 only; 'ray distance' comes from our note.
+            pub const SET_AIM_RAY_DISTANCE: u32 = 0x7e5bd0;
+            /// unverified: get aim ray distance: slot 11 of PlayerShootController; As above.
+            pub const GET_AIM_RAY_DISTANCE: u32 = 0x7e5be0;
+            /// unverified: PlayerShootController slot 15: X4's manual aim predicate (mouse steering flag, two options); pinned 40 bytes
+            pub const MANUAL_AIM: u32 = 0x7e8e60;
+        }
+    }
+}
+
+pub mod engine {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: boost ramp stamp
+    pub const BOOST_RAMP_TIME: usize = 0x2f0;
+    /// checked: boost ramp factor
+    pub const BOOST_RAMP_FACTOR: usize = 0x2f8;
+    /// checked: travel factor (float)
+    pub const TRAVEL_FACTOR: usize = 0x330;
+    /// checked: travel ramp stamp
+    pub const TRAVEL_RAMP_TIME: usize = 0x338;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: engine draw slot (comment only)
+        pub const DRAW: Slot = Slot(843);
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: vtable of U::Engine
+        pub const VTABLE: Global = Global { rva: 0x2ad58f8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: continuation in cockpit mode: multiply by the factor
+        pub const COCKPIT_FACTOR_APPLY: u32 = 0x54efd6;
+        /// unverified: continuation outside cockpit mode
+        pub const COCKPIT_FACTOR_SKIP: u32 = 0x54efdf;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::Engine slot 843, the engine ramp (comment only)
+            pub const DRAW: Function =
+                Function::new(0x54ea10, 0x0, c"", c"engine.draw");
+            /// unverified: Engine cockpit factor (call at 0x54efb5); pinned 0x1bb
+            pub const COCKPIT_FACTOR: Function =
+                Function::new(0x54ee80, 0x0, c"", c"engine.cockpit_factor");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of cockpit_factor 0x54ee80: 0x1bb bytes (the atlas's function bounds; .pdata start chunk 0x17)
+            pub const COCKPIT_FACTOR_WHOLE: Function =
+                Function::new(0x54ee80, 0x1bb, c"d796f5c9c0109cb7da0d3b56876b2fec9ba2a121ed6c37586b048243dc2b853f", c"engine.cockpit_factor_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: Engine (secondary vtable slot 5, 0x54ee80): the macro's cockpit factor (+0xb70) only in cockpit mode (0x54efb5..0x54efd6)
+            pub const COCKPIT_FACTOR_SITE: Site = Site::new(
+                0x54efb5,
+                &[],
+                None,
+                0x3d198f8,
+                SiteKind::Load,
+                0x05,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Engine::vfunc643 +0xcf
+            pub const EXACT_RECIPROCAL_WINDOW_54FA3F_SITE: Site = Site::new(
+                0x54fa3f,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod missile_launcher {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: aim indicator wanted (slot 1041 of MissileLauncher): the predicate that gates the draw 0x81bbc0, whose X4 string is 'Weapon - Aim Indicator'
+        pub const AIM_INDICATOR_WANTED: Function =
+            Function::new(0x6093e0, 0x0, c"", c"missile_launcher.aim_indicator_wanted");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: U::MissileLauncher vftable
+        pub const VTABLE: Global = Global { rva: 0x2b02988 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of aim_indicator_wanted 0x6093e0: 0x79 bytes (the atlas's function bounds; .pdata start chunk 0x79)
+            pub const AIM_INDICATOR_WANTED_WHOLE: Function =
+                Function::new(0x6093e0, 0x79, c"d1e8da6a6ed527239f63ac04dcdffeb102038d50da905c4754c0740639e29c42", c"missile_launcher.aim_indicator_wanted_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed
+            pub const MANUAL_CONTROL_FLOATING_CALL: Site = Site::new(
+                0x609440,
+                &[],
+                Some(&crate::generated::missile_launcher::function::AIM_INDICATOR_WANTED),
+                0x9fbf50,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: U::MissileLauncher vtable slot 674 entry (Move)
+            pub const VTABLE_MOVE_SLOT: Site = Site::new(
+                0x2b03e98,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod animation {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: trigger id activate_chair
+        pub const TRIGGER_ACTIVATE_CHAIR: u32 = 0x6;
+        /// unverified: trigger id chairconfig_default
+        pub const TRIGGER_CHAIRCONFIG_DEFAULT: u32 = 0x11;
+        /// unverified: trigger id deactivate_chair
+        pub const TRIGGER_DEACTIVATE_CHAIR: u32 = 0x25;
+        /// unverified: a cockpit animation listener (route ui)
+        pub const COCKPIT_ANIMATION_LISTENER_FIRST_ASSIGN_RETURN: u32 = 0x116e158;
+        /// unverified: a cockpit animation listener (route ui)
+        pub const COCKPIT_ANIMATION_LISTENER_SECOND_ASSIGN_RETURN: u32 = 0x116e538;
+        /// unverified: a cockpit animation listener (route ui)
+        pub const COCKPIT_ANIMATION_LISTENER_THIRD_ASSIGN_RETURN: u32 = 0x116e608;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: (-, &{text, length}) -> trigger id of that name, 0 none
+            pub const TRIGGER_ID_3148D0: Function =
+                Function::new(0x3148d0, 0x0, c"", c"animation.trigger_id_3148d0");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 0x160 bytes sha c53271af00f390f1...
+            pub const TRIGGER_ID: Function =
+                Function::new(0x3148d0, 0x160, c"c53271af00f390f1223e9b691f028e4cb3c425c0a8a4950c1599577f47adc1b8", c"animation.trigger_id");
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the text "activate_chair" the trigger table entry 0x22b8680 names (trigger id 6)
+            pub const TRIGGER_NAME_ACTIVATE_CHAIR: Global = Global { rva: 0x2a10e08 };
+            /// unverified: the text "chairconfig_default" the trigger table entry 0x22b8730 names (trigger id 0x11)
+            pub const TRIGGER_NAME_CHAIRCONFIG_DEFAULT: Global = Global { rva: 0x2a10f10 };
+            /// unverified: the text "deactivate_chair" the trigger table entry 0x22b8870 names (trigger id 0x25)
+            pub const TRIGGER_NAME_DEACTIVATE_CHAIR: Global = Global { rva: 0x2a11078 };
+            /// unverified: trigger table entry {name 0x2a10e08, id 6}
+            pub const TRIGGER_TABLE_ACTIVATE_CHAIR: Global = Global { rva: 0x22b8680 };
+            /// unverified: trigger table entry {name 0x2a10f10, id 0x11}
+            pub const TRIGGER_TABLE_CHAIRCONFIG_DEFAULT: Global = Global { rva: 0x22b8730 };
+            /// unverified: trigger table entry {name 0x2a11078, id 0x25}
+            pub const TRIGGER_TABLE_DEACTIVATE_CHAIR: Global = Global { rva: 0x22b8870 };
         }
     }
 }
@@ -19100,31 +19582,6 @@ pub mod input_action {
     }
 }
 
-pub mod input_config {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: control settings fields 0x68, 0x6c, 0x80, 0x88, 0x90, 0x94 (hold / mix timings, wheel step)
-        pub const SETTINGS: usize = 0x68;
-        /// unverified: float: the mouse wheel's throttle step
-        pub const WHEEL_STEP: usize = 0x6c;
-        /// unverified: config +0xc8: the aim assist cone's cosine (parameters.xml playerflight/aimassist angle)
-        pub const AIM_ASSIST_ANGLE: usize = 0xc8;
-        /// unverified: config +0x190: the factor on a gun's range in Weapon::Move's gate
-        pub const WEAPON_RANGE_FACTOR: usize = 0x190;
-        /// unverified: config +0x294: the lock's minimum distance (weapons/player/autoaim mindistance)
-        pub const AIM_ASSIST_RANGE: usize = 0x294;
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: evaluates the mouse response curve (config +8, x); pinned 0xbc
-            pub const RESPONSE_CURVE: u32 = 0x14e0180;
-        }
-    }
-}
-
 pub mod input_context_node {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -21640,46 +22097,6 @@ pub mod event_tree_node {
         use super::*;
         /// unverified: source or event; time +0x20
         pub const PAYLOAD: usize = 0x28;
-    }
-}
-
-pub mod game {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: 8 bytes: NewGame / Load / Save
-        pub const LOAD_SAVE_STATE: Global = Global { rva: 0x38f0ae8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: X4::FrameTick's call of the publish (comment)
-        pub const FRAME_TICK_PUBLISH_CALL: u32 = 0xfa338b;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of LeaveLoadingMode (atlas candidate name)
-            pub const LEAVE_LOADING_MODE: Function =
-                Function::new(0xac2c70, 0x1be, c"a2c4f27ac6dacdce5a58800b74dc3708db0cf10bdf03f1dabbed4760f99813a7", c"game.leave_loading_mode");
-            /// unverified: the game over: IsGameOver flag, SETA off, GameOverEvents, the showGameOver UI event and menu; pinned 1726 bytes
-            pub const OVER: Function =
-                Function::new(0x5c3660, 0x0, c"", c"game.over");
-            /// unverified: X4's own player's PlayerController from the game object (PSLOT_LOOKUP_RVA elsewhere); pinned 0x115 bytes
-            pub const PLAYER_CONTROLLER: Function =
-                Function::new(0x9fc550, 0x0, c"", c"game.player_controller");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of X4::EnterLoadingMode (name from the atlas: maybe_)
-            pub const ENTER_LOADING_MODE: Function =
-                Function::new(0xac2a50, 0x20a, c"2202cc0f6f274b684ad3535ea62549911d5f751778bf014b9120ba9aaa66746b", c"game.enter_loading_mode");
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pinned 0xc9 bytes on the player fire path
-            pub const PLAYER_FIRE_9FEDF0: u32 = 0x9fedf0;
-        }
     }
 }
 
@@ -24994,70 +25411,6 @@ pub mod player_research_added_event {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: U::PlayerResearchAddedEvent::GetType (vtable slot 1, mov eax,0x164; ret), checked at arm
             pub const TYPE_GETTER: u32 = 0x9745c0;
-        }
-    }
-}
-
-pub mod player_shoot_controller {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: primary flag (comment only)
-    pub const PRIMARY: usize = 0xa1;
-    /// checked: secondary flag (comment only)
-    pub const SECONDARY: usize = 0xa2;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: set aim ray distance: slot 10 of PlayerShootController; As above.
-        pub const SET_AIM_RAY_DISTANCE: Slot = Slot(10);
-        /// checked: get aim ray distance: slot 11 of PlayerShootController; As above.
-        pub const GET_AIM_RAY_DISTANCE: Slot = Slot(11);
-        /// audited: slot 28 of PlayerShootController 0x7e8640: forwards to the weapon, whose slot 1003 tells whether its ammo (+0x2e0) is non-zero; other shoot controllers return false (0xb38c0)
-        pub const FORWARD_WEAPON_HAS_USABLE_AMMO_QUERY: Slot = Slot(28);
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: X4's player's gun controller (one client's alone)
-        pub const VTABLE: Global = Global { rva: 0x2b7d1a8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: PlayerShootController slot 21: X4's player aim rules, taken over here (pinned, never called); pinned 1379 bytes
-            pub const AIM: Function =
-                Function::new(0x7e8650, 0x0, c"", c"player_shoot_controller.aim");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: rsqrtss + copy in U::PlayerShootController::vfunc21 +0x35a
-            pub const EXACT_RECIPROCAL_WINDOW_7E89AA_SITE: Site = Site::new(
-                0x7e89aa,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss + copy in U::PlayerShootController::vfunc21 +0x369
-            pub const EXACT_RECIPROCAL_WINDOW_7E89B9_SITE: Site = Site::new(
-                0x7e89b9,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: set aim ray distance: slot 10 of PlayerShootController; Code shows store at +0xa8 only; 'ray distance' comes from our note.
-            pub const SET_AIM_RAY_DISTANCE: u32 = 0x7e5bd0;
-            /// unverified: get aim ray distance: slot 11 of PlayerShootController; As above.
-            pub const GET_AIM_RAY_DISTANCE: u32 = 0x7e5be0;
-            /// unverified: PlayerShootController slot 15: X4's manual aim predicate (mouse steering flag, two options); pinned 40 bytes
-            pub const MANUAL_AIM: u32 = 0x7e8e60;
         }
     }
 }
@@ -43373,48 +43726,6 @@ pub mod missile {
     }
 }
 
-pub mod missile_launcher {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: aim indicator wanted (slot 1041 of MissileLauncher): the predicate that gates the draw 0x81bbc0, whose X4 string is 'Weapon - Aim Indicator'
-        pub const AIM_INDICATOR_WANTED: Function =
-            Function::new(0x6093e0, 0x0, c"", c"missile_launcher.aim_indicator_wanted");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: U::MissileLauncher vftable
-        pub const VTABLE: Global = Global { rva: 0x2b02988 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: MissileLauncher::vfunc1041 0x6093e0: its call of 0x9fbf50, re-pointed
-            pub const MANUAL_CONTROL_FLOATING_CALL: Site = Site::new(
-                0x609440,
-                &[],
-                Some(&crate::generated::missile_launcher::function::AIM_INDICATOR_WANTED),
-                0x9fbf50,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: U::MissileLauncher vtable slot 674 entry (Move)
-            pub const VTABLE_MOVE_SLOT: Site = Site::new(
-                0x2b03e98,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
 pub mod missile_turret {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -43748,49 +44059,6 @@ pub mod turret_manager {
                 SiteKind::Call,
                 0x00,
             );
-        }
-    }
-}
-
-pub mod animation {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: trigger id activate_chair
-        pub const TRIGGER_ACTIVATE_CHAIR: u32 = 0x6;
-        /// unverified: trigger id chairconfig_default
-        pub const TRIGGER_CHAIRCONFIG_DEFAULT: u32 = 0x11;
-        /// unverified: trigger id deactivate_chair
-        pub const TRIGGER_DEACTIVATE_CHAIR: u32 = 0x25;
-        /// unverified: a cockpit animation listener (route ui)
-        pub const COCKPIT_ANIMATION_LISTENER_FIRST_ASSIGN_RETURN: u32 = 0x116e158;
-        /// unverified: a cockpit animation listener (route ui)
-        pub const COCKPIT_ANIMATION_LISTENER_SECOND_ASSIGN_RETURN: u32 = 0x116e538;
-        /// unverified: a cockpit animation listener (route ui)
-        pub const COCKPIT_ANIMATION_LISTENER_THIRD_ASSIGN_RETURN: u32 = 0x116e608;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: (-, &{text, length}) -> trigger id of that name, 0 none
-            pub const TRIGGER_ID_3148D0: Function =
-                Function::new(0x3148d0, 0x0, c"", c"animation.trigger_id_3148d0");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x160 bytes sha c53271af00f390f1...
-            pub const TRIGGER_ID: Function =
-                Function::new(0x3148d0, 0x160, c"c53271af00f390f1223e9b691f028e4cb3c425c0a8a4950c1599577f47adc1b8", c"animation.trigger_id");
-        }
-        pub mod global {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: trigger table entry {name 0x2a10e08, id 6}
-            pub const TRIGGER_TABLE_ACTIVATE_CHAIR: Global = Global { rva: 0x22b8680 };
-            /// unverified: trigger table entry {name 0x2a10f10, id 0x11}
-            pub const TRIGGER_TABLE_CHAIRCONFIG_DEFAULT: Global = Global { rva: 0x22b8730 };
-            /// unverified: trigger table entry {name 0x2a11078, id 0x25}
-            pub const TRIGGER_TABLE_DEACTIVATE_CHAIR: Global = Global { rva: 0x22b8870 };
         }
     }
 }
@@ -46449,68 +46717,6 @@ pub mod docking_bay_fence_state_listener {
     }
 }
 
-pub mod engine {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: boost ramp stamp
-    pub const BOOST_RAMP_TIME: usize = 0x2f0;
-    /// checked: boost ramp factor
-    pub const BOOST_RAMP_FACTOR: usize = 0x2f8;
-    /// checked: travel factor (float)
-    pub const TRAVEL_FACTOR: usize = 0x330;
-    /// checked: travel ramp stamp
-    pub const TRAVEL_RAMP_TIME: usize = 0x338;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: engine draw slot (comment only)
-        pub const DRAW: Slot = Slot(843);
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: vtable of U::Engine
-        pub const VTABLE: Global = Global { rva: 0x2ad58f8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: continuation in cockpit mode: multiply by the factor
-        pub const COCKPIT_FACTOR_APPLY: u32 = 0x54efd6;
-        /// unverified: continuation outside cockpit mode
-        pub const COCKPIT_FACTOR_SKIP: u32 = 0x54efdf;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::Engine slot 843, the engine ramp (comment only)
-            pub const DRAW: Function =
-                Function::new(0x54ea10, 0x0, c"", c"engine.draw");
-            /// unverified: Engine cockpit factor (call at 0x54efb5); pinned 0x1bb
-            pub const COCKPIT_FACTOR: Function =
-                Function::new(0x54ee80, 0x0, c"", c"engine.cockpit_factor");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Engine (secondary vtable slot 5, 0x54ee80): the macro's cockpit factor (+0xb70) only in cockpit mode (0x54efb5..0x54efd6)
-            pub const COCKPIT_FACTOR_SITE: Site = Site::new(
-                0x54efb5,
-                &[],
-                None,
-                0x3d198f8,
-                SiteKind::Load,
-                0x05,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Engine::vfunc643 +0xcf
-            pub const EXACT_RECIPROCAL_WINDOW_54FA3F_SITE: Site = Site::new(
-                0x54fa3f,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
 pub mod engine_mod {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -48700,47 +48906,6 @@ pub mod notification {
             /// unverified: the Notification's destructor: stops its descriptor's cutscene (MDV_NOTE_END); pinned, 0x90 bytes
             pub const DESTROY: Function =
                 Function::new(0x156c50, 0x0, c"", c"notification.destroy");
-        }
-    }
-}
-
-pub mod options {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the option name "persistentmousesteering"
-        pub const STRING_PERSISTENT_MOUSE_STEERING: Global = Global { rva: 0x2a6c098 };
-        /// checked: option byte: auto roll
-        pub const OPTION_AUTOROLL: Global = Global { rva: 0x2f4b9be };
-        /// checked: game option byte: PlayerController vfunc33's Agent branch zeroes the setpoint every update
-        pub const OPTION_STOP_SHIP_IN_MENUS: Global = Global { rva: 0x2f4b9bf };
-        /// checked: the other aim assist word, used when the mode is 3
-        pub const OPTION_AIM_ASSIST: Global = Global { rva: 0x2f4b9c0 };
-        /// checked: the aim assist option as X4's aim reads it (3: use the other word)
-        pub const OPTION_AIM_ASSIST_MODE: Global = Global { rva: 0x2f4b9c4 };
-        /// checked: Head Movement Intensity option, float (config cockpitcamerascale)
-        pub const OPTION_COCKPIT_CAMERA_SCALE: Global = Global { rva: 0x2f4b9c8 };
-        /// checked: option byte: collision avoidance
-        pub const OPTION_COLLISION_ASSIST: Global = Global { rva: 0x2f4b9cc };
-        /// checked: option byte: toggle boost
-        pub const OPTION_TOGGLE_BOOST: Global = Global { rva: 0x38f52d7 };
-        /// checked: option byte: force shooting at the cursor (0x7e8e60)
-        pub const OPTION_FORCE_SHOOT_AT_CURSOR: Global = Global { rva: 0x38f52d8 };
-        /// checked: 0x30 bytes of flight settings (9e7dc0 at load)
-        pub const FLIGHT_SETTINGS: Global = Global { rva: 0x3d19b10 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the option table the option getter reads
-        pub const TABLE: usize = 0x118;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: an option by name (table, name, default)
-            pub const GET_BOOL: Function =
-                Function::new(0x1265960, 0x0, c"", c"options.get_bool");
         }
     }
 }

@@ -2,8 +2,8 @@
 //! claim tables, the faction IDs, X4's functions); the UI thread at the capture writes the open batch, the
 //! predicted tokens and the refusals' ring, the probe's frame (the same thread) flushes it; the apply in the probe's
 //! frame writes the received batches, the arena and the frame's receipt. The counters are interlocked (C's
-//! volatile LONG64) because the status may read them from elsewhere. The kept C parts (ui_build/c_kept_*.h) reach
-//! every field under its C name.
+//! volatile LONG64) because the status may read them from elsewhere. ui_construct and the tests reach every field
+//! under its C name.
 use core::ffi::{c_char, c_int, c_uint};
 use core::sync::atomic::AtomicI64;
 
@@ -11,8 +11,8 @@ use x4::{CText, Cell};
 
 use super::c_api::{ClaimRef, NO_CLAIM};
 use super::types::{
-    ARENA_BYTES, Arena, BATCH_MAX, CLAIMS, FACTION_ID_BYTES, Fns, GUARD_MAX, RECORDS_MAX, RING, Refusal, Rx,
-    SLOTS, STRINGS_MAX,
+    ARENA_BYTES, Arena, BATCH_MAX, CLAIMS, FACTION_ID_BYTES, Fns, GUARD_MAX, HIDDEN_BYTES, Hidden,
+    RECORDS_MAX, RING, Refusal, Rx, SLOTS, STRINGS_MAX,
 };
 
 /// Slot k's own call scope (test seam; None: mission_owners' mpp_call_enter / mpp_call_leave).
@@ -21,8 +21,10 @@ pub type OwnScopeFn = extern "C" fn(c_uint) -> c_int;
 /// The module's state.
 #[repr(C, align(16))]
 pub struct State {
-    /// The reader's arena (the kept apply's records' stock structs).
+    /// The reader's arena (the applied records' stock structs).
     pub arena: Arena,
+    /// The hidden struct a call returns by pointer (the decode's 'h'; C's function-local static).
+    pub hidden: Hidden,
     /// 1 once armed.
     pub armed: Cell<c_int>,
     /// 1 in factions mode.
@@ -146,6 +148,7 @@ pub struct State {
 /// The one state.
 pub static STATE: State = State {
     arena: Arena(Cell::new([0; ARENA_BYTES])),
+    hidden: Hidden(Cell::new([0; HIDDEN_BYTES])),
     armed: Cell::new(0),
     factions: Cell::new(0),
     arm_why: Cell::new(CText::of(c"-")),

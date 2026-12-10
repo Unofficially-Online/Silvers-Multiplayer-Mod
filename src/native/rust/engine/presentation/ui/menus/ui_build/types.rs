@@ -1,7 +1,7 @@
 //! The batch format's numbers, a received batch, a refusal and X4's functions as C lays them out (ui_build/types.h).
 use core::ffi::{c_char, c_uint, c_void};
 
-use x4::CText;
+use x4::{Address, CText};
 
 /// A part's head: sequence, index, count (UIBUILD_PART_HEAD).
 pub const PART_HEAD: usize = 3;
@@ -65,6 +65,8 @@ pub const RX_LUA: u8 = 3;
 pub type EntryFn = extern "C" fn(c_uint) -> *mut c_void;
 /// GetBuildPlotSize / GetBuildPlotCenterOffset: (hidden Coord3D pointer, station) -> the hidden pointer.
 pub type CoordFn = extern "C" fn(*mut c_void, u64) -> *mut c_void;
+/// X4's claimed function through the guard's trampoline, with twelve integer arguments (C's uibuild_tramp_fn).
+pub type TrampFn = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
 
 /// X4's functions this family calls (C's uibuild_fns).
 #[repr(C)]
@@ -164,3 +166,294 @@ impl Rx {
 /// The reader's arena, 16-aligned as C's `__attribute__((aligned(16)))`.
 #[repr(C, align(16))]
 pub struct Arena(pub x4::Cell<[u8; ARENA_BYTES]>);
+
+/// The hidden struct's room, 16-aligned as C's `__attribute__((aligned(16)))`.
+#[repr(C, align(16))]
+pub struct Hidden(pub x4::Cell<[u8; HIDDEN_BYTES]>);
+
+/// A record's head: kind, id, flags, length in two bytes (UIBUILD_RECORD_HEAD).
+pub const RECORD_HEAD: usize = 5;
+/// The longest string literal (UIBUILD_STRING_MAX).
+pub const STRING_MAX: usize = 255;
+/// The longest array of a call (UIBUILD_ARRAY_MAX).
+pub const ARRAY_MAX: u32 = 255;
+/// A string argument's tag: a new literal follows (UIBUILD_STR_NEW).
+pub const STR_NEW: u32 = 0xff;
+/// A string argument's tag: NULL (UIBUILD_STR_NULL).
+pub const STR_NULL: u32 = 0xfe;
+/// A component argument's tag: zero (UIBUILD_REF_ZERO).
+pub const REF_ZERO: u32 = 0;
+/// A component argument's tag: a runtime ID with its portable check (UIBUILD_REF_ID).
+pub const REF_ID: u32 = 1;
+/// A component argument's tag: an earlier record's answer by its index (UIBUILD_REF_RESULT).
+pub const REF_RESULT: u32 = 2;
+/// A record's kind: a claimed call ('N').
+pub const KIND_CALL: u8 = b'N';
+/// A record's kind: a Lua record ('L').
+pub const KIND_LUA: u8 = b'L';
+/// A call record's flag: runs only if the record before answered nonzero (UIBUILD_FLAG_AFTER).
+pub const FLAG_AFTER: u32 = 1;
+/// A Lua record's flag: made inside a construction scope (UIBUILD_FLAG_SCOPED).
+pub const FLAG_SCOPED: u32 = 2;
+/// A claim's answer: nothing (UIBUILD_RET_VOID).
+pub const RET_VOID: u8 = 0;
+/// A claim's answer: a bool in the low byte (UIBUILD_RET_BOOL).
+pub const RET_BOOL: u8 = 1;
+/// A claim's answer: 64 bits (UIBUILD_RET_U64).
+pub const RET_U64: u8 = 2;
+/// A claim's answer: a reason text, empty = ok (UIBUILD_RET_REASON).
+pub const RET_REASON: u8 = 3;
+/// A claim's answer: a struct whose first 8 bytes are the reason text (UIBUILD_RET_STRUCT_REASON).
+pub const RET_STRUCT_REASON: u8 = 4;
+/// A claim's slots: always the player's inventory (UIBUILD_SLOTS_INVENTORY).
+pub const SLOTS_INVENTORY: u8 = 1;
+/// A claim's slots: inventory when its argument `arg` says so (UIBUILD_SLOTS_INVENTORY_ARG).
+pub const SLOTS_INVENTORY_ARG: u8 = 2;
+/// The menu's answer at the capture: true (UIBUILD_PRED_TRUE).
+pub const PRED_TRUE: u8 = 1;
+/// The menu's answer at the capture: X4's own with the check-only flag set (UIBUILD_PRED_CHECK).
+pub const PRED_CHECK: u8 = 2;
+/// The menu's answer at the capture: a predicted build task token (UIBUILD_PRED_TOKEN).
+pub const PRED_TOKEN: u8 = 3;
+/// The menu's answer at the capture: 0; a later 'B' of the batch binds to it (UIBUILD_PRED_BIND).
+pub const PRED_BIND: u8 = 4;
+/// A predicted build task token's top bits: | batch sequence << 8 | record (UIBUILD_TOKEN).
+pub const TOKEN: u64 = 0x5842_554c_4400_0000;
+/// The arguments of a claimed call (UIBUILD_ARGS).
+pub const ARGS: usize = 12;
+/// The hidden struct's room a call returns by pointer (the decode's 'h': C's function-local `hidden[64]`).
+pub const HIDDEN_BYTES: usize = 64;
+/// The bytes of a component reference (ui_replay's UIREP_REF).
+pub const REF_BYTES: usize = 12;
+
+/// A weapon's setting in the stock UI's loadout (C's uibuild_wsetting), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WeaponSetting {
+    /// The ammo macro's name (C text or NULL).
+    pub ammo: Address,
+    /// The weapon mode's name.
+    pub mode: Address,
+}
+x4::plain_struct!(WeaponSetting { ammo, mode });
+
+/// An equipment entry of the stock UI's loadout (C's uibuild_macro2), 48 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Macro2 {
+    /// The macro's name.
+    pub macro_name: Address,
+    /// The upgrade type's name.
+    pub kind: Address,
+    /// The slot.
+    pub slot: usize,
+    /// Optional.
+    pub optional: u8,
+    /// C's padding.
+    pub pad: [u8; 7],
+    /// The weapon's setting.
+    pub setting: WeaponSetting,
+}
+x4::plain_struct!(Macro2 { macro_name, kind, slot, optional, pad, setting });
+
+/// A group entry of the stock UI's loadout (C's uibuild_group2), 48 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Group2 {
+    /// The macro's name.
+    pub macro_name: Address,
+    /// The group's path.
+    pub path: Address,
+    /// The group's name.
+    pub group: Address,
+    /// How many.
+    pub count: u32,
+    /// Optional.
+    pub optional: u8,
+    /// C's padding.
+    pub pad: [u8; 3],
+    /// The weapons' setting.
+    pub setting: WeaponSetting,
+}
+x4::plain_struct!(Group2 { macro_name, path, group, count, optional, pad, setting });
+
+/// An ammo or unit entry (C's uibuild_ammo), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Ammo {
+    /// The macro's name.
+    pub macro_name: Address,
+    /// How many.
+    pub amount: u32,
+    /// Optional.
+    pub optional: u8,
+    /// C's padding.
+    pub pad: [u8; 3],
+}
+x4::plain_struct!(Ammo { macro_name, amount, optional, pad });
+
+/// A software entry (C's uibuild_software), 8 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Software {
+    /// The ware's name.
+    pub ware: Address,
+}
+x4::plain_struct!(Software { ware });
+
+/// The thruster (C's uibuild_vmacro), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct VirtualMacro {
+    /// The macro's name.
+    pub macro_name: Address,
+    /// Optional.
+    pub optional: u8,
+    /// C's padding.
+    pub pad: [u8; 7],
+}
+x4::plain_struct!(VirtualMacro { macro_name, optional, pad });
+
+/// A crew entry of the loadout (C's uibuild_crewdata), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CrewData {
+    /// The role's name.
+    pub role: Address,
+    /// How many.
+    pub count: u32,
+    /// Optional.
+    pub optional: u8,
+    /// C's padding.
+    pub pad: [u8; 3],
+}
+x4::plain_struct!(CrewData { role, count, optional, pad });
+
+/// One list of the loadout: its array and count (C's `T *x; uint32_t nx;`), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct List {
+    /// The array.
+    pub at: Address,
+    /// Its count.
+    pub count: u32,
+    /// C's padding.
+    pub pad: u32,
+}
+x4::plain_struct!(List { at, count, pad });
+
+/// The stock UI's loadout (C's uibuild_loadout2, the ffi.cdef's UILoadout2), 184 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Loadout2 {
+    /// Weapons, turrets, shields, engines (Macro2 lists).
+    pub equipment: [List; 4],
+    /// Turret groups, shield groups (Group2 lists).
+    pub groups: [List; 2],
+    /// Ammo, units (Ammo lists).
+    pub stock: [List; 2],
+    /// Software.
+    pub software: List,
+    /// The thruster.
+    pub thruster: VirtualMacro,
+    /// The crew's count.
+    pub crew_count: u32,
+    /// C's padding.
+    pub pad: u32,
+    /// The crew.
+    pub crew: Address,
+    /// Has crew experience.
+    pub has_crew_experience: u8,
+    /// C's padding.
+    pub pad_end: [u8; 7],
+}
+x4::plain_struct!(Loadout2 {
+    equipment,
+    groups,
+    stock,
+    software,
+    thruster,
+    crew_count,
+    pad,
+    crew,
+    has_crew_experience,
+    pad_end
+});
+
+/// A crew transfer entry of a build task (C's uibuild_xfer2), 32 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Transfer2 {
+    /// The role's name.
+    pub role: Address,
+    /// The person's seed.
+    pub seed: u64,
+    /// How many.
+    pub amount: u32,
+    /// C's padding.
+    pub pad: u32,
+    /// The price.
+    pub price: i64,
+}
+x4::plain_struct!(Transfer2 { role, seed, amount, pad, price });
+
+/// A blacklist or fight rule of a build task (C's uibuild_typeid), 16 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TypeId {
+    /// The ID.
+    pub id: i32,
+    /// C's padding.
+    pub pad: u32,
+    /// The type's name.
+    pub kind: Address,
+}
+x4::plain_struct!(TypeId { id, pad, kind });
+
+/// A build task's crew transfers (C's uibuild_xferinfo2): removed, added, transferred (Transfer2 lists), 48 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TransferInfo2 {
+    /// Removed, added, transferred.
+    pub lists: [List; 3],
+}
+x4::plain_struct!(TransferInfo2 { lists });
+
+/// A build task's rules (C's uibuild_task6info): blacklists, fight rules (TypeId lists) and the paint, 40 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Task6Info {
+    /// Blacklists, fight rules.
+    pub lists: [List; 2],
+    /// The paint's name.
+    pub paint: Address,
+}
+x4::plain_struct!(Task6Info { lists, paint });
+
+/// A person of a crew call (C's uibuild_actor), 24 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Actor {
+    /// The entity's runtime ID.
+    pub entity: u64,
+    /// The controllable the person is on.
+    pub person_controllable: u64,
+    /// The person's seed.
+    pub seed: u64,
+}
+x4::plain_struct!(Actor { entity, person_controllable, seed });
+
+/// A crew transfer entry (C's uibuild_xfer), 24 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Transfer {
+    /// The role's name.
+    pub role: Address,
+    /// The person's seed.
+    pub seed: u64,
+    /// How many.
+    pub amount: u32,
+    /// C's padding.
+    pub pad: u32,
+}
+x4::plain_struct!(Transfer { role, seed, amount, pad });

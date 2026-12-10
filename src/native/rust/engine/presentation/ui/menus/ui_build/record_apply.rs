@@ -1,0 +1,372 @@
+//! A slot's ready batch run record by record in the probe's frame (C's apply part): where a claimed function is,
+//! a record's answer folded into the batch's hash, a finished batch into the frame's receipt, and the next record:
+//! a Lua record out to the Lua core, or a claimed call decoded, skipped for a reason every client sees the same, or
+//! run (in the slot's faction scope and its own inventory scope where it must) with an access violation caught.
+use core::sync::atomic::Ordering::SeqCst;
+
+use x4::guard::{Filter, catch};
+use x4::{Address, CText, Row};
+
+use super::arguments_decode::{Marks, decode};
+use super::c_api::{self, Claim, RecordReader, What};
+use super::claims_refuse;
+use super::state::STATE;
+use super::types::{
+    ARGS, FLAG_AFTER, FLAG_SCOPED, HASH_SEED, KIND_LUA, RECORD_HEAD, RET_BOOL, RET_REASON, RET_STRUCT_REASON,
+    RET_U64, RET_VOID, RX_IDLE, RX_LUA, RX_READY, SLOTS, SLOTS_INVENTORY_ARG,
+};
+
+/// The longest reason text of a row (C's `char text[48]` with its zero).
+const REASON_TEXT: usize = 47;
+/// The claim that commits a plan (UIBUILD_PLAN_CLAIM).
+const PLAN_CLAIM: &core::ffi::CStr = c"SetConstructionSequenceFromConstructionMap";
+
+/// A claimed function taking one float (C's uibuild_float1_fn).
+type Float1Fn = extern "C" fn(u64, f32);
+/// A claimed function called with twelve integer arguments (C's uibuild_call_fn).
+type CallFn = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+
+/// What the step answers and which of the caller's places it fills.
+pub struct Step {
+    /// 1 ran or skipped, 2 a Lua record, 0 done, -1 stopped.
+    pub answer: i32,
+    /// The Lua record's ID, bytes and count, written when `lua_set`.
+    pub lua: u32,
+    /// The Lua record's bytes.
+    pub payload: Address,
+    /// Their count.
+    pub length: u32,
+    /// The Lua record's place was filled (C writes *lua, *payload, *length for every Lua record).
+    pub lua_set: bool,
+    /// Why it stopped (answer -1).
+    pub why: CText,
+    /// 1: the Lua core runs the record in the slot's faction scope.
+    pub scope: i32,
+}
+
+impl Step {
+    /// Nothing filled yet.
+    const fn new(answer: i32) -> Step {
+        Step { answer, lua: 0, payload: Address::NULL, length: 0, lua_set: false, why: CText::NULL, scope: 0 }
+    }
+
+    /// Not run (gate.ui_build_step's answer when it does not step).
+    pub fn stopped() -> Step {
+        Step::stop(c"ui_build_step")
+    }
+
+    /// Stopped with `why`.
+    fn stop(why: &'static core::ffi::CStr) -> Step {
+        Step { why: CText::of(why), ..Step::new(-1) }
+    }
+}
+
+/// Where claim `claim`'s function is in X4 (the test seam's entry when bound).
+pub fn entry_of(claim: u32) -> Address {
+    match STATE.fns.get().entry {
+        Some(entry) => c_api::entry_address(entry(claim)),
+        None => c_api::guard_entry(claim),
+    }
+}
+
+/// A record's answer and outcome into the batch hash of the received batch at `rx`.
+pub fn fold(rx: Address, result: u64, ran: u32) {
+    let mut bytes = [0u8; 9];
+    bytes[..8].copy_from_slice(&result.to_le_bytes());
+    bytes[8] = ran as u8;
+    let x = c_api::rx_mut(rx);
+    x.hash = c_api::fnv(&bytes, x.hash);
+}
+
+/// The batch at `rx` through: its hash into the frame's receipt of `tick`.
+fn done(tick: u64, rx: Address) {
+    if STATE.frame_tick.get() != tick {
+        STATE.frame_tick.set(tick);
+        STATE.frame_batches.set(0);
+        STATE.frame_hash.set(0);
+    }
+    STATE.frame_batches.set(STATE.frame_batches.get().wrapping_add(1));
+    let x = c_api::rx_mut(rx);
+    STATE.frame_hash.set(c_api::fnv(&x.hash.to_le_bytes(), STATE.frame_hash.get() ^ HASH_SEED));
+    x.state = RX_IDLE;
+}
+
+/// Record `record` of the batch at `rx` skipped: outcome 2 folded, counted.
+fn skipped(rx: Address, record: usize) {
+    c_api::rx_mut(rx).ran[record] = 2;
+    fold(rx, 0, 2);
+    STATE.records_skipped.fetch_add(1, SeqCst);
+}
+
+/// The next record of slot `slot`'s ready batch at tick `tick`; its row into `what` where C writes one.
+pub fn step(slot: u32, tick: u64, what: &What) -> Step {
+    if !(1..=SLOTS as u32).contains(&slot)
+        || c_api::rx_mut(c_api::rx_address(slot as usize - 1)).state != RX_READY
+    {
+        return Step::stop(c"ui_build_step");
+    }
+    let rx = c_api::rx_address(slot as usize - 1);
+    let x = c_api::rx_mut(rx);
+    if x.record >= x.records {
+        what.row().word("batch").uint("seq", u32::from(x.seq)).uint("records", x.records);
+        done(tick, rx);
+        return Step::new(0);
+    }
+    let at = x.at as usize;
+    let head = &x.buf[at..at + RECORD_HEAD];
+    let (kind, id, flags) = (head[0], u32::from(head[1]), u32::from(head[2]));
+    let n = u32::from(head[3]) | u32::from(head[4]) << 8;
+    let record = x.record as usize;
+    let data = at + RECORD_HEAD;
+    x.at += RECORD_HEAD as u32 + n;
+    if kind == KIND_LUA {
+        let mut step =
+            Step { lua: id, payload: c_api::buf_address(rx, data), length: n, lua_set: true, ..Step::new(2) };
+        x.state = RX_LUA;
+        if STATE.factions.get() != 0 && slot >= 2 {
+            if flags & FLAG_SCOPED != 0 && id <= 2 && c_api::trade_wanted() != 0 {
+                // the slot's faction pays
+                step.scope = 1;
+                return step;
+            }
+            // refused at capture; a client that sent one anyway: skipped everywhere
+            x.state = RX_READY;
+            skipped(rx, record);
+            let x = c_api::rx_mut(rx);
+            x.record += 1;
+            what.row().word("lua").append_uint(id).text("skipped", "factions");
+            step.answer = 1;
+        }
+        return step;
+    }
+    let claim = c_api::claim(id);
+    let mut a = [0u64; ARGS];
+    let mut marks = Marks::NONE;
+    STATE.arena_used.set(0);
+    let mut r = RecordReader::over(rx, data, n, true);
+    if decode(c_api::claim_spec(id), &mut r, record as u32, &mut a, &mut marks) < 0 {
+        return Step::stop(if r.why.is_null() { c"ui_ref_mismatch" } else { c"ui_build_record" });
+    }
+    call_run(slot, id, claim, flags, record, &a, &marks, rx, what)
+}
+
+/// The decoded call of record `record` (claim `id`) skipped or run; its row into `what`.
+#[allow(clippy::too_many_arguments)]
+fn call_run(
+    slot: u32,
+    id: u32,
+    claim: &Claim,
+    flags: u32,
+    record: usize,
+    a: &[u64; ARGS],
+    marks: &Marks,
+    rx: Address,
+    what: &What,
+) -> Step {
+    let plan = claim.name.is(PLAN_CLAIM);
+    let mut scoped = STATE.factions.get() != 0 && slot >= 2;
+    let argument = if claim.slots == SLOTS_INVENTORY_ARG { a[usize::from(claim.arg)] } else { 0 };
+    let mut skip = CText::NULL;
+    // the skip reasons in C's order: the slot's refusal (its why), gone, depends, another slot's ship, the AFTER
+    // condition, ReserveBuildPlot's faction
+    if !claims_refuse::slot_refusal(claim, slot, argument, &mut skip) {
+        if marks.gone == 1 {
+            skip = CText::of(c"gone");
+        } else if marks.gone == 2 {
+            skip = CText::of(c"depends");
+        } else if claims_refuse::other_ship(claim, a, slot) {
+            skip = CText::of(c"other_slot_ship");
+        } else if flags & FLAG_AFTER != 0 && !after_ran(rx, record) {
+            skip = CText::of(c"condition");
+        } else if claim.name.is(c"ReserveBuildPlot") && !plot_faction_ok(slot, scoped, a[1]) {
+            // the plot's faction: "player", in factions mode slot k's own
+            skip = CText::of(c"faction");
+        }
+    }
+    // Factions mode, slots 2+: the call runs with X4's player faction = the slot's (the trade family's scope).
+    if skip.is_null() && scoped {
+        let entered = c_api::scope_enter(slot);
+        if entered < 0 {
+            skip = CText::of(c"scope");
+        } else if entered == 0 {
+            scoped = false;
+        }
+    }
+    c_api::rx_mut(rx).record += 1;
+    if !skip.is_null() {
+        skipped(rx, record);
+        if plan {
+            STATE.plan_skipped.fetch_add(1, SeqCst);
+        }
+        what.row().word_ctext(claim.name).ctext("skipped", skip);
+        return Step::new(1);
+    }
+    // The plot's size and centre as they are now: the menu read them before its ExtendBuildPlot ran.
+    let fns = STATE.fns.get();
+    if claim.name.is(c"PayBuildPlotSize")
+        && flags & FLAG_AFTER != 0
+        && let (Some(size), Some(center)) = (fns.plot_size, fns.plot_center)
+    {
+        c_api::coord_call(size, a[1], a[0]);
+        c_api::coord_call(center, a[2], a[0]);
+    }
+    let entry = if plan { Address::NULL } else { entry_of(id) };
+    let mut plan_skip = CText::NULL;
+    let mut plan_ran = 0;
+    // An inventory mod of slots 2+: X4's "the player" is the slot's own for the call. A scope that cannot be
+    // entered stops the replay: the record never runs on slot 1's inventory on some clients.
+    let own = slot >= 2 && claims_refuse::inventory_claim(claim, argument);
+    if own {
+        let entered = match STATE.own_enter.get() {
+            Some(enter) => enter(slot),
+            None => c_api::call_enter(slot),
+        };
+        if entered == 0 {
+            if scoped {
+                let _ = c_api::scope_leave();
+            }
+            return Step::stop(c"ui_build_inventory_scope");
+        }
+        STATE.own_scopes.fetch_add(1, SeqCst);
+    }
+    let float_call = c_api::claim_spec(id).contains(&b'f');
+    let ran = catch(Filter::AccessViolation, || {
+        if plan {
+            // X4's commit path with the carried plan
+            Some(c_api::plan_apply(slot, a[0], &mut plan_skip, &mut plan_ran))
+        } else if float_call {
+            let call = entry.as_c_fn::<Float1Fn>()?;
+            call(a[0], f32::from_bits(marks.float_bits.unwrap_or(0)));
+            Some(0)
+        } else {
+            let call = entry.as_c_fn::<CallFn>()?;
+            Some(call(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11]))
+        }
+    });
+    // a NULL entry is C's call through NULL: an access violation the __except takes
+    let (result, fault) = match ran {
+        Ok(Some(result)) => (result, false),
+        Ok(None) | Err(_) => (0, true),
+    };
+    if own {
+        let left = match STATE.own_leave.get() {
+            Some(leave) => leave(slot),
+            None => c_api::call_leave(slot),
+        };
+        if left == 0 && !fault {
+            return Step::stop(c"ui_build_inventory_scope");
+        }
+    }
+    if scoped && c_api::scope_leave() == 0 && !fault {
+        return Step::stop(c"ui_trade_scope");
+    }
+    if fault {
+        return Step::stop(c"ui_fault");
+    }
+    if plan {
+        return plan_row(claim, record, result, plan_ran != 0, plan_skip, a[0], rx, what);
+    }
+    let (value, reason) = answer_of(claim.ret, result, a[0]);
+    let x = c_api::rx_mut(rx);
+    x.results[record] = value;
+    x.ran[record] = 1;
+    fold(rx, value, 1);
+    STATE.records_ran.fetch_add(1, SeqCst);
+    let mut text = [0u8; REASON_TEXT];
+    let length = reason.map_or(0, |reason| {
+        for (out, &byte) in text.iter_mut().zip(reason) {
+            *out = if byte == b' ' || byte == b',' { b'_' } else { byte };
+        }
+        reason.len()
+    });
+    let mut row = what.row();
+    if claim.ret == RET_REASON || claim.ret == RET_STRUCT_REASON {
+        row.key_join_ctext(claim.name, "");
+        if length != 0 {
+            row.append_chars(&text[..length]);
+        } else {
+            row.append_text("ok");
+        }
+    } else if claim.ret == RET_VOID {
+        row.word_ctext(claim.name);
+    } else {
+        row.key_join_ctext(claim.name, "").append_u64(value);
+    }
+    Step::new(1)
+}
+
+/// The record before `record` ran and answered nonzero (an AFTER record runs only then).
+fn after_ran(rx: Address, record: usize) -> bool {
+    let x = c_api::rx_mut(rx);
+    record != 0 && x.ran[record - 1] == 1 && x.results[record - 1] != 0
+}
+
+/// ReserveBuildPlot's faction argument at `given` is the slot's ("player", or in factions mode slot k's own ID).
+fn plot_faction_ok(slot: u32, scoped: bool, given: u64) -> bool {
+    let mut own = [0u8; 64];
+    let want: &[u8] = if scoped {
+        let id = STATE.faction_id.load()[slot as usize - 1];
+        let length = id.iter().position(|&c| c == 0).unwrap_or(id.len());
+        for (out, &c) in own.iter_mut().zip(&id[..length]) {
+            *out = c as u8;
+        }
+        &own[..length]
+    } else {
+        b"player"
+    };
+    !want.is_empty() && c_api::text_at(given).is_some_and(|given| given == want)
+}
+
+/// A plan commit's outcome (ui_construct's apply) and its row.
+#[allow(clippy::too_many_arguments)]
+fn plan_row(
+    claim: &Claim,
+    record: usize,
+    result: u64,
+    ran: bool,
+    skip: CText,
+    station: u64,
+    rx: Address,
+    what: &What,
+) -> Step {
+    if !ran {
+        skipped(rx, record);
+        STATE.plan_skipped.fetch_add(1, SeqCst);
+        let skip = if skip.is_null() { CText::of(c"plan") } else { skip };
+        what.row().word_ctext(claim.name).ctext("skipped", skip);
+        return Step::new(1);
+    }
+    let x = c_api::rx_mut(rx);
+    x.results[record] = result;
+    x.ran[record] = 1;
+    fold(rx, result, 1);
+    STATE.records_ran.fetch_add(1, SeqCst);
+    // the station and the base the plan was made against: the open station menu reloads the plan once the
+    // planned sequence is no longer that base (native_gate_ui_build_core.lua K.plan_settle; X4's build storage
+    // script takes the new build task over at its next turn, not at this commit)
+    let mut row: Row<'static> = what.row();
+    row.word_ctext(claim.name)
+        .uint("task", u32::from(result != 0))
+        .hex64("plan", result)
+        .hex64("base", c_api::plan_base())
+        .u64("station", station);
+    Step::new(1)
+}
+
+/// A call's answer by its kind: (the value folded, the reason text). BOOL: the low byte; REASON: 1 for an empty
+/// reason; STRUCT_REASON: the reason is the first 8 bytes of the hidden struct at `hidden`.
+fn answer_of(ret: u8, result: u64, hidden: u64) -> (u64, Option<&'static [u8]>) {
+    match ret {
+        RET_BOOL => (result & 0xff, None),
+        RET_U64 => (result, None),
+        RET_REASON => reason_answer(result),
+        RET_STRUCT_REASON => reason_answer(c_api::load_u64(hidden)),
+        _ => (1, None),
+    }
+}
+
+/// A reason pointer's answer: 1 for an empty reason, 0 otherwise (NULL too), with its text (at most REASON_TEXT).
+fn reason_answer(reason: u64) -> (u64, Option<&'static [u8]>) {
+    let text = c_api::reason_text(reason, REASON_TEXT);
+    (u64::from(text.is_some_and(<[u8]>::is_empty)), text)
+}

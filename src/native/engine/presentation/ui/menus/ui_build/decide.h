@@ -1,5 +1,5 @@
-/* UI build, kept C part (both builds until the capture is ported): a fresh writer, the claimed call's
- * decision in a local phase and the menu's predicted answer; a Lua record into the open batch. */
+/* UI build, part: a fresh writer, the claimed call's decision in a local phase and the menu's predicted
+ * answer; a Lua record into the open batch. */
 
 /* ---- A claimed call or a Lua record into the open batch ---- */
 

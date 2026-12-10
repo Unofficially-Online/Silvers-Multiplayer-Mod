@@ -2,7 +2,7 @@
 
 /* ---- The pilot chair's pins and arming (gate.pilot_chair, after gate.pilot_foot_slots) ---- */
 
-#include "players/on_foot/pilot_foot_slots/chair_pins_check.h" /* kept C: c_kept.h */
+#include "players/on_foot/pilot_foot_slots/chair_pins_check.h" /* C only; Rust: pins_verify.rs */
 static void pchair_use_image(void) {
     pchair_fn.allocate = (void *(*)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned))(X4P(PCHAIR_ALLOCATE));
     pchair_fn.event = (void *(*)(void *, int, void *, unsigned char, unsigned char))(X4P(PCHAIR_EVENT));

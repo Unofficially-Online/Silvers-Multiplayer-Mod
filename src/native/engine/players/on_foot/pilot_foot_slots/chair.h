@@ -16,7 +16,7 @@ static int pchair_armed, pchair_pins_checked,
         pchair_hold; /* pchair_failed: players/input/pilot_inputs.h (the stop reason) */
 static uint64_t pchair_digest = PCHAIR_DOMAIN;
 static const char *pchair_stage = "off", *pchair_why = "-";
-#include "players/on_foot/pilot_foot_slots/chair_pins.h" /* kept C: c_kept.h */
+#include "players/on_foot/pilot_foot_slots/chair_pins.h" /* C only; Rust: pins_verify.rs */
 static int pchair_fail(const char *why) {
     pchair_stage = "failed";
     if (!strcmp(pchair_why, "-")) {

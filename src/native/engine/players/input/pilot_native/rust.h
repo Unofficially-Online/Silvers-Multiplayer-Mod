@@ -182,6 +182,18 @@ int x4pnat_pnat_arm(int requests);
 static inline int pnat_arm(int requests) {
     return x4pnat_pnat_arm(requests);
 }
+int x4pnat_pnat_pins(void);
+static inline int pnat_pins(void) {
+    return x4pnat_pnat_pins();
+}
+int x4pnat_pstk_pins(void);
+static inline int pstk_pins(void) {
+    return x4pnat_pstk_pins();
+}
+void x4pnat_pnat_use_image(void);
+static inline void pnat_use_image(void) {
+    x4pnat_pnat_use_image();
+}
 int x4pnat_pnat_stock_pins(unsigned slots);
 static inline int pnat_stock_pins(unsigned slots) {
     return x4pnat_pnat_stock_pins(slots);

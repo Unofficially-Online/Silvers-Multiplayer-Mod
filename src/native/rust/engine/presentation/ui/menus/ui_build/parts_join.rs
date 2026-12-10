@@ -1,15 +1,15 @@
 //! The wire, every client: a received part's check (C's uibuild_event_ok), a batch's parts reassembled in the
-//! probe's frame and checked whole by the kept walk (uibuild_part), and a Lua record's answer, after the Lua core ran
+//! probe's frame and checked whole by the batch walk (uibuild_part), and a Lua record's answer, after the Lua core ran
 //! it, folded into the batch's hash (uibuild_lua_done).
 use core::sync::atomic::Ordering::SeqCst;
 
 use x4::CText;
 
-use super::c_api;
 use super::state::STATE;
 use super::types::{
     FAMILIES, HASH_SEED, HEAD, OP_PART, PART_HEAD, PARTS_MAX, RX_IDLE, RX_LUA, RX_PARTS, RX_READY, Rx, SLOTS,
 };
+use super::{batch_check, c_api, record_apply};
 
 /// A received event `op` of `data`: true when it is this family's well-formed part; else `why` is "ui_build".
 pub fn event_ok(op: u32, data: &[u8], why: &mut CText) -> bool {
@@ -57,7 +57,7 @@ pub fn part(slot: u32, data: &[u8], why: &mut CText) -> Part {
         Ok(false) => return Part::More,
         Ok(true) => {}
     }
-    if c_api::batch_ok(index, why) == 0 {
+    if !batch_check::batch_ok(c_api::rx_address(index), why) {
         STATE.rx.with_mut(|rx| rx[index].state = RX_IDLE);
         return Part::Stop;
     }
@@ -143,7 +143,7 @@ pub fn lua_done(slot: u32, ok: bool) -> bool {
     if record.is_none() {
         return false;
     }
-    c_api::fold(index, u64::from(ok), u32::from(ran));
+    record_apply::fold(c_api::rx_address(index), u64::from(ok), u32::from(ran));
     STATE.lua_records.fetch_add(1, SeqCst);
     STATE.rx.with_mut(|rx| rx[index].state = RX_READY);
     true

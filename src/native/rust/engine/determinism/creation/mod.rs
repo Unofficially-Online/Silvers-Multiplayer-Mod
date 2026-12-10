@@ -6,3 +6,4 @@ pub mod guidance_local;
 pub mod macro_arena;
 pub mod registry;
 pub mod runtime_ids;
+pub mod world_created;

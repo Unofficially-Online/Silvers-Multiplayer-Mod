@@ -1459,6 +1459,7 @@ static void test_pilot_stock_image(const char *path) {
     unsigned count = nt.FileHeader.NumberOfSections;
     assert(fread(sections, sizeof(*sections), count, f) == count);
     static unsigned char bytes[4096];
+#ifndef X4MP_RUST_PILOT_NATIVE
     unsigned pins = sizeof(pstk_pin_table) / sizeof(*pstk_pin_table);
     for (unsigned i = 0; i < pins; i++) {
         assert(pstk_pin_table[i].size <= sizeof(bytes) &&
@@ -1466,6 +1467,9 @@ static void test_pilot_stock_image(const char *path) {
                                     bytes));
         assert(hash_ok(bytes, pstk_pin_table[i].size, pstk_pin_table[i].sha));
     }
+#else
+    unsigned pins = 18; /* Rust: pins_verify.rs STOCK_PINS, facts (x4_facts.py --image checks each one) */
+#endif
     /* d88710 calls d9c590(controller, d8dd50(controller)), d9c250(controller), 70eb10/70ec00(player) in that order. */
     assert(test_pnat_file_bytes(f, sections, count, 0xd88710, 759, bytes));
     static const unsigned calls[][2] = {{0xd888a7, 0xd9c590},

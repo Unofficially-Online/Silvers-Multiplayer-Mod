@@ -1,4 +1,4 @@
-/* UI build, kept C part (both builds until the apply is ported): where a claimed function is, a record's
+/* UI build, part: where a claimed function is, a record's
  * answer into the batch's hash, a batch through, the next record run or skipped. */
 
 /* Where a claimed function is in X4. */

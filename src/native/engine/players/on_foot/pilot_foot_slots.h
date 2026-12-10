@@ -76,7 +76,7 @@ static void vsc_fpc_rescene(
 static int rc_read_original(unsigned rva, unsigned char *copy,
                             unsigned size); /* determinism/attention/region_camera.h: its patches as X4's */
 
-#include "players/on_foot/pilot_foot_slots/pins.h" /* the pin table (kept C: c_kept.h) */
+#include "players/on_foot/pilot_foot_slots/pins.h" /* the pin table (C only; Rust: pins_verify.rs) */
 
 #include "players/on_foot/pilot_foot_slots/bank.h"
 #include "players/on_foot/pilot_foot_slots/lookup.h"

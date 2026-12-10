@@ -55,8 +55,8 @@
  *   pilot_native/c_kept_forward.h   the modules the pass and the restore call, declared ahead
  *   pilot_native/dispatch.h         the dispatchers, the SPACE callback
  *   pilot_native/requests.h         the PlayerController's requests; this thread's game time
- *   pilot_native/c_kept_pins.h      pinned X4 functions of both modes; X4's functions from the image
- *   pilot_native/c_shared_arm.h     why the arming refused (pstk_arm_why)
+ *   pilot_native/c_kept_pins.h      the first failing pin; whether stock's pins held; why the arming refused
+ *   pilot_native/pins.h             pinned X4 functions of both modes; X4's functions from the image
  *   pilot_native/arm.h              arming in 'native' and in stock mode
  *   pilot_native/c_kept_sites.h     the 16-byte compare-and-swap of an entry patch, the patch's bytes
  *   pilot_native/sites.h            pointer compare-and-swap, the stock aim slot, the callback vector
@@ -82,8 +82,8 @@
 #include "players/input/pilot_native/requests.h"
 #endif
 #include "players/input/pilot_native/c_kept_pins.h"
-#include "players/input/pilot_native/c_shared_arm.h"
 #ifndef X4MP_RUST_PILOT_NATIVE /* an own part between other modules: C only */
+#include "players/input/pilot_native/pins.h"
 #include "players/input/pilot_native/arm.h"
 #endif
 #include "players/input/pilot_native/c_kept_sites.h"

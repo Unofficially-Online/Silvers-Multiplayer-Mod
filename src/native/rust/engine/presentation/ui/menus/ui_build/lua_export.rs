@@ -10,7 +10,7 @@ use x4::{CText, Row};
 use super::c_api;
 use super::state::STATE;
 use super::types::{EVENT_MAX, FACTION_ID, LUA_MAX, SLOTS};
-use super::{batch_flush, claims_arm, parts_join, rows_write};
+use super::{batch_flush, claims_arm, parts_join, record_apply, rows_write};
 
 /// `value` is a whole number in `low..=high` (C's isfinite, floor and range checks).
 fn whole_in(value: f64, low: f64, high: f64) -> bool {
@@ -120,7 +120,7 @@ pub fn ui_build_step(lua: &mut Lua) -> i32 {
     let slot = lua.number(1);
     let tick = lua.number(2);
     let mut what = [0u8; 128];
-    let mut step = c_api::Step::stopped();
+    let mut step = record_apply::Step::stopped();
     if c_api::accept_ui() != 0
         && STATE.armed.get() != 0
         && c_api::replaying() != 0
@@ -128,7 +128,7 @@ pub fn ui_build_step(lua: &mut Lua) -> i32 {
         && tick.is_finite()
         && tick >= 1.0
     {
-        step = c_api::step(to_u32_c(slot), to_u64_c(tick), &mut what);
+        step = record_apply::step(to_u32_c(slot), to_u64_c(tick), &c_api::What::of(&mut what));
     }
     let what_text = &what[..what.iter().position(|&b| b == 0).unwrap_or(what.len())];
     match step.answer {

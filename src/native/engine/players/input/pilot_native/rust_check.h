@@ -47,6 +47,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_arm_refuse), int (co
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_arm_refuse_pin), int (const char *table)), "c_api.rs function pstk_arm_refuse_pin: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_arm_stock_using), int (int capture, unsigned slots)), "c_api.rs function pnat_arm_stock_using: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_arm), int (int requests)), "c_api.rs function pnat_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pnat_pins), int (void)), "c_api.rs function pnat_pins: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_pins), int (void)), "c_api.rs function pstk_pins: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pnat_use_image), void (void)), "c_api.rs function pnat_use_image: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_stock_pins), int (unsigned slots)), "c_api.rs function pnat_stock_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_arm_stock), int (int capture, unsigned slots)), "c_api.rs function pnat_arm_stock: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_patch_used), int (unsigned i)), "c_api.rs function pnat_patch_used: not the C prototype");

@@ -160,6 +160,162 @@ int x4ubld_uibuild_status(char *out, size_t capacity);
 static inline int uibuild_status(char *out, size_t capacity) {
     return x4ubld_uibuild_status(out, capacity);
 }
+void x4ubld_uibuild_put(uibuild_writer *w, const void *data, unsigned n);
+static inline void uibuild_put(uibuild_writer *w, const void *data, unsigned n) {
+    x4ubld_uibuild_put(w, data, n);
+}
+void x4ubld_uibuild_u8(uibuild_writer *w, unsigned v);
+static inline void uibuild_u8(uibuild_writer *w, unsigned v) {
+    x4ubld_uibuild_u8(w, v);
+}
+void x4ubld_uibuild_u16(uibuild_writer *w, unsigned v);
+static inline void uibuild_u16(uibuild_writer *w, unsigned v) {
+    x4ubld_uibuild_u16(w, v);
+}
+void x4ubld_uibuild_u32(uibuild_writer *w, uint32_t v);
+static inline void uibuild_u32(uibuild_writer *w, uint32_t v) {
+    x4ubld_uibuild_u32(w, v);
+}
+void x4ubld_uibuild_u64(uibuild_writer *w, uint64_t v);
+static inline void uibuild_u64(uibuild_writer *w, uint64_t v) {
+    x4ubld_uibuild_u64(w, v);
+}
+int x4ubld_uibuild_read_string(const char *s, char *out, unsigned *length);
+static inline int uibuild_read_string(const char *s, char *out, unsigned *length) {
+    return x4ubld_uibuild_read_string(s, out, length);
+}
+void x4ubld_uibuild_string(uibuild_writer *w, const char *s, int nullable);
+static inline void uibuild_string(uibuild_writer *w, const char *s, int nullable) {
+    x4ubld_uibuild_string(w, s, nullable);
+}
+int x4ubld_uibuild_read(const void *p, void *out, size_t n, uibuild_writer *w);
+static inline int uibuild_read(const void *p, void *out, size_t n, uibuild_writer *w) {
+    return x4ubld_uibuild_read(p, out, n, w);
+}
+void x4ubld_uibuild_component(uibuild_writer *w, uint64_t id, int optional);
+static inline void uibuild_component(uibuild_writer *w, uint64_t id, int optional) {
+    x4ubld_uibuild_component(w, id, optional);
+}
+unsigned x4ubld_uibuild_count(uint64_t value, uibuild_writer *w);
+static inline unsigned uibuild_count(uint64_t value, uibuild_writer *w) {
+    return x4ubld_uibuild_count(value, w);
+}
+void x4ubld_uibuild_macro2_out(uibuild_writer *w, const uibuild_macro2 *array, uint32_t n);
+static inline void uibuild_macro2_out(uibuild_writer *w, const uibuild_macro2 *array, uint32_t n) {
+    x4ubld_uibuild_macro2_out(w, array, n);
+}
+void x4ubld_uibuild_group2_out(uibuild_writer *w, const uibuild_group2 *array, uint32_t n);
+static inline void uibuild_group2_out(uibuild_writer *w, const uibuild_group2 *array, uint32_t n) {
+    x4ubld_uibuild_group2_out(w, array, n);
+}
+void x4ubld_uibuild_ammo_out(uibuild_writer *w, const uibuild_ammo *array, uint32_t n);
+static inline void uibuild_ammo_out(uibuild_writer *w, const uibuild_ammo *array, uint32_t n) {
+    x4ubld_uibuild_ammo_out(w, array, n);
+}
+void x4ubld_uibuild_loadout_out(uibuild_writer *w, const void *p);
+static inline void uibuild_loadout_out(uibuild_writer *w, const void *p) {
+    x4ubld_uibuild_loadout_out(w, p);
+}
+void x4ubld_uibuild_xfer2_out(uibuild_writer *w, const uibuild_xfer2 *array, uint32_t n);
+static inline void uibuild_xfer2_out(uibuild_writer *w, const uibuild_xfer2 *array, uint32_t n) {
+    x4ubld_uibuild_xfer2_out(w, array, n);
+}
+void x4ubld_uibuild_typeids_out(uibuild_writer *w, const uibuild_typeid *array, uint32_t n);
+static inline void uibuild_typeids_out(uibuild_writer *w, const uibuild_typeid *array, uint32_t n) {
+    x4ubld_uibuild_typeids_out(w, array, n);
+}
+unsigned x4ubld_uibuild_g8(uibuild_reader *r);
+static inline unsigned uibuild_g8(uibuild_reader *r) {
+    return x4ubld_uibuild_g8(r);
+}
+unsigned x4ubld_uibuild_g16(uibuild_reader *r);
+static inline unsigned uibuild_g16(uibuild_reader *r) {
+    return x4ubld_uibuild_g16(r);
+}
+uint32_t x4ubld_uibuild_g32(uibuild_reader *r);
+static inline uint32_t uibuild_g32(uibuild_reader *r) {
+    return x4ubld_uibuild_g32(r);
+}
+uint64_t x4ubld_uibuild_g64(uibuild_reader *r);
+static inline uint64_t uibuild_g64(uibuild_reader *r) {
+    return x4ubld_uibuild_g64(r);
+}
+void x4ubld_uibuild_gbytes(uibuild_reader *r, void *out, unsigned n);
+static inline void uibuild_gbytes(uibuild_reader *r, void *out, unsigned n) {
+    x4ubld_uibuild_gbytes(r, out, n);
+}
+void *x4ubld_uibuild_alloc(uibuild_reader *r, size_t n);
+static inline void *uibuild_alloc(uibuild_reader *r, size_t n) {
+    return x4ubld_uibuild_alloc(r, n);
+}
+const char *x4ubld_uibuild_gstring(uibuild_reader *r, int nullable);
+static inline const char *uibuild_gstring(uibuild_reader *r, int nullable) {
+    return x4ubld_uibuild_gstring(r, nullable);
+}
+int x4ubld_uibuild_gcomponent(uibuild_reader *r, unsigned record, uint64_t *out, int *gone);
+static inline int uibuild_gcomponent(uibuild_reader *r, unsigned record, uint64_t *out, int *gone) {
+    return x4ubld_uibuild_gcomponent(r, record, out, gone);
+}
+void *x4ubld_uibuild_gmacro2(uibuild_reader *r, uint32_t *count);
+static inline void *uibuild_gmacro2(uibuild_reader *r, uint32_t *count) {
+    return x4ubld_uibuild_gmacro2(r, count);
+}
+void *x4ubld_uibuild_ggroup2(uibuild_reader *r, uint32_t *count);
+static inline void *uibuild_ggroup2(uibuild_reader *r, uint32_t *count) {
+    return x4ubld_uibuild_ggroup2(r, count);
+}
+void *x4ubld_uibuild_gammo(uibuild_reader *r, uint32_t *count);
+static inline void *uibuild_gammo(uibuild_reader *r, uint32_t *count) {
+    return x4ubld_uibuild_gammo(r, count);
+}
+void *x4ubld_uibuild_gxfer2(uibuild_reader *r, uint32_t *count);
+static inline void *uibuild_gxfer2(uibuild_reader *r, uint32_t *count) {
+    return x4ubld_uibuild_gxfer2(r, count);
+}
+void *x4ubld_uibuild_gtypeids(uibuild_reader *r, uint32_t *count);
+static inline void *uibuild_gtypeids(uibuild_reader *r, uint32_t *count) {
+    return x4ubld_uibuild_gtypeids(r, count);
+}
+int x4ubld_uibuild_batch_ok(uibuild_rx *x, const char **why);
+static inline int uibuild_batch_ok(uibuild_rx *x, const char **why) {
+    return x4ubld_uibuild_batch_ok(x, why);
+}
+void x4ubld_uibuild_fold(uibuild_rx *x, uint64_t result, unsigned ran);
+static inline void uibuild_fold(uibuild_rx *x, uint64_t result, unsigned ran) {
+    x4ubld_uibuild_fold(x, result, ran);
+}
+int x4ubld_uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacity, unsigned *lua, const uint8_t **payload, unsigned *length, const char **why, int *scope);
+static inline int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacity, unsigned *lua, const uint8_t **payload, unsigned *length, const char **why, int *scope) {
+    return x4ubld_uibuild_step(slot, tick, what, capacity, lua, payload, length, why, scope);
+}
+uint32_t x4ubld_uibuild_xmm(const uint64_t *frame, unsigned i);
+static inline uint32_t uibuild_xmm(const uint64_t *frame, unsigned i) {
+    return x4ubld_uibuild_xmm(frame, i);
+}
+int x4ubld_uibuild_slot_refusal(const uibuild_claim *c, unsigned slot, uint64_t arg, const char **why);
+static inline int uibuild_slot_refusal(const uibuild_claim *c, unsigned slot, uint64_t arg, const char **why) {
+    return x4ubld_uibuild_slot_refusal(c, slot, arg, why);
+}
+int x4ubld_uibuild_other_ship(const uibuild_claim *c, const uint64_t *a, unsigned slot);
+static inline int uibuild_other_ship(const uibuild_claim *c, const uint64_t *a, unsigned slot) {
+    return x4ubld_uibuild_other_ship(c, a, slot);
+}
+int x4ubld_uibuild_append(unsigned kind, unsigned id, unsigned flags, const uint8_t *payload, unsigned length, uibuild_writer *strings);
+static inline int uibuild_append(unsigned kind, unsigned id, unsigned flags, const uint8_t *payload, unsigned length, uibuild_writer *strings) {
+    return x4ubld_uibuild_append(kind, id, flags, payload, length, strings);
+}
+void x4ubld_uibuild_writer_start(uibuild_writer *w);
+static inline void uibuild_writer_start(uibuild_writer *w) {
+    x4ubld_uibuild_writer_start(w);
+}
+int x4ubld_uibuild_claim_decide(unsigned index, const uint64_t *frame, uint64_t *ret);
+static inline int uibuild_claim_decide(unsigned index, const uint64_t *frame, uint64_t *ret) {
+    return x4ubld_uibuild_claim_decide(index, frame, ret);
+}
+int x4ubld_uibuild_add_lua(unsigned id, const uint8_t *payload, unsigned length, int scoped, const char **why);
+static inline int uibuild_add_lua(unsigned id, const uint8_t *payload, unsigned length, int scoped, const char **why) {
+    return x4ubld_uibuild_add_lua(id, payload, length, scoped, why);
+}
 int x4ubld_uibuild_pins(void);
 static inline int uibuild_pins(void) {
     return x4ubld_uibuild_pins();
@@ -172,13 +328,3 @@ int x4ubld_uibuild_faction_ids(const char *csv);
 static inline int uibuild_faction_ids(const char *csv) {
     return x4ubld_uibuild_faction_ids(csv);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "presentation/ui/menus/ui_build/c_kept_writer.h"
-#include "presentation/ui/menus/ui_build/c_kept_capture.h"
-#include "presentation/ui/menus/ui_build/c_kept_decide.h"
-#include "presentation/ui/menus/ui_build/c_kept_reader.h"
-#include "presentation/ui/menus/ui_build/c_kept_decode.h"
-#include "presentation/ui/menus/ui_build/c_kept_check.h"
-#include "presentation/ui/menus/ui_build/c_kept_apply.h"

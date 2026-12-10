@@ -1,9 +1,10 @@
-//! What the C unit sees of UI build while C code still reads it (tools/dev/rust_shell.py): the whole state under
-//! its C names (the kept C parts ui_build/c_kept_*.h, ui_construct and the tests use it), the functions of part 1,
-//! the Lua methods; and what part 1 asks of C: the kept parts (the batch walk, the fold, the step, a Lua record's
-//! add), the claims table (ui_build/c_shared.h, C-owned), the replay's queue and families, the guard's table and
-//! claims, ui_construct's arming, the pins.
-use core::ffi::{c_char, c_int, c_long, c_uint};
+//! What the C unit sees of UI build (tools/dev/rust_shell.py): the whole state under its C names (ui_construct and
+//! the tests use it), the functions under their C names (the guard's claim handler, the record writer and reader,
+//! the slot rules, the append, the step: ui_construct and the tests call them), the Lua methods; and what they ask
+//! of C: the claims table (ui_build/c_shared.h, C-owned), the replay's queue, families and components, the guard's
+//! table, arguments, trampolines and claims, ui_trade's faction scope, mission_owners' scope, ui_construct's plans,
+//! the pins.
+use core::ffi::{c_char, c_int, c_long, c_uint, c_void};
 
 use x4::c::*;
 use x4::data::lua;
@@ -11,7 +12,10 @@ use x4::{Address, CText, Cell, Row};
 
 use super::state::STATE;
 use super::types::*;
-use super::{batch_flush, claims_arm, lua_export, parts_join, refusal_note, rows_write};
+use super::{
+    arguments_encode, batch_check, batch_flush, calls_capture, claims_arm, claims_refuse, loadout_read,
+    loadout_write, lua_export, parts_join, record_apply, record_read, record_write, refusal_note, rows_write,
+};
 
 /// A claim of the C table (C's `const uibuild_claim *`).
 pub type ClaimRef = *const Claim;
@@ -38,6 +42,295 @@ pub struct Claim {
     pub arg: u8,
     /// The claim whose nonzero answer it runs after, NULL none.
     pub after: CText,
+}
+
+/// A record being written as C lays it out (C's uibuild_writer): bounds-checked, nothing lands in the open batch
+/// until it is whole. C makes it (the capture's stack, ui_construct's script buffer) and starts it.
+#[repr(C)]
+pub struct Writer {
+    /// The record's bytes (C's `unsigned char *b`).
+    b: Address,
+    /// Bytes written.
+    pub n: c_uint,
+    /// The room at `b`.
+    pub capacity: c_uint,
+    /// Why the record failed, NULL while it has not.
+    pub why: CText,
+    /// The batch's string literals so far.
+    pub strings: c_uint,
+    /// Each literal's place in the pool.
+    pub string_at: [c_uint; STRINGS_MAX],
+    /// The literals (C's `char *pool`, UIBUILD_BATCH_MAX bytes).
+    pool: Address,
+    /// The pool's bytes used.
+    pub pool_length: c_uint,
+}
+
+impl Writer {
+    /// A writer not yet started (the capture's stack writer before uibuild_writer_start).
+    pub const fn unstarted() -> Writer {
+        Writer {
+            b: Address::NULL,
+            n: 0,
+            capacity: 0,
+            why: CText::NULL,
+            strings: 0,
+            string_at: [0; STRINGS_MAX],
+            pool: Address::NULL,
+            pool_length: 0,
+        }
+    }
+
+    /// Aimed at the module's record buffer and record pool (uibuild_writer_start's two pointers).
+    pub fn aim(&mut self) {
+        self.b = Address::new(STATE.record_buffer.as_ptr() as usize);
+        self.pool = Address::new(STATE.record_pool.as_ptr() as usize);
+    }
+
+    /// Where the record's bytes are.
+    pub fn record(&self) -> Address {
+        self.b
+    }
+
+    /// The pool's first `n` bytes, read only.
+    pub fn pool_view(&self, n: usize) -> &[u8] {
+        refer_slice(self.pool.as_c().cast_const(), n)
+    }
+
+    /// The record's bytes, all `capacity` of them.
+    pub fn bytes(&mut self) -> &mut [u8] {
+        slice_mut(self.b.as_c(), self.capacity as usize)
+    }
+
+    /// The string pool.
+    pub fn pool(&mut self) -> &mut [u8] {
+        slice_mut(self.pool.as_c(), BATCH_MAX)
+    }
+}
+
+/// The writer C handed over (a NULL writer faults in C; here it ends the process).
+fn writer<'a>(w: *mut Writer) -> &'a mut Writer {
+    slice_mut(w, 1).first_mut().expect("uibuild_writer")
+}
+
+/// A record being read as C lays it out (C's uibuild_reader): the batch check and the apply make one over one
+/// record of a slot's received batch; ui_construct reads its plan through it.
+#[repr(C)]
+pub struct RecordReader {
+    /// The record's bytes (C's `const unsigned char *b`).
+    b: Address,
+    /// Their count.
+    pub n: c_uint,
+    /// The next byte's place.
+    pub at: c_uint,
+    /// Why the read stopped, NULL while it has not.
+    pub why: CText,
+    /// The slot's received batch (C's `uibuild_rx *`): its string pool and the earlier records' answers.
+    rx: Address,
+    /// 1 at the run, 0 the check pass (it only walks).
+    pub run: c_int,
+}
+
+impl RecordReader {
+    /// The record's bytes, all `n` of them.
+    pub fn bytes(&self) -> &'static [u8] {
+        refer_slice(self.b.as_c().cast_const(), self.n as usize)
+    }
+
+    /// A reader over `n` bytes at `at` of the batch of the received batch at `rx`; `run` builds, else walks.
+    pub fn over(rx: Address, at: usize, n: u32, run: bool) -> RecordReader {
+        RecordReader { b: buf_address(rx, at), n, at: 0, why: CText::NULL, rx, run: flag(run) }
+    }
+
+    /// The slot's received batch (a NULL batch faults in C; here it ends the process).
+    pub fn rx(&mut self) -> &mut Rx {
+        slice_mut(self.rx.as_c().cast::<Rx>(), 1).first_mut().expect("uibuild_rx")
+    }
+}
+
+/// A row into C's `what` buffer of a step, begun only where C begins one.
+pub struct What {
+    /// The buffer (C's `char *what`).
+    out: *mut c_char,
+    /// Its bytes.
+    capacity: usize,
+}
+
+impl What {
+    /// The step's row buffer `buffer` (gate.ui_build_step's).
+    pub fn of(buffer: &mut [u8]) -> What {
+        What { out: buffer.as_mut_ptr().cast::<c_char>(), capacity: buffer.len() }
+    }
+
+    /// The row, begun (C's status_begin(what, capacity)).
+    pub fn row(&self) -> Row<'static> {
+        Row::begin_c(self.out, self.capacity)
+    }
+}
+
+/// The address of slot index `index`'s received batch.
+pub fn rx_address(index: usize) -> Address {
+    Address::new(STATE.rx.as_ptr() as usize + index * size_of::<Rx>())
+}
+
+/// The received batch at `rx` (one of STATE.rx, or a test's): no other reference to it may be live.
+pub fn rx_mut<'a>(rx: Address) -> &'a mut Rx {
+    slice_mut(rx.as_c().cast::<Rx>(), 1).first_mut().expect("uibuild_rx")
+}
+
+/// The address of byte `at` of the batch of the received batch at `rx`.
+pub fn buf_address(rx: Address, at: usize) -> Address {
+    rx.offset(core::mem::offset_of!(Rx, buf) + at)
+}
+
+/// Claim `id` of C's table.
+pub fn claim(id: u32) -> &'static Claim {
+    refer(claim_entry(id)).expect("uibuild_claims")
+}
+
+/// Claim `id`'s spec letters.
+pub fn claim_spec(id: u32) -> &'static [u8] {
+    claim(id).spec.bytes().expect("uibuild_claim spec")
+}
+
+/// The test seam's entry answer as an address.
+pub fn entry_address(entry: *mut c_void) -> Address {
+    Address::new(entry as usize)
+}
+
+/// pilot_stock's FNV fold of `data` from `seed`.
+pub fn fnv(data: &[u8], seed: u64) -> u64 {
+    fnv_c(data.as_ptr(), data.len() as u32, seed)
+}
+
+/// The claim at `claim` (one of C's table), None for NULL.
+pub fn claim_of(claim: ClaimRef) -> Option<&'static Claim> {
+    refer(claim)
+}
+
+/// `claim`'s index in C's table.
+pub fn claim_index(claim: &Claim) -> u32 {
+    claim_index_c(claim)
+}
+
+/// `claim` runs in the slot's faction scope in factions mode (c_shared.h's scoped names).
+pub fn claim_scoped(claim: &Claim) -> bool {
+    claim_scoped_c(claim) != 0
+}
+
+/// The guard's argument `i` of the call saved at `frame` (ui_guard's uiguard_arg).
+pub fn arg(frame: Address, i: usize) -> u64 {
+    guard_arg(frame, i as u32)
+}
+
+/// X4's claimed function at guard index `index` called through the guard's trampoline with `a` (C calls through
+/// the trampoline unguarded; a NULL trampoline faults in C, here it ends the process).
+pub fn tramp_call(index: u32, a: &[u64; ARGS]) -> u64 {
+    let call = tramp_of(index).as_c_fn::<TrampFn>().expect("uiguard_tramp");
+    call(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11])
+}
+
+/// The confirm's plan (station `container`, `holomap`) into `w` (ui_construct's uicons_plan_out).
+pub fn plan_out(w: &mut Writer, container: u64, holomap: u64) {
+    plan_out_c(w, container, holomap);
+}
+
+/// The reason struct at `out` (`size` bytes) cleared, with the text at `text` as its first 8 bytes (C's memset and
+/// memcpy into the menu's hidden struct).
+pub fn struct_reason_out(out: Address, size: usize, text: u64) {
+    slice_mut(out.as_c(), size).fill(0);
+    out.store_plain::<u64>(text);
+}
+
+/// `n` bytes at `data` (a record's payload: the module's record buffer, the Lua record buffer, a test's bytes).
+pub fn bytes_at(data: Address, n: usize) -> &'static [u8] {
+    if n == 0 { &[] } else { refer_slice(data.as_c().cast_const(), n) }
+}
+
+/// Where slot index `index`'s faction ID is (its C string).
+pub fn faction_id_address(index: usize) -> Address {
+    Address::new(STATE.faction_id.as_ptr() as usize + index * FACTION_ID_BYTES)
+}
+
+/// Slot index `index`'s faction ID, the bytes before its zero.
+pub fn faction_id_text(index: usize) -> &'static [u8] {
+    cstr(faction_id_address(index).as_c().cast_const().cast::<c_char>()).unwrap_or_default()
+}
+
+/// ui_construct's apply of the received plan for slot `slot` on `station`: X4's answer; `skip` and `ran` as it
+/// writes them.
+pub fn plan_apply(slot: u32, station: u64, skip: &mut CText, ran: &mut c_int) -> u64 {
+    let mut raw = skip.as_ptr();
+    let answer = plan_apply_c(slot, station, &mut raw, ran);
+    *skip = CText::from_c(raw);
+    answer
+}
+
+/// GetBuildPlotSize / GetBuildPlotCenterOffset of `station` into the Coord3D at `out`.
+pub fn coord_call(call: CoordFn, out: u64, station: u64) {
+    let _ = call(Address::new(out as usize).as_c().cast::<c_void>(), station);
+}
+
+/// The C string at `address` (a pool literal), None for NULL.
+pub fn text_at(address: u64) -> Option<&'static [u8]> {
+    cstr(address as usize as *const c_char)
+}
+
+/// X4's reason text at `address`, at most `max` bytes, None for NULL (C's plain loads).
+pub fn reason_text(address: u64, max: usize) -> Option<&'static [u8]> {
+    cstr_bounded(address as usize as *const c_char, max)
+}
+
+/// The 8 bytes at `address` (C's memcpy from the hidden struct).
+pub fn load_u64(address: u64) -> u64 {
+    Address::new(address as usize).load_plain::<u64>()
+}
+
+/// The reader C handed over (a NULL reader faults in C; here it ends the process).
+fn reader<'a>(r: *mut RecordReader) -> &'a mut RecordReader {
+    slice_mut(r, 1).first_mut().expect("uibuild_reader")
+}
+
+/// The address of byte `offset` of the arena.
+pub fn arena_address(offset: usize) -> Address {
+    Address::new(STATE.arena.0.as_ptr() as usize + offset)
+}
+
+/// The address of byte `offset` of `x`'s string pool.
+pub fn pool_address(x: &Rx, offset: usize) -> Address {
+    Address::new(x.pool.as_ptr() as usize + offset)
+}
+
+/// The hidden struct's room of the decode's 'h'.
+pub fn hidden_address() -> Address {
+    Address::new(STATE.hidden.0.as_ptr() as usize)
+}
+
+/// The hidden struct's room zeroed.
+pub fn hidden_clear() {
+    STATE.hidden.0.fill(0);
+}
+
+/// A component reference out of a record resolved (ui_replay's uirep_resolve): 1 resolved (`runtime`), 0 gone, -1
+/// the identities differ.
+pub fn resolve(reference: &[u8; REF_BYTES], runtime: &mut u64) -> c_int {
+    resolve_c(reference.as_ptr(), runtime)
+}
+
+/// A plan record out of `r` into ui_construct's received plan (ui_construct's uicons_gplan).
+pub fn plan_read(r: &mut RecordReader) {
+    let _ = plan_read_c(r);
+}
+
+/// An array read's block as C's `void *`, its count through `count`.
+fn array_out(block: (Address, u32), count: *mut u32) -> *mut c_void {
+    put(count, block.1);
+    block.0.as_c().cast::<c_void>()
+}
+
+/// The component reference of runtime ID `id` (ui_replay's uirep_put_ref) into `reference`.
+pub fn reference_of(reference: &mut [u8; REF_BYTES], id: u64) {
+    reference_c(reference.as_mut_ptr(), id);
 }
 
 /// The claims of C's table (an array length by its C name).
@@ -90,22 +383,9 @@ pub fn push_part(part: &[u8]) -> c_int {
     push_part_c(part.as_ptr(), part.len() as u32)
 }
 
-/// The kept walk of slot index `slot`'s whole batch: nonzero when well-formed, else `why`.
-pub fn batch_ok(slot: usize, why: &mut CText) -> c_int {
-    let mut raw = why.as_ptr();
-    let answer = batch_ok_c(slot as u32, &mut raw);
-    *why = CText::from_c(raw);
-    answer
-}
-
 /// The FNV fold of slot index `slot`'s batch bytes from `seed` (pilot_stock's pstk_fnv).
 pub fn batch_hash(slot: usize, seed: u64) -> u64 {
     batch_hash_c(slot as u32, seed)
-}
-
-/// A record's answer into slot index `slot`'s batch hash (the kept uibuild_fold).
-pub fn fold(slot: usize, result: u64, ran: u32) {
-    fold_c(slot as u32, result, ran);
 }
 
 /// Hex `text` into `out`: the byte count, None when it is not hex or too long.
@@ -120,65 +400,10 @@ pub fn unhex_record(text: &[u8]) -> Option<u32> {
     STATE.lua_record.with_mut(|out| unhex(text, out))
 }
 
-/// Lua record `id` of the record buffer's first `n` bytes into the open batch (the kept uibuild_add_lua): nonzero
-/// when in, else `why`.
+/// Lua record `id` of the Lua record buffer's first `n` bytes into the open batch: nonzero when in, else `why`.
 pub fn add_lua(id: u32, n: u32, scoped: bool, why: &mut CText) -> c_int {
-    let mut raw = why.as_ptr();
-    let data = STATE.lua_record.as_ptr().cast::<u8>().cast_const();
-    let answer = add_lua_c(id, data, n, flag(scoped), &mut raw);
-    *why = CText::from_c(raw);
-    answer
-}
-
-/// The kept step's answer.
-pub struct Step {
-    /// 1 ran or skipped, 2 a Lua record, 0 done, -1 stopped.
-    pub answer: c_int,
-    /// The Lua record's ID.
-    pub lua: c_uint,
-    /// The Lua record's bytes.
-    pub payload: Address,
-    /// Their count.
-    pub length: c_uint,
-    /// Why it stopped.
-    pub why: CText,
-    /// 1: the Lua core runs the record in the slot's faction scope.
-    pub scope: c_int,
-}
-
-impl Step {
-    /// Not asked (C's initial values).
-    pub fn stopped() -> Step {
-        Step {
-            answer: -1,
-            lua: 0,
-            payload: Address::NULL,
-            length: 0,
-            why: CText::of(c"ui_build_step"),
-            scope: 0,
-        }
-    }
-}
-
-/// The next record of slot `slot`'s ready batch (the kept uibuild_step), its row into `what`.
-pub fn step(slot: u32, tick: u64, what: &mut [u8; 128]) -> Step {
-    let mut step = Step::stopped();
-    let mut why = step.why.as_ptr();
-    let mut payload: *const u8 = core::ptr::null();
-    step.answer = step_c(
-        slot,
-        tick,
-        what.as_mut_ptr().cast::<c_char>(),
-        what.len(),
-        &mut step.lua,
-        &mut payload,
-        &mut step.length,
-        &mut why,
-        &mut step.scope,
-    );
-    step.why = CText::from_c(why);
-    step.payload = Address::new(payload as usize);
-    step
+    let data = Address::new(STATE.lua_record.as_ptr() as usize);
+    flag(calls_capture::add_lua(id, data, n, scoped, why))
 }
 
 /// `length` bytes at `payload` in hex (pilot_hex) in the step's hex buffer (C's static buffer: valid until the
@@ -288,6 +513,111 @@ x4::c_api! {
             rows_write::refusals_text(slice_mut(out.cast::<u8>(), capacity));
         fn uibuild_status(out: *mut c_char, capacity: usize) -> c_int =
             rows_write::status(&mut Row::begin_c(out, capacity));
+        fn uibuild_put(w: *mut Writer, data: *const c_void, n: c_uint) =
+            record_write::put(writer(w), bytes_of(data.cast::<u8>(), n));
+        fn uibuild_u8(w: *mut Writer, v: c_uint) = record_write::u8(writer(w), v);
+        fn uibuild_u16(w: *mut Writer, v: c_uint) = record_write::u16(writer(w), v);
+        fn uibuild_u32(w: *mut Writer, v: u32) = record_write::u32(writer(w), v);
+        fn uibuild_u64(w: *mut Writer, v: u64) = record_write::u64(writer(w), v);
+        fn uibuild_read_string(s: *const c_char, out: *mut c_char, length: *mut c_uint) -> c_int = {
+            let mut text: record_write::Text = [0; _];
+            match record_write::string_read(Address::new(s as usize), &mut text) {
+                Some(n) => {
+                    slice_mut(out.cast::<u8>(), n).copy_from_slice(&text[..n]);
+                    put(length, n as c_uint);
+                    1
+                }
+                None => 0,
+            }
+        };
+        fn uibuild_string(w: *mut Writer, s: *const c_char, nullable: c_int) =
+            record_write::string(writer(w), Address::new(s as usize), nullable != 0);
+        fn uibuild_read(p: *const c_void, out: *mut c_void, n: usize, w: *mut Writer) -> c_int =
+            flag(record_write::read_bytes(Address::new(p as usize), slice_mut(out.cast::<u8>(), n), writer(w)));
+        fn uibuild_component(w: *mut Writer, id: u64, optional: c_int) =
+            record_write::component(writer(w), id, optional != 0);
+        fn uibuild_count(value: u64, w: *mut Writer) -> c_uint = record_write::count(value, writer(w));
+        fn uibuild_macro2_out(w: *mut Writer, array: *const Macro2, n: u32) =
+            loadout_write::macro2_write(writer(w), Address::new(array as usize), n);
+        fn uibuild_group2_out(w: *mut Writer, array: *const Group2, n: u32) =
+            loadout_write::group2_write(writer(w), Address::new(array as usize), n);
+        fn uibuild_ammo_out(w: *mut Writer, array: *const Ammo, n: u32) =
+            loadout_write::ammo_write(writer(w), Address::new(array as usize), n);
+        fn uibuild_loadout_out(w: *mut Writer, p: *const c_void) =
+            loadout_write::loadout_write(writer(w), Address::new(p as usize));
+        fn uibuild_xfer2_out(w: *mut Writer, array: *const Transfer2, n: u32) =
+            loadout_write::transfer2_write(writer(w), Address::new(array as usize), n);
+        fn uibuild_typeids_out(w: *mut Writer, array: *const TypeId, n: u32) =
+            loadout_write::type_ids_write(writer(w), Address::new(array as usize), n);
+        fn uibuild_g8(r: *mut RecordReader) -> c_uint = record_read::u8(reader(r));
+        fn uibuild_g16(r: *mut RecordReader) -> c_uint = record_read::u16(reader(r));
+        fn uibuild_g32(r: *mut RecordReader) -> u32 = record_read::u32(reader(r));
+        fn uibuild_g64(r: *mut RecordReader) -> u64 = record_read::u64(reader(r));
+        fn uibuild_gbytes(r: *mut RecordReader, out: *mut c_void, n: c_uint) = {
+            let out = if out.is_null() { None } else { Some(slice_mut(out.cast::<u8>(), n as usize)) };
+            record_read::bytes(reader(r), out, n);
+        };
+        fn uibuild_alloc(r: *mut RecordReader, n: usize) -> *mut c_void =
+            record_read::alloc(reader(r), n).as_c().cast::<c_void>();
+        fn uibuild_gstring(r: *mut RecordReader, nullable: c_int) -> *const c_char =
+            record_read::string(reader(r), nullable != 0).as_c().cast_const().cast::<c_char>();
+        fn uibuild_gcomponent(r: *mut RecordReader, record: c_uint, out: *mut u64, gone: *mut c_int) -> c_int = {
+            let mut mark = 0;
+            let (answer, value) = record_read::component(reader(r), record, &mut mark);
+            put(out, value);
+            if mark != 0 {
+                put(gone, mark);
+            }
+            answer
+        };
+        fn uibuild_gmacro2(r: *mut RecordReader, count: *mut u32) -> *mut c_void =
+            array_out(loadout_read::macro2_read(reader(r)), count);
+        fn uibuild_ggroup2(r: *mut RecordReader, count: *mut u32) -> *mut c_void =
+            array_out(loadout_read::group2_read(reader(r)), count);
+        fn uibuild_gammo(r: *mut RecordReader, count: *mut u32) -> *mut c_void =
+            array_out(loadout_read::ammo_read(reader(r)), count);
+        fn uibuild_gxfer2(r: *mut RecordReader, count: *mut u32) -> *mut c_void =
+            array_out(loadout_read::transfer2_read(reader(r)), count);
+        fn uibuild_gtypeids(r: *mut RecordReader, count: *mut u32) -> *mut c_void =
+            array_out(loadout_read::type_ids_read(reader(r)), count);
+        fn uibuild_batch_ok(x: *mut Rx, why: *mut *const c_char) -> c_int =
+            with_why(why, |why| flag(batch_check::batch_ok(Address::new(x as usize), why)));
+        fn uibuild_fold(x: *mut Rx, result: u64, ran: c_uint) = record_apply::fold(Address::new(x as usize), result, ran);
+        fn uibuild_step(slot: c_uint, tick: u64, what: *mut c_char, capacity: usize, lua: *mut c_uint, payload: *mut *const u8, length: *mut c_uint, why: *mut *const c_char, scope: *mut c_int) -> c_int = {
+            let step = record_apply::step(slot, tick, &What { out: what, capacity });
+            put(scope, step.scope);
+            if step.lua_set {
+                put(lua, step.lua);
+                put(payload, step.payload.as_c().cast_const());
+                put(length, step.length);
+            }
+            if step.answer < 0 {
+                put(why, step.why.as_ptr());
+            }
+            step.answer
+        };
+        fn uibuild_xmm(frame: *const u64, i: c_uint) -> u32 = arguments_encode::xmm(Address::new(frame as usize), i);
+        fn uibuild_slot_refusal(c: *const Claim, slot: c_uint, arg: u64, why: *mut *const c_char) -> c_int =
+            with_why(why, |why| flag(claims_refuse::slot_refusal(claim_of(c).expect("uibuild_claim"), slot, arg, why)));
+        fn uibuild_other_ship(c: *const Claim, a: *const u64, slot: c_uint) -> c_int = {
+            let a = refer_slice(a, ARGS).try_into().expect("uibuild_other_ship arguments");
+            flag(claims_refuse::other_ship(claim_of(c).expect("uibuild_claim"), a, slot))
+        };
+        fn uibuild_append(kind: c_uint, id: c_uint, flags: c_uint, payload: *const u8, length: c_uint, strings: *mut Writer) -> c_int = {
+            let strings = refer(strings.cast_const());
+            calls_capture::append(kind, id, flags, Address::new(payload as usize), length, strings)
+        };
+        fn uibuild_writer_start(w: *mut Writer) = calls_capture::writer_start(writer(w));
+        fn uibuild_claim_decide(index: c_uint, frame: *const u64, ret: *mut u64) -> c_int =
+            match calls_capture::claim_decide(index, Address::new(frame as usize)) {
+                Some(answer) => {
+                    put(ret, answer);
+                    1
+                }
+                None => 0,
+            };
+        fn uibuild_add_lua(id: c_uint, payload: *const u8, length: c_uint, scoped: c_int, why: *mut *const c_char) -> c_int =
+            with_why(why, |why| flag(calls_capture::add_lua(id, Address::new(payload as usize), length, scoped != 0, why)));
         fn uibuild_pins() -> c_int = flag(claims_arm::pins());
         fn uibuild_arm_using(factions: c_int) -> c_int = claims_arm::arm_using(factions);
         fn uibuild_faction_ids(csv: *const c_char) -> c_int = flag(claims_arm::faction_ids(cstr(csv)));
@@ -316,6 +646,8 @@ x4::c_api! {
         fn push_part_c(data: *const u8, n: u32) -> c_int = "uirep_push(UIBUILD_OP_PART, data, n)";
         fn async_fail(why: CText) = "uirep_async_fail(why)";
         fn component_of(runtime: u64) -> Address = "(unsigned char *)uirep_component(runtime)";
+        fn check_of(runtime: u64) -> u64 = "(uint64_t)uirep_check_of(runtime)";
+        fn reference_c(reference: *mut u8, runtime: u64) = "uirep_put_ref(reference, runtime)";
         fn guard_armed() -> c_int = "uiguard_armed";
         fn guard_installed() -> c_int = "uiguard_installed";
         fn guard_count() -> u32 = "(uint32_t)uiguard_count";
@@ -343,11 +675,32 @@ x4::c_api! {
         fn script_plan_c(runtime: u64, spec: *const u8, why: *mut *const c_char) -> c_int = "uicons_script_plan(runtime, (const char *)spec, why)";
         fn unhex_c(text: *const u8, length: usize, out: *mut u8, capacity: u32, n: *mut u32) -> c_int = "pstk_unhex((const char *)text, length, out, capacity, n)";
         fn hex_c(data: Address, n: u32, out: *mut c_char) = "pilot_hex(data, n, out)";
-        fn batch_ok_c(slot: u32, why: *mut *const c_char) -> c_int = "uibuild_batch_ok(&uibuild_rx_slot[slot], why)";
         fn batch_hash_c(slot: u32, seed: u64) -> u64 = "pstk_fnv(uibuild_rx_slot[slot].buf, uibuild_rx_slot[slot].length, seed)";
-        fn fold_c(slot: u32, result: u64, ran: u32) = "uibuild_fold(&uibuild_rx_slot[slot], result, ran)";
-        fn add_lua_c(id: u32, data: *const u8, n: u32, scoped: c_int, why: *mut *const c_char) -> c_int = "uibuild_add_lua(id, data, n, scoped, why)";
-        fn step_c(slot: u32, tick: u64, what: *mut c_char, capacity: usize, lua: *mut c_uint, payload: *mut *const u8, length: *mut c_uint, why: *mut *const c_char, scope: *mut c_int) -> c_int = "uibuild_step(slot, tick, what, capacity, lua, payload, length, why, scope)";
+        fn resolve_c(reference: *const u8, runtime: *mut u64) -> c_int = "uirep_resolve(reference, runtime, &(unsigned char *){NULL})";
+        fn plan_read_c(r: *mut RecordReader) -> c_int = "uicons_gplan(r)";
+        fn lua_family(id: u32) -> u32 = "(uint32_t)uibuild_lua_family[id]";
+        fn guard_entry(claim: u32) -> Address = "(unsigned char *)X4B(pnat_base, uiguard_tab[uibuild_guard_of[claim]].rva)";
+        fn fnv_c(data: *const u8, n: u32, seed: u64) -> u64 = "pstk_fnv(data, n, seed)";
+        fn trade_wanted() -> c_int = "uitrade_wanted()";
+        fn scope_enter(slot: u32) -> c_int = "uitrade_scope_enter(slot)";
+        fn scope_leave() -> c_int = "uitrade_scope_leave()";
+        fn call_enter(slot: u32) -> c_int = "mpp_call_enter(slot)";
+        fn call_leave(slot: u32) -> c_int = "mpp_call_leave(slot)";
+        fn plan_apply_c(slot: u32, station: u64, skip: *mut *const c_char, ran: *mut c_int) -> u64 = "uicons_apply(slot, station, skip, ran)";
+        fn plan_base() -> u64 = "uicons_rx_base()";
+        fn guard_arg(frame: Address, i: u32) -> u64 = "uiguard_arg((const uint64_t *)frame, i)";
+        fn guard_size(index: u32) -> u32 = "(uint32_t)uiguard_tab[index].size";
+        fn guard_check_only(index: u32) -> c_int = "(int)uiguard_tab[index].checkonly";
+        fn tramp_of(index: u32) -> Address = "(unsigned char *)uiguard_tramp[index]";
+        fn capture_slot() -> u32 = "(uint32_t)pstk_capture_slot";
+        fn own_armed() -> c_int = "mpp_armed";
+        fn other_slot_ship(runtime: u64, slot: u32) -> c_int = "uirep_other_slot_ship(runtime, slot)";
+        fn slot_faction(slot: u32) -> Address = "(unsigned char *)uitrade_slot_faction(slot)";
+        fn player_faction() -> Address = "(unsigned char *)*uitrade_player_faction()";
+        fn owner_of(object: Address) -> Address = "(unsigned char *)uitrade_owner(object)";
+        fn claim_index_c(claim: *const Claim) -> u32 = "(uint32_t)(claim - uibuild_claims)";
+        fn claim_scoped_c(claim: *const Claim) -> c_int = "uibuild_claim_scoped(claim)";
+        fn plan_out_c(w: *mut Writer, container: u64, holomap: u64) = "uicons_plan_out(w, container, holomap)";
     }
     constants {
         UIBUILD_PART_HEAD = PART_HEAD;
@@ -377,6 +730,30 @@ x4::c_api! {
         UIBUILD_RX_PARTS = RX_PARTS;
         UIBUILD_RX_READY = RX_READY;
         UIBUILD_RX_LUA = RX_LUA;
+        UIBUILD_RECORD_HEAD = RECORD_HEAD;
+        UIBUILD_STRING_MAX = STRING_MAX;
+        UIBUILD_ARRAY_MAX = ARRAY_MAX;
+        UIBUILD_STR_NEW = STR_NEW;
+        UIBUILD_STR_NULL = STR_NULL;
+        UIBUILD_REF_ZERO = REF_ZERO;
+        UIBUILD_REF_ID = REF_ID;
+        UIBUILD_REF_RESULT = REF_RESULT;
+        UIBUILD_ARGS = ARGS;
+        UIBUILD_FLAG_AFTER = FLAG_AFTER;
+        UIBUILD_FLAG_SCOPED = FLAG_SCOPED;
+        UIBUILD_RET_VOID = RET_VOID;
+        UIBUILD_RET_BOOL = RET_BOOL;
+        UIBUILD_RET_U64 = RET_U64;
+        UIBUILD_RET_REASON = RET_REASON;
+        UIBUILD_RET_STRUCT_REASON = RET_STRUCT_REASON;
+        UIBUILD_SLOTS_INVENTORY = SLOTS_INVENTORY;
+        UIBUILD_SLOTS_INVENTORY_ARG = SLOTS_INVENTORY_ARG;
+        UIBUILD_PRED_TRUE = PRED_TRUE;
+        UIBUILD_PRED_CHECK = PRED_CHECK;
+        UIBUILD_PRED_TOKEN = PRED_TOKEN;
+        UIBUILD_PRED_BIND = PRED_BIND;
+        UIBUILD_TOKEN = TOKEN;
+        UIREP_REF = REF_BYTES;
         UIBUILD_PLOT_SIZE = PLOT_SIZE;
         UIBUILD_PLOT_CENTER = PLOT_CENTER;
     }
@@ -391,15 +768,23 @@ x4::c_api! {
         type uibuild_claim = Claim {
             name: name, family: family, spec: spec, ret: ret, pred: pred, slots: slots, arg: arg, after: after,
         };
-    }
-    c_includes {
-        // Kept C parts, in the C's order: the codec, the capture and the apply (ported in parts 2 and 3).
-        "presentation/ui/menus/ui_build/c_kept_writer.h";
-        "presentation/ui/menus/ui_build/c_kept_capture.h";
-        "presentation/ui/menus/ui_build/c_kept_decide.h";
-        "presentation/ui/menus/ui_build/c_kept_reader.h";
-        "presentation/ui/menus/ui_build/c_kept_decode.h";
-        "presentation/ui/menus/ui_build/c_kept_check.h";
-        "presentation/ui/menus/ui_build/c_kept_apply.h";
+        type uibuild_writer = Writer {
+            b: b, n: n, capacity: capacity, why: why, strings: strings, string_at: string_at, pool: pool,
+            pool_length: pool_length,
+        };
+        type uibuild_wsetting = WeaponSetting { ammo: ammo, mode: mode };
+        type uibuild_macro2 = Macro2 { macro: macro_name, type: kind, slot: slot, optional: optional, setting: setting };
+        type uibuild_group2 = Group2 {
+            macro: macro_name, path: path, group: group, count: count, optional: optional, setting: setting,
+        };
+        type uibuild_ammo = Ammo { macro: macro_name, amount: amount, optional: optional };
+        type uibuild_software = Software { ware: ware };
+        type uibuild_vmacro = VirtualMacro { macro: macro_name, optional: optional };
+        type uibuild_crewdata = CrewData { role: role, count: count, optional: optional };
+        type uibuild_xfer2 = Transfer2 { role: role, seed: seed, amount: amount, price: price };
+        type uibuild_typeid = TypeId { id: id, type: kind };
+        type uibuild_reader = RecordReader { b: b, n: n, at: at, why: why, rx: rx, run: run };
+        type uibuild_actor = Actor { entity: entity, personcontrollable: person_controllable, seed: seed };
+        type uibuild_xfer = Transfer { role: role, seed: seed, amount: amount };
     }
 }

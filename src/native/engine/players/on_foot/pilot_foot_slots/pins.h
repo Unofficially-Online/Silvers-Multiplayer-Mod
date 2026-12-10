@@ -1,4 +1,4 @@
-/* Pilot foot slots, part: the pins of X4's functions it calls and follows (C in both builds: c_kept.h). */
+/* Pilot foot slots, part: the pins of X4's functions it calls and follows (C only; Rust: pins_verify.rs). */
 
 /* ---- Pins ---- */
 

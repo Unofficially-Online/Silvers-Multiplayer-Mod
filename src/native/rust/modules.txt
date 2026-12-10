@@ -6,6 +6,7 @@ determinism/attention/view_points c
 determinism/creation/guidance_local c
 determinism/creation/registry c
 determinism/creation/runtime_ids c
+determinism/creation/world_created c
 determinism/flight/dock c
 players/factions/ui_faction c
 determinism/physics/shape_order c

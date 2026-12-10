@@ -5,7 +5,7 @@ use x4::c::{flag, is};
 
 use super::c_api::*;
 use super::types::{PATCH_COUNT, ROUTED_SLOTS};
-use super::{read_input, read_ship, stock};
+use super::{pins_verify, read_input, read_ship, stock};
 
 /// pnat_uninstall: the live flag and the routed controller first, then every piece back; pnat_restored when all
 /// went back.
@@ -59,7 +59,7 @@ pub fn uninstall() {
 
 /// What the install needs found first: the ship and the input object; None refuses (pnat_install_on's guard).
 fn found(controller: Address, post_ship: Address) -> Option<(Address, Address)> {
-    if is(installed()) || (base() == image_base() && !is(pins())) {
+    if is(installed()) || (base() == image_base() && !pins_verify::native_pins()) {
         return None;
     }
     let ship = if !post_ship.is_null() {

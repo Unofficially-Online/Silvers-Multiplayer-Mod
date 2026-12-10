@@ -1,4 +1,4 @@
-/* UI build, kept C part (both builds until the codec is ported): the arguments of one claimed call, walked
+/* UI build, part: the arguments of one claimed call, walked
  * by the check pass and built by the run. */
 
 /* ---- The arguments of a claimed call ---- */

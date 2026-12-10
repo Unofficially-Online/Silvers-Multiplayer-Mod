@@ -2,7 +2,7 @@
 
 /* ---- Pins and arming ---- */
 
-#include "players/on_foot/pilot_foot_slots/pins_check.h" /* kept C: c_kept.h */
+#include "players/on_foot/pilot_foot_slots/pins_check.h" /* C only; Rust: pins_verify.rs */
 static void pfslot_use_image(void) {
     pfslot_fn.may_stand = (unsigned char (*)(void *))(X4P(PFSLOT_MAY_STAND));
     pfslot_fn.make_fpc = (void (*)(void *))(X4P(PFSLOT_FPC_MAKE));

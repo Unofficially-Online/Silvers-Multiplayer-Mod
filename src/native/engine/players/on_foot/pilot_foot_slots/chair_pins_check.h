@@ -1,4 +1,4 @@
-/* Pilot foot slots, part: the pilot chair's pins' check (C in both builds: c_kept.h). */
+/* Pilot foot slots, part: the pilot chair's pins' check (C only; Rust: pins_verify.rs). */
 
 static int pchair_pins(void) {
     if (!pchair_pins_checked) {

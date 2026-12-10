@@ -2,7 +2,7 @@
 //! slot's own scope, where X4's player singleton is slot k's player with its walking bank swapped in; X4's walking
 //! update is called for every walker; sit-downs take the ship's controls again, or seat at a dock, a post, another
 //! own ship; the pilot chair plays. Turn on: native_gate_pilot_foot_slots (+ _pilot_chair, _pfslot_seed, _settle).
-//! Kept C (c_kept.h): the pins' checks (X4EXPECT) and the two pslot_slot entry points' wrappers.
+//! Kept C (c_kept.h): the two pslot_slot entry points' wrappers.
 //! History: docs/native/history/pilot_foot_slots.md
 mod bank_apply;
 mod c_api;
@@ -10,6 +10,7 @@ mod chair_apply;
 mod docks_resolve;
 mod lua_export;
 mod pass_apply;
+mod pins_verify;
 mod placement_apply;
 mod posts_apply;
 mod questions_resolve;

@@ -648,6 +648,7 @@ static void test_pilot_native_controls_image(const char *path) {
     unsigned count = nt.FileHeader.NumberOfSections;
     assert(fread(sections, sizeof(*sections), count, f) == count);
     static unsigned char bytes[7300];
+#ifndef X4MP_RUST_PILOT_NATIVE
     unsigned pins = sizeof(pnat_pin_table) / sizeof(*pnat_pin_table);
     for (unsigned i = 0; i < pins; i++) {
         assert(pnat_pin_table[i].size <= sizeof(bytes) &&
@@ -655,6 +656,9 @@ static void test_pilot_native_controls_image(const char *path) {
                                     bytes));
         assert(hash_ok(bytes, pnat_pin_table[i].size, pnat_pin_table[i].sha));
     }
+#else
+    unsigned pins = 34; /* Rust: pins_verify.rs NATIVE_PINS, facts (x4_facts.py --image checks each one) */
+#endif
     /* The bytes each patch expects, the trampoline's copy, the routed slots. */
     for (unsigned i = 0; i < PNAT_PATCH_COUNT; i++) {
         assert(test_pnat_file_bytes(f, sections, count, pnat_patches[i].rva, 16, bytes) &&

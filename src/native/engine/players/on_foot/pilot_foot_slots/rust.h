@@ -96,6 +96,14 @@ const char **x4pfslot_state_pchair_why(void);
 
 /* ---- Functions ---- */
 
+int x4pfslot_pfslot_pins(void);
+static inline int pfslot_pins(void) {
+    return x4pfslot_pfslot_pins();
+}
+int x4pfslot_pchair_pins(void);
+static inline int pchair_pins(void) {
+    return x4pfslot_pchair_pins();
+}
 void x4pfslot_pfslot_async(const char *why);
 static inline void pfslot_async(const char *why) {
     x4pfslot_pfslot_async(why);

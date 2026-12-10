@@ -1,8 +1,8 @@
 //! What the C unit sees of pilot native (the hooks X4 calls, the refusals, the predicates, the arming, the install,
 //! the pass schedule, the restore chain, the status row), and what it reads of the C: the module state, the
 //! refused ids' table and the entry patches' table with the routers (kept C: c_shared.h, c_kept.h), the 16-byte
-//! entry swap (c_kept_sites.h), the pins and X4's functions (c_kept_pins.h), pilot_stock's state, the slot
-//! modules the pass schedule and the restore chain call, and pilot_inputs' record.
+//! entry swap (c_kept_sites.h), the first failing pin, stock's pin state and the arming's refusal (c_kept_pins.h),
+//! pilot_stock's state, the slot modules the pass schedule and the restore chain call, and pilot_inputs' record.
 use x4::c::*;
 use x4::{Address, CText};
 
@@ -11,9 +11,9 @@ use super::types::*;
 
 use super::{
     authority_resolve, callbacks_find, changed_write, entries_write, fire_latch, handlers_apply, ids_filter,
-    inputs_filter, lua_export, modes_arm, modules_restore, nodes_find, pass_apply, pieces_install,
-    pieces_verify, player_read, refusals_log, requests_find, requests_write, space_apply, status_write,
-    time_read,
+    image_use, inputs_filter, lua_export, modes_arm, modules_restore, nodes_find, pass_apply, pieces_install,
+    pieces_verify, pins_verify, player_read, refusals_log, requests_find, requests_write, space_apply,
+    status_write, time_read,
 };
 
 /// The session's player slots (PILOT_SLOTS, pilot_inputs').
@@ -456,6 +456,9 @@ x4::c_api! {
         fn pnat_arm_stock_using(capture: c_int, slots: c_uint) -> c_int =
             flag(modes_arm::arm_stock_using(capture, slots));
         fn pnat_arm(requests: c_int) -> c_int = flag(modes_arm::arm(requests));
+        fn pnat_pins() -> c_int = flag(pins_verify::native_pins());
+        fn pstk_pins() -> c_int = flag(pins_verify::stock_pins());
+        fn pnat_use_image() = image_use::use_image();
         fn pnat_stock_pins(slots: c_uint) -> c_int = flag(modes_arm::stock_pins(slots));
         fn pnat_arm_stock(capture: c_int, slots: c_uint) -> c_int = flag(modes_arm::arm_stock(capture, slots));
         fn pnat_patch_used(i: c_uint) -> c_int = flag(pieces_install::uses_patch(i));
@@ -524,7 +527,6 @@ x4::c_api! {
             "pnat_swap16(pnat_patches[i].rva, pnat_patches[i].patched, pnat_patches[i].original)";
         fn patch_moved(i: c_uint) -> c_int =
             "memcmp(X4B(pnat_base, pnat_patches[i].rva), &pnat_patches[i].patched, 16) != 0";
-        fn pins() -> c_int = "pnat_pins()";
         fn clear_inputs() =
             "(void)(memset(pnat_range_active, 0, sizeof(pnat_range_active)), memset(pnat_fire_held, 0, sizeof(pnat_fire_held)))";
         fn clear_requests() = "(void)(pnat_req_tick = 0, pnat_req_mask = 0)";
@@ -774,9 +776,46 @@ x4::c_api! {
         fn slots_arm_using(slots: c_uint) -> c_int = "pslot_arm_using(slots)";
         fn stock_arm_reset(capture: c_int, slots: c_uint) =
             "(void)(pstk_capturing = capture != 0, pstk_slot = 1, pilot_stock_slots = slots, pstk_slot_mask = slots, pstk_capture_slot = capture ? stats.slot : 0, pstk_scope_slot = 0, memset(&pstk_build, 0, sizeof(pstk_build)), memset(pstk_ring, 0, sizeof(pstk_ring)), memset(pstk_locals, 0, sizeof(pstk_locals)), memset(pstk_axis_drives, 0, sizeof(pstk_axis_drives)), pstk_held_set = 0, pstk_held_back = 0, pstk_held_last = \"-\", memset(pstk_held_states, 0, sizeof(pstk_held_states)), memset(pstk_held_ranges, 0, sizeof(pstk_held_ranges)), pstk_releases = pstk_released_events = 0, memset(pstk_slot_frames, 0, sizeof(pstk_slot_frames)), pstk_capture_start = pstk_first_apply = pstk_cursor_tick = 0, pstk_flight = 0, pstk_flight_known = 0, pstk_local_active = -1, pstk_cursor_live_set = 0)";
-        fn use_image() = "pnat_use_image()";
+        fn pins_checked() -> c_int = "pnat_pins_checked";
+        fn set_pins_checked(v: c_int) = "(void)(pnat_pins_checked = v)";
+        fn stock_pins_checked() -> c_int = "pstk_pins_checked";
+        fn set_stock_pins_checked(v: c_int) = "(void)(pstk_pins_checked = v)";
+        fn set_pin_failed_rva(rva: c_uint) = "(void)(pin_failed_rva = rva)";
+        fn cursor_prologue_intact() -> c_int =
+            "!memcmp((const void *)pnat_cursor_trampoline, X4P(PNAT_CURSOR_RVA), sizeof(pnat_cursor_prologue)) && !memcmp(pnat_cursor_prologue, X4P(PNAT_CURSOR_RVA), sizeof(pnat_cursor_prologue))";
+        fn set_base_to_image() = "(void)(pnat_base = image)";
+        fn set_native_refresh(a: Address) = "(void)(pnat_fn.refresh = (void (*)(char))a)";
+        fn set_native_controller(a: Address) = "(void)(pnat_fn.controller = (void *(*)(void *))a)";
+        fn set_native_option(a: Address) =
+            "(void)(pnat_fn.option = (unsigned char (*)(void *, const char *, unsigned char))a)";
+        fn set_native_steer_mode(a: Address) = "(void)(pnat_fn.steer_mode = (void (*)(void *, char))a)";
+        fn set_native_steer_direct(a: Address) = "(void)(pnat_fn.steer_direct = (void (*)(void *, char))a)";
+        fn set_native_steer_reset(a: Address) = "(void)(pnat_fn.steer_reset = (void (*)(void *, char))a)";
+        fn set_native_throttle(a: Address) = "(void)(pnat_fn.throttle = (void (*)(float, char, char, char))a)";
+        fn set_native_match_reset(a: Address) = "(void)(pnat_fn.match_reset = (void (*)(void))a)";
+        fn set_native_state_handler(a: Address) = "(void)(pnat_fn.state_handler = (void (*)(int, unsigned char))a)";
+        fn set_native_range_handler(a: Address) = "(void)(pnat_fn.range_handler = (void (*)(int, float))a)";
+        fn set_native_space_original(a: Address) =
+            "(void)(pnat_fn.space_original = (void (*)(int, unsigned char))a)";
+        fn set_native_own_functions() =
+            "(void)(pnat_fn.cursor_original = (void (*)(void *))pnat_cursor_trampoline, pnat_fn.time = pnat_time_tls)";
+        fn set_stock_handoff(a: Address) = "(void)(pstk_fn.handoff = (pstk_handoff_fn)a)";
+        fn set_stock_release(a: Address) = "(void)(pstk_fn.release = (pstk_release_fn)a)";
+        fn set_stock_started(a: Address) = "(void)(pstk_fn.started = (pstk_event_fn)a)";
+        fn set_stock_stopped(a: Address) = "(void)(pstk_fn.stopped = (pstk_event_fn)a)";
+        fn set_stock_curve(a: Address) = "(void)(pstk_fn.curve = (pstk_curve_fn)a)";
+        fn set_stock_authority(a: Address) = "(void)(pstk_fn.authority = (unsigned char (*)(void *))a)";
+        fn set_stock_aim(a: Address) = "(void)(pstk_fn.aim = (pstk_aim_fn)a)";
+        fn set_stock_transform(a: Address) = "(void)(pstk_fn.transform = (pstk_transform_fn)a)";
+        fn set_stock_ship(a: Address) = "(void)(pstk_fn.ship = (pstk_ship_fn)a)";
+        fn set_stock_ray(a: Address) = "(void)(pstk_fn.ray = (pstk_ray_fn)a)";
+        fn set_stock_own_zone() = "(void)(pstk_fn.zone = pstk_zone_native)";
+        fn set_view_fov(a: Address) = "(void)(pview_fn.fov = (float (*)(void *))a)";
+        fn set_view_floating(a: Address) = "(void)(pview_fn.floating = (unsigned char (*)(void))a)";
+        fn set_view_own_portable() = "(void)(pview_fn.portable = world_identity_portable)";
+        fn set_stock_handler_addresses() =
+            "for (unsigned i = 0; i < PSTK_HANDLERS; i++) { pstk_handler_ptrs[i] = X4P(pstk_handlers[i]); }";
         fn slots_use_image() = "pslot_use_image()";
-        fn stock_own_pins() -> c_int = "pstk_pins()";
         fn slots_pins() -> c_int = "pslot_pins()";
         fn construct_pins() -> c_int = "vps_pins()";
         fn players_pins() -> c_int = "vpl_pins()";

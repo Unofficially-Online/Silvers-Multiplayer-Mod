@@ -35,31 +35,30 @@
  *   presentation/ui/menus/ui_build/c_shared.h        the claims, the scoped ones, the Lua records' families;
  *                                                    the pins; other modules' functions (C-owned)
  *   presentation/ui/menus/ui_build/state.h           the state; refusals
- *   presentation/ui/menus/ui_build/c_kept_writer.h   the record writer: numbers, strings, components, arrays
- *   presentation/ui/menus/ui_build/c_kept_capture.h  a claimed call's record; the slot rules; the append
- *   presentation/ui/menus/ui_build/c_kept_decide.h   a call or a Lua record into the open batch
+ *   presentation/ui/menus/ui_build/writer.h          the record writer: numbers, strings, components, arrays
+ *   presentation/ui/menus/ui_build/capture.h         a claimed call's record; the slot rules; the append
+ *   presentation/ui/menus/ui_build/decide.h          a call or a Lua record into the open batch
  *   presentation/ui/menus/ui_build/batches.h         batches out; a received part's check
- *   presentation/ui/menus/ui_build/c_kept_reader.h   the record reader: numbers, strings, components, arrays
- *   presentation/ui/menus/ui_build/c_kept_decode.h   the arguments of a claimed call, rebuilt
- *   presentation/ui/menus/ui_build/c_kept_check.h    a whole batch walked
+ *   presentation/ui/menus/ui_build/reader.h          the record reader: numbers, strings, components, arrays
+ *   presentation/ui/menus/ui_build/decode.h          the arguments of a claimed call, rebuilt
+ *   presentation/ui/menus/ui_build/check.h           a whole batch walked
  *   presentation/ui/menus/ui_build/apply.h           reassembly
- *   presentation/ui/menus/ui_build/c_kept_apply.h    the records one by one
+ *   presentation/ui/menus/ui_build/records.h         the records one by one
  *   presentation/ui/menus/ui_build/apply_lua.h       a Lua record's answer
- *   presentation/ui/menus/ui_build/control.h         the rows; arming
- * c_kept_* stay C in both builds until the codec, the capture and the apply are ported (the card's plan). */
+ *   presentation/ui/menus/ui_build/control.h         the rows; arming */
 
 #include "presentation/ui/menus/ui_build/types.h"
 #include "presentation/ui/menus/ui_build/c_shared.h"
 #include "presentation/ui/menus/ui_build/state.h"
-#include "presentation/ui/menus/ui_build/c_kept_writer.h"
-#include "presentation/ui/menus/ui_build/c_kept_capture.h"
-#include "presentation/ui/menus/ui_build/c_kept_decide.h"
+#include "presentation/ui/menus/ui_build/writer.h"
+#include "presentation/ui/menus/ui_build/capture.h"
+#include "presentation/ui/menus/ui_build/decide.h"
 #include "presentation/ui/menus/ui_build/batches.h"
-#include "presentation/ui/menus/ui_build/c_kept_reader.h"
-#include "presentation/ui/menus/ui_build/c_kept_decode.h"
-#include "presentation/ui/menus/ui_build/c_kept_check.h"
+#include "presentation/ui/menus/ui_build/reader.h"
+#include "presentation/ui/menus/ui_build/decode.h"
+#include "presentation/ui/menus/ui_build/check.h"
 #include "presentation/ui/menus/ui_build/apply.h"
-#include "presentation/ui/menus/ui_build/c_kept_apply.h"
+#include "presentation/ui/menus/ui_build/records.h"
 #include "presentation/ui/menus/ui_build/apply_lua.h"
 #include "presentation/ui/menus/ui_build/control.h"
 #else

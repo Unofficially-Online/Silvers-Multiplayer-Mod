@@ -1,5 +1,5 @@
-/* Pilot foot slots, part: the pilot chair's pin table and X4's trigger table entries (C in both builds:
- * c_kept.h). */
+/* Pilot foot slots, part: the pilot chair's pin table and X4's trigger table entries (C only;
+ * Rust: pins_verify.rs). */
 
 static const struct {
     unsigned rva, size;

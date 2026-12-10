@@ -81,6 +81,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pchair_stage), const char
 _Static_assert(_Generic(&(pchair_stage), volatile const char **: 1, default: 0) == 0, "c_api.rs state pchair_stage: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pchair_why), const char *), "c_api.rs state pchair_why: not the C type");
 _Static_assert(_Generic(&(pchair_why), volatile const char **: 1, default: 0) == 0, "c_api.rs state pchair_why: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_pins), int (void)), "c_api.rs function pfslot_pins: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pchair_pins), int (void)), "c_api.rs function pchair_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_async), void (const char *why)), "c_api.rs function pfslot_async: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_bank_exchange), void (unsigned k)), "c_api.rs function pfslot_bank_exchange: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_bank_hash_live), uint64_t (void)), "c_api.rs function pfslot_bank_hash_live: not the C prototype");

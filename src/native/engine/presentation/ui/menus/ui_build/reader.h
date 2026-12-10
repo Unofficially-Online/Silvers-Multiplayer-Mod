@@ -1,4 +1,4 @@
-/* UI build, kept C part (both builds until the codec is ported): the record reader in the probe's frame:
+/* UI build, part: the record reader in the probe's frame:
  * numbers and bytes, the arena, strings, tagged components, the stock UI's arrays rebuilt. */
 
 /* ---- The record reader (the probe's frame, every client) ---- */

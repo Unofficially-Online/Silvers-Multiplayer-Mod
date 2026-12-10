@@ -1,5 +1,4 @@
-/* UI build, kept C part (both builds until the apply is ported): a whole batch walked without running
- * anything. */
+/* UI build, part: a whole batch walked without running anything. */
 
 /* ---- Apply: reassembly, then the records one by one ---- */
 

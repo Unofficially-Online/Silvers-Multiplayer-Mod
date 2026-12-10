@@ -2,7 +2,7 @@
 //! the SPACE callback, the cursor), armed on the UI thread, installed inert at start-2 and switched on together,
 //! checked every live pass, removed at stop+1; one pass runs the schedule of every slot module, and the restore
 //! chain puts back the X4 code those modules patched. Kept C: the module state, the vtable routers with the entry
-//! patches' table, the 16-byte entry swap, the pins and X4's functions.
+//! patches' table, the 16-byte entry swap, the first failing pin (shared by every pin check).
 //! SIMULATION-AFFECTING: the pass schedule decides when every slot module runs and when a session stops.
 //! History: docs/native/history/pilot_native.md
 mod authority_resolve;
@@ -13,6 +13,7 @@ mod entries_write;
 mod fire_latch;
 mod handlers_apply;
 mod ids_filter;
+mod image_use;
 mod inputs_filter;
 mod lua_export;
 mod modes_arm;
@@ -21,6 +22,7 @@ mod nodes_find;
 mod pass_apply;
 mod pieces_install;
 mod pieces_verify;
+mod pins_verify;
 mod player_read;
 mod refusals_log;
 mod requests_find;

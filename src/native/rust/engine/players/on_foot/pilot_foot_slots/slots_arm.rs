@@ -4,6 +4,7 @@ use x4::CText;
 
 use super::armed;
 use super::c_api::{self, ChairFunctions, Functions};
+use super::pins_verify;
 use super::state::{ENTRIES, STATE};
 
 /// A refusal with this reason in pstk_arm_why; always false.
@@ -55,7 +56,7 @@ pub fn arm() -> bool {
         if x4::os::thread_id() != c_api::ui_thread() {
             return refuse(c"thread");
         }
-        if c_api::slot_pins() == 0 {
+        if !pins_verify::slot_pins() {
             c_api::arm_why_pins(c_api::pin_failed_rva());
             return false;
         }
@@ -126,7 +127,7 @@ pub fn chair_arm() -> bool {
         if x4::os::thread_id() != c_api::ui_thread() {
             return refuse(c"thread");
         }
-        if c_api::chair_pins() == 0 {
+        if !pins_verify::chair_pins() {
             c_api::arm_why_chair_pins(c_api::pin_failed_rva());
             return false;
         }

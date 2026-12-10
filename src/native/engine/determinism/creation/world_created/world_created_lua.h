@@ -3,6 +3,7 @@
  * Module: determinism/creation/world_created.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/world_created.md */
 
+#ifndef X4MP_RUST_WORLD_CREATED /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Portable keys ---- */
 
 /* runtime_of(key): this client's runtime ID (16 hex) of a portable key, or nil.
@@ -151,3 +152,9 @@ static int lua_created_runtime(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)n);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/world_created/rust_check.h"
+#endif
+#else
+#include "determinism/creation/world_created/rust_lua.h"
+#endif

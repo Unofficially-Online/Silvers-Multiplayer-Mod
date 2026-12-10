@@ -11,7 +11,7 @@ use super::types::{
     CHAIR_DOMAIN, ChairSlot, FootSlot, LAST_SLOT, Pose, RECEIPT_DOMAIN, SEAT_CLICK, TextView,
 };
 use super::{
-    bank_apply, chair_apply, docks_resolve, fail_async, lua_export, pass_apply, posts_apply,
+    bank_apply, chair_apply, docks_resolve, fail_async, lua_export, pass_apply, pins_verify, posts_apply,
     questions_resolve, receipt_compute, reseat_apply, seats_find, ships_resolve, sit_apply, slots_arm,
     stand_apply, status_write, update_apply,
 };
@@ -340,6 +340,11 @@ pub fn owner_test(ship: Address, seat_ship: Address) -> c_int {
     STATE.owner_test.get().expect("pfslot_owner_test")(ship.as_c(), seat_ship.as_c())
 }
 
+/// region_camera's rc_read_original over a copy of image bytes: its patches undone in `copy` (1 when done).
+pub fn region_camera_original(rva: u32, copy: &mut [u8]) -> c_int {
+    rc_read_original_c(rva, copy.as_mut_ptr(), copy.len() as c_uint)
+}
+
 // ---- C shapes of the exports ----
 
 /// pfslot_seat_lookup's body over the slot's player and the caller's out pair (c_kept.h passes `s->player`).
@@ -428,6 +433,8 @@ x4::c_api! {
         pchair_why: CText = STATE.chair_why;
     }
     functions {
+        fn pfslot_pins() -> c_int = flag(pins_verify::slot_pins());
+        fn pchair_pins() -> c_int = flag(pins_verify::chair_pins());
         fn pfslot_async(why: CText) = fail_async(why);
         fn pfslot_bank_exchange(k: c_uint) = bank_apply::exchange(k);
         fn pfslot_bank_hash_live() -> u64 = receipt_compute::bank_hash_live();
@@ -502,8 +509,9 @@ x4::c_api! {
         fn arm_why_pins(rva: c_uint) = "(void)snprintf(pstk_arm_why, sizeof(pstk_arm_why), \"pins_foot_slots:%x\", rva)";
         fn arm_why_chair_pins(rva: c_uint) = "(void)snprintf(pstk_arm_why, sizeof(pstk_arm_why), \"pins_chair:%x\", rva)";
         fn pin_failed_rva() -> c_uint = "pin_failed_rva";
-        fn slot_pins() -> c_int = "pfslot_pins()";
-        fn chair_pins() -> c_int = "pchair_pins()";
+        fn set_pin_failed_rva(rva: c_uint) = "(void)(pin_failed_rva = rva)";
+        fn fpc_view_hash(rva: c_uint, size: c_uint, sha: CText) -> c_int = "fpcb_pin_hash(image, rva, size, sha)";
+        fn rc_read_original_c(rva: c_uint, copy: *mut u8, size: c_uint) -> c_int = "rc_read_original(rva, copy, size)";
         fn issued() -> u64 = "stats.issued";
         fn ui_thread() -> c_uint = "ui_thread";
         fn accept_ui() -> c_int = "accept_ui()";

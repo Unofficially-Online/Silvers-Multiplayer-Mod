@@ -38,11 +38,3 @@ static uint64_t created_assign_execute(created_assign_fn original, void *object)
     }
     return result;
 }
-#ifndef CREATED_OWN_PLATFORM
-static __attribute__((noinline)) uint64_t created_assign(void *object) {
-    if (rid_mode) {
-        return rid_assign(object, __builtin_return_address(0));
-    }
-    return created_assign_execute((created_assign_fn)(thunk + CREATED_THUNK), object);
-}
-#endif

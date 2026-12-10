@@ -6,6 +6,7 @@ use x4::CText;
 use super::c_api::*;
 use super::ids_filter::write_bits;
 use super::types::{MODE_NATIVE, MODE_STOCK};
+use super::{image_use, pins_verify};
 
 /// pnat_arm_using(requests): 'native' mode with the functions in place (tests set their own); needs the parked
 /// pilot and no device sampler.
@@ -132,11 +133,11 @@ fn early_ui_thread_with_cx16() -> Option<CText> {
 
 /// pnat_arm(requests): 'native' mode on the loaded image: thread, CPU and pins checked first, then X4's functions.
 pub fn arm(requests: i32) -> bool {
-    if armed() == 0 && (early_ui_thread_with_cx16().is_some() || pins() == 0) {
+    if armed() == 0 && (early_ui_thread_with_cx16().is_some() || !pins_verify::native_pins()) {
         return false;
     }
     if armed() == 0 {
-        use_image();
+        image_use::use_image();
     }
     arm_using(requests)
 }
@@ -144,10 +145,10 @@ pub fn arm(requests: i32) -> bool {
 /// pnat_stock_pins(slots): every pin table stock piloting needs, the first failure named (each table's answer is
 /// cached by its own check: the probe calls this early, before other modules patch X4).
 pub fn stock_pins(slots: u32) -> bool {
-    if pins() == 0 {
+    if !pins_verify::native_pins() {
         return refuse_pin(CText::of(c"pins_native"));
     }
-    if stock_own_pins() == 0 {
+    if !pins_verify::stock_pins() {
         return refuse_pin(CText::of(c"pins_stock"));
     }
     if slots & !1 == 0 {
@@ -176,7 +177,7 @@ pub fn arm_stock(capture: i32, slots: u32) -> bool {
         }
     }
     if armed() == 0 {
-        use_image();
+        image_use::use_image();
         if slots & !1 != 0 {
             slots_use_image();
         }
