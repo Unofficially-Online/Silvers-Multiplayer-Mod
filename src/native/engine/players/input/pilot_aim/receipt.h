@@ -4,23 +4,6 @@
 
 /* ---- The fold and the edges ---- */
 
-#define PAIM_FOLD_DOMAIN 0x5041494d5f524350ULL /* "PAIM_RCP" */
-/* A cone test nearer than this to the cone's edge is kept with its inputs (the status row's last few). */
-#define PAIM_EDGE 0.003f
-#define PAIM_EDGES 6u
-/* An aim's path, folded with it. */
-enum {
-    PAIM_PATH_REST = 0,
-    PAIM_PATH_LOCK = 1,
-    PAIM_PATH_CONE_HIT = 2,
-    PAIM_PATH_CONE_MISS = 3,
-    PAIM_PATH_POINT = 4
-};
-typedef struct {
-    uint64_t tick;
-    unsigned slot, gun;
-    float off, origin[3], at[3];
-} paim_edge_row; /* tick, slot, gun, cosine minus cone, the origin P_k, the target's aim point */
 static paim_edge_row paim_edges[PAIM_EDGES];
 static unsigned paim_edge_count;
 /* The fold since the last receipt (frame thread) and the session's count of folded aims. */

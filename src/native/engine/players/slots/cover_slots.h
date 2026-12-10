@@ -6,6 +6,7 @@
  * replay's flight family; stop 246 when an entry is lost).
  * History: docs/native/history/cover_slots.md */
 
+#ifndef X4MP_RUST_COVER_SLOTS /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named; the gate.* calls are in cover_slots_lua.h).
  *   pcov_arm()                     gate.cover_slots: before the snapshot load and the first frame (UI thread)
  *   pcov_check()                   every gate tick; 0 stops with PCOV_STOP_REASON (entry_lost)
@@ -21,14 +22,19 @@
  *                             family */
 
 /* Parts, in include order (each needs only the ones above it):
- *   players/slots/cover_slots/state.h     X4's code, the readers' entries, the pins, the state
+ *   players/slots/cover_slots/types.h     X4's code, the readers' entries, the pins, X4's function table
+ *   players/slots/cover_slots/state.h     the state (c_shared.h: what the kept C part shares)
  *   players/slots/cover_slots/keys.h      the two keys for the slot's player
  *   players/slots/cover_slots/readers.h   the docked menu's readers for slot k on client k
- *   players/slots/cover_slots/install.h   pins, page, entry jumps; arm, check, uninstall
+ *   players/slots/cover_slots/c_kept.h    pins, page, entry jumps; arm, check, uninstall (kept C)
  *   players/slots/cover_slots/status.h    the look row and the status row */
 
+#include "players/slots/cover_slots/types.h"
 #include "players/slots/cover_slots/state.h"
 #include "players/slots/cover_slots/keys.h"
 #include "players/slots/cover_slots/readers.h"
-#include "players/slots/cover_slots/install.h"
+#include "players/slots/cover_slots/c_kept.h"
 #include "players/slots/cover_slots/status.h"
+#else
+#include "players/slots/cover_slots/rust.h"
+#endif

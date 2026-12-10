@@ -36,6 +36,11 @@ typedef struct {
 /* MPP_NOTICE rows, one per notice frame, for gate.mpp_notice_rows(): a ring of the frame thread; the oldest
  * are lost past MPP_NOTICE_ROWS between two reads. */
 #define MPP_NOTICE_ROWS 64u
+typedef struct {
+    uint64_t tick;
+    unsigned slot, scope, keyword;
+    char cue[56];
+} mpp_notice_rec;
 
 /* ---- A place event's first player (players/slots/pilot_death.h pvehk_place) ---- */
 
@@ -54,6 +59,11 @@ typedef struct {
  * frame of that script outside every scope runs as before, but what it shows and says is that slot's
  * while the claim stands. */
 #define MPP_SHOWN 8u
+typedef struct {
+    uintptr_t script;
+    uint64_t id;
+    unsigned slot;
+} mpp_shown_rec;
 
 /* ---- New root instances follow their slot: the constructor's hook ---- */
 

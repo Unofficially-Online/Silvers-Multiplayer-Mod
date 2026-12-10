@@ -41,15 +41,11 @@ static int mpp_generate(unsigned k) {
 
 /* A mission scope of slot k runs with g_PlayerFaction = slot k's faction, the owner of its ship. */
 static void *uitrade_slot_faction(unsigned slot);
-static void *volatile *uitrade_player_faction(void); /* presentation/ui/menus/ui_trade.h, behind this file */
 static void *mpp_faction_of_native(unsigned k) {
     return uitrade_slot_faction(k);
 }
-static void *volatile *mpp_faction_cell_native(void) {
-    return pnat_base ? uitrade_player_faction() : NULL;
-}
 static void *(*mpp_faction_of)(unsigned) = mpp_faction_of_native; /* tests replace them */
-static void *volatile *(*mpp_faction_cell)(void) = mpp_faction_cell_native;
+#include "players/missions/mission_owners/c_kept.h" /* the faction cell: C in both builds */
 /* The open faction scope: the frame thread. */
 static void *mpp_faction_saved, *mpp_faction_put;
 static unsigned mpp_faction_open;

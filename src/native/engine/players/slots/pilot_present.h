@@ -6,6 +6,7 @@
  * Limits: a fault inside a scope ends presenting and stops the session (162).
  * History: docs/native/history/pilot_present.md */
 
+#ifndef X4MP_RUST_PILOT_PRESENT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's own player keeps its object and takes slot k's identity for one scope: its parent is slot k's
  * cockpit room; its controlled ship, control position, view-cache parent and SIM fields are slot k's
@@ -49,7 +50,8 @@
  * Stop reasons: PRES_STOP_REASON 162 (a fault in a scope, a site lost), PSND_STOP_REASON 221 (a sound entry
  * lost), PSCTX_STOP_REASON 223 (the play site lost, the own ship's sound set faulted). */
 
-/* Parts, in include order (each needs only the ones above it):
+/* Parts, in include order (each needs only the ones above it; the pilot_present/ parts through
+ * players/slots/pilot_present_kept.h):
  *   players/camera/pilot_eye.h          slot k's eye at its own seat (own module)
  *   players/camera/pilot_walk_camera.h  a walking slot's camera (own module)
  *   players/camera/pilot_hud_zone.h     the HUD's objects around this client's slot (own module)
@@ -69,62 +71,7 @@
  *   pilot_present/lifecycle.h           sites, start, stop, the pass, arming, the restore
  *   pilot_present/status.h              the status rows */
 
-/* ---- X4's code and data the parts use ---- */
-
-#define PRES_STOP_REASON 162u
-#define PRES_UI_ENTRY 0x2bc07d8u        /* UI::CUIController, XVbiHandler vtable 0x2bc07d0 slot 1 */
-#define PRES_UI_MOVE 0xb3bad0u
-#define PRES_UI_LOCK 0x70u              /* its critical section: entered at the top, left at the bottom */
-#define PRES_REFILL_CALL 0x9fe573u      /* UniverseFrameUpdate: call 0x979ce0 for each listed camera */
-#define PRES_REFILL 0x979ce0u
-#define PRES_PICK_CALL 0x9fe5d0u        /* UniverseFrameUpdate: call 0x717ed0 with the player */
-#define PRES_PICK 0x717ed0u
-#define PRES_PICK_STUB 0x60u            /* on the slots' near page, after the refill's stub */
-#define PRES_CLICK 0x718d50u            /* the click's pick, called at 9fe5ed */
-/* its request flag: a dword, set by a click, cleared by 9fe5e3 before the call */
-#define PRES_CLICK_ASKED 0x3d19b08u
-/* the flag's test, its clear and the call, right after the frame pick's call */
-#define PRES_CLICK_SITE 0x9fe5d5u
-#define PRES_ATTENTION 0x1ecu           /* Component: attention */
-#define PRES_VIEW_ATTENTION 0x118u      /* Component: its published attention, +bank*0x80 */
-#define PRES_ROOM_ATTENTION 11
-#define PRES_DIFF_SHIP 0xc00u
-#define PRES_DIFF_ROOM 0x400u
-#define PRES_UI_ANCHORS 0x8e8450u       /* Universe: connects the UI anchor to the player's cockpit room */
-#define PRES_UI_ANCHOR 0x470u           /* Universe: the anchor, +0x478 the cutscene one */
-#define PRES_PARENT 0x70u               /* Component */
-#define PRES_VECTOR 0x308u              /* Player: controlled-object vector (begin, end, capacity) */
-#define PRES_POSITION 0x6ab8u           /* Player: control position */
-#define PRES_TARGET 0x6dd0u             /* Player: soft target */
-#define PRES_VIEW_CACHE 0xe0u /* Component: view cache [A] at +0xe0+A*0x80, +0 the published parent */
-#define PRES_VIEW_STRIDE 0x80u
-/* the bank a thread with the MoveWorker's TLS flag reads (0x3de630, 0x3d91e0): the render walks */
-#define PRES_VIEW_INDEX 0x38f4ee0u
-/* the bank every other thread reads (0x979f0e): X4's own readers inside the scope, the HUD's */
-#define PRES_MAIN_INDEX 0x38f4eb4u
-#define PRES_OCCUPIED 0xb05e30u /* GetPlayerOccupiedShipID */
-#define PRES_CONTROLLED 0x1e9bd0u /* GetPlayerControlledShipID */
-#define PRES_ZONE 0x1a4f90u /* GetPlayerZoneID */
-/* the view-cache ancestor lookup (component, out, class, 0: from the published parent) */
-#define PRES_ANCESTOR 0x3d91e0u
-#define PRES_STUB_OFFSET 0x40u /* on the slots' near page, after the d95180 jump */
-#define PRES_CAMERA 0x3d0u /* Universe: the local camera */
-#define PRES_MODE 0x868u
-#define PRES_ID 8u /* Component: its runtime ID */
-#define PRES_CHAIN_MAX 24u
-/* The sound update and its listener (sound.h). */
-#define PRES_SOUND_ENTRY 0x2caf290u /* XSfx::Base, XVbiHandler vtable 0x2caf288 slot 1 (VBI slot 9) */
-#define PRES_SOUND_MOVE 0x14ea490u /* XSfx::Base::Move */
-#define PRES_SOUND_MOVE_SIZE 0x1eeu
-#define PRES_SOUND_MOVE_SHA "c47bb5a417ee26077e37ee59df3b27a93b6f37307cc80b9b9c794f4555ee653a"
-/* U::Player (player, 0): the sound manager's listener room from the camera anchor's */
-#define PRES_LISTENER 0x70bc10u
-#define PRES_LISTENER_SIZE 0x2bau
-#define PRES_LISTENER_SHA "617a4a7ddd2ad40af350cf847dfa5b094249460e2bc2428b819ff98f85845720"
-#define PRES_SOUND_MANAGER 0x6cf15b8u /* the sound manager; +0x88 the listener's room (a component's +0x30) */
-#define PRES_LISTENER_ROOM 0x88u
-/* player sound: the sound update, the sound's source, pilot_death.h's ship computer */
-#define PSND_STOP_REASON 221u
+#include "players/slots/pilot_present/types.h"
 
 /* ---- State ---- */
 
@@ -132,18 +79,6 @@
 static int pres_sound, pres_sound_installed;
 static void (*pres_sound_original)(void *); /* X4's update (pres_use_image), or a test's */
 static void (*pres_listener_fn)(void *, unsigned char); /* X4's 0x70bc10, or a test's */
-/* X4's functions the scope and the entries call (pres_use_image), or a test's. */
-typedef struct {
-    void (*ui_move)(void *);
-    void (*refill)(void *);
-    void (*anchors)(void *);
-    uint64_t (*occupied)(void);
-    uint64_t (*controlled)(void);
-    uint64_t (*zone)(void);
-    void **(*ancestor)(void *, void **, int, char);
-    void (*pick)(void *);
-    void (*click)(void *);
-} pres_fns;
 static pres_fns pres_fn;
 /* Arming (UI thread) and the frame thread's lifecycle. */
 static int pres_armed, pres_active, pres_paused, pres_ui_installed, pres_refill_installed,
@@ -169,21 +104,10 @@ static volatile LONG64 pres_targets;
 /* A walking slot shows no controlled ship in the scope: no cockpit HUD and no radar (walk_hud). */
 static int pres_walk_hud;
 static volatile LONG64 pres_walk_scopes;
-/* The UI's game plan, cockpit or first person: one byte of the UI manager's presenter, which X4's own two
- * handlers set. While presenting it follows this client's own slot (game_plan.h). */
-#define PRES_UI_MANAGER 0x6cf18f8u
-#define PRES_PLAN_FLAG 0x6cu
-#define PRES_PLAN_COCKPIT 0xb3be20u
-#define PRES_PLAN_FIRSTPERSON 0xb3be90u
-#define PRES_PLAN_SIZE 0x6eu
-#define PRES_PLAN_COCKPIT_SHA "1510368a3704f153ee09042dbb68a600e919f3642f776895e5bf216529d59940"
-#define PRES_PLAN_FIRSTPERSON_SHA "01ddbd01d92235a1efc3e5dde7db325c5602d8579a4bae116cd82b51988f0aa9"
 static void (*pres_plan_fn[2])(void *); /* [0] sits, [1] on foot (tests replace them) */
 static int pres_plan_state; /* 0 not set up, 1 usable, -1 left to X4 (pins or a fault) */
 static int pres_plan_first = -1; /* the byte before this module's first change (put back at the stop) */
 static volatile LONG64 pres_plan_changes, pres_plan_faults, pres_plan_unreadable, pres_plan_kicks;
-#define PRES_PLAN_KICKS 2u /* the plan told again: at the start of presenting and once more a little later */
-#define PRES_PLAN_KICK_LATER 150u
 static unsigned pres_plan_kicked;
 static uint64_t pres_plan_kick_due;
 static unsigned char pres_site_patched[5], pres_pick_patched[5];
@@ -207,25 +131,15 @@ static void pres_rng_back(uint64_t *rng, uint64_t word) {
 }
 
 /* ---- Modules that run inside the scope (own modules) ---- */
-
+#else
+#include "players/slots/pilot_present/rust.h"
+#endif
 #include "players/camera/pilot_eye.h"
 #include "players/camera/pilot_walk_camera.h" /* a walking slot's camera without slot 1's seated chain */
 #include "players/camera/pilot_hud_zone.h" /* the HUD's objects around this client's slot (its zone) */
 #include "players/slots/pilot_transit.h" /* this client's slot through a gate: X4's cockpit effect */
+/* the parts, after the own modules, which they call (those in Rust switched inside that file) */
+#include "players/slots/pilot_present_kept.h"
+#ifndef X4MP_RUST_PILOT_PRESENT
 
-/* ---- Parts ---- */
-
-#include "players/slots/pilot_present/foot.h"
-#include "players/slots/pilot_present/x4_needs.h"
-#include "players/slots/pilot_present/game_plan.h"
-#include "players/slots/pilot_present/scope.h"
-#include "players/slots/pilot_present/faults.h"
-#include "players/slots/pilot_present/entries.h"
-#include "players/slots/pilot_present/sound.h"
-#include "players/slots/pilot_present/stub.h"
-#include "players/slots/pilot_present/sound_source.h"
-#include "players/slots/pilot_present/sound_play.h"
-#include "players/slots/pilot_present/ship_sound.h"
-#include "players/slots/pilot_present/anchor.h"
-#include "players/slots/pilot_present/lifecycle.h"
-#include "players/slots/pilot_present/status.h"
+#endif

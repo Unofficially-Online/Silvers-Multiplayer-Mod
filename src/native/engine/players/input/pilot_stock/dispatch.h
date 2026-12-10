@@ -76,7 +76,12 @@ static void pres_local_leave(int entered); /* players/slots/pilot_present.h */
 static int pslot_bank_u8(unsigned slot, unsigned rva, unsigned char *out);
 static unsigned char *pslot_own_player(unsigned slot); /* players/slots/pilot_slots.h */
 static void pdeath_note(const pstk_event *x); /* players/slots/pilot_death.h */
+#ifndef X4MP_RUST_PILOT_PRESENT
 static unsigned pres_slot;
+#else /* the Rust state as players/slots/pilot_present/rust.h declares it, needed before it */
+unsigned *x4pres_state_pres_slot(void);
+#define pres_slot (*x4pres_state_pres_slot())
+#endif
 static int pres_has_seat(void);
 
 /* ---- The focus rule ---- */

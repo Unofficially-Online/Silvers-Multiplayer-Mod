@@ -5,6 +5,7 @@
  * Turn on: native_gate_pilot_aim, native_gate_pilot_aim_assist = true (defaults; need pilot_fire 'record').
  * Limits: fixed guns' convergence and turrets are not covered. History: docs/native/history/pilot_aim.md */
 
+#ifndef X4MP_RUST_PILOT_AIM /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Capture: the slot's own client samples where its player aims (the pick or the cursor ray, in the frame of
  * its ship) and X4's manual aim and aim assist decisions; the stock record carries them to every client.
@@ -34,16 +35,17 @@
  * No stop reason: a refused arm (paim_why) fails the probe's arming. Status: gate.pilot_aim_status. */
 
 /* Parts, in include order (each needs only the ones above it):
- *   pilot_aim/x4.h        X4's slots, functions, return sites, config fields; pins; the entries we take
+ *   pilot_aim/types.h     X4's slots, functions, return sites, config fields; pins; types and records
  *   pilot_aim/rules.h     X4's player aim rules restated: option, config, range gate, target, cone, lock
  *   pilot_aim/receipt.h   every aim folded into the fire receipt; the cone tests near its edge
  *   pilot_aim/replay.h    the Mindless vtable's answers for a leased gun: slots 15, 17, 18, 34, 21
  *   pilot_aim/dots.h      the aim dots and the HUD's lead marker of this client's own guns
  *   pilot_aim/capture.h   this client's aim for its slot's record, and the track
+ *   pilot_aim/c_kept.h    the return-address entries and the table of the entries we take (C in both builds)
  *   pilot_aim/install.h   arming, the entries in and out, the stop
  *   pilot_aim/status.h    the status row and the gate.pilot_aim calls */
 
-#include "players/input/pilot_aim/x4.h"
+#include "players/input/pilot_aim/types.h"
 
 /* ---- State ---- */
 
@@ -68,11 +70,6 @@ static void *paim_dot_for;
 
 /* Slot 34 (the HUD): each leased gun's last aim, by slot and gun index; the controller is checked on
  * reading. */
-typedef struct {
-    const void *controller;
-    uint64_t tick;
-    unsigned char locked;
-} paim_lock_state;
 static paim_lock_state paim_locks[PILOT_SLOTS][PFIRE_GUNS];
 
 /* Counters and the last values of the status row (frame thread). */
@@ -117,5 +114,12 @@ static int paim_range_override;                               /* 1 in range, -1 
 #include "players/input/pilot_aim/replay.h"
 #include "players/input/pilot_aim/dots.h"
 #include "players/input/pilot_aim/capture.h"
+#include "players/input/pilot_aim/c_kept.h"
 #include "players/input/pilot_aim/install.h"
 #include "players/input/pilot_aim/status.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/input/pilot_aim/rust_check.h"
+#endif
+#else
+#include "players/input/pilot_aim/rust.h"
+#endif

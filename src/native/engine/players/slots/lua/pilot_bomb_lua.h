@@ -4,6 +4,7 @@
  * Turn on: native_gate_pilot_bomb = true (session default; needs native_gate_pilot_fire).
  * History: docs/native/history/pilot_bomb.md */
 
+#ifndef X4MP_RUST_PILOT_BOMB /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread; 0 or nil on another thread).
  *   gate.pilot_bomb()             the probe, with the stock piloting and pilot fire 'record': 1 armed
  *   gate.pilot_bomb_script(on)    test only, the UI replay's bomb_script: 1, this client's captures without a
@@ -40,3 +41,9 @@ static int lua_pilot_bomb_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_bomb/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_bomb/rust_lua.h"
+#endif

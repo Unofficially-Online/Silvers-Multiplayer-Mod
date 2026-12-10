@@ -1,0 +1,279 @@
+//! Mission owners' sizes, frame codes and records (the C's types.h), and the neighbours' numbers it uses (compared
+//! with C at each test program's start through c_api.rs `constants`).
+
+/// Slots 1..N (pilot_inputs' PILOT_SLOTS).
+pub const SLOTS: usize = 8;
+/// Slots 1..N as the C's unsigned slot numbers compare it.
+pub const SLOTS_U32: u32 = SLOTS as u32;
+
+// ---- The ownership table ----
+
+/// Claims the table holds at most (MPP_OWNERS).
+pub const OWNERS: usize = 512;
+/// Parents from a frame's cue up to its owner (MPP_DEPTH).
+pub const DEPTH: u32 = 24;
+/// A claim's slot is its low bits (MPP_SLOT_MASK).
+pub const SLOT_MASK: u32 = 0x0f;
+/// A static cue claimed by the first player whose place event made it fire, until it waits again (MPP_SLOT_ONCE).
+pub const SLOT_ONCE: u32 = 0x10;
+
+/// One claim: the cue's runtime ID and the slot that owns it (C: mpp_owner_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OwnerRec {
+    /// The cue's runtime ID.
+    pub cue: u64,
+    /// The owning slot in the low bits, SLOT_ONCE above them.
+    pub slot: u32,
+    /// C's tail padding.
+    pub pad: u32,
+}
+
+impl OwnerRec {
+    /// All zero (a static's initial value).
+    pub const ZERO: Self = Self { cue: 0, slot: 0, pad: 0 };
+}
+
+// ---- Scripts owned by name ----
+
+/// Named scripts at most (MPP_FIRST).
+pub const FIRST: usize = 64;
+/// The negative cache of scripts found not named (MPP_FIRST_SEEN).
+pub const FIRST_SEEN: usize = 1024;
+
+// ---- Notices ----
+
+/// The notice scripts (MPP_NOTICE_SCRIPTS).
+pub const NOTICE_SCRIPTS: usize = 3;
+/// Their names (mpp_notice_names).
+pub const NOTICE_NAMES: [&[u8]; NOTICE_SCRIPTS] = [b"Notifications", b"NPC_UseCases", b"Modes"];
+/// The negative cache of scripts found not a notice script (mpp_notice_not's 64).
+pub const NOTICE_SEEN: usize = 64;
+/// MPP_NOTICE rows kept between two reads (MPP_NOTICE_ROWS).
+pub const NOTICE_ROWS: usize = 64;
+/// A row's frame name, 0-ended (the rows' `cue[56]`).
+pub const ROW_NAME_BYTES: usize = 56;
+/// The room a row needs before it is written (`n + 160 < capacity`).
+pub const ROW_ROOM: usize = 160;
+
+/// One MPP_NOTICE row (C: mpp_notice_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NoticeRow {
+    /// The tick of the frame.
+    pub tick: u64,
+    /// The slot whose notice it is.
+    pub slot: u32,
+    /// The scope open at the frame.
+    pub scope: u32,
+    /// The event's keyword (4 bytes at the cue's event record).
+    pub keyword: u32,
+    /// The frame's name, 0-ended (snprintf "%s").
+    pub cue: [u8; ROW_NAME_BYTES],
+    /// C's tail padding.
+    pub pad: u32,
+}
+
+impl NoticeRow {
+    /// All zero (a static's initial value).
+    pub const ZERO: Self = Self { tick: 0, slot: 0, scope: 0, keyword: 0, cue: [0; ROW_NAME_BYTES], pad: 0 };
+}
+
+// ---- Place events and trees ----
+
+/// The scripts of one player space or per-client state (MPP_PLACE_DENIED_SCRIPTS).
+pub const PLACE_DENIED_SCRIPTS: usize = 4;
+/// Their names (mpp_place_denied_script).
+pub const PLACE_DENIED_NAMES: [&[u8]; PLACE_DENIED_SCRIPTS] =
+    [b"GenericMissions", b"Guidance", b"NPC_Instantiation", b"Signal_Leaks"];
+/// The cue name denied in every script (mpp_place_denied_cue: md.GenericMissions.OfferOnObject's).
+pub const PLACE_DENIED_CUE: &[u8] = b"RemoveDueToDistance";
+/// The cache of scripts found allowed (mpp_place_scripts_allowed's 64).
+pub const PLACE_SEEN: usize = 64;
+/// Watched static cues of the open tree at most (MPP_TREE_WATCH).
+pub const TREE_WATCH: usize = 32;
+/// Scripts shown to a slot at most (MPP_SHOWN).
+pub const SHOWN: usize = 8;
+
+/// A static cue a tree's frame watches (mpp_tree_watch's record).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TreeWatch {
+    /// The static cue.
+    pub cue: usize,
+    /// Its runtime ID.
+    pub id: u64,
+    /// The tree's slot.
+    pub slot: u32,
+    /// 1: an approach tree (its claim marks the script shown).
+    pub shown: u32,
+}
+
+impl TreeWatch {
+    /// All zero (a static's initial value).
+    pub const ZERO: Self = Self { cue: 0, id: 0, slot: 0, shown: 0 };
+}
+
+/// A script shown to a slot while a claim stands (C: mpp_shown_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ShownRec {
+    /// The script object.
+    pub script: usize,
+    /// The claimed cue's ID whose claim keeps it.
+    pub id: u64,
+    /// The slot it is shown to.
+    pub slot: u32,
+    /// C's tail padding.
+    pub pad: u32,
+}
+
+impl ShownRec {
+    /// All zero (a static's initial value).
+    pub const ZERO: Self = Self { script: 0, id: 0, slot: 0, pad: 0 };
+}
+
+// ---- Hooks ----
+
+/// X4's two calls that make root instances (MPP_CREATE_SITES).
+pub const CREATE_SITES: usize = 2;
+/// The scheduler's three calls (MPP_SCHED_SITES).
+pub const SCHED_SITES: usize = 3;
+/// The bytes of a rewritten call or jump.
+pub const SITE_BYTES: usize = 5;
+/// Where the scheduler's stubs start on the hooks' page, after the constructor's (MPP_SCHED_STUBS).
+pub const SCHED_STUBS: u32 = 64;
+/// Kind 2's stub's bytes on the page; the two calls' stubs follow, 32 bytes each.
+pub const SCHED_BRANCH_STUB_ROOM: u32 = 64;
+/// Each call's stub (an absolute jump in 32 bytes).
+pub const SCHED_CALL_STUB_ROOM: u32 = 32;
+/// The bytes kind 2's stub writes (two absolute jumps and its own instructions).
+pub const SCHED_BRANCH_STUB_BYTES: usize = 48;
+/// The constructor's stub at the page's start (an absolute jump in 64 bytes of int3).
+pub const CREATE_STUB_ROOM: u32 = 64;
+/// The page's size (pilot_stock_view's PVIEW_PAGE).
+pub const PAGE_BYTES: usize = 0x1000;
+/// X4's branch to kind 2's call, then the next kind's test: `je +0x42; sub ecx, 1` (mpp_sched_branch).
+pub const SCHED_BRANCH: [u8; SITE_BYTES] = [0x74, 0x42, 0x83, 0xe9, 0x01];
+/// The argument of each scheduler call as X4 has it: `mov rcx, rsi`.
+pub const SCHED_CUE_ARGUMENT: [u8; 3] = [0x48, 0x8b, 0xce];
+/// The argument "no parent" 9 bytes before each constructor call: `xor r8d, r8d`.
+pub const CREATE_NO_PARENT: [u8; 3] = [0x45, 0x33, 0xc0];
+/// `call rel32`'s first byte.
+pub const CALL_OPCODE: u8 = 0xe8;
+/// The page's distance to the constructor stays this far inside a rel32 (the C's 0x1000000 margin).
+pub const REACH_MARGIN: i64 = 0x0100_0000;
+
+// ---- The frame rule's codes ----
+
+/// One of the open scope's slot's own frames (MPP_FRAME_OWNED).
+pub const FRAME_OWNED: u32 = 0x100;
+/// This frame opened its slot's faction (MPP_FRAME_FACTION).
+pub const FRAME_FACTION: u32 = 0x200;
+/// A frame of a cue slot 1 owns, no scope (MPP_FRAME_OWNED1).
+pub const FRAME_OWNED1: u32 = 0x400;
+/// ...that is a notice about this slot's ship (MPP_FRAME_NOTICE).
+pub const FRAME_NOTICE: u32 = 0x800;
+/// ...that is the generic missions manager's own generation (MPP_FRAME_GEN1).
+pub const FRAME_GEN1: u32 = 0x1000;
+/// An outermost frame outside every scope on slot 1's simulation active mission (MPP_FRAME_A1).
+pub const FRAME_A1: u32 = 0x2000;
+/// ...that is a place tree's root (MPP_FRAME_TREE).
+pub const FRAME_TREE: u32 = 0x4000;
+/// ...in which a static cue nobody owns is watched (MPP_FRAME_WATCH).
+pub const FRAME_WATCH: u32 = 0x8000;
+/// An AI frame of a player's own entities: its slot shows what it shows (MPP_FRAME_AI_SHOW).
+pub const FRAME_AI_SHOW: u32 = 0x10000;
+/// ...that left another slot's scope (MPP_FRAME_SWITCH).
+pub const FRAME_SWITCH: u32 = 0x20000;
+/// ...and, for slot 1, entered slot 1's simulation active mission (MPP_FRAME_SWITCH_A1).
+pub const FRAME_SWITCH_A1: u32 = 0x40000;
+/// A nobody's frame of a script shown to a slot (MPP_FRAME_SHOWN).
+pub const FRAME_SHOWN: u32 = 0x80000;
+/// Where FRAME_AI_SHOW's slot sits (MPP_FRAME_AI_SHOW_SHIFT).
+pub const FRAME_AI_SHOW_SHIFT: u32 = 20;
+/// Where the left scope's slot sits (MPP_FRAME_OUTER_SHIFT).
+pub const FRAME_OUTER_SHIFT: u32 = 24;
+/// A slot number in a code's bits.
+pub const FRAME_SLOT_BITS: u32 = 0xf;
+/// The slot whose scope this frame entered, in a code's low byte.
+pub const FRAME_ENTERED: u32 = 0xff;
+/// The prefix of the generic missions manager's frames (MPP_GEN1_PREFIX).
+pub const GEN1_PREFIX: &[u8] = b"GenericMissions.Manager.";
+/// The prefix of the Guidance script's frames.
+pub const GUIDANCE_PREFIX: &[u8] = b"Guidance.";
+
+/// MPP_SWITCH rows kept between two reads (MPP_SWITCH_ROWS).
+pub const SWITCH_ROWS: usize = 32;
+
+/// One MPP_SWITCH row (mpp_switch_rows' record).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SwitchRow {
+    /// The tick of the frame.
+    pub tick: u64,
+    /// The owner's slot.
+    pub slot: u32,
+    /// The scope the frame was heard in.
+    pub scope: u32,
+    /// The result: "switched" or why not.
+    pub why: x4::CText,
+    /// The frame's name, 0-ended (snprintf "%s").
+    pub cue: [u8; ROW_NAME_BYTES],
+}
+
+impl SwitchRow {
+    /// All zero (a static's initial value).
+    pub const ZERO: Self =
+        Self { tick: 0, slot: 0, scope: 0, why: x4::CText::NULL, cue: [0; ROW_NAME_BYTES] };
+}
+
+// ---- AI frames ----
+
+/// Parents from an AI frame's entity up to the ship it is aboard (MPP_AI_ABOARD_DEPTH).
+pub const AI_ABOARD_DEPTH: u32 = 4;
+
+// ---- The active mission per slot ----
+
+/// A missions vector longer than this is read as empty (MPP_MISSIONS_MAX).
+pub const MISSIONS_MAX: usize = 4096;
+/// A vector's end pointer follows its begin.
+pub const VECTOR_END: usize = 8;
+
+// ---- Join and continue ----
+
+/// FNV-1a's offset basis (the claims' hash, the text hash).
+pub const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+/// FNV-1a's prime.
+pub const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+/// What separates an active mission's key from a claim's in the hash.
+pub const ACTIVE_HASH_SALT: u64 = 0x100;
+/// gate.mpp_state's text at most (lua_mpp_state's `out[MPP_OWNERS * 24 + 256]`).
+pub const STATE_TEXT_BYTES: usize = OWNERS * 24 + 256;
+/// gate.mpp_active_repair's list (`list[PILOT_SLOTS * 24 + 2]`).
+pub const REPAIR_LIST_BYTES: usize = SLOTS * 24 + 2;
+/// gate.mpp_active_repair's answer (`out[PILOT_SLOTS * 24 + 8]`).
+pub const REPAIR_TEXT_BYTES: usize = SLOTS * 24 + 8;
+
+// ---- Lua ----
+
+/// gate.mpp_status's answer (`out[2048]`).
+pub const STATUS_TEXT_BYTES: usize = 2048;
+/// gate.mpp_first()'s answer (`out[64]`).
+pub const FIRST_TEXT_BYTES: usize = 64;
+/// gate.mpp_active_of's answer (`out[24]`).
+pub const ACTIVE_TEXT_BYTES: usize = 24;
+/// The notice rows' part of gate.mpp_notice_rows's buffer.
+pub const NOTICE_TEXT_BYTES: usize = NOTICE_ROWS * ROW_ROOM + 16;
+/// The switch rows' part.
+pub const SWITCH_TEXT_BYTES: usize = SWITCH_ROWS * ROW_ROOM + 1;
+/// view_scenes' VIEW_SCENE_ASK rows at most (VSC_ASK_ROWS).
+pub const ASK_ROWS: usize = 24;
+/// Each ask row's room.
+pub const ASK_ROW_ROOM: usize = 400;
+/// gate.mpp_notice_rows's whole buffer (lua_mpp_notice_rows' static out).
+pub const ROWS_TEXT_BYTES: usize = NOTICE_TEXT_BYTES + SWITCH_TEXT_BYTES + ASK_ROWS * ASK_ROW_ROOM;
+/// A decimal ID's digits at most (gate.mpp_owner).
+pub const OWNER_DIGITS_MAX: usize = 20;
+/// A decimal mission ID's digits at most (gate.mpp_active_set).
+pub const ACTIVE_DIGITS_MAX: usize = 19;

@@ -4,6 +4,7 @@
  * Turn on: native_gate_turret_assist = true (session default).
  * History: docs/native/history/turret_assist.md */
 
+#ifndef X4MP_RUST_TURRET_ASSIST /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua, UI thread; 0 or nil on another thread).
  *   gate.turret_assist()          arming, before the snapshot load and the first frame: 1 armed
  *   gate.turret_assist_status()   for the watcher every 600 ticks and at the stop: the TURRET_ASSIST row */
@@ -24,3 +25,9 @@ static int lua_turret_assist_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/turret_assist/rust_check.h"
+#endif
+#else
+#include "players/slots/turret_assist/rust_lua.h"
+#endif

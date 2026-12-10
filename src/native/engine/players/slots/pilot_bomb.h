@@ -5,6 +5,7 @@
  * Limits: no pick without the window's focus (X4 picks from the cursor).
  * History: docs/native/history/pilot_bomb.md */
 
+#ifndef X4MP_RUST_PILOT_BOMB /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The launcher's Move (U::BombLauncher vtable slot 674) finds the slot whose ship or suit holds the launcher.
  * For a slot 2..N it enters the slot's scope, where X4's player is P_k. The player's camera pick is the
@@ -28,55 +29,11 @@
  * Stop: PBOMB_STOP_REASON (258); pbomb_check_why: slot_lost (the vtable slot not ours), scope_leave. */
 
 /* ---- Stop reason and X4's facts ---- */
-#define PBOMB_STOP_REASON 258u
-#define PBOMB_LAUNCHER_VTABLE 0x2b5fce8u   /* U::BombLauncher */
-#define PBOMB_MOVE_SLOT 674u                /* Move */
-#define PBOMB_MOVE 0x849440u /* BombLauncher::Move: Weapon::Move, then the secondary trigger's detonation */
-/* U::PlayerBombLauncherShootController (PFIRE_PLAYER_BOMB_VTABLE) */
-#define PBOMB_CONTROLLER_VTABLE 0x2b7d2c8u
-#define PBOMB_SHOOT_SLOT 14u
-#define PBOMB_SHOOT 0x7e5c20u /* its slot 14: shoot when 0x38f072e or 0x38f072f is set */
-#define PBOMB_TARGET 0x7eadc0u /* its slot 17: the component of the universe's player's camera pick */
-/* BombLauncher slot 998: the throw, the bomb list, the pick's point and vector */
-#define PBOMB_THROW 0x849620u
-#define PBOMB_FIRE_KEYS 0x38f072eu /* the primary trigger's key states (0x7eb145) */
-#define PBOMB_FIRE_AXES 0x38f072fu /* its axes (0x7eb198) */
-#define PBOMB_FIRE2_KEYS 0x38f0730u /* the secondary trigger's key states (0x7eb0dd) */
-#define PBOMB_FIRE2_AXES 0x38f0731u /* its axes (0x7eb182) */
-#define PBOMB_UNIVERSE 0x3d198f8u /* g_Universe: +0x230 X4's player */
-#define PBOMB_PLAYER 0x230u
-#define PBOMB_PICK 0x6c60u /* the player's camera pick (0x40 bytes) */
-#define PBOMB_PICK_BYTES 0x40u
-#define PBOMB_CURSOR_PICK 0x6be0u /* the cursor ray's pick (717ed0's raycast), the same layout */
-#define PBOMB_SOFT_TARGET 0x6dd0u /* the player's soft target (UniverseID) */
-#define PBOMB_PICK_VECTOR 0x10u
-#define PBOMB_PICK_DISTANCE 0x20u /* float, < 0: no pick */
-#define PBOMB_PICK_COMPONENT 0x28u
-#define PBOMB_ID 0x08u /* a component's UniverseID */
-#define PBOMB_CONTROLLER 0x318u /* a weapon's shoot controller */
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} pbomb_pins_list[] = {
-        {PBOMB_MOVE, 0x4cu, "5e27cca281f8aa5afe489cd958f8a89ef53bcd4f3b8ae43a937d2a42410db9c5"},
-        {PBOMB_SHOOT, 0x18u, "be415ce81d50bdddd06f5056a5df3e080250823ddda57a8cd23f5da5b6427a82"},
-        {PBOMB_TARGET, 0x2afu, "6f69d493e65bb6fff7f3aae35a372354c47d85a85c7bf2b104545a33001a8d3f"},
-        {PBOMB_THROW, 0x8d3u, "ba10a1ddba070332f5084397da97d9c8605e2da64e8fb1d87a7d1de94f0ae039"}};
-#define PBOMB_PIN_COUNT (sizeof(pbomb_pins_list) / sizeof(*pbomb_pins_list))
-typedef void (*pbomb_move_fn)(void *, void *, void *, void *);
-enum {
-    PBOMB_CLASS_NONE = 0,
-    PBOMB_CLASS_PLAYER = 1,
-    PBOMB_CLASS_MINDLESS = 2,
-    PBOMB_CLASS_OTHER = 3,
-    PBOMB_CLASSES = 4
-};
+#include "players/slots/pilot_bomb/types.h"
 
 /* ---- State ---- */
 
-static int pbomb_armed, pbomb_failed;
-static const char *pbomb_why = "-", *pbomb_check_why = "-";
-static pbomb_move_fn pbomb_original;
+#include "players/slots/pilot_bomb/c_shared.h"
 static unsigned (*pbomb_slot_test)(unsigned char *launcher); /* tests: in place of pbomb_slot_of's walk */
 static unsigned char *(*pbomb_find_test)(uint64_t pick); /* tests: in place of the portable ID's lookup */
 static int pbomb_thread_any; /* tests: any thread is the frame thread */
@@ -96,13 +53,7 @@ static unsigned pbomb_last_slot;
 
 /* ---- Lookups ---- */
 
-static unsigned char *pbomb_load(const unsigned char *at) {
-    unsigned char *p = NULL;
-    return at && read_local(at, &p, 8) ? p : NULL;
-}
-static void **pbomb_entry(void) {
-    return (void **)(X4P(PBOMB_LAUNCHER_VTABLE) + 8u * PBOMB_MOVE_SLOT);
-}
+#include "players/slots/pilot_bomb/c_shared_lookups.h"
 static unsigned char *pbomb_singleton(void) {
     unsigned char *universe = pbomb_load(X4P(PBOMB_UNIVERSE));
     return universe ? pbomb_load(universe + PBOMB_PLAYER) : NULL;
@@ -379,71 +330,7 @@ static int pbomb_capture_pick(pstk_record *r) {
 }
 
 /* ---- Arm, check, uninstall ---- */
-
-static int pbomb_pins(void) {
-    for (unsigned i = 0; i < PBOMB_PIN_COUNT; i++) {
-        if (!hash_ok(X4P(pbomb_pins_list[i].rva), pbomb_pins_list[i].size, pbomb_pins_list[i].sha)) {
-            pin_failed_rva = pbomb_pins_list[i].rva;
-            return 0;
-        }
-    }
-    if (pbomb_load(X4P(PBOMB_CONTROLLER_VTABLE) + 8u * PBOMB_SHOOT_SLOT) != X4P(PBOMB_SHOOT)) {
-        pin_failed_rva = PBOMB_CONTROLLER_VTABLE;
-        return 0;
-    }
-    return 1;
-}
-static void pbomb_uninstall(void) {
-    if (!pbomb_installed) {
-        return;
-    }
-    if (pnat_swap8(pbomb_entry(), (void *)pbomb_move, (void *)(X4P(PBOMB_MOVE)), 1)) {
-        pbomb_installed = 0;
-    } else {
-        pbomb_why = "restore";
-    }
-}
-/* Every gate tick (core/gate.c, stop 258): our vtable slot, the scopes left. */
-static int pbomb_check(void) {
-    if (!pbomb_installed) {
-        return 1;
-    }
-    if (pbomb_load((const unsigned char *)pbomb_entry()) != (unsigned char *)(void *)pbomb_move) {
-        if (!strcmp(pbomb_check_why, "-")) {
-            pbomb_check_why = "slot_lost";
-        }
-        return 0;
-    }
-    return strcmp(pbomb_check_why, "-") == 0;
-}
-/* gate.pilot_bomb(): in a session, on the UI thread, with the stock piloting armed; 1 armed (a rerun after a
- * UI reload too). */
-static int pbomb_arm(void) {
-    if (pbomb_installed) {
-        return 1;
-    }
-    if (!stats.active || GetCurrentThreadId() != ui_thread) {
-        pbomb_why = "late";
-        return 0;
-    }
-    if (!pnat_armed || pnat_mode != PNAT_MODE_STOCK) {
-        pbomb_why = "stock";
-        return 0;
-    }
-    if (!pbomb_pins()) {
-        pbomb_why = "pins";
-        return 0;
-    }
-    pbomb_original = (pbomb_move_fn)(void *)(X4P(PBOMB_MOVE));
-    if (!pnat_swap8(pbomb_entry(), (void *)(X4P(PBOMB_MOVE)), (void *)pbomb_move, 1)) {
-        pbomb_why = "slot";
-        return 0;
-    }
-    pbomb_installed = 1;
-    pbomb_armed = 1;
-    pbomb_why = "armed";
-    return 1;
-}
+#include "players/slots/pilot_bomb/c_kept.h"
 
 /* ---- Status ---- */
 
@@ -471,3 +358,6 @@ static int pbomb_status(char *out, size_t capacity) {
     }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "players/slots/pilot_bomb/rust.h"
+#endif

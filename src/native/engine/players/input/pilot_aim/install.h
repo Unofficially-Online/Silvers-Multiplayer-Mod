@@ -20,10 +20,6 @@ static int paim_pins(void) {
 
 /* ---- The vtable entries ---- */
 
-/* Entry i's place in its vtable. */
-static void **paim_entry(unsigned i) {
-    return (void **)(X4B(pnat_base, paim_entries[i].vtable) + paim_entries[i].slot);
-}
 /* X4's functions back in every entry we hold. */
 static void paim_uninstall(void) {
     for (unsigned i = 0; i < PAIM_ENTRIES; i++) {

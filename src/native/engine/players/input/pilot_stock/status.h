@@ -69,7 +69,12 @@ static int pstk_frame_text(char *out, size_t capacity) {
 static int pdeath_status(char *out, size_t capacity); /* players/slots/pilot_death.h */
 static int pslot_armed;
 static int pslot_status(char *out, size_t capacity); /* players/slots/pilot_slots.h */
+#ifndef X4MP_RUST_PILOT_PRESENT
 static int pres_armed;
+#else /* the Rust state as players/slots/pilot_present/rust.h declares it, needed before it */
+int *x4pres_state_pres_armed(void);
+#define pres_armed (*x4pres_state_pres_armed())
+#endif
 static int pres_status(char *out, size_t capacity); /* players/slots/pilot_present.h */
 #ifndef X4MP_RUST_PILOT_FOOT_BODY
 static int pfbody_armed;
@@ -78,7 +83,12 @@ int *x4pfbody_state_pfbody_armed(void);
 #define pfbody_armed (*x4pfbody_state_pfbody_armed())
 #endif
 static int pfbody_status(char *out, size_t capacity); /* players/on_foot/pilot_foot_body.h */
+#ifndef X4MP_RUST_PILOT_TELEPORT
 static int ptele_armed;
+#else /* the Rust state as players/slots/pilot_teleport/rust.h declares it, needed before it */
+int *x4ptele_state_ptele_armed(void);
+#define ptele_armed (*x4ptele_state_ptele_armed())
+#endif
 static int ptele_status(char *out, size_t capacity); /* players/slots/pilot_teleport.h */
 static int pstk_status(char *out, size_t capacity) {
     char keys[PSTK_LOCAL_KEYS * 32 + 2];

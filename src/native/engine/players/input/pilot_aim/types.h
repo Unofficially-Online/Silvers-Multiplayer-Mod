@@ -1,4 +1,5 @@
-/* Pilot aim, part: X4's vtable slots, functions, return sites and config fields; pins; the entries we take.
+/* Pilot aim, part: X4's vtable slots, functions, return sites and config fields; the pins; the function
+ * types and records the tests and pilot_aim_present use (no variable, no function).
  * Mindless: every MindlessShootController's vtable (PFIRE_MINDLESS_VTABLE); U::Weapon: every gun's. */
 
 /* ---- The aim: vtable slots and X4's functions ---- */
@@ -64,7 +65,8 @@
 
 /* ---- Pins ---- */
 
-static const struct {
+/* The pins are checked at arming (the C module) and by the tests (both builds). */
+__attribute__((unused)) static const struct {
     unsigned rva, size;
     const char *sha;
 } paim_pins_list[] = {
@@ -94,40 +96,14 @@ static const struct {
         {0x7e7460u, 2088u,
          "8615260430dd2227b380a3a6d399ef414078f32332c81014dbff37f9fb624243"}}; /* X4's lead (a10: evasion) */
 
-/* ---- The vtable entries we take ---- */
+/* The vtable entries we take (the table: pilot_aim/c_kept.h). */
+#define PAIM_ENTRIES ((size_t)9)
 
-/* Each entry: the vtable, the slot, X4's function there, ours. All but the last are the Mindless vtable's;
- * the last is U::Weapon's. */
+/* ---- Function types and records ---- */
+
 typedef unsigned char (*paim_manual_fn)(void *);
 typedef void **(*paim_target_fn)(void *, void **, void *);
 typedef float (*paim_float_fn)(void *);
-static unsigned char paim_aim(void *, float *, float *, void *, void *, void *, float, float, unsigned char,
-                              unsigned char, unsigned char, unsigned char, unsigned char);
-static unsigned char paim_manual_get(void *controller);
-static void **paim_target_get(void *controller, void **out, void *weapon);
-static void **paim_via_get(void *controller, void **out, void *weapon);
-static unsigned char paim_locked_get(void *controller);
-static unsigned char paim_player_get(void *controller);
-static float paim_reach_get(void *controller);
-static float paim_target_distance_get(void *controller);
-static unsigned char paim_dot_get(void *weapon);
-static const struct {
-    unsigned vtable, slot, target;
-    void *ours;
-    const char *why;
-} paim_entries[] = {
-        {PFIRE_MINDLESS_VTABLE, PAIM_MANUAL_SLOT, PAIM_NOT_MANUAL, (void *)paim_manual_get, "vtable_manual"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_TARGET_SLOT, PAIM_NO_TARGET, (void *)paim_target_get, "vtable_target"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_VTABLE_SLOT, PAIM_MINDLESS_AIM, (void *)paim_aim, "vtable_aim"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_VIA_SLOT, PAIM_TARGET_VIA, (void *)paim_via_get, "vtable_via"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_LOCK_SLOT, PAIM_NOT_MANUAL, (void *)paim_locked_get, "vtable_lock"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_PLAYER_SLOT, PAIM_NOT_MANUAL, (void *)paim_player_get, "vtable_player"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_REACH_SLOT, PAIM_ONE, (void *)paim_reach_get, "vtable_reach"},
-        {PFIRE_MINDLESS_VTABLE, PAIM_TARGET_DISTANCE_SLOT, PAIM_ONE, (void *)paim_target_distance_get,
-         "vtable_distance"},
-        {PFIRE_WEAPON_VTABLE, PAIM_DOT_SLOT, PAIM_DOT_ASKED, (void *)paim_dot_get, "vtable_dot"}};
-#define PAIM_ENTRIES (sizeof(paim_entries) / sizeof(*paim_entries))
-
 /* X4's functions the range gate, the cone and the lock ask. */
 typedef float (*paim_distance_fn)(void *, void *, void *, double, int);
 typedef float (*paim_range_fn)(void *, unsigned);
@@ -138,3 +114,38 @@ typedef struct {
     paim_distance_fn distance; /* 3e1930 */
 } paim_fns;
 typedef unsigned char (*paim_large_fn)(void *);
+
+/* Slot 34 (the HUD): one leased gun's last aim; the controller is checked on reading. */
+typedef struct {
+    const void *controller;
+    uint64_t tick;
+    unsigned char locked;
+} paim_lock_state;
+
+/* The track's last sample (capture.h). */
+typedef struct {
+    uint64_t tick;
+    unsigned slot;
+    const void *target, *zone, *ship;
+    float own[3], at[3];
+} paim_track_state;
+
+/* ---- The fold and the edges (receipt.h) ---- */
+
+#define PAIM_FOLD_DOMAIN 0x5041494d5f524350ULL /* "PAIM_RCP" */
+/* A cone test nearer than this to the cone's edge is kept with its inputs (the status row's last few). */
+#define PAIM_EDGE 0.003f
+#define PAIM_EDGES 6u
+/* An aim's path, folded with it. */
+enum {
+    PAIM_PATH_REST = 0,
+    PAIM_PATH_LOCK = 1,
+    PAIM_PATH_CONE_HIT = 2,
+    PAIM_PATH_CONE_MISS = 3,
+    PAIM_PATH_POINT = 4
+};
+typedef struct {
+    uint64_t tick;
+    unsigned slot, gun;
+    float off, origin[3], at[3];
+} paim_edge_row; /* tick, slot, gun, cosine minus cone, the origin P_k, the target's aim point */

@@ -1,0 +1,36 @@
+//! Mission owners: each player's missions, notices and active mission run as that player on every PC. A table of
+//! claims (filled by replayed calls only) says which slot owns an MD cue; every MD frame of an owned cue enters that
+//! slot's scope (X4's player = the slot's player, g_PlayerFaction its faction). Notices, place events and AI
+//! frames of a player's own entities get an owner by rules of their own; each slot keeps its own active mission.
+//! Hooks on X4's root-instance constructor and three MD scheduler calls make frames X4 runs outside the rule pass
+//! through it. Turn on: native_gate_missions_per_player. History: docs/native/history/mission_owners.md
+mod active_apply;
+mod active_set;
+mod ai_frames_resolve;
+mod c_api;
+mod calls_apply;
+mod claims_set;
+mod faction_apply;
+mod frames_resolve;
+mod hooks_install;
+mod hooks_restore;
+mod lua_export;
+mod notice_rows_write;
+mod notices_resolve;
+mod offers_set;
+mod owners_arm;
+mod owners_find;
+mod place_latch;
+mod place_resolve;
+mod roots_latch;
+mod scripts_find;
+mod slot1_active_apply;
+mod state;
+mod status_write;
+mod story_latch;
+mod switch_apply;
+mod switch_rows_write;
+mod table_decode;
+mod table_encode;
+mod trees_latch;
+mod types;

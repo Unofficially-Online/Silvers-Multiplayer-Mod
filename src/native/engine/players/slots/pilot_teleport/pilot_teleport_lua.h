@@ -3,6 +3,7 @@
  * Turn on: native_gate_pilot_teleport = true (default).
  * History: docs/native/history/pilot_teleport.md */
 
+#ifndef X4MP_RUST_PILOT_TELEPORT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and rows ---- */
 
 /* gate.pilot_teleport(): X4's move of a slot 2..N player on foot to its ship's bridge runs in that slot's
@@ -29,3 +30,9 @@ static int lua_pilot_teleport_frame(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_teleport/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_teleport/rust_lua.h"
+#endif

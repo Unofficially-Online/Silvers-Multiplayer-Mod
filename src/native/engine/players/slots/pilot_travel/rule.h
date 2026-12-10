@@ -1,11 +1,7 @@
 /* Pilot travel, part: the state and the rule: X4's routine in slot k's scope for slot k's ship; the posts on
  * the player. */
 
-typedef uintptr_t (*ptrv_fn)(void *ship, double duration); /* the disrupt reads xmm1; the others ignore it */
-static int ptrv_armed, ptrv_installed;
-static const char *ptrv_why = "-", *ptrv_check_why = "-";
-static unsigned char *ptrv_page;
-static unsigned char ptrv_patched[PTRV_SITES][6];
+#include "players/slots/pilot_travel/c_shared.h"
 static volatile LONG64 ptrv_calls[4], ptrv_slot_calls[3], ptrv_scoped[3], ptrv_inside, ptrv_busy,
         ptrv_refused, ptrv_stops, ptrv_told, ptrv_resumed;
 typedef struct {
@@ -195,34 +191,4 @@ static uintptr_t ptrv_post_rule(unsigned i, unsigned char *source, unsigned char
     }
     return answer;
 }
-#define PTRV_RULE(n)                                                       \
-    static uintptr_t ptrv_rule_##n(unsigned char *ship, double duration) { \
-        return ptrv_rule(n, ship, duration);                               \
-    }
-PTRV_RULE(0)
-PTRV_RULE(1)
-PTRV_RULE(2)
-PTRV_RULE(3)
-PTRV_RULE(4)
-PTRV_RULE(5)
-PTRV_RULE(6)
-PTRV_RULE(7)
-PTRV_RULE(8)
-PTRV_RULE(9)
-PTRV_RULE(10)
-#undef PTRV_RULE
-#define PTRV_POST_RULE(n)                                                                    \
-    static uintptr_t ptrv_rule_##n(unsigned char *source, unsigned char *event, double time, \
-                                   unsigned char immediate) {                                \
-        return ptrv_post_rule(n, source, event, time, immediate);                            \
-    }
-PTRV_POST_RULE(11)
-PTRV_POST_RULE(12)
-PTRV_POST_RULE(13)
-PTRV_POST_RULE(14)
-#undef PTRV_POST_RULE
-static void *const ptrv_rules[PTRV_SITES] = {
-        (void *)ptrv_rule_0,  (void *)ptrv_rule_1,  (void *)ptrv_rule_2,  (void *)ptrv_rule_3,
-        (void *)ptrv_rule_4,  (void *)ptrv_rule_5,  (void *)ptrv_rule_6,  (void *)ptrv_rule_7,
-        (void *)ptrv_rule_8,  (void *)ptrv_rule_9,  (void *)ptrv_rule_10, (void *)ptrv_rule_11,
-        (void *)ptrv_rule_12, (void *)ptrv_rule_13, (void *)ptrv_rule_14};
+#include "players/slots/pilot_travel/c_kept_rules.h"

@@ -4,6 +4,7 @@
  * Turn on: native_gate_missions_per_player (on by default), with its _ai_frames, notices and shared groups.
  * History: docs/native/history/mission_owners.md */
 
+#ifndef X4MP_RUST_MISSION_OWNERS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming, claims and call scopes ---- */
 
 static int lua_missions_per_player(lua_State *L) {
@@ -261,3 +262,9 @@ static int lua_mpp_active_repair(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 && n < (int)sizeof(out) ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/missions/mission_owners/rust_check.h"
+#endif
+#else
+#include "players/missions/mission_owners/rust_lua.h"
+#endif

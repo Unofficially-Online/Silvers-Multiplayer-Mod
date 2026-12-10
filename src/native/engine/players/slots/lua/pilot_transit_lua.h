@@ -4,6 +4,7 @@
  * Turn on: native_gate_pilot_present_transit = true (session default).
  * History: docs/native/history/pilot_transit.md */
 
+#ifndef X4MP_RUST_PILOT_TRANSIT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Lua call ---- */
 
 static int lua_pilot_present_transit(lua_State *L) {
@@ -26,3 +27,9 @@ static int lua_pilot_present_transit(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_transit/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_transit/rust_lua.h"
+#endif

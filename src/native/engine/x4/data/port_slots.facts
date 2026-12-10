@@ -1,0 +1,47 @@
+# The slots lane's facts (players/slots, players/input, players/missions): researched by the lane that ports the
+# modules (RESHAPE/FACTS-SELF-SERVICE.md). Names say what X4's code does with the thing; proposed until a blind
+# reading finds them right at a use.
+
+class cue
+const state_active  0x2  status=proposed  -- cue state active: MD::Cue_Activate (0x111d360) calls Cue_SetState (0x111cfe0) with 2
+const state_complete  0x3  status=proposed  -- cue state complete: MD::Cue_Complete (0x111d7a0) calls Cue_SetState (0x111cfe0) with 3
+field event_param  0x38  status=proposed  -- event.param's value, after its kind at +0x30 (the cue's event record at +0x18: two typed values)
+
+area image
+const preferred_base  0x140000000  status=proposed  -- X4.exe's preferred image base (its PE header): a vtable entry holds it plus an RVA in a mapped, unrelocated copy of the file
+
+class room
+field teleport_refused  0x68  type=i32  status=proposed  -- on_teleport (0x7052f0) refuses the room when this dword is not 0, before it asks accepts_teleport
+
+class player
+pin on_teleport_whole  0x7052f0  len=0x7ad  in=on_teleport  status=proposed  -- the teleport event's handler whole: its tests of the room and the success event
+pin teleport_to_whole  0x7154b0  len=0x11ba  in=teleport_to  status=proposed  -- TeleportTo whole: where the teleport event is built
+pin teleport_target_whole  0x7143c0  len=0xcbc  in=teleport_target  status=proposed  -- the target's pick whole: no random draw on this path
+pin may_teleport_to_whole  0x715330  len=0x176  in=may_teleport_to  status=proposed  -- whether X4 may take the player to a target, whole
+pin handle_action_whole  0x71b190  len=0x525  in=handle_action  status=proposed  -- the input-action handler whole: what UNDOCK does on foot
+
+class teleport_event
+pin dispatch_whole  0x9b1f80  len=0xcd  in=dispatch  status=proposed  -- the dispatch whole: the event's fields into the listener's slot 76
+
+class shape
+pin contains_point_whole  0x74cd30  len=0x182  in=contains_point  status=proposed  -- the volume test whole (bit 40 of the connection's tag)
+
+class universe
+pin set_camera_whole  0x97df60  len=0x90  in=set_camera  status=proposed  -- the camera setter whole (+0x3c8 and the UI's notice)
+
+class ui
+pin notice_action_whole  0x1257950  len=0x4f  in=notice_action  status=proposed  -- the UI's notice of an input action, whole
+const input_feedback_state_undock  0x8  status=proposed  -- the notice state the input-action handler (0x71b190) passes with UNDOCK on foot (action 0xd3, kind 0x4d)
+
+class blackboard
+field node_left  0x8  status=proposed  -- a blackboard tree node's +8: the walk goes there when the node's key is not below the asked one (the header's +8 is the root)
+field node_right  0x10  status=proposed  -- a blackboard tree node's +0x10: the walk goes there when the node's key is below the asked one
+field node_key  0x20  status=proposed  -- a blackboard tree node's key (u64), compared with the asked key (CanPlayerActivateCoverAbility, 0x177680)
+const value_kind_time  0x8  status=proposed  -- the blackboard value kind of a time: CanPlayerActivateCoverAbility reads the cooldown's double only then
+
+class blackboard_value
+field kind  0x0  status=proposed  -- a blackboard value's kind (i32; a time is value_kind_time)
+field time  0x8  status=proposed  -- a time value's double (the cover ability's cooldown end)
+
+class ship_macro_data
+const kind_deployable  0x6  status=proposed  -- the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch

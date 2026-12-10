@@ -137,9 +137,6 @@ static void **paim_via_answer(void *controller, void **out, void *weapon, uintpt
     }
     return paim_via_original(controller, out, weapon);
 }
-__attribute__((noinline)) static void **paim_via_get(void *controller, void **out, void *weapon) {
-    return paim_via_answer(controller, out, weapon, (uintptr_t)__builtin_return_address(0));
-}
 /* Slot 34: locked? For one of our guns whether its aim locked at this tick or the one before (X4 keeps its
  * flag until the next aim); X4's answer (no) otherwise. */
 static unsigned char paim_locked_answer(void *controller, uintptr_t from) {
@@ -160,9 +157,6 @@ static unsigned char paim_locked_answer(void *controller, uintptr_t from) {
         }
     }
     return paim_lock_original(controller);
-}
-__attribute__((noinline)) static unsigned char paim_locked_get(void *controller) {
-    return paim_locked_answer(controller, (uintptr_t)__builtin_return_address(0));
 }
 
 /* ---- The aim: slot 21 ---- */

@@ -1,0 +1,225 @@
+//! The active mission per slot: slot k's scopes run on slot k's, client k's presentation scope shows it. A course
+//! a client plotted is its presentation only; the simulation keeps its own. Another player's mission is never
+//! slot k's active one (X4's manager picks the next mission of its list when one ends: such a change is refused).
+use x4::Address;
+use x4::data::{cue, mission_manager, script};
+
+use super::c_api::{self, MISSION_ENTRY_BYTES, MODULE_NAME_BYTES, sample_into, sample_u64};
+use super::owners_find::slot_of;
+use super::state::{STATE, count};
+use super::types::{MISSIONS_MAX, SLOTS_U32, VECTOR_END};
+
+/// The manager's missions vector as (begin, entries); None when unreadable or malformed.
+fn missions_of(m: Address) -> Option<(Address, usize)> {
+    let begin = sample_u64(m.offset(mission_manager::MISSIONS))?;
+    let end = sample_u64(m.offset(mission_manager::MISSIONS + VECTOR_END))?;
+    if begin == 0 || end < begin {
+        return None;
+    }
+    Some((Address::new(begin as usize), (end - begin) as usize / MISSION_ENTRY_BYTES))
+}
+
+/// The ID of the mission at index i of the vector; None when unreadable.
+fn mission_id_at(begin: Address, i: usize) -> Option<u64> {
+    sample_u64(begin.offset(i * MISSION_ENTRY_BYTES))
+}
+
+/// The manager's active mission becomes this ID with its index of now; an ID not in the vector is none
+/// (mpp_active_put).
+pub fn active_put(m: Address, id: u64) {
+    let mut id = id;
+    let mut index = 0u64;
+    let mut found = false;
+    if id != 0
+        && let Some((begin, n)) = missions_of(m)
+    {
+        let n = if n > MISSIONS_MAX { 0 } else { n };
+        for i in 0..n {
+            let Some(at) = mission_id_at(begin, i) else {
+                break;
+            };
+            if at == id {
+                index = i as u64;
+                found = true;
+                break;
+            }
+        }
+    }
+    if id != 0 && !found {
+        id = 0;
+        count(&STATE.counts.active_gone);
+    }
+    m.offset(mission_manager::ACTIVE_ID).store_plain::<u64>(id);
+    m.offset(mission_manager::ACTIVE_INDEX).store_plain::<u64>(index);
+}
+
+/// The manager's missions vector holds a mission with this ID (mpp_mission_present).
+pub fn mission_present(m: Address, id: u64) -> bool {
+    if id == 0 {
+        return false;
+    }
+    let Some((begin, n)) = missions_of(m) else {
+        return false;
+    };
+    if n > MISSIONS_MAX {
+        return false;
+    }
+    for i in 0..n {
+        match mission_id_at(begin, i) {
+            None => return false,
+            Some(at) if at == id => return true,
+            Some(_) => {}
+        }
+    }
+    false
+}
+
+/// This MD cue is of the script module with this name (its definition's module, as uimis_cue_check reads it)
+/// (mpp_cue_of_module).
+fn cue_of_module(cue_at: Address, module_name: &[u8]) -> bool {
+    if cue_at.is_null() {
+        return false;
+    }
+    let definition = match cue_at.offset(cue::DEFINITION).read::<u64>() {
+        Some(definition) if definition != 0 => definition,
+        _ => return false,
+    };
+    let module = match Address::new(definition as usize).offset(cue::MD_SCRIPT).read::<u64>() {
+        Some(module) if module != 0 => module,
+        _ => return false,
+    };
+    let mut name = [0u8; MODULE_NAME_BYTES];
+    if c_api::npc_string_at((module as usize).wrapping_add(script::MD_SCRIPT_NAME), &mut name) == 0 {
+        return false;
+    }
+    let n = name.iter().position(|&b| b == 0).unwrap_or(MODULE_NAME_BYTES);
+    &name[..n] == module_name
+}
+
+/// What a presentation scope in which X4's Guidance script ran may keep as slot k's active mission: none, a mission
+/// slot k owns, or one of the Guidance script's own that nobody owns (mpp_active_own).
+pub fn active_own(k: u32, id: u64) -> bool {
+    if id == 0 {
+        return true;
+    }
+    if let Some(test) = STATE.active_own_test.get() {
+        return test(k, id) != 0;
+    }
+    let cue_at = c_api::mission_cue(id);
+    if cue_at.is_null() {
+        return false;
+    }
+    let owner = slot_of(cue_at);
+    owner == k || (owner == 0 && cue_of_module(cue_at, b"Guidance"))
+}
+
+/// The slot owning the mission with this ID, 0 nobody (tests may answer) (mpp_mission_owner).
+fn mission_owner(id: u64) -> u32 {
+    if id == 0 {
+        return 0;
+    }
+    if let Some(test) = STATE.mission_owner_test.get() {
+        return test(id);
+    }
+    if STATE.count.get() != 0 || STATE.first_count.get() != 0 { slot_of(c_api::mission_cue(id)) } else { 0 }
+}
+
+/// Another slot's mission (mpp_active_foreign).
+pub fn active_foreign(k: u32, id: u64) -> bool {
+    let owner = mission_owner(id);
+    owner != 0 && owner != k
+}
+
+/// What slot k keeps when its frame or scope left `now` as the active mission after it had `was`
+/// (mpp_active_keep).
+pub fn active_keep(m: Address, k: u32, was: u64, now: u64) -> u64 {
+    if now == was || !active_foreign(k, now) {
+        return now;
+    }
+    count(&STATE.counts.active_refused);
+    if was != 0 && mission_present(m, was) && !active_foreign(k, was) { was } else { 0 }
+}
+
+/// What slot s's player sees as its active mission on this client: its course while that is valid, else the
+/// simulation's (mpp_display).
+pub fn display(m: Address, s: u32) -> u64 {
+    let s = s as usize;
+    let course = STATE.course.at(s);
+    if course != 0 && STATE.course_base.at(s) == STATE.active.at(s) && mission_present(m, course) {
+        return course;
+    }
+    STATE.course.set_at(s, 0); // the simulation moved slot s on, or the course is gone
+    STATE.active.at(s)
+}
+
+/// What slot s's scope left while the Guidance script ran: that player's course when it is its own, else refused
+/// (the course stays while it is there) (mpp_course_keep).
+pub fn course_keep(m: Address, s: u32, now: u64) {
+    let i = s as usize;
+    if active_own(s, now) {
+        STATE.course.set_at(i, if now == STATE.active.at(i) { 0 } else { now });
+        STATE.course_base.set_at(i, STATE.active.at(i));
+        count(&STATE.counts.active_guidance);
+    } else {
+        if !mission_present(m, STATE.course.at(i)) {
+            STATE.course.set_at(i, 0);
+        }
+        count(&STATE.counts.active_guidance_refused);
+    }
+}
+
+/// The manager and its active mission ID now; None when there is no manager or it is unreadable.
+pub fn manager_now() -> Option<(Address, u64)> {
+    let m = c_api::mission_manager();
+    if m.is_null() {
+        return None;
+    }
+    sample_u64(m.offset(mission_manager::ACTIVE_ID)).map(|now| (m, now))
+}
+
+/// A scope of slot k opens: the simulation's (presentation false) runs on slot k's active mission alone; client k's
+/// presentation shows this client's own course instead while that is valid (mpp_active_enter).
+pub fn active_enter(k: u32, presentation: bool) {
+    if c_api::armed() == 0 || !(2..=SLOTS_U32).contains(&k) || STATE.active_open.get() != 0 {
+        return;
+    }
+    let Some((m, now)) = manager_now() else {
+        return;
+    };
+    let id = if presentation { display(m, k) } else { STATE.active.at(k as usize) };
+    STATE.active_saved.set(now);
+    active_put(m, id);
+    STATE.active_open.set(k);
+    STATE.active_pres.set(i32::from(presentation));
+    count(&STATE.counts.active_swaps);
+    STATE.active_presented.set(0);
+    sample_into(m.offset(mission_manager::ACTIVE_ID), &STATE.active_presented);
+    STATE.active_guidance_at.set(c_api::guidance_frames());
+}
+
+/// A scope of slot k closes: keep (the simulation's) keeps what it left; a presentation scope keeps nothing but
+/// what the Guidance script left becomes this client's course (mpp_active_leave).
+pub fn active_leave(k: u32, keep: bool) {
+    if k == 0 || STATE.active_open.get() != k {
+        return;
+    }
+    STATE.active_open.set(0);
+    STATE.active_pres.set(0);
+    let Some((m, now)) = manager_now() else {
+        return;
+    };
+    let shown = STATE.active_presented.get();
+    let i = k as usize;
+    if keep {
+        STATE.active.set_at(i, active_keep(m, k, STATE.active.at(i), now));
+    } else if now != shown && c_api::guidance_frames() != STATE.active_guidance_at.get() {
+        course_keep(m, k, now);
+    } else {
+        STATE.active_shown_id.set(shown);
+        count(&STATE.counts.active_shown);
+        if now != shown && !(shown != 0 && now == 0) {
+            count(&STATE.counts.active_shown_changed);
+        }
+    }
+    active_put(m, STATE.active_saved.get());
+}

@@ -48,13 +48,25 @@ static const char *pfslot_why;
 static int pfslot_pass(uint64_t tick);
 static void pfslot_frame(void);
 static void pfslot_restore(void); /* players/on_foot/pilot_foot_slots.h */
+#ifndef X4MP_RUST_PILOT_TELEPORT
 static int ptele_armed;
 static const char *ptele_why;
+#else /* the Rust state as players/slots/pilot_teleport/rust.h declares it, needed before it */
+int *x4ptele_state_ptele_armed(void);
+#define ptele_armed (*x4ptele_state_ptele_armed())
+const char **x4ptele_state_ptele_why(void);
+#define ptele_why (*x4ptele_state_ptele_why())
+#endif
 static int ptele_pass(uint64_t tick);
 static void ptele_restore(void); /* players/slots/pilot_teleport.h */
 static const char *pslot_why;
 static int pres_pass(uint64_t tick);
 static void pres_restore(void);
+#ifndef X4MP_RUST_PILOT_PRESENT
 static const char *pres_why;
+#else /* the Rust state as players/slots/pilot_present/rust.h declares it, needed before it */
+const char **x4pres_state_pres_why(void);
+#define pres_why (*x4pres_state_pres_why())
+#endif
 static int vps_pins(void);
 static int vpl_pins(void);

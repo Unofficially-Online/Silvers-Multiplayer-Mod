@@ -140,11 +140,7 @@ static struct {
     unsigned slot, shown;
 } mpp_tree_watch[MPP_TREE_WATCH];
 static unsigned mpp_tree_top;
-static struct {
-    uintptr_t script;
-    uint64_t id;
-    unsigned slot;
-} mpp_shown[MPP_SHOWN];
+static mpp_shown_rec mpp_shown[MPP_SHOWN];
 static unsigned mpp_shown_count, mpp_tree_first; /* the records; the open tree is an approach tree */
 static unsigned mpp_shown_slot,
         mpp_shown_depth; /* the slot the nobody's frames on the stack show for, and how many */

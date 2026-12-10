@@ -4,6 +4,7 @@
  * Turn on: native_gate_cover_slots = true (session default).
  * History: docs/native/history/cover_slots.md */
 
+#ifndef X4MP_RUST_COVER_SLOTS /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (UI thread; nil or 0 on another thread).
  *   gate.cover_slots()           the probe, before the snapshot load and the first frame: 1 armed
  *   gate.cover_slots_status()    the probe at arming, for the watcher and at the stop: the COVER_SLOTS row
@@ -43,3 +44,9 @@ static int lua_cover_slots_look(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/cover_slots/rust_check.h"
+#endif
+#else
+#include "players/slots/cover_slots/rust_lua.h"
+#endif

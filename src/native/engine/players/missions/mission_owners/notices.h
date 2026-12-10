@@ -119,11 +119,7 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
     }
     return k;
 }
-static struct {
-    uint64_t tick;
-    unsigned slot, scope, keyword;
-    char cue[56];
-} mpp_notice_rows[MPP_NOTICE_ROWS];
+static mpp_notice_rec mpp_notice_rows[MPP_NOTICE_ROWS];
 static unsigned mpp_notice_rows_written, mpp_notice_rows_read;
 static void mpp_notice_row(const unsigned char *cue, unsigned k) {
     const unsigned at = mpp_notice_rows_written++ % MPP_NOTICE_ROWS;

@@ -5,6 +5,7 @@
  * Turn on: native_gate_pilot_slots_room_attention (on in every session); installed with the slots' hooks.
  * History: docs/native/history/pilot_room_attention.md */
 
+#ifndef X4MP_RUST_PILOT_ROOM_ATTENTION /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in players/slots/pilot_slots.h unless named).
  *   prat_arm_check(base, &rva)   pilot_room_attention_lua gate.pilot_slots_room_attention(1): arming
  *                                (UI thread)
@@ -20,46 +21,18 @@
  *   native_gate_pilot_slots_room_attention   on in every session */
 
 /* ---- X4 code: the room compute, SetAttention, the room vtables ---- */
-
-#define PRAT_ROOM_COMPUTE 0x76e520u /* U::Room::vfunc703: a room's attention */
-#define PRAT_ROOM_COMPUTE_SIZE 0x180u
-#define PRAT_ROOM_COMPUTE_SHA "61ccd72154b8d25d246bb3832ae056b500c6c40ed942ed9e44db05b8841df146"
-/* SetAttention(component, level): level 1 recomputes (slot 703) when +0xd1 is set */
-#define PRAT_SET_ATTENTION 0x3d5660u
-/* its first chunk, as view_points.h pins it (the join swaps its two posts) */
-#define PRAT_SET_ATTENTION_SIZE 0x64u
-#define PRAT_SET_ATTENTION_SHA "8e948a0788bbacca91415cb51e228e73bc416c608d2398b07f05312fb19b56eb"
-#define PRAT_SLOT 703u
-#define PRAT_INROOM 11
-#define PRAT_ATTENTION 0x1ecu /* Component: its attention level */
-#define PRAT_LIVE 0xd1u /* Component: X4 recomputes its attention (3d5671) */
-#define PRAT_PARENT 0x70u
-#define PRAT_DEPTH 32u
-typedef int32_t (*prat_compute_fn)(void *room);
-/* determinism/attention/view_points/view_points.h: [rva, rva+size) at base with its own patched sites read as
- * X4's; 0 a site holds anything else. */
-static int view_as_original(const unsigned char *base, unsigned rva, unsigned size, unsigned char *copy);
-typedef void (*prat_set_fn)(void *component, int level);
-/* U::Room, U::Cockpit, U::ControlRoom: every room class whose slot 703 is 0x76e520 and whose notifier is the
- * room's (U::DockingBay shares the compute, not the notifier, and holds no player). */
-static const uint32_t prat_vtables[] = {0x2b26a78u, 0x2aa0628u, 0x2a8adf8u};
-#define PRAT_VTABLES (sizeof(prat_vtables) / sizeof(*prat_vtables))
+#include "players/slots/pilot_room_attention/types.h"
 
 /* ---- State ---- */
 
-static int prat_on; /* native_gate_pilot_slots_room_attention */
-static int prat_installed;
-static const char *prat_why = "-";
-static unsigned prat_failed_rva;
+#include "players/slots/pilot_room_attention/c_shared.h"
 static prat_compute_fn prat_compute_override; /* tests: in place of X4's compute */
 static prat_set_fn prat_set_override; /* tests: in place of X4's SetAttention */
 static volatile LONG64 prat_asked, prat_raised, prat_recomputed;
 
 /* ---- Entries and a player's room ---- */
 
-static void **prat_entry(unsigned i) {
-    return (void **)(X4B(pnat_base, prat_vtables[i]) + 8u * PRAT_SLOT);
-}
+#include "players/slots/pilot_room_attention/c_kept_entry.h"
 /* The seated slot 2..N whose player has this room among its ancestors, 0 none. */
 static unsigned prat_holder(const unsigned char *room) {
     if (!room) {
@@ -142,96 +115,7 @@ static void prat_pass(void) {
     }
 }
 
-/* ---- Pins, install, restore ---- */
-
-/* The compute's and SetAttention's bytes, and the three entries (X4's, or this hook). 1 fine; 0 with the
- * failed RVA. */
-static int prat_pins_at(const unsigned char *base, unsigned *failed_rva) {
-    static unsigned char copy[PRAT_ROOM_COMPUTE_SIZE];
-    *failed_rva = 0;
-    if (!base || !view_as_original(base, PRAT_ROOM_COMPUTE, PRAT_ROOM_COMPUTE_SIZE, copy) ||
-        !hash_ok(copy, PRAT_ROOM_COMPUTE_SIZE, PRAT_ROOM_COMPUTE_SHA)) {
-        *failed_rva = PRAT_ROOM_COMPUTE;
-        return 0;
-    }
-    if (!view_as_original(base, PRAT_SET_ATTENTION, PRAT_SET_ATTENTION_SIZE, copy) ||
-        !hash_ok(copy, PRAT_SET_ATTENTION_SIZE, PRAT_SET_ATTENTION_SHA)) {
-        *failed_rva = PRAT_SET_ATTENTION;
-        return 0;
-    }
-    for (unsigned i = 0; i < PRAT_VTABLES; i++) {
-        void *entry = NULL;
-        const uint32_t at = prat_vtables[i] + 8u * PRAT_SLOT;
-        if (!read_local(X4B(base, prat_vtables[i]) + 8u * PRAT_SLOT, &entry, 8) ||
-            (entry != (void *)(X4B(base, PRAT_ROOM_COMPUTE)) && entry != (void *)prat_room_attention)) {
-            *failed_rva = at;
-            return 0;
-        }
-    }
-    return 1;
-}
-/* gate.pilot_slots_room_attention(1) (pilot_room_attention_lua.h): the pins on the live image at the option's
- * arming. */
-static int prat_arm_check(const unsigned char *base, unsigned *failed_rva) {
-    const int ok = prat_pins_at(base, failed_rva);
-    if (!ok) {
-        pin_failed_rva = *failed_rva;
-    }
-    return ok;
-}
-static int prat_entry_back(unsigned i) {
-    return *(void *volatile *)prat_entry(i) == X4B(pnat_base, PRAT_ROOM_COMPUTE) ||
-           pnat_swap8(prat_entry(i), (void *)prat_room_attention, X4B(pnat_base, PRAT_ROOM_COMPUTE), 1);
-}
-/* At the seat, with the slots' hooks (pslot_hook_install): all three entries or none. */
-static void prat_install(void) {
-    if (prat_installed) {
-        return;
-    }
-    if (!prat_on) {
-        prat_why = "off";
-        return;
-    }
-    if (!prat_pins_at(pnat_base, &prat_failed_rva)) {
-        prat_why = "pins";
-        return;
-    }
-    for (unsigned i = 0; i < PRAT_VTABLES; i++) {
-        if (!pnat_swap8(prat_entry(i), X4B(pnat_base, PRAT_ROOM_COMPUTE), (void *)prat_room_attention, 1)) {
-            while (i--) {
-                (void)prat_entry_back(i);
-            }
-            prat_why = "entry";
-            return;
-        }
-    }
-    prat_installed = 1;
-    prat_why = "-";
-}
-static int prat_restore(void) {
-    if (!prat_installed) {
-        return 1;
-    }
-    int back = 1;
-    for (unsigned i = PRAT_VTABLES; i--;) {
-        back &= prat_entry_back(i);
-    }
-    if (back) {
-        prat_installed = 0;
-    }
-    return !prat_installed;
-}
-static int prat_intact(void) {
-    if (!prat_installed) {
-        return 1;
-    }
-    for (unsigned i = 0; i < PRAT_VTABLES; i++) {
-        if (*(void *volatile *)prat_entry(i) != (void *)prat_room_attention) {
-            return 0;
-        }
-    }
-    return 1;
-}
+#include "players/slots/pilot_room_attention/c_kept.h"
 static void prat_reset(void) {
     prat_asked = 0;
     prat_raised = 0;
@@ -263,3 +147,6 @@ static int prat_status(char *out, size_t capacity, int n) {
     }
     return n + more;
 }
+#else
+#include "players/slots/pilot_room_attention/rust.h"
+#endif

@@ -125,6 +125,11 @@ typedef struct { uintptr_t raw; } x4_avoidance_cache; /*  */
 typedef struct { uintptr_t raw; } x4_cue; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
+typedef struct { uintptr_t raw; } x4_teleport_event; /*  */
+typedef struct { uintptr_t raw; } x4_shape; /*  */
+typedef struct { uintptr_t raw; } x4_blackboard; /*  */
+typedef struct { uintptr_t raw; } x4_blackboard_value; /*  */
+typedef struct { uintptr_t raw; } x4_ship_macro_data; /*  */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
 typedef struct { uintptr_t raw; } x4_entity_speak_data; /*  */
 typedef struct { uintptr_t raw; } x4_activity_entry; /*  */
@@ -663,7 +668,6 @@ typedef struct { uintptr_t raw; } x4_table; /*  */
 typedef struct { uintptr_t raw; } x4_tags; /*  */
 typedef struct { uintptr_t raw; } x4_target_point; /*  */
 typedef struct { uintptr_t raw; } x4_target_points_list; /*  */
-typedef struct { uintptr_t raw; } x4_teleport_event; /*  */
 typedef struct { uintptr_t raw; } x4_teleport_lua_action; /*  */
 typedef struct { uintptr_t raw; } x4_teleport_successful_event; /*  */
 typedef struct { uintptr_t raw; } x4_template; /*  */
@@ -809,7 +813,6 @@ typedef struct { uintptr_t raw; } x4_physics_scene; /*  */
 typedef struct { uintptr_t raw; } x4_physics_shape_holder; /*  */
 typedef struct { uintptr_t raw; } x4_physics_system; /*  */
 typedef struct { uintptr_t raw; } x4_scene_manager; /*  */
-typedef struct { uintptr_t raw; } x4_shape; /*  */
 typedef struct { uintptr_t raw; } x4_shape_holder; /*  */
 typedef struct { uintptr_t raw; } x4_turret; /*  */
 typedef struct { uintptr_t raw; } x4_turret_manager; /*  */
@@ -861,7 +864,6 @@ typedef struct { uintptr_t raw; } x4_ai_order; /*  */
 typedef struct { uintptr_t raw; } x4_ai_order_ready_event; /*  */
 typedef struct { uintptr_t raw; } x4_ai_script; /*  */
 typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
-typedef struct { uintptr_t raw; } x4_blackboard; /*  */
 typedef struct { uintptr_t raw; } x4_cue_definition; /*  */
 typedef struct { uintptr_t raw; } x4_job; /*  */
 typedef struct { uintptr_t raw; } x4_job_db; /*  */
@@ -925,7 +927,6 @@ typedef struct { uintptr_t raw; } x4_ship_extra_large; /*  */
 typedef struct { uintptr_t raw; } x4_ship_extra_small; /*  */
 typedef struct { uintptr_t raw; } x4_ship_generator; /*  */
 typedef struct { uintptr_t raw; } x4_ship_large; /*  */
-typedef struct { uintptr_t raw; } x4_ship_macro_data; /*  */
 typedef struct { uintptr_t raw; } x4_ship_medium; /*  */
 typedef struct { uintptr_t raw; } x4_ship_s; /*  */
 typedef struct { uintptr_t raw; } x4_ship_small; /*  */
@@ -1645,6 +1646,8 @@ static const x4_function x4_fn_controllable_defaults_of_macro = {0x493ae0u, 0x0u
 
 /* X4.exe's mapped image */
 #define X4_RVA_IMAGE_END 0x6fa9000u /* one past the image's last byte */
+/* unverified: X4.exe's preferred image base (its PE header): a vtable entry holds it plus an RVA in a mapped, unrelocated copy of the file */
+#define X4_IMAGE_PREFERRED_BASE 0x140000000ull
 /* unverified: sha256=19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891; X4 9.00: SHA-256 of X4.exe */
 #define X4_IMAGE_BUILD_900_FILE_SHA256 0x0u
 /* unverified: exports left after the query filter in 9.00 (comment only) */
@@ -2385,6 +2388,8 @@ static const x4_function x4_fn_room_compute_attention = {0x76e520u, 0x180u, "61c
 /* unverified: (room, &out, connection type): the same lookup as ship.control_position_occupant 0x456160 for a room's seat; pinned whole (0xab bytes) */
 #define X4_RVA_ROOM_CONTROL_POSITION_OCCUPANT 0x771600u
 static const x4_function x4_fn_room_control_position_occupant = {0x771600u, 0xabu, "df4aa4d26febdfb3316e1166d7f91732e2bff6436c8f39a16da8ae705a443874", "room.control_position_occupant"};
+/* unverified: on_teleport (0x7052f0) refuses the room when this dword is not 0, before it asks accepts_teleport */
+#define X4_OFF_ROOM_TELEPORT_REFUSED 0x68u
 /* unverified: pin 0x6b bytes sha 21d7e35b1eda7bb3... */
 #define X4_RVA_ROOM_WALKABLE_CONNECTION_RECORD 0x7713c0u
 static const x4_function x4_fn_room_walkable_connection_record = {0x7713c0u, 0x6bu, "21d7e35b1eda7bb38a1f68e271b99e70a8845783df4d9511a60e2b2b54ddd79e", "room.walkable_connection_record"};
@@ -2692,6 +2697,21 @@ static const x4_function x4_fn_player_signal_pilot_return_to_chair = {0x716e20u,
 #define X4_PLAYER_SETA_BLOCKED_HIT 0x7u
 /* unverified: CheckCanActivateSeta's reason 10: the occupied ship's hostile check (under fire) */
 #define X4_PLAYER_SETA_BLOCKED_UNDER_FIRE 0xau
+/* unverified: the teleport event's handler whole: its tests of the room and the success event */
+#define X4_RVA_PLAYER_ON_TELEPORT_WHOLE 0x7052f0u
+static const x4_function x4_pin_player_on_teleport_whole = {0x7052f0u, 0x7adu, "c1344ac923adb1aca9fcf4ef5ed44173145a42631183992a873e131a6d61443c", "player.on_teleport_whole"};
+/* unverified: TeleportTo whole: where the teleport event is built */
+#define X4_RVA_PLAYER_TELEPORT_TO_WHOLE 0x7154b0u
+static const x4_function x4_pin_player_teleport_to_whole = {0x7154b0u, 0x11bau, "7f5210c56c082b9baf59be35b6d58c1f4072ee18a3ddcd57ffdd0bea9d77d9ce", "player.teleport_to_whole"};
+/* unverified: the target's pick whole: no random draw on this path */
+#define X4_RVA_PLAYER_TELEPORT_TARGET_WHOLE 0x7143c0u
+static const x4_function x4_pin_player_teleport_target_whole = {0x7143c0u, 0xcbcu, "31cf74b2a1a5f4c57e16f2b024ae3dd54faa13ccfdd1b60623db23f58252c65d", "player.teleport_target_whole"};
+/* unverified: whether X4 may take the player to a target, whole */
+#define X4_RVA_PLAYER_MAY_TELEPORT_TO_WHOLE 0x715330u
+static const x4_function x4_pin_player_may_teleport_to_whole = {0x715330u, 0x176u, "243c9e1b022fd3ab0c0d6efdb7a166b7c9587b7b31bc74a39d575f269ee427ae", "player.may_teleport_to_whole"};
+/* unverified: the input-action handler whole: what UNDOCK does on foot */
+#define X4_RVA_PLAYER_HANDLE_ACTION_WHOLE 0x71b190u
+static const x4_function x4_pin_player_handle_action_whole = {0x71b190u, 0x525u, "34f00e13ce4c53be686e7fdd941add01fcfc5172b75af9aa7896491e91596518", "player.handle_action_whole"};
 #define X4_RVA_PLAYER_ADD_RESEARCH 0x154840u /* unverified: pin 105 bytes sha 95e840fa226e9185... */
 static const x4_function x4_fn_player_add_research = {0x154840u, 0x69u, "95e840fa226e9185718ab74929238ce4730f16f86cd3aa0a200e45448e32cef3", "player.add_research"};
 #define X4_RVA_PLAYER_GET_UP 0x1aba30u /* unverified: pin 0xee bytes over GetUp (sha 660225ab26c7338f...) */
@@ -5236,6 +5256,10 @@ static const x4_function x4_fn_trade_rule_manager_create = {0x807760u, 0x17au, "
 /* unverified: is any full-screen menu displayed: walks the menus' global tree (the export IsFullscreenMenuDisplayed jumps here; no .pdata of its own, so the pin is the one fact): 0x6a bytes */
 #define X4_RVA_UI_IS_FULLSCREEN_MENU_DISPLAYED 0x8cd710u
 static const x4_function x4_pin_ui_is_fullscreen_menu_displayed = {0x8cd710u, 0x6au, "16fc44abcc941c971102c8a4ca5d4a36025f763a099bcf3071bd26d27b19a1da", "ui.is_fullscreen_menu_displayed"};
+#define X4_RVA_UI_NOTICE_ACTION_WHOLE 0x1257950u /* unverified: the UI's notice of an input action, whole */
+static const x4_function x4_pin_ui_notice_action_whole = {0x1257950u, 0x4fu, "49413c6fba9dc915f92b1f477e5c72924d8f0d5ec6d4cff0c7e47aadf0090d65", "ui.notice_action_whole"};
+/* unverified: the notice state the input-action handler (0x71b190) passes with UNDOCK on foot (action 0xd3, kind 0x4d) */
+#define X4_UI_INPUT_FEEDBACK_STATE_UNDOCK 0x8u
 /* unverified: undo of the presentation (written as VA 0x1400de470 in the comment; comment only) */
 #define X4_RVA_UI_END_CUTSCENE_PRESENTATION_PART 0xde470u
 static const x4_function x4_fn_ui_end_cutscene_presentation_part = {0xde470u, 0x0u, "", "ui.end_cutscene_presentation_part"};
@@ -5367,6 +5391,9 @@ static const x4_function x4_pin_colour_map_apply_colour_blind_whole = {0x1238c20
 
 /* unverified: the number of cameras in the universe's camera list (+0x2c0, eight bytes each) */
 #define X4_OFF_UNIVERSE_CAMERA_COUNT 0x3c0u
+/* unverified: the camera setter whole (+0x3c8 and the UI's notice) */
+#define X4_RVA_UNIVERSE_SET_CAMERA_WHOLE 0x97df60u
+static const x4_function x4_pin_universe_set_camera_whole = {0x97df60u, 0x90u, "fabbba3eb786506eb40aafeb0b2e25dcf9841d45b6cb523a150b1856ef4deb47", "universe.set_camera_whole"};
 #define X4_RVA_UNIVERSE_INSTANCE 0x3d198f8u /* g_Universe: the universe record's pointer */
 #define X4_OFF_UNIVERSE_PLAYER 0x230u /* the local player object (x4/universe.h reads it) */
 /* bytes of the record a stand-in copy holds (the player and the cameras fit) */
@@ -6492,6 +6519,12 @@ static const x4_function x4_fn_avoidance_cache_refresh = {0xeaf660u, 0x0u, "", "
 
 /* unverified: the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller */
 #define X4_RVA_CUE_RESUME_AFTER_LOAD_EVALUATE_DELAY_RETURN 0x1115bb2u
+/* unverified: cue state active: MD::Cue_Activate (0x111d360) calls Cue_SetState (0x111cfe0) with 2 */
+#define X4_CUE_STATE_ACTIVE 0x2u
+/* unverified: cue state complete: MD::Cue_Complete (0x111d7a0) calls Cue_SetState (0x111cfe0) with 3 */
+#define X4_CUE_STATE_COMPLETE 0x3u
+/* unverified: event.param's value, after its kind at +0x30 (the cue's event record at +0x18: two typed values) */
+#define X4_OFF_CUE_EVENT_PARAM 0x38u
 /* audited: MD::Cue_CreateInstance(this, static cue, parent instance) */
 #define X4_RVA_CUE_CREATE_INSTANCE 0x1111a40u
 static const x4_function x4_fn_cue_create_instance = {0x1111a40u, 0x65u, "e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d", "cue.create_instance"};
@@ -6594,6 +6627,58 @@ static const x4_function x4_fn_notification_manager_raise_interaction = {0x15795
 /* X4's per-thread block (TEB +0x58, slot 0) */
 /* unverified: this thread's game time copy; the canonical shields read it as their clock */
 #define X4_OFF_THREAD_BLOCK_GAME_TIME 0x300u
+
+/* ---- teleport_event ---- */
+
+/* unverified: the dispatch whole: the event's fields into the listener's slot 76 */
+#define X4_RVA_TELEPORT_EVENT_DISPATCH_WHOLE 0x9b1f80u
+static const x4_function x4_pin_teleport_event_dispatch_whole = {0x9b1f80u, 0xcdu, "40f56590a12b083aa33625da39d3a2fa7633684c49f396943b7a12270522c211", "teleport_event.dispatch_whole"};
+/* checked: resolves the room and calls the listener's slot 76; pinned 0xcd */
+#define X4_RVA_TELEPORT_EVENT_DISPATCH 0x9b1f80u
+static const x4_function x4_fn_teleport_event_dispatch = {0x9b1f80u, 0x0u, "", "teleport_event.dispatch"};
+/* checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT) */
+#define X4_RVA_TELEPORT_EVENT_VTABLE 0x2ba9890u
+/* unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch */
+#define X4_RVA_TELEPORT_EVENT_VTABLE_DISPATCH_ENTRY 0x2ba98a0u
+
+/* ---- shape ---- */
+
+/* unverified: the volume test whole (bit 40 of the connection's tag) */
+#define X4_RVA_SHAPE_CONTAINS_POINT_WHOLE 0x74cd30u
+static const x4_function x4_pin_shape_contains_point_whole = {0x74cd30u, 0x182u, "9920467f27e46e6d87922129f93ea58885d2dae1535ce8619a782b4f7b2bf228", "shape.contains_point_whole"};
+/* unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182 */
+#define X4_RVA_SHAPE_CONTAINS_POINT 0x74cd30u
+static const x4_function x4_fn_shape_contains_point = {0x74cd30u, 0x0u, "", "shape.contains_point"};
+#define X4_SLOT_SHAPE_GET_BOUNDS 24u /* checked: slot 3: bounds (shape, &box) */
+
+/* ---- blackboard ---- */
+
+/* unverified: a blackboard tree node's +8: the walk goes there when the node's key is not below the asked one (the header's +8 is the root) */
+#define X4_OFF_BLACKBOARD_NODE_LEFT 0x8u
+/* unverified: a blackboard tree node's +0x10: the walk goes there when the node's key is below the asked one */
+#define X4_OFF_BLACKBOARD_NODE_RIGHT 0x10u
+/* unverified: a blackboard tree node's key (u64), compared with the asked key (CanPlayerActivateCoverAbility, 0x177680) */
+#define X4_OFF_BLACKBOARD_NODE_KEY 0x20u
+/* unverified: the blackboard value kind of a time: CanPlayerActivateCoverAbility reads the cooldown's double only then */
+#define X4_BLACKBOARD_VALUE_KIND_TIME 0x8u
+/* unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key */
+#define X4_OFF_BLACKBOARD_NODE_VALUE 0x48u
+/* checked: the blackboard key of $x4ep1_player_cover_ability_cooldown */
+#define X4_RVA_BLACKBOARD_KEY_PLAYER_COVER_COOLDOWN 0x2f59b68u
+
+/* ---- blackboard_value ---- */
+
+/* unverified: a blackboard value's kind (i32; a time is value_kind_time) */
+#define X4_OFF_BLACKBOARD_VALUE_KIND 0x0u
+/* unverified: a time value's double (the cover ability's cooldown end) */
+#define X4_OFF_BLACKBOARD_VALUE_TIME 0x8u
+
+/* ---- ship_macro_data ---- */
+
+/* unverified: the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch */
+#define X4_SHIP_MACRO_DATA_KIND_DEPLOYABLE 0x6u
+/* unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers) */
+#define X4_OFF_SHIP_MACRO_DATA_KIND 0x1410u
 
 /* ---- ware_faction_vector ---- */
 
@@ -12325,16 +12410,6 @@ static const x4_function x4_fn_target_point_action_container = {0x7c7f90u, 0x0u,
 /* ---- target_points_list ---- */
 
 
-/* ---- teleport_event ---- */
-
-/* checked: resolves the room and calls the listener's slot 76; pinned 0xcd */
-#define X4_RVA_TELEPORT_EVENT_DISPATCH 0x9b1f80u
-static const x4_function x4_fn_teleport_event_dispatch = {0x9b1f80u, 0x0u, "", "teleport_event.dispatch"};
-/* checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT) */
-#define X4_RVA_TELEPORT_EVENT_VTABLE 0x2ba9890u
-/* unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch */
-#define X4_RVA_TELEPORT_EVENT_VTABLE_DISPATCH_ENTRY 0x2ba98a0u
-
 /* ---- teleport_lua_action ---- */
 
 #define X4_RVA_TELEPORT_LUA_ACTION_VTABLE 0x2b84840u /* checked: U::TeleportLuaAction vtable (comment only) */
@@ -14044,13 +14119,6 @@ static const x4_function x4_fn_physics_system_update = {0x13d3460u, 0x0u, "", "p
 #define X4_OFF_SCENE_MANAGER_SCENES 0x28u /* unverified: array of scene pointers */
 #define X4_OFF_SCENE_MANAGER_SCENE_COUNT 0x38u /* unverified: the scene count (u64) */
 
-/* ---- shape ---- */
-
-/* unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182 */
-#define X4_RVA_SHAPE_CONTAINS_POINT 0x74cd30u
-static const x4_function x4_fn_shape_contains_point = {0x74cd30u, 0x0u, "", "shape.contains_point"};
-#define X4_SLOT_SHAPE_GET_BOUNDS 24u /* checked: slot 3: bounds (shape, &box) */
-
 /* ---- shape_holder ---- */
 
 #define X4_OFF_SHAPE_HOLDER_BODY 0x10u /* unverified: the holder's body (its shape at +8) */
@@ -14634,13 +14702,6 @@ static const x4_function x4_fn_ai_order_destructor = {0x1075cb0u, 0x0u, "", "ai_
 #define X4_OFF_AI_WAKE_TREE_NODE_RIGHT 0x10u /* unverified: node: right */
 #define X4_OFF_AI_WAKE_TREE_NODE_KEY 0x20u /* unverified: node: key (double due time) */
 #define X4_OFF_AI_WAKE_TREE_SIZE 0x28u /* unverified: header: node count */
-
-/* ---- blackboard ---- */
-
-/* unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key */
-#define X4_OFF_BLACKBOARD_NODE_VALUE 0x48u
-/* checked: the blackboard key of $x4ep1_player_cover_ability_cooldown */
-#define X4_RVA_BLACKBOARD_KEY_PLAYER_COVER_COOLDOWN 0x2f59b68u
 
 /* ---- cue_definition ---- */
 
@@ -15361,11 +15422,6 @@ static const x4_function x4_fn_ship_generator_initialize_ship_c7e820 = {0xc7e820
 
 /* audited: U::ShipLarge virtual table (slot 8 = +0x40: the KillEvent listener) */
 #define X4_RVA_SHIP_LARGE_VTABLE 0x2b9bff8u
-
-/* ---- ship_macro_data ---- */
-
-/* unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers) */
-#define X4_OFF_SHIP_MACRO_DATA_KIND 0x1410u
 
 /* ---- ship_medium ---- */
 
@@ -18491,6 +18547,12 @@ static inline void *x4_room_pointer(x4_room room) {
 }
 static inline int x4_room_is_handle(x4_room handle) {
     return handle.raw != 0;
+}
+#define x4_room_read_teleport_refused(handle, out) ((void)sizeof(x4_room_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ROOM_TELEPORT_REFUSED), (out), sizeof *(out)))
+#define x4_room_read_teleport_refused_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ROOM_TELEPORT_REFUSED, (out), (size))
+/* unverified: on_teleport (0x7052f0) refuses the room when this dword is not 0, before it asks accepts_teleport */
+static inline x4_i32 x4_room_teleport_refused(x4_room room) {
+    return x4_read_i32(room.raw + X4_OFF_ROOM_TELEPORT_REFUSED);
 }
 
 /* ---- walkable_module: sites, tables and accessors ---- */
@@ -22298,6 +22360,8 @@ static inline void *x4_cue_pointer(x4_cue cue) {
 static inline int x4_cue_is_handle(x4_cue handle) {
     return handle.raw != 0;
 }
+#define x4_cue_read_event_param(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_PARAM), (out), (size)))
+#define x4_cue_read_event_param_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_PARAM, (out), (size))
 #define x4_cue_read_id(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ID), (out), (size)))
 #define x4_cue_read_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ID, (out), (size))
 #define x4_cue_read_event_object_kind(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_OBJECT_KIND), (out), (size)))
@@ -22386,6 +22450,135 @@ static inline int x4_thread_block_is_handle(x4_thread_block handle) {
 }
 #define x4_thread_block_read_game_time(handle, out, size) ((void)sizeof(x4_thread_block_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_THREAD_BLOCK_GAME_TIME), (out), (size)))
 #define x4_thread_block_read_game_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_THREAD_BLOCK_GAME_TIME, (out), (size))
+
+/* ---- teleport_event: sites, tables and accessors ---- */
+
+static inline x4_teleport_event x4_teleport_event_none(void) {
+    x4_teleport_event none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_teleport_event x4_teleport_event_from_raw(uintptr_t raw) {
+    x4_teleport_event handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_teleport_event x4_teleport_event_from_pointer(const void *pointer) {
+    x4_teleport_event handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_teleport_event_pointer(x4_teleport_event teleport_event) {
+    return (void *)teleport_event.raw;
+}
+static inline int x4_teleport_event_is_handle(x4_teleport_event handle) {
+    return handle.raw != 0;
+}
+
+/* ---- shape: sites, tables and accessors ---- */
+
+static inline x4_shape x4_shape_none(void) {
+    x4_shape none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_shape x4_shape_from_raw(uintptr_t raw) {
+    x4_shape handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_shape x4_shape_from_pointer(const void *pointer) {
+    x4_shape handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_shape_pointer(x4_shape shape) {
+    return (void *)shape.raw;
+}
+static inline int x4_shape_is_handle(x4_shape handle) {
+    return handle.raw != 0;
+}
+
+/* ---- blackboard: sites, tables and accessors ---- */
+
+static inline x4_blackboard x4_blackboard_none(void) {
+    x4_blackboard none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_blackboard x4_blackboard_from_raw(uintptr_t raw) {
+    x4_blackboard handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_blackboard x4_blackboard_from_pointer(const void *pointer) {
+    x4_blackboard handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_blackboard_pointer(x4_blackboard blackboard) {
+    return (void *)blackboard.raw;
+}
+static inline int x4_blackboard_is_handle(x4_blackboard handle) {
+    return handle.raw != 0;
+}
+#define x4_blackboard_read_node_left(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_LEFT), (out), (size)))
+#define x4_blackboard_read_node_left_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_LEFT, (out), (size))
+#define x4_blackboard_read_node_right(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_RIGHT), (out), (size)))
+#define x4_blackboard_read_node_right_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_RIGHT, (out), (size))
+#define x4_blackboard_read_node_key(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_KEY), (out), (size)))
+#define x4_blackboard_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_KEY, (out), (size))
+#define x4_blackboard_read_node_value(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_VALUE), (out), (size)))
+#define x4_blackboard_read_node_value_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_VALUE, (out), (size))
+
+/* ---- blackboard_value: sites, tables and accessors ---- */
+
+static inline x4_blackboard_value x4_blackboard_value_none(void) {
+    x4_blackboard_value none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_blackboard_value x4_blackboard_value_from_raw(uintptr_t raw) {
+    x4_blackboard_value handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_blackboard_value x4_blackboard_value_from_pointer(const void *pointer) {
+    x4_blackboard_value handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_blackboard_value_pointer(x4_blackboard_value blackboard_value) {
+    return (void *)blackboard_value.raw;
+}
+static inline int x4_blackboard_value_is_handle(x4_blackboard_value handle) {
+    return handle.raw != 0;
+}
+#define x4_blackboard_value_read_kind(handle, out, size) ((void)sizeof(x4_blackboard_value_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_VALUE_KIND), (out), (size)))
+#define x4_blackboard_value_read_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_VALUE_KIND, (out), (size))
+#define x4_blackboard_value_read_time(handle, out, size) ((void)sizeof(x4_blackboard_value_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_VALUE_TIME), (out), (size)))
+#define x4_blackboard_value_read_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_VALUE_TIME, (out), (size))
+
+/* ---- ship_macro_data: sites, tables and accessors ---- */
+
+static inline x4_ship_macro_data x4_ship_macro_data_none(void) {
+    x4_ship_macro_data none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_ship_macro_data x4_ship_macro_data_from_raw(uintptr_t raw) {
+    x4_ship_macro_data handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_ship_macro_data x4_ship_macro_data_from_pointer(const void *pointer) {
+    x4_ship_macro_data handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_ship_macro_data_pointer(x4_ship_macro_data ship_macro_data) {
+    return (void *)ship_macro_data.raw;
+}
+static inline int x4_ship_macro_data_is_handle(x4_ship_macro_data handle) {
+    return handle.raw != 0;
+}
+#define x4_ship_macro_data_read_kind(handle, out, size) ((void)sizeof(x4_ship_macro_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIP_MACRO_DATA_KIND), (out), (size)))
+#define x4_ship_macro_data_read_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIP_MACRO_DATA_KIND, (out), (size))
 
 /* ---- ware_faction_vector: sites, tables and accessors ---- */
 
@@ -39425,29 +39618,6 @@ static inline int x4_target_points_list_is_handle(x4_target_points_list handle) 
     return handle.raw != 0;
 }
 
-/* ---- teleport_event: sites, tables and accessors ---- */
-
-static inline x4_teleport_event x4_teleport_event_none(void) {
-    x4_teleport_event none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_teleport_event x4_teleport_event_from_raw(uintptr_t raw) {
-    x4_teleport_event handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_teleport_event x4_teleport_event_from_pointer(const void *pointer) {
-    x4_teleport_event handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_teleport_event_pointer(x4_teleport_event teleport_event) {
-    return (void *)teleport_event.raw;
-}
-static inline int x4_teleport_event_is_handle(x4_teleport_event handle) {
-    return handle.raw != 0;
-}
-
 /* ---- teleport_lua_action: sites, tables and accessors ---- */
 
 static inline x4_teleport_lua_action x4_teleport_lua_action_none(void) {
@@ -43837,29 +44007,6 @@ static inline int x4_scene_manager_is_handle(x4_scene_manager handle) {
 #define x4_scene_manager_read_scene_count(handle, out, size) ((void)sizeof(x4_scene_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SCENE_MANAGER_SCENE_COUNT), (out), (size)))
 #define x4_scene_manager_read_scene_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SCENE_MANAGER_SCENE_COUNT, (out), (size))
 
-/* ---- shape: sites, tables and accessors ---- */
-
-static inline x4_shape x4_shape_none(void) {
-    x4_shape none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_shape x4_shape_from_raw(uintptr_t raw) {
-    x4_shape handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_shape x4_shape_from_pointer(const void *pointer) {
-    x4_shape handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_shape_pointer(x4_shape shape) {
-    return (void *)shape.raw;
-}
-static inline int x4_shape_is_handle(x4_shape handle) {
-    return handle.raw != 0;
-}
-
 /* ---- shape_holder: sites, tables and accessors ---- */
 
 static inline x4_shape_holder x4_shape_holder_none(void) {
@@ -45328,31 +45475,6 @@ static inline int x4_ai_wake_tree_is_handle(x4_ai_wake_tree handle) {
 #define x4_ai_wake_tree_read_node_key_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_NODE_KEY, (out), (size))
 #define x4_ai_wake_tree_read_size(handle, out, size) ((void)sizeof(x4_ai_wake_tree_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_AI_WAKE_TREE_SIZE), (out), (size)))
 #define x4_ai_wake_tree_read_size_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_AI_WAKE_TREE_SIZE, (out), (size))
-
-/* ---- blackboard: sites, tables and accessors ---- */
-
-static inline x4_blackboard x4_blackboard_none(void) {
-    x4_blackboard none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_blackboard x4_blackboard_from_raw(uintptr_t raw) {
-    x4_blackboard handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_blackboard x4_blackboard_from_pointer(const void *pointer) {
-    x4_blackboard handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_blackboard_pointer(x4_blackboard blackboard) {
-    return (void *)blackboard.raw;
-}
-static inline int x4_blackboard_is_handle(x4_blackboard handle) {
-    return handle.raw != 0;
-}
-#define x4_blackboard_read_node_value(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_VALUE), (out), (size)))
-#define x4_blackboard_read_node_value_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_VALUE, (out), (size))
 
 /* ---- cue_definition: sites, tables and accessors ---- */
 
@@ -47169,31 +47291,6 @@ static inline void *x4_ship_large_pointer(x4_ship_large ship_large) {
 static inline int x4_ship_large_is_handle(x4_ship_large handle) {
     return handle.raw != 0;
 }
-
-/* ---- ship_macro_data: sites, tables and accessors ---- */
-
-static inline x4_ship_macro_data x4_ship_macro_data_none(void) {
-    x4_ship_macro_data none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_ship_macro_data x4_ship_macro_data_from_raw(uintptr_t raw) {
-    x4_ship_macro_data handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_ship_macro_data x4_ship_macro_data_from_pointer(const void *pointer) {
-    x4_ship_macro_data handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_ship_macro_data_pointer(x4_ship_macro_data ship_macro_data) {
-    return (void *)ship_macro_data.raw;
-}
-static inline int x4_ship_macro_data_is_handle(x4_ship_macro_data handle) {
-    return handle.raw != 0;
-}
-#define x4_ship_macro_data_read_kind(handle, out, size) ((void)sizeof(x4_ship_macro_data_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHIP_MACRO_DATA_KIND), (out), (size)))
-#define x4_ship_macro_data_read_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHIP_MACRO_DATA_KIND, (out), (size))
 
 /* ---- ship_medium: sites, tables and accessors ---- */
 

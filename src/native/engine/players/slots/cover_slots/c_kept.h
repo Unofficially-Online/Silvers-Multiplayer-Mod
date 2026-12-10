@@ -1,4 +1,10 @@
-/* Cover slots, part: the pins, the page, the entry jumps; arm, check, uninstall. */
+/* Cover slots, kept C part (C in both builds: cover_slots.h includes it at its place, the Rust build's
+ * rust.h at its end): the readers' wrappers table, the pins (X4EXPECT has no Rust form), the page near the
+ * image, the entry jumps and trampolines, arm, the tick check and the restore (RESHAPE CORE-REQUESTS:
+ * cover_slots). The wrappers are the Rust readers by their C names. */
+
+static void *const pcov_wrappers[PCOV_READS] = {(void *)pcov_ui_ability, (void *)pcov_ui_coverable,
+                                                (void *)pcov_ui_can, (void *)pcov_ui_cover};
 
 /* A read's head as the running build has it (x4/builds.h X4EXPECT: its RIP-relative load moved). */
 #define PCOV_HEAD(i) \

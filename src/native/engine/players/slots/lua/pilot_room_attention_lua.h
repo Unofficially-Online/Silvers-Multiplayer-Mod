@@ -3,6 +3,7 @@
  * Turn on: native_gate_pilot_slots_room_attention (on in every session).
  * History: docs/native/history/pilot_room_attention.md */
 
+#ifndef X4MP_RUST_PILOT_ROOM_ATTENTION /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.pilot_slots_room_attention(on) (native_gate_pilot_slots_room_attention): a seated slot 2..N's player's
@@ -30,3 +31,9 @@ static int lua_pilot_slots_room_attention(lua_State *L) {
     p_lua_pushlstring(L, why, strlen(why));
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_room_attention/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_room_attention/rust_lua.h"
+#endif

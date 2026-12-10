@@ -6,6 +6,7 @@
  * Turn on: native_gate_pilot_travel = true (session default; needs pilot slots and the UI replay; stop 238).
  * Limits: Windows gate only. History: docs/native/history/pilot_travel.md */
 
+#ifndef X4MP_RUST_PILOT_TRAVEL /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named; the gate.* calls are in pilot_travel_lua.h).
  *   ptrv_arm()                 gate.pilot_travel: before the snapshot load and the first frame (UI thread)
  *   ptrv_check()               every gate tick; 0 stops with PTRV_STOP_REASON (site_lost, cruise_lost)
@@ -19,14 +20,18 @@
  *   native_gate_pilot_travel   default on; needs the pilot slots and the UI replay */
 
 /* Parts, in include order (each needs only the ones above it):
- *   players/slots/pilot_travel/sites.h     the routines, the call sites, the pins
- *   players/slots/pilot_travel/rule.h      state; the rule for slot k's ship; the posts
+ *   players/slots/pilot_travel/types.h     the routines, the call sites, the pins, the cruise's numbers
+ *   players/slots/pilot_travel/rule.h      state; the rule for slot k's ship; the posts (+ c_shared.h,
+ *                                          c_kept_rules.h)
  *   players/slots/pilot_travel/cruise.h    the cruise under a menu
- *   players/slots/pilot_travel/install.h   site bytes, trampolines, page; arm, check, uninstall
+ *   players/slots/pilot_travel/c_kept.h    cruise swaps, site bytes, trampolines, page; arm, check, uninstall
  *   players/slots/pilot_travel/status.h    the status row */
 
-#include "players/slots/pilot_travel/sites.h"
+#include "players/slots/pilot_travel/types.h"
 #include "players/slots/pilot_travel/rule.h"
 #include "players/slots/pilot_travel/cruise.h"
-#include "players/slots/pilot_travel/install.h"
+#include "players/slots/pilot_travel/c_kept.h"
 #include "players/slots/pilot_travel/status.h"
+#else
+#include "players/slots/pilot_travel/rust.h"
+#endif

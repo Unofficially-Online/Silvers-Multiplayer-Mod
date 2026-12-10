@@ -31,6 +31,7 @@ presentation/ui/replay/ui_keys c
 determinism/random/event_rng c
 determinism/random/actor_all c
 players/slots/pilot_join c
+players/slots/pilot_present c
 determinism/physics/body c
 presentation/ui/speech_clock c
 determinism/scripts/hazard_check c
@@ -119,3 +120,14 @@ determinism/scripts/timed_sweep c
 determinism/scripts/md/md_resume_rng c
 determinism/scripts/engine_event c
 players/on_foot/pilot_foot_transport c
+players/missions/mission_owners c
+players/slots/turret_assist c
+players/input/pilot_aim c
+players/slots/pilot_teleport c
+players/slots/pilot_attack c
+players/slots/cover_slots c
+players/slots/pilot_travel c
+players/slots/pilot_bomb c
+players/slots/pilot_collect c
+players/slots/pilot_transit c
+players/slots/pilot_room_attention c

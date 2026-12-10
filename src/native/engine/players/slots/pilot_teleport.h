@@ -6,6 +6,7 @@
  * Limits: X4 taking a slot player anyway stops the session (222).
  * History: docs/native/history/pilot_teleport.md */
 
+#ifndef X4MP_RUST_PILOT_TELEPORT /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * U::Player's teleport handler (vtable slot 76) points at ours. For a walking slot player P_k with a place,
  * in slot k's scope: the upward pointer to the room, then X4's room handler sets the place, as the
@@ -42,30 +43,10 @@
  *   pilot_teleport/install.h   pins, X4's functions, arming
  *   pilot_teleport/status.h    the status part */
 
-/* ---- X4's code and data the parts use ---- */
-
-#define PTELE_STOP_REASON 222u
-#define PTELE_ENTRY 0x2b32c08u /* U::Player vtable 0x2b329a8, slot 76 */
-#define PTELE_HANDLER 0x7052f0u /* U::Player::vfunc76 */
-#define PTELE_DISPATCH_SLOT 0x2ba98a0u /* U::TeleportEvent's vtable 0x2ba9890, slot 2 */
-#define PTELE_DISPATCH 0x9b1f80u
-#define PTELE_SET_CAMERA 0x97df60u /* the Universe's camera (+0x3c8) and its UI notice */
-#define PTELE_ROOM_FLAG 0x68u /* a room X4's handler refuses when this dword is not 0 */
-#define PTELE_ROOM_ASK (0x1398u / 8u) /* ...or when this vfunc answers 0 */
-#define PTELE_DOMAIN 0x50544c45504f5254ULL /* "PTLEPORT" */
-#define PTELE_TELEPORT_TO 0x7154b0u /* (player, target, control position, 1, 0, 1, time, room, offset, 0) */
-/* (player, target, control position, 1): 1 = X4 may take the player there */
-#define PTELE_MAY_TELEPORT 0x715330u
-#define PTELE_NOTICE 0x1257950u /* the UI's notice of an action (71b190: 0xd3, 8, 0x4d, 0x31c0f60) */
-#define PTELE_NOTICE_OWNER 0x6cf1890u
-#define PTELE_NOTICE_DATA 0x31c0f60u
-#define PTELE_ROWS 8u
-#define PTELE_ROW 200u
+#include "players/slots/pilot_teleport/types.h"
 
 /* ---- State ---- */
 
-typedef void (*ptele_fn)(void *self, void *target, double time, void *room, void *place,
-                         unsigned char control, unsigned char posted, unsigned char bare);
 static ptele_fn ptele_original; /* tests: in place of X4's handler */
 static pfbody_room_fn ptele_room_handler; /* 55d2a0 (the image's at the arming, a test's) */
 static void (*ptele_set_camera)(void *camera); /* 97df60 */
@@ -78,15 +59,6 @@ static volatile LONG64 ptele_applied, ptele_held, ptele_refused, ptele_passed, p
         ptele_taken_off, ptele_kept;
 /* Every applied move folded: written by the handler and the board, one at a time inside the step. */
 static uint64_t ptele_digest = PTELE_DOMAIN;
-typedef struct {
-    volatile LONG64 applied, held;
-    uint64_t room;
-    int board;
-    unsigned char board_flag;
-    unsigned char *board_room;
-    uint64_t board_id, board_tick; /* the board (board.h): noted, due */
-    __attribute__((aligned(16))) float board_place[16];
-} ptele_slot;
 static volatile LONG64 ptele_board_noted, ptele_board_done, ptele_board_gone;
 /* Per slot: the handler writes it on the simulation thread; the death module's pass reads the board. */
 static ptele_slot ptele_slots[PILOT_SLOTS + 1];
@@ -148,3 +120,6 @@ static int ptele_fail(const char *why) {
 #include "players/slots/pilot_teleport/failsafe.h"
 #include "players/slots/pilot_teleport/install.h"
 #include "players/slots/pilot_teleport/status.h"
+#else
+#include "players/slots/pilot_teleport/rust.h"
+#endif

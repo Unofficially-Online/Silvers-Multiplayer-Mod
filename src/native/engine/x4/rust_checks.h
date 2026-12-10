@@ -631,6 +631,18 @@ int64_t x4pjoin_const_VPS_SINGLETON(void);
 uint64_t x4pjoin_layout_pjoin_slot_rx(uint32_t index);
 uint64_t x4pjoin_layout_pstk_staged(uint32_t index);
 uint64_t x4pjoin_layout_pilot_staged(uint32_t index);
+int64_t x4pres_const_VPL_BLOCK_MAX(void);
+int64_t x4pres_const_VPL_IMAGE_SPAN(void);
+int64_t x4pres_const_PRES_CHAIN_MAX(void);
+int64_t x4pres_const_PRES_UI_ANCHOR(void);
+int64_t x4pres_const_PRES_CAMERA(void);
+int64_t x4pres_const_PRES_MODE(void);
+int64_t x4pres_const_PRES_UI_MANAGER(void);
+int64_t x4pres_const_PRES_PLAN_FLAG(void);
+int64_t x4pres_const_PEYE_POSITION(void);
+int64_t x4pres_const_PEYE_POSITION_NONE(void);
+uint64_t x4pres_layout_EXCEPTION_POINTERS(uint32_t index);
+uint64_t x4pres_layout_pres_fns(uint32_t index);
 int64_t x4sclock_const_SCLOCK_CLOCK(void);
 int64_t x4sclock_const_SCLOCK_LOCK(void);
 int64_t x4sclock_const_SCLOCK_VALUE(void);
@@ -2083,6 +2095,308 @@ int64_t x4pftr_const_PFTR_RELATIVE_SIZE(void);
 int64_t x4pftr_const_PFTR_WAITS(void);
 int64_t x4pftr_const_PFTR_WAIT_TICKS(void);
 uint64_t x4pftr_layout_pftr_wait(uint32_t index);
+int64_t x4mpp_const_PILOT_SLOTS(void);
+int64_t x4mpp_const_PVIEW_PAGE(void);
+int64_t x4mpp_const_VSC_ASK_ROWS(void);
+int64_t x4mpp_const_CUE_PATH_NAME_MAX(void);
+int64_t x4mpp_const_CUE_PATH_TEXT(void);
+int64_t x4mpp_const_UIMIS_MISSION_SIZE(void);
+int64_t x4mpp_const_SR_CUE(void);
+int64_t x4mpp_const_SCRIPT_RNG_MD(void);
+int64_t x4mpp_const_MPP_OWNERS(void);
+int64_t x4mpp_const_MPP_DEPTH(void);
+int64_t x4mpp_const_MPP_SLOT_MASK(void);
+int64_t x4mpp_const_MPP_SLOT_ONCE(void);
+int64_t x4mpp_const_MPP_FIRST(void);
+int64_t x4mpp_const_MPP_FIRST_SEEN(void);
+int64_t x4mpp_const_MPP_NOTICE_SCRIPTS(void);
+int64_t x4mpp_const_MPP_NOTICE_ROWS(void);
+int64_t x4mpp_const_MPP_PLACE_DENIED_SCRIPTS(void);
+int64_t x4mpp_const_MPP_TREE_WATCH(void);
+int64_t x4mpp_const_MPP_SHOWN(void);
+int64_t x4mpp_const_MPP_CREATE_SITES(void);
+int64_t x4mpp_const_MPP_SCHED_SITES(void);
+int64_t x4mpp_const_MPP_SCHED_STUBS(void);
+int64_t x4mpp_const_MPP_FRAME_OWNED(void);
+int64_t x4mpp_const_MPP_FRAME_FACTION(void);
+int64_t x4mpp_const_MPP_FRAME_OWNED1(void);
+int64_t x4mpp_const_MPP_FRAME_NOTICE(void);
+int64_t x4mpp_const_MPP_FRAME_GEN1(void);
+int64_t x4mpp_const_MPP_FRAME_A1(void);
+int64_t x4mpp_const_MPP_FRAME_TREE(void);
+int64_t x4mpp_const_MPP_FRAME_WATCH(void);
+int64_t x4mpp_const_MPP_FRAME_AI_SHOW(void);
+int64_t x4mpp_const_MPP_FRAME_SWITCH(void);
+int64_t x4mpp_const_MPP_FRAME_SWITCH_A1(void);
+int64_t x4mpp_const_MPP_FRAME_SHOWN(void);
+int64_t x4mpp_const_MPP_FRAME_AI_SHOW_SHIFT(void);
+int64_t x4mpp_const_MPP_FRAME_OUTER_SHIFT(void);
+int64_t x4mpp_const_MPP_SWITCH_ROWS(void);
+int64_t x4mpp_const_MPP_AI_ABOARD_DEPTH(void);
+int64_t x4mpp_const_MPP_MISSIONS_MAX(void);
+int64_t x4mpp_const_MPP_CUE_ID(void);
+int64_t x4mpp_const_MPP_CUE_PARENT(void);
+int64_t x4mpp_const_MPP_CUE_STATE(void);
+int64_t x4mpp_const_MPP_EVENT_OBJECT_KIND(void);
+int64_t x4mpp_const_MPP_EVENT_OBJECT(void);
+int64_t x4mpp_const_MPP_EVENT_PARAM_KIND(void);
+int64_t x4mpp_const_MPP_EVENT_PARAM(void);
+int64_t x4mpp_const_MPP_VALUE_COMPONENT(void);
+int64_t x4mpp_const_MPP_STATE_WAITING(void);
+int64_t x4mpp_const_MPP_STATE_ACTIVE(void);
+int64_t x4mpp_const_MPP_STATE_COMPLETE(void);
+int64_t x4mpp_const_MPP_AI_ENTITY(void);
+int64_t x4mpp_const_MPP_AI_PARENT(void);
+int64_t x4mpp_const_MPP_MGR_ACTIVE(void);
+int64_t x4mpp_const_MPP_MGR_ACTIVE_INDEX(void);
+int64_t x4mpp_const_MPP_CREATE(void);
+int64_t x4mpp_const_MPP_SCHED_BLOCK(void);
+int64_t x4mpp_const_MPP_SCHED_BLOCK_SIZE(void);
+int64_t x4mpp_const_MPP_SCHED_BRANCH(void);
+int64_t x4mpp_const_MPP_SCHED_BRANCH_BACK(void);
+int64_t x4mpp_const_MPP_SCHED_LOOP(void);
+int64_t x4mpp_const_MPP_SCHED_ACTIONS(void);
+int64_t x4mpp_const_CUE_PATH_DEF(void);
+int64_t x4mpp_const_CUE_PATH_SCRIPT(void);
+int64_t x4mpp_const_CUE_PATH_NAME(void);
+int64_t x4mpp_const_CUE_PATH_SCRIPT_NAME(void);
+int64_t x4mpp_const_UIMIS_MISSIONS(void);
+int64_t x4mpp_const_UIMIS_CUE_DEFINITION(void);
+int64_t x4mpp_const_UIMIS_DEFINITION_MODULE(void);
+int64_t x4mpp_const_UIMIS_MODULE_NAME(void);
+int64_t x4mpp_const_SCRIPT_RNG_CUE_VT(void);
+int64_t x4mpp_const_SCRIPT_RNG_AI_VT(void);
+uint64_t x4mpp_layout_mpp_owner_rec(uint32_t index);
+uint64_t x4mpp_layout_mpp_notice_rec(uint32_t index);
+uint64_t x4mpp_layout_mpp_shown_rec(uint32_t index);
+int64_t x4tast_const_PILOT_SLOTS(void);
+int64_t x4tast_const_TAST_STOP_REASON(void);
+int64_t x4tast_const_TAST_DEPTH(void);
+int64_t x4tast_const_TAST_PAGE(void);
+int64_t x4tast_const_TAST_SITE(void);
+int64_t x4tast_const_TAST_PLAYER_TARGET(void);
+int64_t x4tast_const_TAST_FIND(void);
+int64_t x4tast_const_TAST_MAP(void);
+int64_t x4tast_const_TAST_SOFT_TARGET(void);
+int64_t x4tast_const_TAST_PARENT(void);
+uint64_t x4tast_layout_tast_functions(uint32_t index);
+int64_t x4paim_const_PILOT_SLOTS(void);
+int64_t x4paim_const_PFIRE_GUNS(void);
+int64_t x4paim_const_PAIM_ENTRIES(void);
+int64_t x4paim_const_PAIM_EDGES(void);
+int64_t x4paim_const_PAIM_EDGE(void);
+int64_t x4paim_const_PAIM_EPSILON(void);
+int64_t x4paim_const_PAIM_LOCK_FRESH(void);
+int64_t x4paim_const_PAIM_FOLD_DOMAIN(void);
+int64_t x4paim_const_PAIM_DOT_FAR(void);
+int64_t x4paim_const_PAIM_STEER_MANUAL(void);
+int64_t x4paim_const_PAIM_STEER_ASSIST(void);
+int64_t x4paim_const_PAIM_PATH_REST(void);
+int64_t x4paim_const_PAIM_PATH_LOCK(void);
+int64_t x4paim_const_PAIM_PATH_CONE_HIT(void);
+int64_t x4paim_const_PAIM_PATH_CONE_MISS(void);
+int64_t x4paim_const_PAIM_PATH_POINT(void);
+int64_t x4paim_const_PAIM_VTABLE_SLOT(void);
+int64_t x4paim_const_PAIM_MINDLESS_AIM(void);
+int64_t x4paim_const_PAIM_MANUAL(void);
+int64_t x4paim_const_PAIM_MANUAL_SLOT(void);
+int64_t x4paim_const_PAIM_NOT_MANUAL(void);
+int64_t x4paim_const_PAIM_TARGET_SLOT(void);
+int64_t x4paim_const_PAIM_NO_TARGET(void);
+int64_t x4paim_const_PAIM_TARGET_VIA(void);
+int64_t x4paim_const_PAIM_VIA_SLOT(void);
+int64_t x4paim_const_PAIM_TURN_RETURN(void);
+int64_t x4paim_const_PAIM_LOCK_SLOT(void);
+int64_t x4paim_const_PAIM_ASSIST_MODE(void);
+int64_t x4paim_const_PAIM_ASSIST_OTHER(void);
+int64_t x4paim_const_PAIM_DISTANCE(void);
+int64_t x4paim_const_PAIM_RANGE_SLOT(void);
+int64_t x4paim_const_PAIM_RANGE_SCALE(void);
+int64_t x4paim_const_PAIM_PLAYER_AIM(void);
+int64_t x4paim_const_PAIM_AIM_POINT(void);
+int64_t x4paim_const_PAIM_CLASS_OF(void);
+int64_t x4paim_const_PAIM_MACRO_OF(void);
+int64_t x4paim_const_PAIM_ASSIST_STATE(void);
+int64_t x4paim_const_PAIM_CLASS_FLAG(void);
+int64_t x4paim_const_PAIM_AIM_TARGETS(void);
+int64_t x4paim_const_PAIM_LARGE_SLOT(void);
+int64_t x4paim_const_PAIM_CONE(void);
+int64_t x4paim_const_PAIM_MIN_DISTANCE(void);
+int64_t x4paim_const_PAIM_PLAYER_SLOT(void);
+int64_t x4paim_const_PAIM_YES(void);
+int64_t x4paim_const_PAIM_REACH_SLOT(void);
+int64_t x4paim_const_PAIM_TARGET_DISTANCE_SLOT(void);
+int64_t x4paim_const_PAIM_ONE(void);
+int64_t x4paim_const_PAIM_DOT_SLOT(void);
+int64_t x4paim_const_PAIM_DOT_ASKED(void);
+int64_t x4paim_const_PAIM_DOT_ASK_RETURN(void);
+int64_t x4paim_const_PAIM_DOT_RENDER(void);
+int64_t x4paim_const_PAIM_DOT_RENDER2(void);
+int64_t x4paim_const_PAIM_DOT_TARGET_RETURN(void);
+int64_t x4paim_const_PAIM_DOT_REACH_RETURN(void);
+int64_t x4paim_const_PAIM_DOT_COLOUR_RETURN(void);
+int64_t x4paim_const_PAIM_HUD_LEAD_RETURN(void);
+int64_t x4paim_const_PFIRE_MINDLESS_VTABLE(void);
+int64_t x4paim_const_PFIRE_WEAPON_VTABLE(void);
+int64_t x4paim_const_PFIRE_CONTROLLER(void);
+uint64_t x4paim_layout_paim_fns(uint32_t index);
+uint64_t x4paim_layout_paim_lock_state(uint32_t index);
+uint64_t x4paim_layout_paim_track_state(uint32_t index);
+uint64_t x4paim_layout_paim_edge_row(uint32_t index);
+int64_t x4ptele_const_PILOT_SLOTS(void);
+int64_t x4ptele_const_PILOT_SUPPRESS_LEAD(void);
+int64_t x4ptele_const_PTELE_STOP_REASON(void);
+int64_t x4ptele_const_PTELE_DOMAIN(void);
+int64_t x4ptele_const_PTELE_ROWS(void);
+int64_t x4ptele_const_PTELE_ROW(void);
+int64_t x4ptele_const_PTELE_ENTRY(void);
+int64_t x4ptele_const_PTELE_HANDLER(void);
+int64_t x4ptele_const_PTELE_DISPATCH_SLOT(void);
+int64_t x4ptele_const_PTELE_DISPATCH(void);
+int64_t x4ptele_const_PTELE_SET_CAMERA(void);
+int64_t x4ptele_const_PTELE_ROOM_FLAG(void);
+int64_t x4ptele_const_PTELE_ROOM_ASK(void);
+int64_t x4ptele_const_PTELE_TELEPORT_TO(void);
+int64_t x4ptele_const_PTELE_MAY_TELEPORT(void);
+int64_t x4ptele_const_PTELE_NOTICE(void);
+int64_t x4ptele_const_PTELE_NOTICE_OWNER(void);
+int64_t x4ptele_const_PTELE_NOTICE_DATA(void);
+int64_t x4ptele_const_PFBODY_ROOM_HANDLER(void);
+int64_t x4ptele_const_PFBODY_ROOM_SIZE(void);
+int64_t x4ptele_const_PFBODY_LIFECYCLE(void);
+int64_t x4ptele_const_PFBODY_PLACED(void);
+int64_t x4ptele_const_PFBODY_CAMERA(void);
+int64_t x4ptele_const_PFBODY_CAMERAS(void);
+int64_t x4ptele_const_PFSLOT_CONVERSATION(void);
+int64_t x4ptele_const_VPL_UNIVERSE(void);
+int64_t x4ptele_const_PDEATH_KILL_SLOT(void);
+int64_t x4ptele_const_PDEATH_KILL_REMOVED(void);
+int64_t x4ptele_const_PVEHK_FADE(void);
+int64_t x4ptele_const_PVEHK_FADE_RET_TELEPORT(void);
+uint64_t x4ptele_layout_ptele_slot(uint32_t index);
+int64_t x4patk_const_PATK_STOP_REASON(void);
+int64_t x4patk_const_PATK_DEPTH(void);
+int64_t x4patk_const_PILOT_SLOTS(void);
+int64_t x4patk_const_PFIRE_GUNS(void);
+int64_t x4patk_const_PATK_CONTROLLING(void);
+int64_t x4patk_const_PATK_IS_CLASS(void);
+int64_t x4patk_const_PATK_CLASS_CONTROLLED(void);
+int64_t x4patk_const_PATK_WEAPON_CONTROLLER(void);
+int64_t x4patk_const_PATK_CONTROLLER_PLAYERS(void);
+int64_t x4patk_const_PATK_POST(void);
+int64_t x4patk_const_PATK_REL_ADD(void);
+int64_t x4patk_const_PATK_REL_SET(void);
+int64_t x4patk_const_PATK_CLAIM_SLOT(void);
+int64_t x4patk_const_VPL_UNIVERSE(void);
+int64_t x4patk_const_VPS_SINGLETON(void);
+int64_t x4pcov_const_PCOV_STOP_REASON(void);
+int64_t x4pcov_const_PCOV_READS(void);
+int64_t x4pcov_const_PCOV_R_ABILITY(void);
+int64_t x4pcov_const_PCOV_R_COVERABLE(void);
+int64_t x4pcov_const_PCOV_R_CAN(void);
+int64_t x4pcov_const_PCOV_R_COVER(void);
+int64_t x4pcov_const_PILOT_SLOTS(void);
+int64_t x4pcov_const_PSTK_ACTION(void);
+int64_t x4pcov_const_PCOV_KEY_COVER(void);
+int64_t x4pcov_const_PCOV_KEY_STANCE(void);
+int64_t x4pcov_const_PCOV_HANDLER(void);
+int64_t x4pcov_const_PCOV_NOTICE_OWNER(void);
+int64_t x4pcov_const_PCOV_NOTICE_DATA(void);
+int64_t x4pcov_const_PCOV_UNIVERSE(void);
+int64_t x4pcov_const_PCOV_COOLDOWN_KEY(void);
+int64_t x4pcov_const_PCOV_SLOT_HAS_COVER(void);
+int64_t x4pcov_const_PCOV_SLOT_COVER(void);
+int64_t x4pcov_const_PCOV_SLOT_SET_COVER(void);
+int64_t x4pcov_const_PCOV_SLOT_COVERABLE(void);
+int64_t x4pcov_const_PCOV_SLOT_IS_CLASS(void);
+int64_t x4pcov_const_PCOV_SLOT_PILOT(void);
+int64_t x4pcov_const_PCOV_PLAYER_LAST(void);
+int64_t x4pcov_const_PCOV_PLAYER_COVER(void);
+int64_t x4pcov_const_PCOV_OBJECT_COVER(void);
+int64_t x4pcov_const_PCOV_BLACKBOARD(void);
+int64_t x4pcov_const_PCOV_SHIP_MACRO(void);
+int64_t x4pcov_const_PCOV_SHIP_STANCE(void);
+int64_t x4pcov_const_PCOV_DEF_STANCES(void);
+int64_t x4pcov_const_PCOV_DEF_STANCE_NONE(void);
+int64_t x4pcov_const_PCOV_CTRL_ALLOWED(void);
+int64_t x4pcov_const_PCOV_CLASS_SHIP(void);
+int64_t x4pcov_const_PCOV_CLASS_CONTROLLABLE(void);
+int64_t x4ptrv_const_PTRV_STOP_REASON(void);
+int64_t x4ptrv_const_PTRV_KIND_START(void);
+int64_t x4ptrv_const_PTRV_KIND_STOP(void);
+int64_t x4ptrv_const_PTRV_KIND_DISRUPT(void);
+int64_t x4ptrv_const_PTRV_KIND_POST(void);
+int64_t x4ptrv_const_PTRV_ROWS(void);
+int64_t x4ptrv_const_PILOT_SLOTS(void);
+int64_t x4ptrv_const_UIREP_ACTIVITY_TRAVEL(void);
+int64_t x4ptrv_const_UIREP_PLAYER_ACTIVITY(void);
+int64_t x4ptrv_const_UIREP_PLAYER_LAST_SHIP(void);
+int64_t x4ptrv_const_UIREP_ID(void);
+int64_t x4ptrv_const_PTRV_STOP(void);
+int64_t x4ptrv_const_PTRV_POST_NOW(void);
+int64_t x4ptrv_const_PTRV_POST_EPSILON(void);
+int64_t x4ptrv_const_PTRV_CRUISE_SPEED(void);
+int64_t x4ptrv_const_PTRV_CRUISE_ROLL(void);
+int64_t x4ptrv_const_PTRV_CRUISE_OWN(void);
+int64_t x4ptrv_const_PTRV_CRUISE_SHIP(void);
+int64_t x4ptrv_const_PTRV_CRUISE_TOP(void);
+int64_t x4ptrv_const_PTRV_CRUISE_ROLL_INPUT(void);
+int64_t x4ptrv_const_PTRV_CRUISE_THROTTLE(void);
+int64_t x4ptrv_const_PTRV_CRUISE_FORWARD(void);
+int64_t x4ptrv_const_PTRV_CRUISE_AUTOROLL(void);
+int64_t x4pbomb_const_PBOMB_STOP_REASON(void);
+int64_t x4pbomb_const_PBOMB_CLASS_NONE(void);
+int64_t x4pbomb_const_PBOMB_CLASS_PLAYER(void);
+int64_t x4pbomb_const_PBOMB_CLASS_MINDLESS(void);
+int64_t x4pbomb_const_PBOMB_CLASS_OTHER(void);
+int64_t x4pbomb_const_PBOMB_CLASSES(void);
+int64_t x4pbomb_const_PBOMB_PICK_BYTES(void);
+int64_t x4pbomb_const_PILOT_SLOTS(void);
+int64_t x4pbomb_const_PSTK_EVENTS_MAX(void);
+int64_t x4pbomb_const_PFIRE_MINDLESS_VTABLE(void);
+int64_t x4pbomb_const_PBOMB_CONTROLLER_VTABLE(void);
+int64_t x4pbomb_const_PBOMB_FIRE_KEYS(void);
+int64_t x4pbomb_const_PBOMB_FIRE_AXES(void);
+int64_t x4pbomb_const_PBOMB_FIRE2_KEYS(void);
+int64_t x4pbomb_const_PBOMB_FIRE2_AXES(void);
+int64_t x4pbomb_const_PBOMB_UNIVERSE(void);
+int64_t x4pbomb_const_PBOMB_PLAYER(void);
+int64_t x4pbomb_const_PBOMB_PICK(void);
+int64_t x4pbomb_const_PBOMB_CURSOR_PICK(void);
+int64_t x4pbomb_const_PBOMB_SOFT_TARGET(void);
+int64_t x4pbomb_const_PBOMB_PICK_VECTOR(void);
+int64_t x4pbomb_const_PBOMB_PICK_DISTANCE(void);
+int64_t x4pbomb_const_PBOMB_PICK_COMPONENT(void);
+int64_t x4pbomb_const_PBOMB_ID(void);
+int64_t x4pbomb_const_PBOMB_CONTROLLER(void);
+uint64_t x4pbomb_layout_pstk_event(uint32_t index);
+uint64_t x4pbomb_layout_pstk_record(uint32_t index);
+int64_t x4pkup_const_PILOT_SLOTS(void);
+int64_t x4pkup_const_PKUP_NAV(void);
+int64_t x4pkup_const_PKUP_PROBE(void);
+int64_t x4pkup_const_PKUP_SAT(void);
+int64_t x4pkup_const_PKUP_TOWER(void);
+int64_t x4pkup_const_PKUP_WARES(void);
+int64_t x4pkup_const_PKUP_KINDS(void);
+int64_t x4pkup_const_PKUP_DEPTH(void);
+int64_t x4pkup_const_PKUP_PARENT(void);
+int64_t x4pkup_const_PKUP_MACRO(void);
+int64_t x4pkup_const_PKUP_SHIP_KIND(void);
+int64_t x4pkup_const_PKUP_SHIP_DEPLOYABLE(void);
+int64_t x4pkup_const_PKUP_FLAG(void);
+int64_t x4pkup_const_PKUP_OWNER(void);
+int64_t x4pkup_const_PKUP_PLAYER_FACTION(void);
+int64_t x4ptran_const_PILOT_SLOTS(void);
+int64_t x4ptran_const_PTRAN_PLAYER(void);
+int64_t x4prat_const_PILOT_SLOTS(void);
+int64_t x4prat_const_PRAT_VTABLES(void);
+int64_t x4prat_const_PRAT_DEPTH(void);
+int64_t x4prat_const_PRAT_INROOM(void);
+int64_t x4prat_const_PRAT_ATTENTION(void);
+int64_t x4prat_const_PRAT_LIVE(void);
+int64_t x4prat_const_PRAT_PARENT(void);
+int64_t x4prat_const_PRAT_ROOM_COMPUTE(void);
+int64_t x4prat_const_PRAT_SET_ATTENTION(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -8052,6 +8366,121 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pjoin_layout_pilot_staged(3u) != (uint64_t)(offsetof(pilot_staged, bytes))) {
         printf("rust shells: players/slots/pilot_join: pilot_staged: offsetof(pilot_staged, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_VPL_BLOCK_MAX() != X4_RUST_CONST_BITS(VPL_BLOCK_MAX)) {
+        printf("rust shells: players/slots/pilot_present: VPL_BLOCK_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_VPL_IMAGE_SPAN() != X4_RUST_CONST_BITS(VPL_IMAGE_SPAN)) {
+        printf("rust shells: players/slots/pilot_present: VPL_IMAGE_SPAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_CHAIN_MAX() != X4_RUST_CONST_BITS(PRES_CHAIN_MAX)) {
+        printf("rust shells: players/slots/pilot_present: PRES_CHAIN_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_UI_ANCHOR() != X4_RUST_CONST_BITS(PRES_UI_ANCHOR)) {
+        printf("rust shells: players/slots/pilot_present: PRES_UI_ANCHOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_CAMERA() != X4_RUST_CONST_BITS(PRES_CAMERA)) {
+        printf("rust shells: players/slots/pilot_present: PRES_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_MODE() != X4_RUST_CONST_BITS(PRES_MODE)) {
+        printf("rust shells: players/slots/pilot_present: PRES_MODE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_UI_MANAGER() != X4_RUST_CONST_BITS(PRES_UI_MANAGER)) {
+        printf("rust shells: players/slots/pilot_present: PRES_UI_MANAGER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PRES_PLAN_FLAG() != X4_RUST_CONST_BITS(PRES_PLAN_FLAG)) {
+        printf("rust shells: players/slots/pilot_present: PRES_PLAN_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PEYE_POSITION() != X4_RUST_CONST_BITS(PEYE_POSITION)) {
+        printf("rust shells: players/slots/pilot_present: PEYE_POSITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_const_PEYE_POSITION_NONE() != X4_RUST_CONST_BITS(PEYE_POSITION_NONE)) {
+        printf("rust shells: players/slots/pilot_present: PEYE_POSITION_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_EXCEPTION_POINTERS(0u) != (uint64_t)(sizeof(EXCEPTION_POINTERS))) {
+        printf("rust shells: players/slots/pilot_present: EXCEPTION_POINTERS: sizeof(EXCEPTION_POINTERS) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_EXCEPTION_POINTERS(1u) != (uint64_t)(offsetof(EXCEPTION_POINTERS, ExceptionRecord))) {
+        printf("rust shells: players/slots/pilot_present: EXCEPTION_POINTERS: offsetof(EXCEPTION_POINTERS, ExceptionRecord) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_EXCEPTION_POINTERS(2u) != (uint64_t)(offsetof(EXCEPTION_POINTERS, ContextRecord))) {
+        printf("rust shells: players/slots/pilot_present: EXCEPTION_POINTERS: offsetof(EXCEPTION_POINTERS, ContextRecord) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(0u) != (uint64_t)(sizeof(pres_fns))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: sizeof(pres_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(1u) != (uint64_t)(offsetof(pres_fns, ui_move))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, ui_move) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(2u) != (uint64_t)(offsetof(pres_fns, refill))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, refill) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(3u) != (uint64_t)(offsetof(pres_fns, anchors))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, anchors) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(4u) != (uint64_t)(offsetof(pres_fns, occupied))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, occupied) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(5u) != (uint64_t)(offsetof(pres_fns, controlled))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, controlled) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(6u) != (uint64_t)(offsetof(pres_fns, zone))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(7u) != (uint64_t)(offsetof(pres_fns, ancestor))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, ancestor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(8u) != (uint64_t)(offsetof(pres_fns, pick))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, pick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pres_layout_pres_fns(9u) != (uint64_t)(offsetof(pres_fns, click))) {
+        printf("rust shells: players/slots/pilot_present: pres_fns: offsetof(pres_fns, click) differs\n");
         abort();
     }
     ++checked;
@@ -19587,6 +20016,1816 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pftr_layout_pftr_wait(3u) != (uint64_t)(offsetof(pftr_wait, tick))) {
         printf("rust shells: players/on_foot/pilot_foot_transport: pftr_wait: offsetof(pftr_wait, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/missions/mission_owners: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_PVIEW_PAGE() != X4_RUST_CONST_BITS(PVIEW_PAGE)) {
+        printf("rust shells: players/missions/mission_owners: PVIEW_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_VSC_ASK_ROWS() != X4_RUST_CONST_BITS(VSC_ASK_ROWS)) {
+        printf("rust shells: players/missions/mission_owners: VSC_ASK_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_NAME_MAX() != X4_RUST_CONST_BITS(CUE_PATH_NAME_MAX)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_NAME_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_TEXT() != X4_RUST_CONST_BITS(CUE_PATH_TEXT)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_TEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_UIMIS_MISSION_SIZE() != X4_RUST_CONST_BITS(UIMIS_MISSION_SIZE)) {
+        printf("rust shells: players/missions/mission_owners: UIMIS_MISSION_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_SR_CUE() != X4_RUST_CONST_BITS(SR_CUE)) {
+        printf("rust shells: players/missions/mission_owners: SR_CUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_SCRIPT_RNG_MD() != X4_RUST_CONST_BITS(SCRIPT_RNG_MD)) {
+        printf("rust shells: players/missions/mission_owners: SCRIPT_RNG_MD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_OWNERS() != X4_RUST_CONST_BITS(MPP_OWNERS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_OWNERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_DEPTH() != X4_RUST_CONST_BITS(MPP_DEPTH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SLOT_MASK() != X4_RUST_CONST_BITS(MPP_SLOT_MASK)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SLOT_MASK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SLOT_ONCE() != X4_RUST_CONST_BITS(MPP_SLOT_ONCE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SLOT_ONCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FIRST() != X4_RUST_CONST_BITS(MPP_FIRST)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FIRST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FIRST_SEEN() != X4_RUST_CONST_BITS(MPP_FIRST_SEEN)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FIRST_SEEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_NOTICE_SCRIPTS() != X4_RUST_CONST_BITS(MPP_NOTICE_SCRIPTS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_NOTICE_SCRIPTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_NOTICE_ROWS() != X4_RUST_CONST_BITS(MPP_NOTICE_ROWS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_NOTICE_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_PLACE_DENIED_SCRIPTS() != X4_RUST_CONST_BITS(MPP_PLACE_DENIED_SCRIPTS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_PLACE_DENIED_SCRIPTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_TREE_WATCH() != X4_RUST_CONST_BITS(MPP_TREE_WATCH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_TREE_WATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SHOWN() != X4_RUST_CONST_BITS(MPP_SHOWN)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SHOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_CREATE_SITES() != X4_RUST_CONST_BITS(MPP_CREATE_SITES)) {
+        printf("rust shells: players/missions/mission_owners: MPP_CREATE_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_SITES() != X4_RUST_CONST_BITS(MPP_SCHED_SITES)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_STUBS() != X4_RUST_CONST_BITS(MPP_SCHED_STUBS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_STUBS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_OWNED() != X4_RUST_CONST_BITS(MPP_FRAME_OWNED)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_OWNED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_FACTION() != X4_RUST_CONST_BITS(MPP_FRAME_FACTION)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_FACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_OWNED1() != X4_RUST_CONST_BITS(MPP_FRAME_OWNED1)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_OWNED1 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_NOTICE() != X4_RUST_CONST_BITS(MPP_FRAME_NOTICE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_NOTICE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_GEN1() != X4_RUST_CONST_BITS(MPP_FRAME_GEN1)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_GEN1 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_A1() != X4_RUST_CONST_BITS(MPP_FRAME_A1)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_A1 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_TREE() != X4_RUST_CONST_BITS(MPP_FRAME_TREE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_TREE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_WATCH() != X4_RUST_CONST_BITS(MPP_FRAME_WATCH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_WATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_AI_SHOW() != X4_RUST_CONST_BITS(MPP_FRAME_AI_SHOW)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_AI_SHOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_SWITCH() != X4_RUST_CONST_BITS(MPP_FRAME_SWITCH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_SWITCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_SWITCH_A1() != X4_RUST_CONST_BITS(MPP_FRAME_SWITCH_A1)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_SWITCH_A1 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_SHOWN() != X4_RUST_CONST_BITS(MPP_FRAME_SHOWN)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_SHOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_AI_SHOW_SHIFT() != X4_RUST_CONST_BITS(MPP_FRAME_AI_SHOW_SHIFT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_AI_SHOW_SHIFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_FRAME_OUTER_SHIFT() != X4_RUST_CONST_BITS(MPP_FRAME_OUTER_SHIFT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_FRAME_OUTER_SHIFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SWITCH_ROWS() != X4_RUST_CONST_BITS(MPP_SWITCH_ROWS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SWITCH_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_AI_ABOARD_DEPTH() != X4_RUST_CONST_BITS(MPP_AI_ABOARD_DEPTH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_AI_ABOARD_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_MISSIONS_MAX() != X4_RUST_CONST_BITS(MPP_MISSIONS_MAX)) {
+        printf("rust shells: players/missions/mission_owners: MPP_MISSIONS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_CUE_ID() != X4_RUST_CONST_BITS(MPP_CUE_ID)) {
+        printf("rust shells: players/missions/mission_owners: MPP_CUE_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_CUE_PARENT() != X4_RUST_CONST_BITS(MPP_CUE_PARENT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_CUE_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_CUE_STATE() != X4_RUST_CONST_BITS(MPP_CUE_STATE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_CUE_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_EVENT_OBJECT_KIND() != X4_RUST_CONST_BITS(MPP_EVENT_OBJECT_KIND)) {
+        printf("rust shells: players/missions/mission_owners: MPP_EVENT_OBJECT_KIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_EVENT_OBJECT() != X4_RUST_CONST_BITS(MPP_EVENT_OBJECT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_EVENT_OBJECT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_EVENT_PARAM_KIND() != X4_RUST_CONST_BITS(MPP_EVENT_PARAM_KIND)) {
+        printf("rust shells: players/missions/mission_owners: MPP_EVENT_PARAM_KIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_EVENT_PARAM() != X4_RUST_CONST_BITS(MPP_EVENT_PARAM)) {
+        printf("rust shells: players/missions/mission_owners: MPP_EVENT_PARAM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_VALUE_COMPONENT() != X4_RUST_CONST_BITS(MPP_VALUE_COMPONENT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_VALUE_COMPONENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_STATE_WAITING() != X4_RUST_CONST_BITS(MPP_STATE_WAITING)) {
+        printf("rust shells: players/missions/mission_owners: MPP_STATE_WAITING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_STATE_ACTIVE() != X4_RUST_CONST_BITS(MPP_STATE_ACTIVE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_STATE_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_STATE_COMPLETE() != X4_RUST_CONST_BITS(MPP_STATE_COMPLETE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_STATE_COMPLETE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_AI_ENTITY() != X4_RUST_CONST_BITS(MPP_AI_ENTITY)) {
+        printf("rust shells: players/missions/mission_owners: MPP_AI_ENTITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_AI_PARENT() != X4_RUST_CONST_BITS(MPP_AI_PARENT)) {
+        printf("rust shells: players/missions/mission_owners: MPP_AI_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_MGR_ACTIVE() != X4_RUST_CONST_BITS(MPP_MGR_ACTIVE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_MGR_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_MGR_ACTIVE_INDEX() != X4_RUST_CONST_BITS(MPP_MGR_ACTIVE_INDEX)) {
+        printf("rust shells: players/missions/mission_owners: MPP_MGR_ACTIVE_INDEX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_CREATE() != X4_RUST_CONST_BITS(MPP_CREATE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_CREATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_BLOCK() != X4_RUST_CONST_BITS(MPP_SCHED_BLOCK)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_BLOCK_SIZE() != X4_RUST_CONST_BITS(MPP_SCHED_BLOCK_SIZE)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_BLOCK_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_BRANCH() != X4_RUST_CONST_BITS(MPP_SCHED_BRANCH)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_BRANCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_BRANCH_BACK() != X4_RUST_CONST_BITS(MPP_SCHED_BRANCH_BACK)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_BRANCH_BACK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_LOOP() != X4_RUST_CONST_BITS(MPP_SCHED_LOOP)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_LOOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_MPP_SCHED_ACTIONS() != X4_RUST_CONST_BITS(MPP_SCHED_ACTIONS)) {
+        printf("rust shells: players/missions/mission_owners: MPP_SCHED_ACTIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_DEF() != X4_RUST_CONST_BITS(CUE_PATH_DEF)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_DEF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_SCRIPT() != X4_RUST_CONST_BITS(CUE_PATH_SCRIPT)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_SCRIPT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_NAME() != X4_RUST_CONST_BITS(CUE_PATH_NAME)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_NAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_CUE_PATH_SCRIPT_NAME() != X4_RUST_CONST_BITS(CUE_PATH_SCRIPT_NAME)) {
+        printf("rust shells: players/missions/mission_owners: CUE_PATH_SCRIPT_NAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_UIMIS_MISSIONS() != X4_RUST_CONST_BITS(UIMIS_MISSIONS)) {
+        printf("rust shells: players/missions/mission_owners: UIMIS_MISSIONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_UIMIS_CUE_DEFINITION() != X4_RUST_CONST_BITS(UIMIS_CUE_DEFINITION)) {
+        printf("rust shells: players/missions/mission_owners: UIMIS_CUE_DEFINITION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_UIMIS_DEFINITION_MODULE() != X4_RUST_CONST_BITS(UIMIS_DEFINITION_MODULE)) {
+        printf("rust shells: players/missions/mission_owners: UIMIS_DEFINITION_MODULE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_UIMIS_MODULE_NAME() != X4_RUST_CONST_BITS(UIMIS_MODULE_NAME)) {
+        printf("rust shells: players/missions/mission_owners: UIMIS_MODULE_NAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_SCRIPT_RNG_CUE_VT() != X4_RUST_CONST_BITS(SCRIPT_RNG_CUE_VT)) {
+        printf("rust shells: players/missions/mission_owners: SCRIPT_RNG_CUE_VT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_const_SCRIPT_RNG_AI_VT() != X4_RUST_CONST_BITS(SCRIPT_RNG_AI_VT)) {
+        printf("rust shells: players/missions/mission_owners: SCRIPT_RNG_AI_VT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_owner_rec(0u) != (uint64_t)(sizeof(mpp_owner_rec))) {
+        printf("rust shells: players/missions/mission_owners: mpp_owner_rec: sizeof(mpp_owner_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_owner_rec(1u) != (uint64_t)(offsetof(mpp_owner_rec, cue))) {
+        printf("rust shells: players/missions/mission_owners: mpp_owner_rec: offsetof(mpp_owner_rec, cue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_owner_rec(2u) != (uint64_t)(offsetof(mpp_owner_rec, slot))) {
+        printf("rust shells: players/missions/mission_owners: mpp_owner_rec: offsetof(mpp_owner_rec, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(0u) != (uint64_t)(sizeof(mpp_notice_rec))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: sizeof(mpp_notice_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(1u) != (uint64_t)(offsetof(mpp_notice_rec, tick))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: offsetof(mpp_notice_rec, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(2u) != (uint64_t)(offsetof(mpp_notice_rec, slot))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: offsetof(mpp_notice_rec, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(3u) != (uint64_t)(offsetof(mpp_notice_rec, scope))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: offsetof(mpp_notice_rec, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(4u) != (uint64_t)(offsetof(mpp_notice_rec, keyword))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: offsetof(mpp_notice_rec, keyword) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_notice_rec(5u) != (uint64_t)(offsetof(mpp_notice_rec, cue))) {
+        printf("rust shells: players/missions/mission_owners: mpp_notice_rec: offsetof(mpp_notice_rec, cue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_shown_rec(0u) != (uint64_t)(sizeof(mpp_shown_rec))) {
+        printf("rust shells: players/missions/mission_owners: mpp_shown_rec: sizeof(mpp_shown_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_shown_rec(1u) != (uint64_t)(offsetof(mpp_shown_rec, script))) {
+        printf("rust shells: players/missions/mission_owners: mpp_shown_rec: offsetof(mpp_shown_rec, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_shown_rec(2u) != (uint64_t)(offsetof(mpp_shown_rec, id))) {
+        printf("rust shells: players/missions/mission_owners: mpp_shown_rec: offsetof(mpp_shown_rec, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mpp_layout_mpp_shown_rec(3u) != (uint64_t)(offsetof(mpp_shown_rec, slot))) {
+        printf("rust shells: players/missions/mission_owners: mpp_shown_rec: offsetof(mpp_shown_rec, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/turret_assist: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_STOP_REASON() != X4_RUST_CONST_BITS(TAST_STOP_REASON)) {
+        printf("rust shells: players/slots/turret_assist: TAST_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_DEPTH() != X4_RUST_CONST_BITS(TAST_DEPTH)) {
+        printf("rust shells: players/slots/turret_assist: TAST_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_PAGE() != X4_RUST_CONST_BITS(TAST_PAGE)) {
+        printf("rust shells: players/slots/turret_assist: TAST_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_SITE() != X4_RUST_CONST_BITS(TAST_SITE)) {
+        printf("rust shells: players/slots/turret_assist: TAST_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_PLAYER_TARGET() != X4_RUST_CONST_BITS(TAST_PLAYER_TARGET)) {
+        printf("rust shells: players/slots/turret_assist: TAST_PLAYER_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_FIND() != X4_RUST_CONST_BITS(TAST_FIND)) {
+        printf("rust shells: players/slots/turret_assist: TAST_FIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_MAP() != X4_RUST_CONST_BITS(TAST_MAP)) {
+        printf("rust shells: players/slots/turret_assist: TAST_MAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_SOFT_TARGET() != X4_RUST_CONST_BITS(TAST_SOFT_TARGET)) {
+        printf("rust shells: players/slots/turret_assist: TAST_SOFT_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_const_TAST_PARENT() != X4_RUST_CONST_BITS(TAST_PARENT)) {
+        printf("rust shells: players/slots/turret_assist: TAST_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_layout_tast_functions(0u) != (uint64_t)(sizeof(tast_functions))) {
+        printf("rust shells: players/slots/turret_assist: tast_functions: sizeof(tast_functions) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_layout_tast_functions(1u) != (uint64_t)(offsetof(tast_functions, target))) {
+        printf("rust shells: players/slots/turret_assist: tast_functions: offsetof(tast_functions, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tast_layout_tast_functions(2u) != (uint64_t)(offsetof(tast_functions, find))) {
+        printf("rust shells: players/slots/turret_assist: tast_functions: offsetof(tast_functions, find) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/input/pilot_aim: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PFIRE_GUNS() != X4_RUST_CONST_BITS(PFIRE_GUNS)) {
+        printf("rust shells: players/input/pilot_aim: PFIRE_GUNS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_ENTRIES() != X4_RUST_CONST_BITS(PAIM_ENTRIES)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_EDGES() != X4_RUST_CONST_BITS(PAIM_EDGES)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_EDGES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_EDGE() != X4_RUST_CONST_BITS(PAIM_EDGE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_EDGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_EPSILON() != X4_RUST_CONST_BITS(PAIM_EPSILON)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_EPSILON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_LOCK_FRESH() != X4_RUST_CONST_BITS(PAIM_LOCK_FRESH)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_LOCK_FRESH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_FOLD_DOMAIN() != X4_RUST_CONST_BITS(PAIM_FOLD_DOMAIN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_FOLD_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_FAR() != X4_RUST_CONST_BITS(PAIM_DOT_FAR)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_FAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_STEER_MANUAL() != X4_RUST_CONST_BITS(PAIM_STEER_MANUAL)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_STEER_MANUAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_STEER_ASSIST() != X4_RUST_CONST_BITS(PAIM_STEER_ASSIST)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_STEER_ASSIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PATH_REST() != X4_RUST_CONST_BITS(PAIM_PATH_REST)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PATH_REST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PATH_LOCK() != X4_RUST_CONST_BITS(PAIM_PATH_LOCK)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PATH_LOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PATH_CONE_HIT() != X4_RUST_CONST_BITS(PAIM_PATH_CONE_HIT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PATH_CONE_HIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PATH_CONE_MISS() != X4_RUST_CONST_BITS(PAIM_PATH_CONE_MISS)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PATH_CONE_MISS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PATH_POINT() != X4_RUST_CONST_BITS(PAIM_PATH_POINT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PATH_POINT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_VTABLE_SLOT() != X4_RUST_CONST_BITS(PAIM_VTABLE_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_VTABLE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_MINDLESS_AIM() != X4_RUST_CONST_BITS(PAIM_MINDLESS_AIM)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_MINDLESS_AIM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_MANUAL() != X4_RUST_CONST_BITS(PAIM_MANUAL)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_MANUAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_MANUAL_SLOT() != X4_RUST_CONST_BITS(PAIM_MANUAL_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_MANUAL_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_NOT_MANUAL() != X4_RUST_CONST_BITS(PAIM_NOT_MANUAL)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_NOT_MANUAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_TARGET_SLOT() != X4_RUST_CONST_BITS(PAIM_TARGET_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_TARGET_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_NO_TARGET() != X4_RUST_CONST_BITS(PAIM_NO_TARGET)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_NO_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_TARGET_VIA() != X4_RUST_CONST_BITS(PAIM_TARGET_VIA)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_TARGET_VIA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_VIA_SLOT() != X4_RUST_CONST_BITS(PAIM_VIA_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_VIA_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_TURN_RETURN() != X4_RUST_CONST_BITS(PAIM_TURN_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_TURN_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_LOCK_SLOT() != X4_RUST_CONST_BITS(PAIM_LOCK_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_LOCK_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_ASSIST_MODE() != X4_RUST_CONST_BITS(PAIM_ASSIST_MODE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_ASSIST_MODE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_ASSIST_OTHER() != X4_RUST_CONST_BITS(PAIM_ASSIST_OTHER)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_ASSIST_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DISTANCE() != X4_RUST_CONST_BITS(PAIM_DISTANCE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DISTANCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_RANGE_SLOT() != X4_RUST_CONST_BITS(PAIM_RANGE_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_RANGE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_RANGE_SCALE() != X4_RUST_CONST_BITS(PAIM_RANGE_SCALE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_RANGE_SCALE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PLAYER_AIM() != X4_RUST_CONST_BITS(PAIM_PLAYER_AIM)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PLAYER_AIM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_AIM_POINT() != X4_RUST_CONST_BITS(PAIM_AIM_POINT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_AIM_POINT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_CLASS_OF() != X4_RUST_CONST_BITS(PAIM_CLASS_OF)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_CLASS_OF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_MACRO_OF() != X4_RUST_CONST_BITS(PAIM_MACRO_OF)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_MACRO_OF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_ASSIST_STATE() != X4_RUST_CONST_BITS(PAIM_ASSIST_STATE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_ASSIST_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_CLASS_FLAG() != X4_RUST_CONST_BITS(PAIM_CLASS_FLAG)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_CLASS_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_AIM_TARGETS() != X4_RUST_CONST_BITS(PAIM_AIM_TARGETS)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_AIM_TARGETS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_LARGE_SLOT() != X4_RUST_CONST_BITS(PAIM_LARGE_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_LARGE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_CONE() != X4_RUST_CONST_BITS(PAIM_CONE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_CONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_MIN_DISTANCE() != X4_RUST_CONST_BITS(PAIM_MIN_DISTANCE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_MIN_DISTANCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_PLAYER_SLOT() != X4_RUST_CONST_BITS(PAIM_PLAYER_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_PLAYER_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_YES() != X4_RUST_CONST_BITS(PAIM_YES)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_YES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_REACH_SLOT() != X4_RUST_CONST_BITS(PAIM_REACH_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_REACH_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_TARGET_DISTANCE_SLOT() != X4_RUST_CONST_BITS(PAIM_TARGET_DISTANCE_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_TARGET_DISTANCE_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_ONE() != X4_RUST_CONST_BITS(PAIM_ONE)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_ONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_SLOT() != X4_RUST_CONST_BITS(PAIM_DOT_SLOT)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_ASKED() != X4_RUST_CONST_BITS(PAIM_DOT_ASKED)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_ASKED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_ASK_RETURN() != X4_RUST_CONST_BITS(PAIM_DOT_ASK_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_ASK_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_RENDER() != X4_RUST_CONST_BITS(PAIM_DOT_RENDER)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_RENDER2() != X4_RUST_CONST_BITS(PAIM_DOT_RENDER2)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_RENDER2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_TARGET_RETURN() != X4_RUST_CONST_BITS(PAIM_DOT_TARGET_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_TARGET_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_REACH_RETURN() != X4_RUST_CONST_BITS(PAIM_DOT_REACH_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_REACH_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_DOT_COLOUR_RETURN() != X4_RUST_CONST_BITS(PAIM_DOT_COLOUR_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_DOT_COLOUR_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PAIM_HUD_LEAD_RETURN() != X4_RUST_CONST_BITS(PAIM_HUD_LEAD_RETURN)) {
+        printf("rust shells: players/input/pilot_aim: PAIM_HUD_LEAD_RETURN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PFIRE_MINDLESS_VTABLE() != X4_RUST_CONST_BITS(PFIRE_MINDLESS_VTABLE)) {
+        printf("rust shells: players/input/pilot_aim: PFIRE_MINDLESS_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PFIRE_WEAPON_VTABLE() != X4_RUST_CONST_BITS(PFIRE_WEAPON_VTABLE)) {
+        printf("rust shells: players/input/pilot_aim: PFIRE_WEAPON_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_const_PFIRE_CONTROLLER() != X4_RUST_CONST_BITS(PFIRE_CONTROLLER)) {
+        printf("rust shells: players/input/pilot_aim: PFIRE_CONTROLLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_fns(0u) != (uint64_t)(sizeof(paim_fns))) {
+        printf("rust shells: players/input/pilot_aim: paim_fns: sizeof(paim_fns) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_fns(1u) != (uint64_t)(offsetof(paim_fns, point))) {
+        printf("rust shells: players/input/pilot_aim: paim_fns: offsetof(paim_fns, point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_fns(2u) != (uint64_t)(offsetof(paim_fns, class_of))) {
+        printf("rust shells: players/input/pilot_aim: paim_fns: offsetof(paim_fns, class_of) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_fns(3u) != (uint64_t)(offsetof(paim_fns, macro_of))) {
+        printf("rust shells: players/input/pilot_aim: paim_fns: offsetof(paim_fns, macro_of) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_fns(4u) != (uint64_t)(offsetof(paim_fns, distance))) {
+        printf("rust shells: players/input/pilot_aim: paim_fns: offsetof(paim_fns, distance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_lock_state(0u) != (uint64_t)(sizeof(paim_lock_state))) {
+        printf("rust shells: players/input/pilot_aim: paim_lock_state: sizeof(paim_lock_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_lock_state(1u) != (uint64_t)(offsetof(paim_lock_state, controller))) {
+        printf("rust shells: players/input/pilot_aim: paim_lock_state: offsetof(paim_lock_state, controller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_lock_state(2u) != (uint64_t)(offsetof(paim_lock_state, tick))) {
+        printf("rust shells: players/input/pilot_aim: paim_lock_state: offsetof(paim_lock_state, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_lock_state(3u) != (uint64_t)(offsetof(paim_lock_state, locked))) {
+        printf("rust shells: players/input/pilot_aim: paim_lock_state: offsetof(paim_lock_state, locked) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(0u) != (uint64_t)(sizeof(paim_track_state))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: sizeof(paim_track_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(1u) != (uint64_t)(offsetof(paim_track_state, tick))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(2u) != (uint64_t)(offsetof(paim_track_state, slot))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(3u) != (uint64_t)(offsetof(paim_track_state, target))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(4u) != (uint64_t)(offsetof(paim_track_state, zone))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, zone) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(5u) != (uint64_t)(offsetof(paim_track_state, ship))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, ship) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(6u) != (uint64_t)(offsetof(paim_track_state, own))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, own) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_track_state(7u) != (uint64_t)(offsetof(paim_track_state, at))) {
+        printf("rust shells: players/input/pilot_aim: paim_track_state: offsetof(paim_track_state, at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(0u) != (uint64_t)(sizeof(paim_edge_row))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: sizeof(paim_edge_row) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(1u) != (uint64_t)(offsetof(paim_edge_row, tick))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(2u) != (uint64_t)(offsetof(paim_edge_row, slot))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(3u) != (uint64_t)(offsetof(paim_edge_row, gun))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, gun) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(4u) != (uint64_t)(offsetof(paim_edge_row, off))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, off) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(5u) != (uint64_t)(offsetof(paim_edge_row, origin))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4paim_layout_paim_edge_row(6u) != (uint64_t)(offsetof(paim_edge_row, at))) {
+        printf("rust shells: players/input/pilot_aim: paim_edge_row: offsetof(paim_edge_row, at) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_teleport: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PILOT_SUPPRESS_LEAD() != X4_RUST_CONST_BITS(PILOT_SUPPRESS_LEAD)) {
+        printf("rust shells: players/slots/pilot_teleport: PILOT_SUPPRESS_LEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_STOP_REASON() != X4_RUST_CONST_BITS(PTELE_STOP_REASON)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_DOMAIN() != X4_RUST_CONST_BITS(PTELE_DOMAIN)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_ROWS() != X4_RUST_CONST_BITS(PTELE_ROWS)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_ROW() != X4_RUST_CONST_BITS(PTELE_ROW)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_ROW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_ENTRY() != X4_RUST_CONST_BITS(PTELE_ENTRY)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_HANDLER() != X4_RUST_CONST_BITS(PTELE_HANDLER)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_DISPATCH_SLOT() != X4_RUST_CONST_BITS(PTELE_DISPATCH_SLOT)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_DISPATCH_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_DISPATCH() != X4_RUST_CONST_BITS(PTELE_DISPATCH)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_DISPATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_SET_CAMERA() != X4_RUST_CONST_BITS(PTELE_SET_CAMERA)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_SET_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_ROOM_FLAG() != X4_RUST_CONST_BITS(PTELE_ROOM_FLAG)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_ROOM_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_ROOM_ASK() != X4_RUST_CONST_BITS(PTELE_ROOM_ASK)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_ROOM_ASK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_TELEPORT_TO() != X4_RUST_CONST_BITS(PTELE_TELEPORT_TO)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_TELEPORT_TO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_MAY_TELEPORT() != X4_RUST_CONST_BITS(PTELE_MAY_TELEPORT)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_MAY_TELEPORT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_NOTICE() != X4_RUST_CONST_BITS(PTELE_NOTICE)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_NOTICE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_NOTICE_OWNER() != X4_RUST_CONST_BITS(PTELE_NOTICE_OWNER)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_NOTICE_OWNER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PTELE_NOTICE_DATA() != X4_RUST_CONST_BITS(PTELE_NOTICE_DATA)) {
+        printf("rust shells: players/slots/pilot_teleport: PTELE_NOTICE_DATA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_ROOM_HANDLER() != X4_RUST_CONST_BITS(PFBODY_ROOM_HANDLER)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_ROOM_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_ROOM_SIZE() != X4_RUST_CONST_BITS(PFBODY_ROOM_SIZE)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_ROOM_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_LIFECYCLE() != X4_RUST_CONST_BITS(PFBODY_LIFECYCLE)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_LIFECYCLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_PLACED() != X4_RUST_CONST_BITS(PFBODY_PLACED)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_PLACED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_CAMERA() != X4_RUST_CONST_BITS(PFBODY_CAMERA)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_CAMERA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFBODY_CAMERAS() != X4_RUST_CONST_BITS(PFBODY_CAMERAS)) {
+        printf("rust shells: players/slots/pilot_teleport: PFBODY_CAMERAS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PFSLOT_CONVERSATION() != X4_RUST_CONST_BITS(PFSLOT_CONVERSATION)) {
+        printf("rust shells: players/slots/pilot_teleport: PFSLOT_CONVERSATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_VPL_UNIVERSE() != X4_RUST_CONST_BITS(VPL_UNIVERSE)) {
+        printf("rust shells: players/slots/pilot_teleport: VPL_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PDEATH_KILL_SLOT() != X4_RUST_CONST_BITS(PDEATH_KILL_SLOT)) {
+        printf("rust shells: players/slots/pilot_teleport: PDEATH_KILL_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PDEATH_KILL_REMOVED() != X4_RUST_CONST_BITS(PDEATH_KILL_REMOVED)) {
+        printf("rust shells: players/slots/pilot_teleport: PDEATH_KILL_REMOVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PVEHK_FADE() != X4_RUST_CONST_BITS(PVEHK_FADE)) {
+        printf("rust shells: players/slots/pilot_teleport: PVEHK_FADE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_const_PVEHK_FADE_RET_TELEPORT() != X4_RUST_CONST_BITS(PVEHK_FADE_RET_TELEPORT)) {
+        printf("rust shells: players/slots/pilot_teleport: PVEHK_FADE_RET_TELEPORT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(0u) != (uint64_t)(sizeof(ptele_slot))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: sizeof(ptele_slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(1u) != (uint64_t)(offsetof(ptele_slot, applied))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, applied) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(2u) != (uint64_t)(offsetof(ptele_slot, held))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, held) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(3u) != (uint64_t)(offsetof(ptele_slot, room))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, room) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(4u) != (uint64_t)(offsetof(ptele_slot, board))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(5u) != (uint64_t)(offsetof(ptele_slot, board_flag))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board_flag) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(6u) != (uint64_t)(offsetof(ptele_slot, board_room))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board_room) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(7u) != (uint64_t)(offsetof(ptele_slot, board_id))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board_id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(8u) != (uint64_t)(offsetof(ptele_slot, board_tick))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board_tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptele_layout_ptele_slot(9u) != (uint64_t)(offsetof(ptele_slot, board_place))) {
+        printf("rust shells: players/slots/pilot_teleport: ptele_slot: offsetof(ptele_slot, board_place) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_STOP_REASON() != X4_RUST_CONST_BITS(PATK_STOP_REASON)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_DEPTH() != X4_RUST_CONST_BITS(PATK_DEPTH)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_attack: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PFIRE_GUNS() != X4_RUST_CONST_BITS(PFIRE_GUNS)) {
+        printf("rust shells: players/slots/pilot_attack: PFIRE_GUNS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_CONTROLLING() != X4_RUST_CONST_BITS(PATK_CONTROLLING)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_CONTROLLING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_IS_CLASS() != X4_RUST_CONST_BITS(PATK_IS_CLASS)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_IS_CLASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_CLASS_CONTROLLED() != X4_RUST_CONST_BITS(PATK_CLASS_CONTROLLED)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_CLASS_CONTROLLED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_WEAPON_CONTROLLER() != X4_RUST_CONST_BITS(PATK_WEAPON_CONTROLLER)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_WEAPON_CONTROLLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_CONTROLLER_PLAYERS() != X4_RUST_CONST_BITS(PATK_CONTROLLER_PLAYERS)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_CONTROLLER_PLAYERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_POST() != X4_RUST_CONST_BITS(PATK_POST)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_REL_ADD() != X4_RUST_CONST_BITS(PATK_REL_ADD)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_REL_ADD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_REL_SET() != X4_RUST_CONST_BITS(PATK_REL_SET)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_REL_SET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_PATK_CLAIM_SLOT() != X4_RUST_CONST_BITS(PATK_CLAIM_SLOT)) {
+        printf("rust shells: players/slots/pilot_attack: PATK_CLAIM_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_VPL_UNIVERSE() != X4_RUST_CONST_BITS(VPL_UNIVERSE)) {
+        printf("rust shells: players/slots/pilot_attack: VPL_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4patk_const_VPS_SINGLETON() != X4_RUST_CONST_BITS(VPS_SINGLETON)) {
+        printf("rust shells: players/slots/pilot_attack: VPS_SINGLETON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_STOP_REASON() != X4_RUST_CONST_BITS(PCOV_STOP_REASON)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_READS() != X4_RUST_CONST_BITS(PCOV_READS)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_READS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_R_ABILITY() != X4_RUST_CONST_BITS(PCOV_R_ABILITY)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_R_ABILITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_R_COVERABLE() != X4_RUST_CONST_BITS(PCOV_R_COVERABLE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_R_COVERABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_R_CAN() != X4_RUST_CONST_BITS(PCOV_R_CAN)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_R_CAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_R_COVER() != X4_RUST_CONST_BITS(PCOV_R_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_R_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/cover_slots: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PSTK_ACTION() != X4_RUST_CONST_BITS(PSTK_ACTION)) {
+        printf("rust shells: players/slots/cover_slots: PSTK_ACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_KEY_COVER() != X4_RUST_CONST_BITS(PCOV_KEY_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_KEY_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_KEY_STANCE() != X4_RUST_CONST_BITS(PCOV_KEY_STANCE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_KEY_STANCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_HANDLER() != X4_RUST_CONST_BITS(PCOV_HANDLER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_NOTICE_OWNER() != X4_RUST_CONST_BITS(PCOV_NOTICE_OWNER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_NOTICE_OWNER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_NOTICE_DATA() != X4_RUST_CONST_BITS(PCOV_NOTICE_DATA)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_NOTICE_DATA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_UNIVERSE() != X4_RUST_CONST_BITS(PCOV_UNIVERSE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_COOLDOWN_KEY() != X4_RUST_CONST_BITS(PCOV_COOLDOWN_KEY)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_COOLDOWN_KEY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_HAS_COVER() != X4_RUST_CONST_BITS(PCOV_SLOT_HAS_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_HAS_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_COVER() != X4_RUST_CONST_BITS(PCOV_SLOT_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_SET_COVER() != X4_RUST_CONST_BITS(PCOV_SLOT_SET_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_SET_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_COVERABLE() != X4_RUST_CONST_BITS(PCOV_SLOT_COVERABLE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_COVERABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_IS_CLASS() != X4_RUST_CONST_BITS(PCOV_SLOT_IS_CLASS)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_IS_CLASS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SLOT_PILOT() != X4_RUST_CONST_BITS(PCOV_SLOT_PILOT)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SLOT_PILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_PLAYER_LAST() != X4_RUST_CONST_BITS(PCOV_PLAYER_LAST)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_PLAYER_LAST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_PLAYER_COVER() != X4_RUST_CONST_BITS(PCOV_PLAYER_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_PLAYER_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_OBJECT_COVER() != X4_RUST_CONST_BITS(PCOV_OBJECT_COVER)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_OBJECT_COVER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_BLACKBOARD() != X4_RUST_CONST_BITS(PCOV_BLACKBOARD)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_BLACKBOARD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SHIP_MACRO() != X4_RUST_CONST_BITS(PCOV_SHIP_MACRO)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SHIP_MACRO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_SHIP_STANCE() != X4_RUST_CONST_BITS(PCOV_SHIP_STANCE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_SHIP_STANCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_DEF_STANCES() != X4_RUST_CONST_BITS(PCOV_DEF_STANCES)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_DEF_STANCES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_DEF_STANCE_NONE() != X4_RUST_CONST_BITS(PCOV_DEF_STANCE_NONE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_DEF_STANCE_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_CTRL_ALLOWED() != X4_RUST_CONST_BITS(PCOV_CTRL_ALLOWED)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_CTRL_ALLOWED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_CLASS_SHIP() != X4_RUST_CONST_BITS(PCOV_CLASS_SHIP)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_CLASS_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pcov_const_PCOV_CLASS_CONTROLLABLE() != X4_RUST_CONST_BITS(PCOV_CLASS_CONTROLLABLE)) {
+        printf("rust shells: players/slots/cover_slots: PCOV_CLASS_CONTROLLABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_STOP_REASON() != X4_RUST_CONST_BITS(PTRV_STOP_REASON)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_KIND_START() != X4_RUST_CONST_BITS(PTRV_KIND_START)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_KIND_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_KIND_STOP() != X4_RUST_CONST_BITS(PTRV_KIND_STOP)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_KIND_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_KIND_DISRUPT() != X4_RUST_CONST_BITS(PTRV_KIND_DISRUPT)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_KIND_DISRUPT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_KIND_POST() != X4_RUST_CONST_BITS(PTRV_KIND_POST)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_KIND_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_ROWS() != X4_RUST_CONST_BITS(PTRV_ROWS)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_travel: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_UIREP_ACTIVITY_TRAVEL() != X4_RUST_CONST_BITS(UIREP_ACTIVITY_TRAVEL)) {
+        printf("rust shells: players/slots/pilot_travel: UIREP_ACTIVITY_TRAVEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_UIREP_PLAYER_ACTIVITY() != X4_RUST_CONST_BITS(UIREP_PLAYER_ACTIVITY)) {
+        printf("rust shells: players/slots/pilot_travel: UIREP_PLAYER_ACTIVITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_UIREP_PLAYER_LAST_SHIP() != X4_RUST_CONST_BITS(UIREP_PLAYER_LAST_SHIP)) {
+        printf("rust shells: players/slots/pilot_travel: UIREP_PLAYER_LAST_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_UIREP_ID() != X4_RUST_CONST_BITS(UIREP_ID)) {
+        printf("rust shells: players/slots/pilot_travel: UIREP_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_STOP() != X4_RUST_CONST_BITS(PTRV_STOP)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_POST_NOW() != X4_RUST_CONST_BITS(PTRV_POST_NOW)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_POST_NOW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_POST_EPSILON() != X4_RUST_CONST_BITS(PTRV_POST_EPSILON)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_POST_EPSILON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_SPEED() != X4_RUST_CONST_BITS(PTRV_CRUISE_SPEED)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_SPEED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_ROLL() != X4_RUST_CONST_BITS(PTRV_CRUISE_ROLL)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_ROLL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_OWN() != X4_RUST_CONST_BITS(PTRV_CRUISE_OWN)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_OWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_SHIP() != X4_RUST_CONST_BITS(PTRV_CRUISE_SHIP)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_SHIP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_TOP() != X4_RUST_CONST_BITS(PTRV_CRUISE_TOP)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_TOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_ROLL_INPUT() != X4_RUST_CONST_BITS(PTRV_CRUISE_ROLL_INPUT)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_ROLL_INPUT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_THROTTLE() != X4_RUST_CONST_BITS(PTRV_CRUISE_THROTTLE)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_THROTTLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_FORWARD() != X4_RUST_CONST_BITS(PTRV_CRUISE_FORWARD)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_FORWARD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptrv_const_PTRV_CRUISE_AUTOROLL() != X4_RUST_CONST_BITS(PTRV_CRUISE_AUTOROLL)) {
+        printf("rust shells: players/slots/pilot_travel: PTRV_CRUISE_AUTOROLL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_STOP_REASON() != X4_RUST_CONST_BITS(PBOMB_STOP_REASON)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CLASS_NONE() != X4_RUST_CONST_BITS(PBOMB_CLASS_NONE)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CLASS_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CLASS_PLAYER() != X4_RUST_CONST_BITS(PBOMB_CLASS_PLAYER)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CLASS_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CLASS_MINDLESS() != X4_RUST_CONST_BITS(PBOMB_CLASS_MINDLESS)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CLASS_MINDLESS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CLASS_OTHER() != X4_RUST_CONST_BITS(PBOMB_CLASS_OTHER)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CLASS_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CLASSES() != X4_RUST_CONST_BITS(PBOMB_CLASSES)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CLASSES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PICK_BYTES() != X4_RUST_CONST_BITS(PBOMB_PICK_BYTES)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PICK_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_bomb: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PSTK_EVENTS_MAX() != X4_RUST_CONST_BITS(PSTK_EVENTS_MAX)) {
+        printf("rust shells: players/slots/pilot_bomb: PSTK_EVENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PFIRE_MINDLESS_VTABLE() != X4_RUST_CONST_BITS(PFIRE_MINDLESS_VTABLE)) {
+        printf("rust shells: players/slots/pilot_bomb: PFIRE_MINDLESS_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CONTROLLER_VTABLE() != X4_RUST_CONST_BITS(PBOMB_CONTROLLER_VTABLE)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CONTROLLER_VTABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_FIRE_KEYS() != X4_RUST_CONST_BITS(PBOMB_FIRE_KEYS)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_FIRE_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_FIRE_AXES() != X4_RUST_CONST_BITS(PBOMB_FIRE_AXES)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_FIRE_AXES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_FIRE2_KEYS() != X4_RUST_CONST_BITS(PBOMB_FIRE2_KEYS)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_FIRE2_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_FIRE2_AXES() != X4_RUST_CONST_BITS(PBOMB_FIRE2_AXES)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_FIRE2_AXES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_UNIVERSE() != X4_RUST_CONST_BITS(PBOMB_UNIVERSE)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PLAYER() != X4_RUST_CONST_BITS(PBOMB_PLAYER)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PICK() != X4_RUST_CONST_BITS(PBOMB_PICK)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CURSOR_PICK() != X4_RUST_CONST_BITS(PBOMB_CURSOR_PICK)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CURSOR_PICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_SOFT_TARGET() != X4_RUST_CONST_BITS(PBOMB_SOFT_TARGET)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_SOFT_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PICK_VECTOR() != X4_RUST_CONST_BITS(PBOMB_PICK_VECTOR)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PICK_VECTOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PICK_DISTANCE() != X4_RUST_CONST_BITS(PBOMB_PICK_DISTANCE)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PICK_DISTANCE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_PICK_COMPONENT() != X4_RUST_CONST_BITS(PBOMB_PICK_COMPONENT)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_PICK_COMPONENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_ID() != X4_RUST_CONST_BITS(PBOMB_ID)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_const_PBOMB_CONTROLLER() != X4_RUST_CONST_BITS(PBOMB_CONTROLLER)) {
+        printf("rust shells: players/slots/pilot_bomb: PBOMB_CONTROLLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_event(0u) != (uint64_t)(sizeof(pstk_event))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_event: sizeof(pstk_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_event(1u) != (uint64_t)(offsetof(pstk_event, kind))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_event: offsetof(pstk_event, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_event(2u) != (uint64_t)(offsetof(pstk_event, id))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_event: offsetof(pstk_event, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_event(3u) != (uint64_t)(offsetof(pstk_event, value))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_event: offsetof(pstk_event, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(0u) != (uint64_t)(sizeof(pstk_record))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: sizeof(pstk_record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(1u) != (uint64_t)(offsetof(pstk_record, flags))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(2u) != (uint64_t)(offsetof(pstk_record, capture16))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, capture16) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(3u) != (uint64_t)(offsetof(pstk_record, cursor))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, cursor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(4u) != (uint64_t)(offsetof(pstk_record, aim))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, aim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(5u) != (uint64_t)(offsetof(pstk_record, steer))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, steer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(6u) != (uint64_t)(offsetof(pstk_record, view))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, view) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(7u) != (uint64_t)(offsetof(pstk_record, fov))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, fov) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(8u) != (uint64_t)(offsetof(pstk_record, target))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(9u) != (uint64_t)(offsetof(pstk_record, count))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(10u) != (uint64_t)(offsetof(pstk_record, events))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, events) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(11u) != (uint64_t)(offsetof(pstk_record, pick))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, pick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(12u) != (uint64_t)(offsetof(pstk_record, pick_point))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, pick_point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(13u) != (uint64_t)(offsetof(pstk_record, pick_vector))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, pick_vector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(14u) != (uint64_t)(offsetof(pstk_record, pick_distance))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, pick_distance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(15u) != (uint64_t)(offsetof(pstk_record, has_ledger))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, has_ledger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbomb_layout_pstk_record(16u) != (uint64_t)(offsetof(pstk_record, ledger))) {
+        printf("rust shells: players/slots/pilot_bomb: pstk_record: offsetof(pstk_record, ledger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_collect: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_NAV() != X4_RUST_CONST_BITS(PKUP_NAV)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_NAV differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_PROBE() != X4_RUST_CONST_BITS(PKUP_PROBE)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_PROBE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_SAT() != X4_RUST_CONST_BITS(PKUP_SAT)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_SAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_TOWER() != X4_RUST_CONST_BITS(PKUP_TOWER)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_TOWER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_WARES() != X4_RUST_CONST_BITS(PKUP_WARES)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_WARES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_KINDS() != X4_RUST_CONST_BITS(PKUP_KINDS)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_DEPTH() != X4_RUST_CONST_BITS(PKUP_DEPTH)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_PARENT() != X4_RUST_CONST_BITS(PKUP_PARENT)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_MACRO() != X4_RUST_CONST_BITS(PKUP_MACRO)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_MACRO differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_SHIP_KIND() != X4_RUST_CONST_BITS(PKUP_SHIP_KIND)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_SHIP_KIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_SHIP_DEPLOYABLE() != X4_RUST_CONST_BITS(PKUP_SHIP_DEPLOYABLE)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_SHIP_DEPLOYABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_FLAG() != X4_RUST_CONST_BITS(PKUP_FLAG)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_OWNER() != X4_RUST_CONST_BITS(PKUP_OWNER)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_OWNER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pkup_const_PKUP_PLAYER_FACTION() != X4_RUST_CONST_BITS(PKUP_PLAYER_FACTION)) {
+        printf("rust shells: players/slots/pilot_collect: PKUP_PLAYER_FACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptran_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_transit: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptran_const_PTRAN_PLAYER() != X4_RUST_CONST_BITS(PTRAN_PLAYER)) {
+        printf("rust shells: players/slots/pilot_transit: PTRAN_PLAYER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/slots/pilot_room_attention: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_VTABLES() != X4_RUST_CONST_BITS(PRAT_VTABLES)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_VTABLES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_DEPTH() != X4_RUST_CONST_BITS(PRAT_DEPTH)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_INROOM() != X4_RUST_CONST_BITS(PRAT_INROOM)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_INROOM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_ATTENTION() != X4_RUST_CONST_BITS(PRAT_ATTENTION)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_ATTENTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_LIVE() != X4_RUST_CONST_BITS(PRAT_LIVE)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_LIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_PARENT() != X4_RUST_CONST_BITS(PRAT_PARENT)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_PARENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_ROOM_COMPUTE() != X4_RUST_CONST_BITS(PRAT_ROOM_COMPUTE)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_ROOM_COMPUTE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4prat_const_PRAT_SET_ATTENTION() != X4_RUST_CONST_BITS(PRAT_SET_ATTENTION)) {
+        printf("rust shells: players/slots/pilot_room_attention: PRAT_SET_ATTENTION differs from C's\n");
         abort();
     }
     ++checked;

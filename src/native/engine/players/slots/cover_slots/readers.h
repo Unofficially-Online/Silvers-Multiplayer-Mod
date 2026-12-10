@@ -101,5 +101,3 @@ static const char *pcov_ui_cover(void) {
     const unsigned char *faction = ((unsigned char *(*)(void *))pcov_vtable(player)[PCOV_SLOT_COVER])(player);
     return faction ? pcov_faction_id(faction) : "";
 }
-static void *const pcov_wrappers[PCOV_READS] = {(void *)pcov_ui_ability, (void *)pcov_ui_coverable,
-                                                (void *)pcov_ui_can, (void *)pcov_ui_cover};

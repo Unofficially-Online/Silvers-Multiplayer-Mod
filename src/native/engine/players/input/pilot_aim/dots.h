@@ -44,9 +44,6 @@ static unsigned char paim_player_answer(void *controller, uintptr_t from) {
     }
     return paim_player_original(controller);
 }
-__attribute__((noinline)) static unsigned char paim_player_get(void *controller) {
-    return paim_player_answer(controller, (uintptr_t)__builtin_return_address(0));
-}
 /* Slots 13 (target_distance) and 11 at the dot's place and colour of this client's own gun; else X4's 1 m. */
 static float paim_distance_answer(void *controller, int target_distance, uintptr_t from) {
     unsigned char *gun = NULL;
@@ -68,12 +65,6 @@ static float paim_distance_answer(void *controller, int target_distance, uintptr
     const float d2 = paim_fn.distance(target, gun, NULL, now, 1);
     return isfinite(d2) && d2 >= 0.0f ? sqrtf(d2) : PAIM_DOT_FAR;
 }
-__attribute__((noinline)) static float paim_reach_get(void *controller) {
-    return paim_distance_answer(controller, 0, (uintptr_t)__builtin_return_address(0));
-}
-__attribute__((noinline)) static float paim_target_distance_get(void *controller) {
-    return paim_distance_answer(controller, 1, (uintptr_t)__builtin_return_address(0));
-}
 /* U::Weapon +0x2088, asked by the render for this client's own leased gun: X4's predicate, slot 16 yes. */
 static unsigned char paim_dot_answer(void *weapon, uintptr_t from) {
     if (weapon && (from == (uintptr_t)(X4P(PAIM_DOT_RENDER)) || from == (uintptr_t)(X4P(PAIM_DOT_RENDER2)))) {
@@ -93,7 +84,4 @@ static unsigned char paim_dot_answer(void *weapon, uintptr_t from) {
         }
     }
     return paim_dot_original(weapon);
-}
-__attribute__((noinline)) static unsigned char paim_dot_get(void *weapon) {
-    return paim_dot_answer(weapon, (uintptr_t)__builtin_return_address(0));
 }

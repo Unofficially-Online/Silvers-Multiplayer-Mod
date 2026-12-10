@@ -6,6 +6,7 @@
  * Limits: Windows gate only (a mixed session leaves it off).
  * History: docs/native/history/turret_assist.md */
 
+#ifndef X4MP_RUST_TURRET_ASSIST /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named; the gate.* calls are in turret_assist_lua.h).
  *   tast_arm()                    gate.turret_assist: before the snapshot load and the first frame, UI thread
  *   tast_check()                  every gate tick; 0 stops with TAST_STOP_REASON (why site_lost)
@@ -16,26 +17,7 @@
 /* Switches.
  *   native_gate_turret_assist   default on; needs the pilot slots and the UI replay */
 
-/* ---- X4 code ---- */
-
-#define TAST_STOP_REASON 239u
-#define TAST_SITE 0x4ef43fu /* the weapon-mode update 0x4ef380: call 0x9fccd0, mode 13's target */
-#define TAST_PLAYER_TARGET 0x9fccd0u /* X4's player's soft target (rcx unused, out in rdx) */
-#define TAST_FIND 0xced70u /* the component registry's find (map, ID, 4) */
-#define TAST_MAP 0x6cf1500u /* the UniverseID map */
-#define TAST_SOFT_TARGET 0x6dd0u /* Player: the soft target's UniverseID */
-#define TAST_PARENT 0x70u
-#define TAST_DEPTH 4u /* turret -> its slot / group -> ... -> the ship */
-#define TAST_PAGE 0x1000u
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} tast_pins_list[] = {
-        {0x4ef3afu, 0xa2u,
-         "93d13d41a8b1dac372630936cd2aa7c9dee43f9627f51b67db8aa84f0f3ccdc0"}, /* rdi = the turret .. X4's call */
-        {TAST_PLAYER_TARGET, 0x99u, "1daf4751819eede80b0fa50d5502a82ba2be53dc5fbf8763bf12b3da8683603f"}};
-typedef void **(*tast_out_fn)(void *, void **);
-typedef void *(*tast_find_fn)(void *, uint64_t, unsigned);
+#include "players/slots/turret_assist/types.h"
 
 /* ---- State ---- */
 
@@ -44,10 +26,7 @@ static const char *tast_why = "-", *tast_check_why = "-";
 static unsigned char *tast_page;
 static unsigned char tast_patched[5];
 static volatile LONG64 tast_calls, tast_answered[PILOT_SLOTS + 1], tast_changed, tast_none;
-static struct {
-    tast_out_fn target;
-    tast_find_fn find;
-} tast_fn; /* X4's (tast_pins), or a test's */
+static tast_functions tast_fn; /* X4's (tast_pins), or a test's */
 
 /* ---- Lookups ---- */
 
@@ -250,3 +229,6 @@ static int tast_status(char *out, size_t capacity) {
     }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "players/slots/turret_assist/rust.h"
+#endif

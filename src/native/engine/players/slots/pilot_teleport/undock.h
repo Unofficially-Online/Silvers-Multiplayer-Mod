@@ -3,10 +3,6 @@
 
 /* ---- The undock key on foot ---- */
 
-typedef unsigned char (*ptele_teleport_fn)(void *, void *, unsigned char, unsigned char, unsigned char,
-                                           unsigned char, double, void *, void *, unsigned char);
-typedef int (*ptele_may_fn)(void *, void *, unsigned char, unsigned char);
-typedef void (*ptele_notice_fn)(void *, unsigned, unsigned, unsigned, void *);
 static ptele_teleport_fn ptele_teleport_to; /* the image's at the arming, a test's */
 static ptele_may_fn ptele_may;
 static ptele_notice_fn ptele_notice;

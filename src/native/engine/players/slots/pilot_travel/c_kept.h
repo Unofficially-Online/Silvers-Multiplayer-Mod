@@ -1,4 +1,37 @@
-/* Pilot travel, part: the site bytes, the trampolines and the page; arm, check, uninstall. */
+/* Pilot travel, kept C part (C in both builds: pilot_travel.h includes it at its place, the Rust build's
+ * rust.h at its end): the two vtable swaps of the cruise and their check, the site bytes, the trampolines and
+ * the page near the sites, the pins, install and uninstall through view_cas_bytes, the tick check and arm
+ * (RESHAPE CORE-REQUESTS: pilot_travel). */
+static int ptrv_cruise_install(void) {
+    if (!script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY, X4P(PTRV_CRUISE_SPEED), (void *)ptrv_cruise_speed)) {
+        return 0;
+    }
+    if (!script_rng_slot_swap(PTRV_CRUISE_ROLL_ENTRY, X4P(PTRV_CRUISE_ROLL), (void *)ptrv_cruise_roll)) {
+        (void)script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY, (void *)ptrv_cruise_speed,
+                                   X4P(PTRV_CRUISE_SPEED));
+        return 0;
+    }
+    ptrv_cruise_done = 1;
+    return 1;
+}
+static void ptrv_cruise_restore(void) {
+    if (!ptrv_cruise_done) {
+        return;
+    }
+    const int a =
+            script_rng_slot_swap(PTRV_CRUISE_SPEED_ENTRY, (void *)ptrv_cruise_speed, X4P(PTRV_CRUISE_SPEED));
+    const int b =
+            script_rng_slot_swap(PTRV_CRUISE_ROLL_ENTRY, (void *)ptrv_cruise_roll, X4P(PTRV_CRUISE_ROLL));
+    if (!a || !b) {
+        ptrv_why = "restore";
+    }
+    ptrv_cruise_done = 0;
+}
+static int ptrv_cruise_owned(void) {
+    return !ptrv_cruise_done ||
+           (*(void *volatile *)(X4P(PTRV_CRUISE_SPEED_ENTRY)) == (void *)ptrv_cruise_speed &&
+            *(void *volatile *)(X4P(PTRV_CRUISE_ROLL_ENTRY)) == (void *)ptrv_cruise_roll);
+}
 
 static unsigned ptrv_length(unsigned i) {
     return ptrv_sites[i].op == PTRV_OP_JCC ? 6u : 5u;

@@ -7,12 +7,6 @@
  * ships drawn ahead by the predictions. For a manual aim near the slot's target the capturing client turns
  * the point about the ship by the rotation that takes the target's drawn direction into its direction at
  * the apply tick. Only the record changes: the replay is the same on every client. */
-typedef struct {
-    uint64_t tick;
-    unsigned slot;
-    const void *target, *zone, *ship;
-    float own[3], at[3];
-} paim_track_state;
 static paim_track_state paim_track_last;
 /* v turned by the rotation that takes the direction of a into the direction of b (both nonzero). */
 static void paim_turn_by(const float a[3], const float b[3], const float v[3], float out[3]) {

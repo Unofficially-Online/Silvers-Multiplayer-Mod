@@ -5,7 +5,6 @@
 /* The table: written by replayed calls and the frame rule, on the frame thread. */
 static mpp_owner_rec mpp_owners[MPP_OWNERS];
 static unsigned mpp_count;
-static int mpp_armed;
 /* Counters of the status row: interlocked. */
 static volatile LONG64 mpp_claims, mpp_claim_gone, mpp_full, mpp_frames, mpp_entered, mpp_inside,
         mpp_conflicts, mpp_refused, mpp_leave_failed, mpp_calls, mpp_call_refused, mpp_generations,

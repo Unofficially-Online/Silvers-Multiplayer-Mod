@@ -4,6 +4,7 @@
  * Turn on: native_gate_pilot_travel = true (session default).
  * History: docs/native/history/pilot_travel.md */
 
+#ifndef X4MP_RUST_PILOT_TRAVEL /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua, UI thread; 0 or nil on another thread).
  *   gate.pilot_travel()          arming, before the snapshot load and the first frame: 1 armed
  *   gate.pilot_travel_status()   every 60 ticks (a PILOT_TRAVEL row when it changed), for the watcher and at
@@ -25,3 +26,9 @@ static int lua_pilot_travel_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/slots/pilot_travel/rust_check.h"
+#endif
+#else
+#include "players/slots/pilot_travel/rust_lua.h"
+#endif

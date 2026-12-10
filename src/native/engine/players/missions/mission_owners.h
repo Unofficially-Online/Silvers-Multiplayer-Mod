@@ -5,6 +5,7 @@
  * Limits: one conversation at a time per process; join and periodic saves keep the saver's own course.
  * History: docs/native/history/mission_owners.md */
 
+#ifndef X4MP_RUST_MISSION_OWNERS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A table of claims, filled by replayed calls only, says which slot owns an MD cue: an accepted offer, a
  * start's story, root instances made in an owner's frames, a named script. Every MD frame of an owned cue
@@ -43,6 +44,7 @@
 
 /* Parts, in include order (each needs only the ones above it):
  *   players/missions/mission_owners/types.h    the module's types and constants (no variable, no function)
+ *   players/missions/mission_owners/c_shared.h the variable neighbours read before this file (C, both builds)
  *   players/missions/mission_owners/table.h    the ownership table and the scripts owned by name
  *   players/missions/mission_owners/notices.h  a player's own notices and the shared groups
  *   players/missions/mission_owners/claims.h   claims of a cue for a slot
@@ -57,6 +59,7 @@
  *   players/missions/mission_owners/status.h   the status row */
 
 #include "players/missions/mission_owners/types.h"
+#include "players/missions/mission_owners/c_shared.h"
 
 #include "players/missions/mission_owners/table.h"
 #include "players/missions/mission_owners/notices.h"
@@ -74,6 +77,12 @@
 /* ---- Modules armed with missions per player ---- */
 
 /* player.activemissionwaypoint from each player's simulation active mission */
+#else
+#include "players/missions/mission_owners/rust.h"
+#endif
 #include "players/missions/mission_waypoint.h"
 /* mission offers discovered in lockstep, by every player */
 #include "players/missions/offer_discovery.h"
+#ifndef X4MP_RUST_MISSION_OWNERS
+
+#endif

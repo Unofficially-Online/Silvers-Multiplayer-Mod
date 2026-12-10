@@ -351,6 +351,21 @@ crate::handle!(
     ThreadBlock
 );
 crate::handle!(
+    TeleportEvent
+);
+crate::handle!(
+    Shape
+);
+crate::handle!(
+    Blackboard
+);
+crate::handle!(
+    BlackboardValue
+);
+crate::handle!(
+    ShipMacroData
+);
+crate::handle!(
     WareFactionVector
 );
 crate::handle!(
@@ -1964,9 +1979,6 @@ crate::handle!(
     TargetPointsList
 );
 crate::handle!(
-    TeleportEvent
-);
-crate::handle!(
     TeleportLuaAction
 );
 crate::handle!(
@@ -2402,9 +2414,6 @@ crate::handle!(
     SceneManager
 );
 crate::handle!(
-    Shape
-);
-crate::handle!(
     ShapeHolder
 );
 crate::handle!(
@@ -2556,9 +2565,6 @@ crate::handle!(
 );
 crate::handle!(
     AiWakeTree
-);
-crate::handle!(
-    Blackboard
 );
 crate::handle!(
     CueDefinition
@@ -2748,9 +2754,6 @@ crate::handle!(
 );
 crate::handle!(
     ShipLarge
-);
-crate::handle!(
-    ShipMacroData
 );
 crate::handle!(
     ShipMedium
@@ -4375,6 +4378,8 @@ pub mod image {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: X4.exe's preferred image base (its PE header): a vtable entry holds it plus an RVA in a mapped, unrelocated copy of the file
+        pub const PREFERRED_BASE: u64 = 0x140000000;
         /// unverified: sha256=19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891; X4 9.00: SHA-256 of X4.exe
         pub const BUILD_900_FILE_SHA256: u32 = 0x0;
         /// unverified: exports left after the query filter in 9.00 (comment only)
@@ -6113,6 +6118,8 @@ pub mod room {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: on_teleport (0x7052f0) refuses the room when this dword is not 0, before it asks accepts_teleport
+        pub const TELEPORT_REFUSED: Field<i32> = Field::at(0x68);
         /// unverified: the attention level X4 gives the player's own room
         pub const ATTENTION_PLAYER_ROOM: u32 = 0xb;
         /// unverified: inside the room's notifier 0x76e6a0 (comment only)
@@ -7751,6 +7758,21 @@ pub mod player {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the teleport event's handler whole: its tests of the room and the success event
+            pub const ON_TELEPORT_WHOLE: Function =
+                Function::new(0x7052f0, 0x7ad, c"c1344ac923adb1aca9fcf4ef5ed44173145a42631183992a873e131a6d61443c", c"player.on_teleport_whole");
+            /// unverified: TeleportTo whole: where the teleport event is built
+            pub const TELEPORT_TO_WHOLE: Function =
+                Function::new(0x7154b0, 0x11ba, c"7f5210c56c082b9baf59be35b6d58c1f4072ee18a3ddcd57ffdd0bea9d77d9ce", c"player.teleport_to_whole");
+            /// unverified: the target's pick whole: no random draw on this path
+            pub const TELEPORT_TARGET_WHOLE: Function =
+                Function::new(0x7143c0, 0xcbc, c"31cf74b2a1a5f4c57e16f2b024ae3dd54faa13ccfdd1b60623db23f58252c65d", c"player.teleport_target_whole");
+            /// unverified: whether X4 may take the player to a target, whole
+            pub const MAY_TELEPORT_TO_WHOLE: Function =
+                Function::new(0x715330, 0x176, c"243c9e1b022fd3ab0c0d6efdb7a166b7c9587b7b31bc74a39d575f269ee427ae", c"player.may_teleport_to_whole");
+            /// unverified: the input-action handler whole: what UNDOCK does on foot
+            pub const HANDLE_ACTION_WHOLE: Function =
+                Function::new(0x71b190, 0x525, c"34f00e13ce4c53be686e7fdd941add01fcfc5172b75af9aa7896491e91596518", c"player.handle_action_whole");
             /// unverified: pin 0xee bytes over GetUp (sha 660225ab26c7338f...)
             pub const GET_UP: Function =
                 Function::new(0x1aba30, 0xee, c"660225ab26c7338fed04323a4aa29276d76ea24ba91b7f01a0340eb8424fafad", c"player.get_up");
@@ -12189,6 +12211,8 @@ pub mod ui {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the notice state the input-action handler (0x71b190) passes with UNDOCK on foot (action 0xd3, kind 0x4d)
+        pub const INPUT_FEEDBACK_STATE_UNDOCK: u32 = 0x8;
         /// unverified: the notice state "activated" (cover on, a stance)
         pub const INPUT_FEEDBACK_STATE_ACTIVATED: u32 = 0x2;
         /// unverified: the notice state "Cover deactivated"
@@ -12318,6 +12342,9 @@ pub mod ui {
             /// unverified: is any full-screen menu displayed: walks the menus' global tree (the export IsFullscreenMenuDisplayed jumps here; no .pdata of its own, so the pin is the one fact): 0x6a bytes
             pub const IS_FULLSCREEN_MENU_DISPLAYED: Function =
                 Function::new(0x8cd710, 0x6a, c"16fc44abcc941c971102c8a4ca5d4a36025f763a099bcf3071bd26d27b19a1da", c"ui.is_fullscreen_menu_displayed");
+            /// unverified: the UI's notice of an input action, whole
+            pub const NOTICE_ACTION_WHOLE: Function =
+                Function::new(0x1257950, 0x4f, c"49413c6fba9dc915f92b1f477e5c72924d8f0d5ec6d4cff0c7e47aadf0090d65", c"ui.notice_action_whole");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -12596,6 +12623,9 @@ pub mod universe {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the camera setter whole (+0x3c8 and the UI's notice)
+            pub const SET_CAMERA_WHOLE: Function =
+                Function::new(0x97df60, 0x90, c"fabbba3eb786506eb40aafeb0b2e25dcf9841d45b6cb523a150b1856ef4deb47", c"universe.set_camera_whole");
             /// unverified: fingerprint of 36 bytes: the caller's three loads and the call
             pub const FRAME_UPDATE_AI_MOVE_CALLER_PIN: Function =
                 Function::new(0x9fe074, 0x24, c"499df8a5f99493b2b3199842ef4b9d513dc97e0f97ced81291dfd3c826f3e2b7", c"universe.frame_update_ai_move_caller_pin");
@@ -15112,6 +15142,12 @@ pub mod cue {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: cue state active: MD::Cue_Activate (0x111d360) calls Cue_SetState (0x111cfe0) with 2
+        pub const STATE_ACTIVE: u32 = 0x2;
+        /// unverified: cue state complete: MD::Cue_Complete (0x111d7a0) calls Cue_SetState (0x111cfe0) with 3
+        pub const STATE_COMPLETE: u32 = 0x3;
+        /// unverified: event.param's value, after its kind at +0x30 (the cue's event record at +0x18: two typed values)
+        pub const EVENT_PARAM: usize = 0x38;
         /// unverified: cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE)
         pub const STATE_WAITING: u32 = 0x1;
         /// unverified: comment only: offset of the ID call inside the constructor
@@ -15220,6 +15256,118 @@ pub mod thread_block {
         use super::*;
         /// unverified: this thread's game time copy; the canonical shields read it as their clock
         pub const GAME_TIME: usize = 0x300;
+    }
+}
+
+pub mod teleport_event {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: resolves the room and calls the listener's slot 76; pinned 0xcd
+        pub const DISPATCH: Function =
+            Function::new(0x9b1f80, 0x0, c"", c"teleport_event.dispatch");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT)
+        pub const VTABLE: Global = Global { rva: 0x2ba9890 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the dispatch whole: the event's fields into the listener's slot 76
+            pub const DISPATCH_WHOLE: Function =
+                Function::new(0x9b1f80, 0xcd, c"40f56590a12b083aa33625da39d3a2fa7633684c49f396943b7a12270522c211", c"teleport_event.dispatch_whole");
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch
+            pub const VTABLE_DISPATCH_ENTRY: Global = Global { rva: 0x2ba98a0 };
+        }
+    }
+}
+
+pub mod shape {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: slot 3: bounds (shape, &box)
+        pub const GET_BOUNDS: Slot = Slot(24);
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182
+            pub const CONTAINS_POINT: Function =
+                Function::new(0x74cd30, 0x0, c"", c"shape.contains_point");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the volume test whole (bit 40 of the connection's tag)
+            pub const CONTAINS_POINT_WHOLE: Function =
+                Function::new(0x74cd30, 0x182, c"9920467f27e46e6d87922129f93ea58885d2dae1535ce8619a782b4f7b2bf228", c"shape.contains_point_whole");
+        }
+    }
+}
+
+pub mod blackboard {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: the blackboard key of $x4ep1_player_cover_ability_cooldown
+        pub const KEY_PLAYER_COVER_COOLDOWN: Global = Global { rva: 0x2f59b68 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a blackboard tree node's +8: the walk goes there when the node's key is not below the asked one (the header's +8 is the root)
+        pub const NODE_LEFT: usize = 0x8;
+        /// unverified: a blackboard tree node's +0x10: the walk goes there when the node's key is below the asked one
+        pub const NODE_RIGHT: usize = 0x10;
+        /// unverified: a blackboard tree node's key (u64), compared with the asked key (CanPlayerActivateCoverAbility, 0x177680)
+        pub const NODE_KEY: usize = 0x20;
+        /// unverified: the blackboard value kind of a time: CanPlayerActivateCoverAbility reads the cooldown's double only then
+        pub const VALUE_KIND_TIME: u32 = 0x8;
+        /// unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key
+        pub const NODE_VALUE: usize = 0x48;
+    }
+}
+
+pub mod blackboard_value {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: a blackboard value's kind (i32; a time is value_kind_time)
+        pub const KIND: usize = 0x0;
+        /// unverified: a time value's double (the cover ability's cooldown end)
+        pub const TIME: usize = 0x8;
+    }
+}
+
+pub mod ship_macro_data {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the kind of a deployable ship (the laser towers): Ship::vfunc539 compares the macro data's kind with 6 at 0x7ce818 before its take branch
+        pub const KIND_DEPLOYABLE: u32 = 0x6;
+        /// unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers)
+        pub const KIND: usize = 0x1410;
     }
 }
 
@@ -37883,32 +38031,6 @@ pub mod target_points_list {
     }
 }
 
-pub mod teleport_event {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: resolves the room and calls the listener's slot 76; pinned 0xcd
-        pub const DISPATCH: Function =
-            Function::new(0x9b1f80, 0x0, c"", c"teleport_event.dispatch");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::TeleportEvent vtable, used as the 'go to' event class (UICS_CLASS_TELEPORT)
-        pub const VTABLE: Global = Global { rva: 0x2ba9890 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod global {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: U::TeleportEvent vtable (0x2ba9890) slot 2 entry, pinned to point at the dispatch
-            pub const VTABLE_DISPATCH_ENTRY: Global = Global { rva: 0x2ba98a0 };
-        }
-    }
-}
-
 pub mod teleport_lua_action {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -43017,27 +43139,6 @@ pub mod scene_manager {
     }
 }
 
-pub mod shape {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: slot 3: bounds (shape, &box)
-        pub const GET_BOUNDS: Slot = Slot(24);
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the volume test of a connection's shape box (tag bit 40); pinned 0x182
-            pub const CONTAINS_POINT: Function =
-                Function::new(0x74cd30, 0x0, c"", c"shape.contains_point");
-        }
-    }
-}
-
 pub mod shape_holder {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -44469,23 +44570,6 @@ pub mod ai_wake_tree {
         pub const NODE_KEY: usize = 0x20;
         /// unverified: header: node count
         pub const SIZE: usize = 0x28;
-    }
-}
-
-pub mod blackboard {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: the blackboard key of $x4ep1_player_cover_ability_cooldown
-        pub const KEY_PLAYER_COVER_COOLDOWN: Global = Global { rva: 0x2f59b68 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key
-        pub const NODE_VALUE: usize = 0x48;
     }
 }
 
@@ -46604,18 +46688,6 @@ pub mod ship_large {
                 0x00,
             );
         }
-    }
-}
-
-pub mod ship_macro_data {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: ship macro data +0x1410: its kind (6 = a deployable ship, the laser towers)
-        pub const KIND: usize = 0x1410;
     }
 }
 

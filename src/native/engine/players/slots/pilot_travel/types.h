@@ -1,4 +1,5 @@
-/* Pilot travel, part: the routines, the fifteen call sites with their pinned blocks, and the pins. */
+/* Pilot travel, types: the routines, the fifteen call sites with their pinned blocks, the pins, the cruise's
+ * numbers; shared by the C module, its kept C parts and its Rust shell (players/slots/pilot_travel.h). */
 
 #define PTRV_STOP_REASON 238u
 #define PTRV_START 0x6d8bf0u
@@ -92,3 +93,17 @@ static const struct {
         {0xed0a60u, 0xafu,
          "6e3f62d881e9286fda6c9810fff0e9c6ab3a275bee2ae61d9a9873c3b8423d9c"}, /* the cruise: speed, roll */
         {0xed09f0u, 0x6bu, "53b77c2e6436a1ed471cd13b843597a59f45a2af38717f479acfe9e589650c53"}};
+
+typedef uintptr_t (*ptrv_fn)(void *ship, double duration); /* the disrupt reads xmm1; the others ignore it */
+/* The cruise under a menu: two vtable entries of PlayerAutoPilotBehaviour and what they read. */
+#define PTRV_CRUISE_SPEED 0xed0a60u /* U::Path::PlayerAutoPilotBehaviour slot 17: (this, float[8]) -> 0 */
+#define PTRV_CRUISE_SPEED_ENTRY 0x2c51b20u
+#define PTRV_CRUISE_ROLL 0xed09f0u /* slot 5: (this) -> whether the ship rolls level */
+#define PTRV_CRUISE_ROLL_ENTRY 0x2c51ac0u
+#define PTRV_CRUISE_OWN 0xf79u /* Agent: flown by a player */
+#define PTRV_CRUISE_SHIP 0xef0u /* Agent: its ship */
+#define PTRV_CRUISE_TOP 0x364u /* Agent: top speed now */
+#define PTRV_CRUISE_ROLL_INPUT 0x2f4b758u
+#define PTRV_CRUISE_THROTTLE 0x2f4b760u
+#define PTRV_CRUISE_FORWARD 0x2f4b790u
+#define PTRV_CRUISE_AUTOROLL 0x2f4b9beu /* the user option, the session's on every client */
