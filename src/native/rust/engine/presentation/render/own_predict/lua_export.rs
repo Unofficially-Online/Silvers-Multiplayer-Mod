@@ -8,7 +8,9 @@ use x4::lua::Lua;
 use x4::{CText, math};
 
 use super::c_api;
+use super::frames_compute;
 use super::rules_set::feel;
+use super::state::STATE;
 use super::types::{HORIZON_MAX, MODE_OBSERVE, MODE_OFF, MODE_PRESENT, MODE_SWAP, TAU_MAX_MS};
 
 /// The per-tick row's buffer (`char out[2048]`).
@@ -94,7 +96,7 @@ pub fn own_predict_frame(lua: &mut Lua) -> i32 {
         && c_api::boot_phase() == 3
         && is_whole(tick)
         && (1.0..TICK_LIMIT).contains(&tick)
-        && c_api::frame(to_u64_c(tick), &mut why) != 0
+        && frames_compute::frame(to_u64_c(tick), &mut why)
     {
         n = c_api::row_into(out.as_mut_ptr().cast::<c_char>(), FRAME_BYTES);
     }
@@ -115,7 +117,7 @@ pub fn own_predict_frame(lua: &mut Lua) -> i32 {
 pub fn own_predict_status(lua: &mut Lua) -> i32 {
     let mut out = [0u8; STATUS_BYTES];
     let pointer = out.as_mut_ptr().cast::<c_char>();
-    let answer = if c_api::accept_ui() != 0 && c_api::armed() != 0 {
+    let answer = if c_api::accept_ui() != 0 && STATE.arming.armed.get() != 0 {
         c_api::status_into(pointer, STATUS_BYTES)
     } else {
         0

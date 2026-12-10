@@ -1,4 +1,5 @@
-/* Step watch, part: the process's memory, I/O and CPU, each watched thread's CPU, and the wall clock. */
+/* Step watch part, kept C: the process's memory, I/O and CPU, each watched thread's CPU, and the wall clock.
+ * Included by diagnostics/watches/step_watch.h and (Rust build) its c_kept.h. */
 
 /* A FILETIME as a count of 100 ns. */
 static uint64_t swatch_100ns(FILETIME f) {
@@ -46,10 +47,6 @@ static void swatch_take(swatch_figures *f) {
     f->main_cpu = swatch_thread_cpu(&swatch_threads[0]);
     f->frame_cpu = swatch_thread_cpu(&swatch_threads[1]);
 }
-/* A + figure: the growth since the base, 0 when it went down. */
-static uint64_t swatch_plus(uint64_t now, uint64_t base) {
-    return now >= base ? now - base : 0;
-}
 /* UTC as 2026-12-04T11:32:05.123Z. */
 static void swatch_wall(char *out, size_t capacity) {
     FILETIME f;
@@ -61,9 +58,4 @@ static void swatch_wall(char *out, size_t capacity) {
     }
     snprintf(out, capacity, "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ", s.wYear, s.wMonth, s.wDay, s.wHour,
              s.wMinute, s.wSecond, s.wMilliseconds);
-}
-static uint64_t swatch_ms(int64_t from, int64_t to) {
-    LARGE_INTEGER f;
-    QueryPerformanceFrequency(&f);
-    return f.QuadPart > 0 && to > from ? (uint64_t)((to - from) * 1000 / f.QuadPart) : 0;
 }

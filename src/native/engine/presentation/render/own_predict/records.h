@@ -1,6 +1,6 @@
 /* Own predict, part: the held controls folded from a slot's stock records, and the records a slot applies
- * or will apply (pilot_stock's records and rings). Kept C while pilot_stock's record has no Rust mirror;
- * included by command.h at this spot (C) and by c_kept.h (Rust). */
+ * or will apply (pilot_stock's records and rings). Included by command.h at this spot (the C build; Rust:
+ * held_compute.rs, records_find.rs). */
 
 /* One record's events in order: ranges and states are held, the wheel (range 0xa) is an impulse of
  * its own tick, actions and SPACE edges are counted (not modelled). A record without the cursor

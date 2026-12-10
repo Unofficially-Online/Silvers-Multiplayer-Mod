@@ -4,6 +4,7 @@
  * Turn on: native_gate_userdata_view, on in every session (Windows gate).
  * Module: session/userdata.h. History: docs/native/history/userdata.md */
 
+#ifndef X4MP_RUST_USERDATA /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_userdata_view(lua_State *L) {
@@ -36,3 +37,9 @@ static int lua_userdata_restore(lua_State *L) {
                      accept_ui() && udv_armed && text && strlen(text) == length && udv_restore_state(text));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/userdata/rust_check.h"
+#endif
+#else
+#include "session/userdata/rust_lua.h"
+#endif

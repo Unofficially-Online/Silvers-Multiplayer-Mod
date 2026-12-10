@@ -1,13 +1,6 @@
-/* Step watch, part: where the main thread is. Each mark starts a stretch; a relay wait is none. */
+/* Step watch, part: where the main thread is. Each mark starts a stretch; a relay wait is none.
+ * Its constants are in diagnostics/watches/step_watch/types.h. */
 
-#define SWATCH_PERIOD_MS 250u
-#define SWATCH_SAMPLES 6u
-#define SWATCH_HANGS 64u /* a periodic save (about 3 s) is one; a session of hours has dozens */
-#define SWATCH_DEPTH 24u
-#define SWATCH_MODULES 384u
-#define SWATCH_FRAME 1 /* X4's frame function (the original) */
-#define SWATCH_LOOP 2 /* X4's main loop, between two of the gate's frames */
-#define SWATCH_GATE 3 /* the gate's own code, not its relay wait */
 static const char *const swatch_names[] = {"wait", "frame", "loop", "gate"};
 /* When the main thread's stretch began (performance counter); 0 while the gate waits for the relay. */
 static volatile LONG64 swatch_since;

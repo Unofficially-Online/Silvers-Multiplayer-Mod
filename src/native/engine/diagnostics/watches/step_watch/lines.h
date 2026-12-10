@@ -1,6 +1,25 @@
 /* Step watch, part: the crash note's lines. STEP_HANG with both stacks and the figures, STEP_HANG_THREADS and
  * STEP_HANG_THREAD for every sample, STEP_HANG_END, and TEARDOWN_SAMPLE after a world teardown. */
 
+/* A + figure: the growth since the base, 0 when it went down. */
+static uint64_t swatch_plus(uint64_t now, uint64_t base) {
+    return now >= base ? now - base : 0;
+}
+/* Milliseconds between two performance counter readings, 0 when not after. */
+static uint64_t swatch_ms(int64_t from, int64_t to) {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return f.QuadPart > 0 && to > from ? (uint64_t)((to - from) * 1000 / f.QuadPart) : 0;
+}
+/* A thread's entry in a look, NULL when it was not there. */
+static const swatch_tinfo *swatch_tfind(const swatch_ttable *table, DWORD id) {
+    for (unsigned i = 0; i < table->n; i++) {
+        if (table->t[i].id == id) {
+            return &table->t[i];
+        }
+    }
+    return NULL;
+}
 /* key=+N: a count's growth since the base sample. */
 static void swatch_plus_field(status_row *row, const char *key, uint64_t value) {
     status_key(row, key);
@@ -250,7 +269,6 @@ static void swatch_close(const char *ended) {
 /* After a world teardown (X4's Exit to main menu; the crash note's teardown, seen by this poll as well): one
  * TEARDOWN_SAMPLE line per poll with the main and the UI thread's stacks, whether the gate still runs or not,
  * up to SWATCH_TEARDOWN_SAMPLES (20 s). The last lines say where the threads were when X4 ended. */
-#define SWATCH_TEARDOWN_SAMPLES 80u
 static unsigned swatch_teardown_samples;
 static int64_t swatch_teardown_since;
 static char swatch_teardown_stacks[2][1400];

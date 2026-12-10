@@ -1,7 +1,6 @@
 //! The four feel rules (gate.own_predict_feel): taken before the arming, afterwards only the same values.
 use core::ffi::c_int;
 
-use super::c_api;
 use super::state::STATE;
 
 /// Whether a rule's value is 0 or 1.
@@ -15,7 +14,7 @@ pub fn feel(stop: c_int, turns: c_int, zones: c_int, smooth: c_int) -> bool {
     if !is_rule(stop) || !is_rule(turns) || !is_rule(zones) || !is_rule(smooth) {
         return false;
     }
-    if c_api::armed() != 0 {
+    if STATE.arming.armed.get() != 0 {
         return STATE.stop_rule.get() == stop
             && STATE.turns_rule.get() == turns
             && STATE.zones_rule.get() == zones

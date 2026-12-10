@@ -1,4 +1,5 @@
-/* Own predict, part: the per-tick step of one slot (opred_slot_frame, slot 6). */
+/* Own predict, part: the per-tick step of one slot (opred_slot_frame, slot 6). The C build (Rust:
+ * steps_compute.rs). */
 
 /* ---- The per-tick step of one slot ---- */
 

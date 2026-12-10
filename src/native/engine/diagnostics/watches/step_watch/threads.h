@@ -1,38 +1,7 @@
-/* Step watch, part: every thread of the process, from one system call into a buffer of the watch's own
- * (VirtualAlloc: no heap lock), taken only for stretches past the poll period. */
+/* Step watch part, kept C: every thread of the process, from one system call into a buffer of the watch's own
+ * (VirtualAlloc: no heap lock), taken only for stretches past the poll period; a thread's description and
+ * start; X4's asset loaders. Included by diagnostics/watches/step_watch.h and (Rust build) its c_kept.h. */
 
-/* The process's threads with their CPU times, from SystemProcessInformation. The 64-bit layout read: the
- * process entry is 0x100 bytes (HardFaultCount +0x10, UniqueProcessId +0x50), then thread entries of 0x50
- * bytes (KernelTime +0, UserTime +8, the thread id +0x30, ContextSwitches +0x40, ThreadState +0x44,
- * WaitReason +0x48). */
-#define SWATCH_THREADS 1024u
-#define SWATCH_TOP 3u
-#define SWATCH_EXTRA 3u
-#define SWATCH_KERNEL_PCT 10u
-#define SWATCH_CPU_LIST 8u
-#define SWATCH_LOADERS 2u
-#define SWATCH_SYS_FIRST (4u << 20)
-#define SWATCH_SYS_MAX (64u << 20)
-typedef struct {
-    DWORD id;
-    uint32_t switches, state, wait;
-    uint64_t kernel, user;
-} swatch_tinfo;
-typedef struct {
-    swatch_tinfo t[SWATCH_THREADS];
-    unsigned n;
-    uint64_t hard_faults;
-    int64_t at;
-} swatch_ttable;
-/* The last look (the stretch's base, then each sample) and this one: the watch thread. */
-static swatch_ttable swatch_tlast, swatch_tnow;
-static int swatch_tlast_set;
-static int64_t swatch_tbase_since; /* the stretch whose base swatch_tlast is */
-static unsigned char *swatch_sysbuf;
-static ULONG swatch_sysbuf_size;
-static DWORD swatch_loader_ids[SWATCH_LOADERS];
-static unsigned swatch_loader_count;
-static volatile LONG64 swatch_thread_lines, swatch_thread_takes;
 static int swatch_threads_take(swatch_ttable *table) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -108,15 +77,6 @@ static int swatch_threads_take(swatch_ttable *table) {
         return 0;
     }
     return 0;
-}
-/* A thread's entry in a look, NULL when it was not there. */
-static const swatch_tinfo *swatch_tfind(const swatch_ttable *table, DWORD id) {
-    for (unsigned i = 0; i < table->n; i++) {
-        if (table->t[i].id == id) {
-            return &table->t[i];
-        }
-    }
-    return NULL;
 }
 /* A thread's description (ThreadNameInformation, 38, into the watch's own buffer) as one word; '-' none. */
 static void swatch_thread_name(HANDLE h, char *out, size_t capacity) {

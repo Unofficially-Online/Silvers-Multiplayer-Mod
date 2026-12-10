@@ -5,6 +5,7 @@
  * Limits: the fields behind the cut are missing; a method beyond the first 16 names is counted, not named.
  * History: docs/native/history/status_row.md */
 
+#ifndef X4MP_RUST_STATUS_ROW /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The method clears its buffer's first byte, runs its builder and hands the builder's answer to srow_done.
  * A row that fits is given as it is. A used-up buffer is cut: its end becomes SROW_MARK, the cut is counted.
@@ -24,9 +25,7 @@
 
 /* ---- The cut mark and the counts (UI thread; srow_cuts is interlocked) ---- */
 
-#define SROW_MARK " ...CUT"
-#define SROW_NAMES 16u
-#define SROW_NAME 48u
+#include "diagnostics/status_row/types.h"
 static volatile LONG64 srow_cuts; /* rows cut, all methods */
 static char srow_names[SROW_NAMES][SROW_NAME]; /* the methods cut, in the order of their first cut */
 static uint64_t srow_name_cuts[SROW_NAMES];
@@ -87,4 +86,7 @@ static int srow_status(char *out, size_t capacity) {
     status_u64(&row, "more", srow_unnamed);
     return status_end(&row);
 }
+#endif
+#else
+#include "diagnostics/status_row/rust.h"
 #endif

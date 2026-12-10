@@ -1,5 +1,6 @@
 /* Own predict, part: the paths of every axis, the predicted runs and their scores, the future commands and
- * the mouse sums of the solver join. Included by rate.h at this spot (C) and by c_kept.h (Rust). */
+ * the mouse sums of the solver join. Included by rate.h at this spot (the C build; Rust:
+ * paths_compute.rs, sums_compute.rs). */
 
 /* One step of every axis on a path: constant velocity, the axis models (where ready), the rate models (where
  * ready), or the chosen one per axis (the rate model where opred_rate_use, else the axis model where ready).

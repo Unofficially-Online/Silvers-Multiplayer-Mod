@@ -7,3 +7,4 @@ pub mod traces;
 pub mod watches;
 
 // Modules (one line each, sorted).
+pub mod status_row;

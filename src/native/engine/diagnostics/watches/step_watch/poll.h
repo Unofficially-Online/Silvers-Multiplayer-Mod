@@ -1,4 +1,4 @@
-/* Step watch, part: the poll and the busy notice, the watch's thread, arming and the status. */
+/* Step watch, part: the poll and the busy notice, the watch's thread and its stop (tests), the status. */
 
 /* One poll of the watch thread. */
 static void swatch_poll(void) {
@@ -93,38 +93,6 @@ static DWORD WINAPI swatch_main(LPVOID unused) {
         swatch_poll();
     }
     return 0;
-}
-/* gate.step_watch(ms): process-wide, binds to no thread (armed by the probe at load, like the crash note).
- * Again with another threshold (a reloaded UI): the new threshold. Tests take thresholds from
- * SWATCH_PERIOD_MS. */
-static int swatch_arm(unsigned threshold_ms) {
-    if (threshold_ms < SWATCH_PERIOD_MS || threshold_ms > 600000u) {
-        return 0;
-    }
-    swatch_threshold_ms = threshold_ms;
-    if (swatch_armed) {
-        return 1;
-    }
-    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
-    swatch_memory = (swatch_memory_fn)(void *)GetProcAddress(kernel, "K32GetProcessMemoryInfo");
-    swatch_query = (swatch_query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
-                                                           "NtQueryInformationThread");
-    swatch_system = (swatch_system_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),
-                                                             "NtQuerySystemInformation");
-    swatch_stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
-    swatch_handle = swatch_stop_event ? CreateThread(NULL, 0, swatch_main, NULL, 0, NULL) : NULL;
-    if (!swatch_handle) {
-        if (swatch_stop_event) {
-            CloseHandle(swatch_stop_event);
-        }
-        swatch_stop_event = NULL;
-        swatch_stage = "thread";
-        return 0;
-    }
-    SetThreadPriority(swatch_handle, THREAD_PRIORITY_ABOVE_NORMAL);
-    swatch_armed = 1;
-    swatch_stage = "watching";
-    return 1;
 }
 /* Tests only: the thread ends after its current poll. */
 static __attribute__((unused)) void swatch_stop(void) {

@@ -5,6 +5,7 @@
  * Turn on: native_gate_userdata_view, on in every session (Windows gate); stop 147 if an entry changes.
  * History: docs/native/history/userdata.md */
 
+#ifndef X4MP_RUST_USERDATA /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  *   canonical  at the arming both documents' keys move into the UI shadow: the table starts empty everywhere
  *              and holds what the session's MD writes (X4's own writes, unchanged)
@@ -34,39 +35,13 @@
 
 /* ---- X4's documents and calls, and the state ---- */
 
-#define UDV_STOP_REASON 147u /* docs/LOCKSTEP-REGISTRY.txt */
-#define UDV_PROFILE 0x6cf1520u /* the profile object (pointer) */
-#define UDV_DOC_A 0x178u
-#define UDV_DOC_B 0x1a8u
-#define UDV_LOOKUP 0x1229060u
-#define UDV_SET 0x1265170u /* (document, key, const std::string *value) -> bool: X4's MD set */
-#define UDV_REMOVE 0x1265360u /* (document, key): X4's MD remove */
-#define UDV_EXPORT_GET 0x1ad670u
-#define UDV_EXPORT_GET_SIGNED 0x1ad7e0u
-#define UDV_EXPORT_SET 0x1ba0b0u
-#define UDV_SHADOW 1024u
-#define UDV_KEY 256u /* longest key kept (X4's longest stock key is under 64) */
-#define UDV_VALUE 4096u
-#define UDV_STATE_MAX 262144u
-#define UDV_EXPORTS 3u
-#define UDV_STUB 16u /* bytes per jump on the page */
-typedef struct {
-    char *key, *value;
-} udv_entry_t;
-typedef const char *(*udv_get_fn)(const char *);
-typedef void (*udv_set_export_fn)(const char *, const char *);
-typedef char (*udv_doc_set_fn)(void *, const char *, const void *);
-typedef void (*udv_doc_remove_fn)(void *, const char *);
-static udv_entry_t udv_shadow[UDV_SHADOW];
-static unsigned udv_count;
+#include "session/userdata/types.h"
 static int udv_armed, udv_installed;
 static const char *udv_why = "-";
 static udv_get_fn udv_get_orig, udv_get_signed_orig;
 static udv_set_export_fn udv_set_orig;
 static udv_doc_set_fn udv_doc_set; /* tests substitute */
 static udv_doc_remove_fn udv_doc_remove;
-static unsigned char *udv_page;
-static uint32_t *udv_entries[UDV_EXPORTS], udv_original[UDV_EXPORTS];
 static volatile LONG64 udv_moved, udv_ui_writes, udv_ui_reads, udv_shadow_hits, udv_sim_writes, udv_full,
         udv_restored_keys, udv_restore_removed, udv_saved_keys;
 static char udv_last_sim[64];
@@ -90,68 +65,7 @@ static int udv_pins(void) {
 
 /* ---- The shadow (UI thread) ---- */
 
-static int udv_find(const char *key) {
-    for (unsigned i = 0; i < udv_count; i++) {
-        if (!strcmp(udv_shadow[i].key, key)) {
-            return (int)i;
-        }
-    }
-    return -1;
-}
-static const char *udv_shadow_get(const char *key) {
-    if (!key) {
-        return NULL;
-    }
-    const int i = udv_find(key);
-    return i < 0 ? NULL : udv_shadow[i].value;
-}
-static char *udv_dup(const char *text, size_t cap) {
-    size_t n = strnlen(text, cap);
-    char *out = malloc(n + 1);
-    if (out) {
-        memcpy(out, text, n);
-        out[n] = 0;
-    }
-    return out;
-}
-/* 1 kept, 0 refused (too long, full, no memory). A key already there gets the new value. */
-static int udv_shadow_put(const char *key, const char *value) {
-    if (!key || !value || !key[0] || strnlen(key, UDV_KEY) >= UDV_KEY ||
-        strnlen(value, UDV_VALUE) >= UDV_VALUE) {
-        return 0;
-    }
-    char *v = udv_dup(value, UDV_VALUE);
-    if (!v) {
-        return 0;
-    }
-    const int i = udv_find(key);
-    if (i >= 0) {
-        free(udv_shadow[i].value);
-        udv_shadow[i].value = v;
-        return 1;
-    }
-    if (udv_count >= UDV_SHADOW) {
-        free(v);
-        InterlockedIncrement64(&udv_full);
-        return 0;
-    }
-    char *k = udv_dup(key, UDV_KEY);
-    if (!k) {
-        free(v);
-        return 0;
-    }
-    udv_shadow[udv_count].key = k;
-    udv_shadow[udv_count].value = v;
-    ++udv_count;
-    return 1;
-}
-static void udv_shadow_clear(void) {
-    for (unsigned i = 0; i < udv_count; i++) {
-        free(udv_shadow[i].key);
-        free(udv_shadow[i].value);
-    }
-    udv_count = 0;
-}
+#include "session/userdata/shadow.h"
 
 /* ---- The UI's exports ---- */
 
@@ -247,71 +161,7 @@ static int udv_child(unsigned char *child, const char **name, char *value, size_
     value[size] = 0;
     return 1;
 }
-/* An MSVC std::string over text (X4's set copies it). */
-typedef struct {
-    union {
-        char buf[16];
-        const char *ptr;
-    } u;
-    uint64_t size, cap;
-} udv_string_t;
-static void udv_string(udv_string_t *s, const char *text) {
-    const size_t n = strlen(text);
-    memset(s, 0, sizeof(*s));
-    s->size = n;
-    if (n < 16) {
-        memcpy(s->u.buf, text, n);
-        s->cap = 15;
-    } else {
-        s->u.ptr = text;
-        s->cap = n;
-    }
-}
-/* Every key of a document into the shadow (the first one of a name wins: the shadow keeps document A's), then out of it. */
-static int udv_move_document(unsigned char *doc) {
-    char **keys = NULL;
-    size_t nkeys = 0, cap = 0;
-    unsigned char **items;
-    size_t count = udv_children(doc, &items);
-    char *value = malloc(UDV_VALUE);
-    if (!value) {
-        return 0;
-    }
-    for (size_t i = 0; i < count; i++) {
-        unsigned char *child = NULL;
-        const char *name = NULL;
-        if (!read_local(items + i, &child, 8) || !udv_child(child, &name, value, UDV_VALUE)) {
-            continue;
-        }
-        char key[UDV_KEY];
-        if (strnlen(name, UDV_KEY) >= UDV_KEY) {
-            continue;
-        }
-        snprintf(key, sizeof(key), "%s", name);
-        if (udv_find(key) < 0) {
-            udv_shadow_put(key, value);
-        }
-        if (nkeys == cap) {
-            cap = cap ? cap * 2 : 32;
-            char **grown = realloc(keys, cap * sizeof(*keys));
-            if (!grown) {
-                break;
-            }
-            keys = grown;
-        }
-        keys[nkeys++] = udv_dup(key, UDV_KEY);
-    }
-    free(value);
-    for (size_t i = 0; i < nkeys; i++) {
-        if (keys[i]) {
-            udv_doc_remove(doc, keys[i]);
-            InterlockedIncrement64(&udv_moved);
-            free(keys[i]);
-        }
-    }
-    free(keys);
-    return 1;
-}
+#include "session/userdata/move.h"
 
 /* ---- State for a joiner ---- */
 
@@ -491,150 +341,8 @@ static int udv_restore_state(const char *text) {
 
 /* ---- The export table ---- */
 
-static const char *const udv_names[UDV_EXPORTS] = {"GetUserData", "GetUserDataSigned", "SetUserData"};
-static const uint32_t udv_rvas[UDV_EXPORTS] = {UDV_EXPORT_GET, UDV_EXPORT_GET_SIGNED, UDV_EXPORT_SET};
-/* An export table entry holds the running build's RVA (the loader's), not a 9.00 one: the stub's offset from the image. */
-static uint32_t udv_stub_rva(unsigned i) {
-    const unsigned char *stub = udv_page + i * UDV_STUB;
-    return (uint32_t)(stub - image);
-}
-static unsigned char *udv_alloc_page(unsigned char *base, size_t size) {
-    uintptr_t start = ((uintptr_t)base + size + 0xffffu) & ~(uintptr_t)0xffff;
-    for (uintptr_t at = start; at + 0x1000u - (uintptr_t)base < 0xffff0000u; at += 0x10000u) {
-        unsigned char *p = VirtualAlloc((void *)at, 0x1000u, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        if (p) {
-            return p;
-        }
-    }
-    return NULL;
-}
-static void udv_unpatch(void) {
-    for (unsigned i = 0; i < UDV_EXPORTS; i++) {
-        if (udv_entries[i] && *udv_entries[i] == udv_stub_rva(i)) {
-            ux_set_entry(udv_entries[i], udv_original[i]);
-        }
-    }
-    udv_installed = 0;
-}
-/* The entries of the three exports in base's export table, each holding the build's RVA of its export. */
-static int udv_find_entries(unsigned char *base, size_t size) {
-    uint32_t *functions, *names, count, nfunctions;
-    uint16_t *ordinals;
-    if (!ux_directory(base, size, &functions, &names, &ordinals, &count, &nfunctions)) {
-        return 0;
-    }
-    for (unsigned j = 0; j < UDV_EXPORTS; j++) {
-        udv_entries[j] = NULL;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        if (names[i] >= size || ordinals[i] >= nfunctions) {
-            return 0;
-        }
-        const char *name = (const char *)base + names[i];
-        for (unsigned j = 0; j < UDV_EXPORTS; j++) {
-            if (!strcmp(name, udv_names[j])) {
-                udv_entries[j] = &functions[ordinals[i]];
-                udv_original[j] = functions[ordinals[i]];
-            }
-        }
-    }
-    for (unsigned j = 0; j < UDV_EXPORTS; j++) {
-        if (!udv_entries[j] || udv_original[j] != (uint32_t)(X4B(base, udv_rvas[j]) - base)) {
-            return 0;
-        }
-    }
-    return 1;
-}
+#include "session/userdata/exports.h"
 
-/* ---- Arm, check, restore ---- */
-
-/* Pins and export entries checked, both documents moved into the shadow, then the entries swapped;
- * 0 and udv_why. */
-static int udv_arm(void) {
-    if (udv_armed) {
-        return 1;
-    }
-    if (!image || !stats.active) {
-        udv_why = "not_started";
-        return 0;
-    }
-    if (stats.issued || boot_phase || GetCurrentThreadId() != ui_thread) {
-        udv_why = "late_or_thread";
-        return 0;
-    }
-    if (!udv_pins()) {
-        udv_why = "pins";
-        return 0;
-    }
-    if (!udv_find_entries(image, 0x6fa9000u)) {
-        udv_why = "exports";
-        return 0;
-    }
-    if (!udv_document(UDV_DOC_A)) {
-        udv_why = "profile";
-        return 0;
-    }
-    if (!udv_doc_set) {
-        udv_doc_set = (udv_doc_set_fn)(void *)X4P(UDV_SET);
-    }
-    if (!udv_doc_remove) {
-        udv_doc_remove = (udv_doc_remove_fn)(void *)X4P(UDV_REMOVE);
-    }
-    udv_get_orig = (udv_get_fn)(void *)X4P(UDV_EXPORT_GET);
-    udv_get_signed_orig = (udv_get_fn)(void *)X4P(UDV_EXPORT_GET_SIGNED);
-    udv_set_orig = (udv_set_export_fn)(void *)X4P(UDV_EXPORT_SET);
-    if (!udv_page) {
-        udv_page = udv_alloc_page(image, 0x6fa9000u);
-    }
-    DWORD old;
-    if (!udv_page || !VirtualProtect(udv_page, 0x1000u, PAGE_READWRITE, &old)) {
-        udv_why = "page";
-        return 0;
-    }
-    void *targets[UDV_EXPORTS] = {(void *)udv_get_user_data, (void *)udv_get_user_data_signed,
-                                  (void *)udv_set_user_data};
-    memset(udv_page, 0xcc, 0x1000u);
-    for (unsigned i = 0; i < UDV_EXPORTS; i++) { /* jmp qword [rip+0]; dq target */
-        unsigned char *s = udv_page + i * UDV_STUB;
-        s[0] = 0xff;
-        s[1] = 0x25;
-        memset(s + 2, 0, 4);
-        memcpy(s + 6, &targets[i], 8);
-    }
-    if (!VirtualProtect(udv_page, 0x1000u, PAGE_EXECUTE_READ, &old)) {
-        udv_why = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), udv_page, 0x1000u);
-    udv_shadow_clear();
-    udv_moved = 0;
-    udv_move_document(udv_document(UDV_DOC_A));
-    udv_move_document(udv_document(UDV_DOC_B));
-    for (unsigned i = 0; i < UDV_EXPORTS; i++) {
-        if (!ux_set_entry(udv_entries[i], udv_stub_rva(i))) {
-            udv_installed = 1;
-            udv_unpatch();
-            udv_why = "patch";
-            return 0;
-        }
-    }
-    udv_installed = 1;
-    udv_armed = 1;
-    udv_why = "armed";
-    return 1;
-}
-static int udv_check(void) {
-    if (!udv_installed) {
-        return 1;
-    }
-    for (unsigned i = 0; i < UDV_EXPORTS; i++) {
-        if (*udv_entries[i] != udv_stub_rva(i)) {
-            udv_why = "entry_changed";
-            return 0;
-        }
-    }
-    return 1;
-}
 static void udv_restore(void) {
     if (!udv_installed) {
         return;
@@ -663,3 +371,6 @@ static int udv_status(char *out, size_t cap) {
             (long long)udv_restored_keys, (long long)udv_restore_removed);
     return n > 0 && (size_t)n < cap ? n : 0;
 }
+#else
+#include "session/userdata/rust.h"
+#endif

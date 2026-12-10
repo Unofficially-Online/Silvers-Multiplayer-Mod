@@ -13,6 +13,84 @@
 
 /* ---- State: the Rust fields under the C names ---- */
 
+opred_slot (*x4opred_state_opred_slots(void))[PILOT_SLOTS];
+#define opred_slots (*x4opred_state_opred_slots())
+int *x4opred_state_opred_mode(void);
+#define opred_mode (*x4opred_state_opred_mode())
+int *x4opred_state_opred_armed(void);
+#define opred_armed (*x4opred_state_opred_armed())
+int *x4opred_state_opred_others(void);
+#define opred_others (*x4opred_state_opred_others())
+unsigned *x4opred_state_opred_cap(void);
+#define opred_cap (*x4opred_state_opred_cap())
+unsigned *x4opred_state_opred_tau_ms(void);
+#define opred_tau_ms (*x4opred_state_opred_tau_ms())
+unsigned *x4opred_state_opred_horizon(void);
+#define opred_horizon (*x4opred_state_opred_horizon())
+uint64_t *x4opred_state_opred_frames(void);
+#define opred_frames (*x4opred_state_opred_frames())
+uint64_t *x4opred_state_opred_last_tick(void);
+#define opred_last_tick (*x4opred_state_opred_last_tick())
+const char **x4opred_state_opred_stage(void);
+#define opred_stage (*x4opred_state_opred_stage())
+volatile int64_t *x4opred_state_opred_failures(void);
+#define opred_failures (*x4opred_state_opred_failures())
+double (*(*x4opred_state_opred_display_offset(void)))(void);
+#define opred_display_offset (*x4opred_state_opred_display_offset())
+unsigned (*(*x4opred_state_opred_throttle_path(void)))(unsigned, uint64_t, unsigned, double *);
+#define opred_throttle_path (*x4opred_state_opred_throttle_path())
+int (*(*x4opred_state_opred_solver_path(void)))(uint64_t, unsigned, const double *, const double (*)[OPRED_CHANNELS], const predict_pose *, const double *, int, predict_pose *);
+#define opred_solver_path (*x4opred_state_opred_solver_path())
+uint64_t *x4opred_state_opred_solver_drawn(void);
+#define opred_solver_drawn (*x4opred_state_opred_solver_drawn())
+uint64_t *x4opred_state_opred_solver_switches(void);
+#define opred_solver_switches (*x4opred_state_opred_solver_switches())
+float (*x4opred_state_opred_blocks(void))[PILOT_SLOTS][32];
+#define opred_blocks (*x4opred_state_opred_blocks())
+unsigned char *(*x4opred_state_opred_open_saved(void))[PILOT_SLOTS];
+#define opred_open_saved (*x4opred_state_opred_open_saved())
+unsigned char *(*x4opred_state_opred_open_object(void))[PILOT_SLOTS];
+#define opred_open_object (*x4opred_state_opred_open_object())
+int *x4opred_state_opred_open(void);
+#define opred_open (*x4opred_state_opred_open())
+uint64_t *x4opred_state_opred_present_catchup(void);
+#define opred_present_catchup (*x4opred_state_opred_present_catchup())
+uint64_t *x4opred_state_opred_present_calls(void);
+#define opred_present_calls (*x4opred_state_opred_present_calls())
+uint64_t *x4opred_state_opred_present_applied(void);
+#define opred_present_applied (*x4opred_state_opred_present_applied())
+uint64_t *x4opred_state_opred_present_restored(void);
+#define opred_present_restored (*x4opred_state_opred_present_restored())
+uint64_t *x4opred_state_opred_present_lost(void);
+#define opred_present_lost (*x4opred_state_opred_present_lost())
+uint64_t *x4opred_state_opred_present_refused(void);
+#define opred_present_refused (*x4opred_state_opred_present_refused())
+uint64_t *x4opred_state_opred_present_stale(void);
+#define opred_present_stale (*x4opred_state_opred_present_stale())
+uint64_t *x4opred_state_opred_present_previous(void);
+#define opred_present_previous (*x4opred_state_opred_present_previous())
+uint64_t *x4opred_state_opred_present_thread(void);
+#define opred_present_thread (*x4opred_state_opred_present_thread())
+uint64_t *x4opred_state_opred_follow_written(void);
+#define opred_follow_written (*x4opred_state_opred_follow_written())
+uint64_t *x4opred_state_opred_follow_restored(void);
+#define opred_follow_restored (*x4opred_state_opred_follow_restored())
+uint64_t *x4opred_state_opred_follow_eye(void);
+#define opred_follow_eye (*x4opred_state_opred_follow_eye())
+uint64_t *x4opred_state_opred_follow_rdisp(void);
+#define opred_follow_rdisp (*x4opred_state_opred_follow_rdisp())
+uint64_t *x4opred_state_opred_follow_outside(void);
+#define opred_follow_outside (*x4opred_state_opred_follow_outside())
+uint64_t *x4opred_state_opred_follow_parent(void);
+#define opred_follow_parent (*x4opred_state_opred_follow_parent())
+uint64_t *x4opred_state_opred_follow_table(void);
+#define opred_follow_table (*x4opred_state_opred_follow_table())
+uint64_t *x4opred_state_opred_follow_cached(void);
+#define opred_follow_cached (*x4opred_state_opred_follow_cached())
+uint64_t *x4opred_state_opred_follow_replaced(void);
+#define opred_follow_replaced (*x4opred_state_opred_follow_replaced())
+uint64_t *x4opred_state_opred_run_from(void);
+#define opred_run_from (*x4opred_state_opred_run_from())
 int *x4opred_state_opred_stop_rule(void);
 #define opred_stop_rule (*x4opred_state_opred_stop_rule())
 int *x4opred_state_opred_turns_rule(void);
@@ -79,6 +157,102 @@ static inline void opred_axis_learn(opred_axis *a, unsigned axis, double v_prev,
 void x4opred_opred_axes_step(const opred_axis *axes, int model_on, double *v, const double *u, uint64_t *nonfinite);
 static inline void opred_axes_step(const opred_axis *axes, int model_on, double *v, const double *u, uint64_t *nonfinite) {
     x4opred_opred_axes_step(axes, model_on, v, u, nonfinite);
+}
+void x4opred_opred_fold(opred_held *h, const pstk_record *r, uint64_t *actions, uint64_t *edges);
+static inline void opred_fold(opred_held *h, const pstk_record *r, uint64_t *actions, uint64_t *edges) {
+    x4opred_opred_fold(h, r, actions, edges);
+}
+void x4opred_opred_features(const opred_held *h, double *phi);
+static inline void opred_features(const opred_held *h, double *phi) {
+    x4opred_opred_features(h, phi);
+}
+int x4opred_opred_record_applied(unsigned slot, uint64_t t, pstk_record *r);
+static inline int opred_record_applied(unsigned slot, uint64_t t, pstk_record *r) {
+    return x4opred_opred_record_applied(slot, t, r);
+}
+int x4opred_opred_record_pending(unsigned slot, int own, uint64_t t, pstk_record *r);
+static inline int opred_record_pending(unsigned slot, int own, uint64_t t, pstk_record *r) {
+    return x4opred_opred_record_pending(slot, own, t, r);
+}
+void x4opred_opred_run(const opred_slot *p, int path, const predict_pose *base, const double *v0, const double *dv0, const double (*u)[OPRED_CHANNELS], unsigned count, double steps, predict_pose *out, double *v_out, double *dv_out, double *disp, uint64_t *nonfinite);
+static inline void opred_run(const opred_slot *p, int path, const predict_pose *base, const double *v0, const double *dv0, const double (*u)[OPRED_CHANNELS], unsigned count, double steps, predict_pose *out, double *v_out, double *dv_out, double *disp, uint64_t *nonfinite) {
+    x4opred_opred_run(p, path, base, v0, dv0, u, count, steps, out, v_out, dv_out, disp, nonfinite);
+}
+void x4opred_opred_rate_score(opred_slot *p, const opred_entry *now);
+static inline void opred_rate_score(opred_slot *p, const opred_entry *now) {
+    x4opred_opred_rate_score(p, now);
+}
+unsigned x4opred_opred_future(opred_slot *p, unsigned slot, uint64_t tick, unsigned h, const double *u_now, double (*u)[OPRED_CHANNELS]);
+static inline unsigned opred_future(opred_slot *p, unsigned slot, uint64_t tick, unsigned h, const double *u_now, double (*u)[OPRED_CHANNELS]) {
+    return x4opred_opred_future(p, slot, tick, h, u_now, u);
+}
+int x4opred_opred_sums(const opred_held *now, const double *u_now, unsigned *differs);
+static inline int opred_sums(const opred_held *now, const double *u_now, unsigned *differs) {
+    return x4opred_opred_sums(now, u_now, differs);
+}
+void x4opred_opred_mouse(const opred_held *now, const double *u_now, const opred_held *then, int exact, double *u);
+static inline void opred_mouse(const opred_held *now, const double *u_now, const opred_held *then, int exact, double *u) {
+    x4opred_opred_mouse(now, u_now, then, exact, u);
+}
+int x4opred_opred_smooth(predict_offset *c, const predict_pose *continuation, const predict_pose *next, double lambda, double snap_position, double band_position, double band_angle);
+static inline int opred_smooth(predict_offset *c, const predict_pose *continuation, const predict_pose *next, double lambda, double snap_position, double band_position, double band_angle) {
+    return x4opred_opred_smooth(c, continuation, next, lambda, snap_position, band_position, band_angle);
+}
+void x4opred_opred_stat_add(opred_stat *s, double value, const double *edges);
+static inline void opred_stat_add(opred_stat *s, double value, const double *edges) {
+    x4opred_opred_stat_add(s, value, edges);
+}
+void x4opred_opred_floats(const predict_pose *pose, float *out);
+static inline void opred_floats(const predict_pose *pose, float *out) {
+    x4opred_opred_floats(pose, out);
+}
+int x4opred_opred_same(const float *block, const float *xyz);
+static inline int opred_same(const float *block, const float *xyz) {
+    return x4opred_opred_same(block, xyz);
+}
+double x4opred_opred_cap_step(double cap, double lead, int free, double step);
+static inline double opred_cap_step(double cap, double lead, int free, double step) {
+    return x4opred_opred_cap_step(cap, lead, free, step);
+}
+int x4opred_opred_cap_apply(predict_pose *shown, const predict_pose *sim, double cap);
+static inline int opred_cap_apply(predict_pose *shown, const predict_pose *sim, double cap) {
+    return x4opred_opred_cap_apply(shown, sim, cap);
+}
+void x4opred_opred_along(const predict_pose *base, const predict_pose *path, unsigned count, double steps, predict_pose *out, double *rates);
+static inline void opred_along(const predict_pose *base, const predict_pose *path, unsigned count, double steps, predict_pose *out, double *rates) {
+    x4opred_opred_along(base, path, count, steps, out, rates);
+}
+void x4opred_opred_reset(opred_slot *p, unsigned cause);
+static inline void opred_reset(opred_slot *p, unsigned cause) {
+    x4opred_opred_reset(p, cause);
+}
+int x4opred_opred_carry(opred_slot *p, opred_entry *before, uint64_t tick, const predict_pose *pose);
+static inline int opred_carry(opred_slot *p, opred_entry *before, uint64_t tick, const predict_pose *pose) {
+    return x4opred_opred_carry(p, before, tick, pose);
+}
+void x4opred_opred_fold_applied(opred_slot *p, unsigned slot, uint64_t tick);
+static inline void opred_fold_applied(opred_slot *p, unsigned slot, uint64_t tick) {
+    x4opred_opred_fold_applied(p, slot, tick);
+}
+void x4opred_opred_check(opred_slot *p, const opred_entry *now);
+static inline void opred_check(opred_slot *p, const opred_entry *now) {
+    x4opred_opred_check(p, now);
+}
+int x4opred_opred_arm(int mode, int others, unsigned tau_ms, unsigned cap, const char **why);
+static inline int opred_arm(int mode, int others, unsigned tau_ms, unsigned cap, const char **why) {
+    return x4opred_opred_arm(mode, others, tau_ms, cap, why);
+}
+void x4opred_opred_delay_adopted(void);
+static inline void opred_delay_adopted(void) {
+    x4opred_opred_delay_adopted();
+}
+int x4opred_opred_frame(uint64_t tick, const char **why);
+static inline int opred_frame(uint64_t tick, const char **why) {
+    return x4opred_opred_frame(tick, why);
+}
+void x4opred_opred_slot_frame(unsigned index, uint64_t tick);
+static inline void opred_slot_frame(unsigned index, uint64_t tick) {
+    x4opred_opred_slot_frame(index, tick);
 }
 int x4opred_opred_feel(int stop, int turns, int zones, int smooth);
 static inline int opred_feel(int stop, int turns, int zones, int smooth) {

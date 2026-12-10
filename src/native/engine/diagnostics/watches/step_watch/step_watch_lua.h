@@ -4,6 +4,7 @@
  * Turn on: native_gate_step_watch = 2000 ms in every session (needs native_gate_crash_note); false: off.
  * Module: diagnostics/watches/step_watch.h. History: docs/native/history/step_watch.md */
 
+#ifndef X4MP_RUST_STEP_WATCH /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_step_watch(lua_State *L) {
@@ -22,3 +23,9 @@ static int lua_step_watch_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/watches/step_watch/rust_check.h"
+#endif
+#else
+#include "diagnostics/watches/step_watch/rust_lua.h"
+#endif

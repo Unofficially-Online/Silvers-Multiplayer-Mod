@@ -5,6 +5,7 @@
  * Limits: reads only. It suspends a thread only for GetThreadContext. At most 64 hangs a process are written.
  * History: docs/native/history/step_watch.md */
 
+#ifndef X4MP_RUST_STEP_WATCH /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The main thread marks where it is: in X4's frame, in X4's main loop, in the gate's own code, or waiting for
  * the relay, which never counts. Each mark starts a stretch. The watch thread polls every 250 ms; a stretch
@@ -28,39 +29,25 @@
  *   Status: swatch_status (gate.step_watch_status). The crash note's STEP_HANG, STEP_HANG_THREADS,
  *   STEP_HANG_THREAD, STEP_HANG_END and TEARDOWN_SAMPLE lines are parsed by tools and tests. */
 
-/* Parts, in include order (each needs only the ones above it):
+/* Parts, in include order (each needs only the ones above it; "kept" = stays C with the module in Rust, see
+ * diagnostics/watches/step_watch/c_kept.h):
+ *   diagnostics/watches/step_watch/types.h     the constants and types tests and the kept parts use
  *   diagnostics/watches/step_watch/marks.h     where the main thread is: the marks and the relay's wait
  *   (the state shared by the parts, in this file)
- *   diagnostics/watches/step_watch/stacks.h    the module table, a frame's name, a thread's stack
- *   diagnostics/watches/step_watch/figures.h   the process's memory, I/O and CPU, the wall clock
- *   diagnostics/watches/step_watch/threads.h   every thread of the process: CPU times, names, the loaders
+ *   diagnostics/watches/step_watch/windows.h   kept: arming (Windows functions resolved, the thread started)
+ *   diagnostics/watches/step_watch/stacks.h    kept: the module table, a frame's name, a thread's stack
+ *   diagnostics/watches/step_watch/figures.h   kept: the process's memory, I/O and CPU, the wall clock
+ *   diagnostics/watches/step_watch/threads.h   kept: every thread: CPU times, names, the loaders
  *   diagnostics/watches/step_watch/lines.h     the crash note's lines: hangs, every thread, teardown
- *   diagnostics/watches/step_watch/poll.h      the poll and the busy notice, the thread, arming, status */
+ *   diagnostics/watches/step_watch/poll.h      the poll and the busy notice, the thread, its stop, status */
 
-#include <psapi.h>
+#include "diagnostics/watches/step_watch/types.h"
 #include "diagnostics/watches/step_watch/marks.h"
 
 /* ---- Shared by the parts ---- */
 
-typedef struct {
-    uintptr_t base, end;
-    char name[40];
-} swatch_module;
-typedef struct {
-    DWORD id;
-    HANDLE handle;
-    unsigned char *teb;
-} swatch_thread;
-typedef struct {
-    uint64_t ws, peak_ws, commit, faults, avail_phys, load;
-    uint64_t io_read, io_write, io_other, io_reads, io_writes;
-    uint64_t kernel, user, main_cpu, frame_cpu; /* 100 ns */
-    int64_t at; /* performance counter */
-} swatch_figures;
-/* The module table (the watch thread, at arming and at each gate start) and the two watched threads. */
-static swatch_module swatch_modules[SWATCH_MODULES];
-static unsigned swatch_module_count;
-static swatch_thread swatch_threads[2]; /* 0 main, 1 the UI thread (X4's MoveWorker) */
+/* The two watched threads: 0 main, 1 the UI thread (X4's MoveWorker). */
+static swatch_thread swatch_threads[2];
 /* Arming (the probe's Lua thread). */
 static unsigned swatch_threshold_ms;
 static int swatch_armed;
@@ -75,31 +62,30 @@ static int64_t swatch_open_since;
 static uint64_t swatch_open_tick, swatch_open_ms;
 static unsigned swatch_open_samples, swatch_open_next;
 static swatch_figures swatch_base;
-static CONTEXT swatch_context; /* 16-byte aligned by its type */
-static uintptr_t swatch_pcs[SWATCH_DEPTH];
 static char swatch_line[4096];
-/* Windows functions resolved at arming (psapi, ntdll). */
-typedef BOOL(WINAPI *swatch_enum_fn)(HANDLE, HMODULE *, DWORD, LPDWORD);
-typedef DWORD(WINAPI *swatch_name_fn)(HANDLE, HMODULE, LPSTR, DWORD);
-typedef BOOL(WINAPI *swatch_memory_fn)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
-typedef LONG(NTAPI *swatch_query_fn)(HANDLE, int, PVOID, ULONG, PULONG);
-static swatch_memory_fn swatch_memory;
-static swatch_query_fn swatch_query;
-typedef LONG(NTAPI *swatch_system_fn)(ULONG, PVOID, ULONG, PULONG);
-static swatch_system_fn swatch_system;
+/* The last look at every thread (the stretch's base, then each sample) and this one: the watch thread. */
+static swatch_ttable swatch_tlast, swatch_tnow;
+static int swatch_tlast_set;
+static int64_t swatch_tbase_since; /* the stretch whose base swatch_tlast is */
+/* X4's asset loader threads (found at each gate start). */
+static DWORD swatch_loader_ids[SWATCH_LOADERS];
+static unsigned swatch_loader_count;
+static volatile LONG64 swatch_thread_lines, swatch_thread_takes;
 /* The shape order's view of the asset loader (determinism/physics/shape_order.h, included later). */
 static void sorder_hang_base(void);
 static int sorder_hang_text(char *out, size_t capacity);
 /* The relay's busy notice (session/leave.h, included later). */
 static int leave_busy_tell(uint64_t tick, uint64_t ms);
-/* The busy notice: from 3 s into a stretch, once a second, up to 120 s (the watch thread). */
-#define SWATCH_BUSY_AFTER_MS 3000u
-#define SWATCH_BUSY_EVERY_MS 1000u
-#define SWATCH_BUSY_MAX_MS 120000u
 static int64_t swatch_busy_at; /* the performance counter of the last busy notice */
 static volatile LONG64 swatch_busy_sent;
+/* The watch's thread (poll.h), started by the arming (windows.h). */
+static DWORD WINAPI swatch_main(LPVOID unused);
+#include "diagnostics/watches/step_watch/windows.h"
 #include "diagnostics/watches/step_watch/stacks.h"
 #include "diagnostics/watches/step_watch/figures.h"
 #include "diagnostics/watches/step_watch/threads.h"
 #include "diagnostics/watches/step_watch/lines.h"
 #include "diagnostics/watches/step_watch/poll.h"
+#else
+#include "diagnostics/watches/step_watch/rust.h"
+#endif

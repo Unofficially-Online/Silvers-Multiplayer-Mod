@@ -1,5 +1,5 @@
 /* Own predict, part: arming, the delay that follows the plan and the step rate, and the per-tick
- * frame. */
+ * frame. The C build (Rust: predictions_arm.rs, horizons_set.rs, frames_compute.rs). */
 
 /* ---- Arming, the delay, the per-tick frame ---- */
 

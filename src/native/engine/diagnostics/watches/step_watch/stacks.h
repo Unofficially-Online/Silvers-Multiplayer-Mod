@@ -1,5 +1,6 @@
-/* Step watch, part: the module table, a frame's name and a thread's stack. A stack is taken with the thread
- * suspended only for GetThreadContext, then walked under SEH within the stack bounds from its TEB. */
+/* Step watch part, kept C: the module table, a frame's name and a thread's stack. A stack is taken with the
+ * thread suspended only for GetThreadContext, then walked under SEH within the stack bounds from its TEB.
+ * Included by diagnostics/watches/step_watch.h and (Rust build) its c_kept.h. */
 
 /* qsort order of the module table: by base. */
 static int swatch_module_order(const void *a, const void *b) {
