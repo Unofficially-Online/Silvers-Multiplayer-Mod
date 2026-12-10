@@ -8,6 +8,7 @@ pub mod radar;
 
 // Modules (one line each, sorted).
 pub mod ai_wait_rng;
+pub mod engine_event;
 pub mod find_order;
 pub mod hazard_check;
 pub mod interrupt_faults;

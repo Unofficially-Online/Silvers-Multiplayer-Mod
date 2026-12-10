@@ -52,3 +52,6 @@ slot assist_active  49  status=proposed  -- PlayerController vfunc49 0xd9bf70 (t
 
 class avoidance_cache
 pin refresh_whole  0xeaf660  len=0xe57  in=refresh  status=proposed  -- the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers
+
+class cue
+rva resume_after_load_evaluate_delay_return  0x1115bb2  status=proposed  -- the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller

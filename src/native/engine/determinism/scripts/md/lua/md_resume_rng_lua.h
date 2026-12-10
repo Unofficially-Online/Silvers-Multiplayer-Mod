@@ -2,6 +2,7 @@
  * it.
  * Module: determinism/scripts/md/md_resume_rng.h. */
 
+#ifndef X4MP_RUST_MD_RESUME_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_md_resume_rng(lua_State *L) {
@@ -37,3 +38,9 @@ static int lua_md_resume_rng_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/md/md_resume_rng/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/md/md_resume_rng/rust_lua.h"
+#endif

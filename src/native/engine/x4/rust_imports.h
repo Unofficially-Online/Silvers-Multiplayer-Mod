@@ -12527,4 +12527,78 @@ X4_API int x4tsw_c_arm(int mode) {
     (void)mode;
     return tsw_arm(mode);
 }
+
+/* ---- determinism/scripts/md/md_resume_rng ---- */
+
+X4_API unsigned x4mdres_c_script_rng_md_c(script_rng_identity *id);
+X4_API unsigned x4mdres_c_script_rng_md_c(script_rng_identity *id) {
+    (void)id;
+    return script_rng_md(id);
+}
+X4_API uint64_t x4mdres_c_lockstep_seed_c(uint64_t domain, uint64_t tick, uint64_t owner, uint64_t stream, uint64_t ordinal, uint64_t detail);
+X4_API uint64_t x4mdres_c_lockstep_seed_c(uint64_t domain, uint64_t tick, uint64_t owner, uint64_t stream, uint64_t ordinal, uint64_t detail) {
+    (void)domain;
+    (void)tick;
+    (void)owner;
+    (void)stream;
+    (void)ordinal;
+    (void)detail;
+    return lockstep_seed(domain, tick, owner, stream, ordinal, detail);
+}
+X4_API uint64_t x4mdres_c_lockstep_mix_c(uint64_t x);
+X4_API uint64_t x4mdres_c_lockstep_mix_c(uint64_t x) {
+    (void)x;
+    return lockstep_mix(x);
+}
+X4_API uint32_t x4mdres_c_script_rng_steps_c(uint64_t from, uint64_t to);
+X4_API uint32_t x4mdres_c_script_rng_steps_c(uint64_t from, uint64_t to) {
+    (void)from;
+    (void)to;
+    return script_rng_steps(from, to);
+}
+X4_API int x4mdres_c_arm_c(void);
+X4_API int x4mdres_c_arm_c(void) {
+    return md_resume_arm();
+}
+X4_API int64_t x4mdres_c_cue_refusals_c(void);
+X4_API int64_t x4mdres_c_cue_refusals_c(void) {
+    return InterlockedCompareExchange64(&cue_path_refusals, 0, 0);
+}
+X4_API const char *x4mdres_c_cue_refusal_c(void);
+X4_API const char *x4mdres_c_cue_refusal_c(void) {
+    return cue_path_refusal;
+}
+
+/* ---- determinism/scripts/engine_event ---- */
+
+X4_API unsigned x4eev_c_scope_slot_c(void);
+X4_API unsigned x4eev_c_scope_slot_c(void) {
+    return pstk_scope_slot;
+}
+X4_API int x4eev_c_time_now_c(double *now);
+X4_API int x4eev_c_time_now_c(double *now) {
+    (void)now;
+    return pnat_fn.time(now);
+}
+X4_API uint8_t *x4eev_c_flight_alloc_c(size_t bytes);
+X4_API uint8_t *x4eev_c_flight_alloc_c(size_t bytes) {
+    (void)bytes;
+    return join_flight_alloc(bytes);
+}
+X4_API void x4eev_c_event_post_c(uint8_t *source, uint8_t *event, double time, char immediate);
+X4_API void x4eev_c_event_post_c(uint8_t *source, uint8_t *event, double time, char immediate) {
+    (void)source;
+    (void)event;
+    (void)time;
+    (void)immediate;
+    join_evqt_post(source, event, time, immediate);
+}
+X4_API int x4eev_c_engine_rng_installed_c(void);
+X4_API int x4eev_c_engine_rng_installed_c(void) {
+    return erng_installed;
+}
+X4_API int x4eev_c_install_c(void);
+X4_API int x4eev_c_install_c(void) {
+    return eev_install();
+}
 #endif

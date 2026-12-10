@@ -341,6 +341,9 @@ crate::handle!(
     AvoidanceCache
 );
 crate::handle!(
+    Cue
+);
+crate::handle!(
     NotificationManager
 );
 crate::handle!(
@@ -2556,9 +2559,6 @@ crate::handle!(
 );
 crate::handle!(
     Blackboard
-);
-crate::handle!(
-    Cue
 );
 crate::handle!(
     CueDefinition
@@ -14980,6 +14980,196 @@ pub mod avoidance_cache {
             /// unverified: the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers
             pub const REFRESH_WHOLE: Function =
                 Function::new(0xeaf660, 0xe57, c"36298ef739653940d9d234e26cd1250fac0fc0a700b5c85ca955ba685a3ba54b", c"avoidance_cache.refresh_whole");
+        }
+    }
+}
+
+pub mod cue {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: the cue's runtime ID, its key in the universe ID map
+    pub const ID: usize = 0x8;
+    /// checked: the cue's current event record: event.object's value kind (record at +0x18)
+    pub const EVENT_OBJECT_KIND: usize = 0x20;
+    /// checked: event.object's value (a component's ID when the kind is component)
+    pub const EVENT_OBJECT: usize = 0x28;
+    /// checked: event.param's value kind
+    pub const EVENT_PARAM_KIND: usize = 0x30;
+    /// audited: the Context ref type of a cue that owns an ExecState
+    pub const CONTEXT_REF_TYPE: u32 = 0x5d;
+    /// checked: cue = ref - 0xb0 (also line 94)
+    pub const SCRIPT_REF_BASE: usize = 0xb0;
+    /// audited: a static cue's own name (std::string); players agent may use x4_cue_*
+    pub const OWN_NAME: usize = 0xc8;
+    /// audited: the MD script the cue belongs to
+    pub const MD_SCRIPT: usize = 0x150;
+    /// audited: the parent cue (same fact as JOIN_CUE_PARENT)
+    pub const PARENT: usize = 0x158;
+    /// audited: an MD cue's definition
+    pub const DEFINITION: usize = 0x160;
+    /// checked: a root instance's creator
+    pub const CREATOR: usize = 0x168;
+    /// checked: its root instance (a root: itself)
+    pub const ROOT: usize = 0x170;
+    /// audited: cue state: 1 waiting, 2 active, 3 complete (JOIN_CUE_STATE)
+    pub const STATE: usize = 0x180;
+    /// audited: the cue's requested state
+    pub const TARGET_STATE: usize = 0x184;
+    /// audited: sub-cues by slot {begin, end, capacity}
+    pub const SUB_CUES: usize = 0x190;
+    /// checked: the root instances it created, in saved order
+    pub const CREATED_INSTANCES: usize = 0x1a8;
+    /// audited: the activation time (double)
+    pub const ACTIVATION: usize = 0x1f8;
+    /// audited: block (u32)
+    pub const BLOCK: usize = 0x200;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: MD::Cue_CreateInstance(this, static cue, parent instance)
+        pub const CREATE_INSTANCE: Function =
+            Function::new(0x1111a40, 0x65, c"e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d", c"cue.create_instance");
+        /// checked: SHA-256 pin of its first 0x64f bytes on 9.00
+        pub const DESTROY: Function =
+            Function::new(0x1113900, 0x64f, c"2df542fc69291a980fcab15044f09a3458ce5bf9f1efed7ec79d5f34d4a63914", c"cue.destroy");
+        /// audited: SHA-256 pin of its first 0x2c8 bytes on 9.00
+        pub const CHECK_CONDITIONS: Function =
+            Function::new(0x111c290, 0x2c8, c"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1", c"cue.check_conditions");
+        /// audited: the engine's cue name getter (reads +0x160, +0x150, +0xc8); layout pin
+        pub const GET_NAME: Function =
+            Function::new(0x1118b30, 0x0, c"", c"cue.get_name");
+        /// audited: MD::Cue_ScheduleNextCheck
+        pub const SCHEDULE_NEXT_CHECK: Function =
+            Function::new(0x111c560, 0x0, c"", c"cue.schedule_next_check");
+        /// audited: MD::Cue_RunActions(cue): kind 2, delayed actions
+        pub const RUN_ACTIONS: Function =
+            Function::new(0x111c5f0, 0x0, c"", c"cue.run_actions");
+        /// checked: MD::Cue_Force(cue)
+        pub const FORCE: Function =
+            Function::new(0x111cbe0, 0x0, c"", c"cue.force");
+        /// evidenced: Cue_EnterWaiting
+        pub const ENTER_WAITING: Function =
+            Function::new(0x111d090, 0x0, c"", c"cue.enter_waiting");
+        /// audited: MD::Cue_Activate
+        pub const ACTIVATE: Function =
+            Function::new(0x111d360, 0x0, c"", c"cue.activate");
+        /// checked: MD::Cue_ApplyPendingState(cue)
+        pub const APPLY_PENDING_STATE: Function =
+            Function::new(0x111e0a0, 0x0, c"", c"cue.apply_pending_state");
+        /// audited: MD::Cue_RaiseCueEvent
+        pub const RAISE_CUE_EVENT: Function =
+            Function::new(0x111e370, 0x0, c"", c"cue.raise_cue_event");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: call Cue_CreateInstance (no parent: xor r8d,r8d 9 bytes before) in Cue_CheckConditions -> our hook
+        pub const CHECK_CONDITIONS_CREATE_ROOT: Site = Site::new(
+            0x111c472,
+            &[],
+            Some(&crate::generated::cue::function::CHECK_CONDITIONS),
+            0x1111a40,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: call Cue_CreateInstance (no parent) inside Cue_Force (+0x88) -> our hook
+        pub const FORCE_CREATE_ROOT: Site = Site::new(
+            0x111cc68,
+            &[],
+            Some(&crate::generated::cue::function::FORCE),
+            0x1111a40,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: e8 rel32 call in Cue_EnterWaiting (+0x206)
+        pub const ENTER_WAITING_CHECK_CONDITIONS_CALL: Site = Site::new(
+            0x111d296,
+            &[],
+            Some(&crate::generated::cue::function::ENTER_WAITING),
+            0x111c290,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: e8 rel32 call in Cue_RaiseCueEvent (+0x195), one per listener
+        pub const RAISE_CUE_EVENT_CHECK_CONDITIONS_CALL: Site = Site::new(
+            0x111e505,
+            &[],
+            Some(&crate::generated::cue::function::RAISE_CUE_EVENT),
+            0x111c290,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT
+        pub const VTABLE: Global = Global { rva: 0x2c75170 };
+    }
+    pub mod rva {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// evidenced: MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions
+        pub const HANDLE_SCRIPT_EVENT: u32 = 0x111f990;
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE)
+        pub const STATE_WAITING: u32 = 0x1;
+        /// unverified: comment only: offset of the ID call inside the constructor
+        pub const CREATE_INSTANCE_ID_CALL: u32 = 0x65;
+        /// unverified: pinned bytes of cue_instantiate_sub_cues
+        pub const INSTANTIATE_SUB_CUES_SIZE: u32 = 0x181;
+        /// unverified: pinned bytes of cue_check_conditions
+        pub const CHECK_CONDITIONS_SIZE: u32 = 0x2c8;
+        /// unverified: pinned bytes of cue_resume_after_load
+        pub const RESUME_AFTER_LOAD_SIZE: u32 = 0x2cc;
+        /// unverified: pinned bytes of cue_create_instance
+        pub const CREATE_INSTANCE_SIZE: u32 = 0x389;
+        /// unverified: pinned bytes of cue_destroy
+        pub const DESTROY_SIZE: u32 = 0x64f;
+        /// unverified: pinned bytes of cue_export
+        pub const EXPORT_SIZE: u32 = 0x1163;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin of the cue import's first 131 bytes
+            pub const IMPORT: Function =
+                Function::new(0x11121d0, 0x83, c"84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0", c"cue.import");
+            /// unverified: SHA-256 pin of its first 0x2cc bytes on 9.00
+            pub const RESUME_AFTER_LOAD: Function =
+                Function::new(0x1115960, 0x2cc, c"13f50df874238bf75f8b6ed321847b42ef380e507775f419843ede0aefc93439", c"cue.resume_after_load");
+            /// unverified: SHA-256 pin of its first 0x1163 bytes on 9.00
+            pub const EXPORT: Function =
+                Function::new(0x111a260, 0x1163, c"59e960f1280ec1c151182e97eba2c3c8f85e8945e4449aa2f1a4e3cce18f1632", c"cue.export");
+            /// unverified: SHA-256 pin of its first 0x181 bytes on 9.00
+            pub const INSTANTIATE_SUB_CUES: Function =
+                Function::new(0x111dbb0, 0x181, c"2936e25735e703b06b9563d494dfe8588e4865a14a87890b575d50e608a6ceb5", c"cue.instantiate_sub_cues");
+            /// unverified: writes a static cue's path fields from XML
+            pub const CREATE_FROM_XML: Function =
+                Function::new(0x1111170, 0x0, c"", c"cue.create_from_xml");
+            /// unverified: a library user's sub-cue copy
+            pub const COPY_LIBRARY_SUB_CUE: Function =
+                Function::new(0x1111dd0, 0x0, c"", c"cue.copy_library_sub_cue");
+            /// unverified: MD import, second pass
+            pub const IMPORT_SECOND_PASS: Function =
+                Function::new(0x1118d70, 0x0, c"", c"cue.import_second_pass");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event
+            pub const VTABLE_HANDLE_SCRIPT_EVENT_ENTRY: Site = Site::new(
+                0x2c76318,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller
+            pub const RESUME_AFTER_LOAD_EVALUATE_DELAY_RETURN: u32 = 0x1115bb2;
+            /// unverified: return address: the cue import's call of the handler constructor (frame to unwind to)
+            pub const IMPORT_HANDLER_RETURN: u32 = 0x1112253;
         }
     }
 }
@@ -44296,194 +44486,6 @@ pub mod blackboard {
         use super::*;
         /// unverified: blackboard node +0x48: the value (+0 type, +8 the double); node +8 left, +0x10 right, +0x20 key
         pub const NODE_VALUE: usize = 0x48;
-    }
-}
-
-pub mod cue {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: the cue's runtime ID, its key in the universe ID map
-    pub const ID: usize = 0x8;
-    /// checked: the cue's current event record: event.object's value kind (record at +0x18)
-    pub const EVENT_OBJECT_KIND: usize = 0x20;
-    /// checked: event.object's value (a component's ID when the kind is component)
-    pub const EVENT_OBJECT: usize = 0x28;
-    /// checked: event.param's value kind
-    pub const EVENT_PARAM_KIND: usize = 0x30;
-    /// audited: the Context ref type of a cue that owns an ExecState
-    pub const CONTEXT_REF_TYPE: u32 = 0x5d;
-    /// checked: cue = ref - 0xb0 (also line 94)
-    pub const SCRIPT_REF_BASE: usize = 0xb0;
-    /// audited: a static cue's own name (std::string); players agent may use x4_cue_*
-    pub const OWN_NAME: usize = 0xc8;
-    /// audited: the MD script the cue belongs to
-    pub const MD_SCRIPT: usize = 0x150;
-    /// audited: the parent cue (same fact as JOIN_CUE_PARENT)
-    pub const PARENT: usize = 0x158;
-    /// audited: an MD cue's definition
-    pub const DEFINITION: usize = 0x160;
-    /// checked: a root instance's creator
-    pub const CREATOR: usize = 0x168;
-    /// checked: its root instance (a root: itself)
-    pub const ROOT: usize = 0x170;
-    /// audited: cue state: 1 waiting, 2 active, 3 complete (JOIN_CUE_STATE)
-    pub const STATE: usize = 0x180;
-    /// audited: the cue's requested state
-    pub const TARGET_STATE: usize = 0x184;
-    /// audited: sub-cues by slot {begin, end, capacity}
-    pub const SUB_CUES: usize = 0x190;
-    /// checked: the root instances it created, in saved order
-    pub const CREATED_INSTANCES: usize = 0x1a8;
-    /// audited: the activation time (double)
-    pub const ACTIVATION: usize = 0x1f8;
-    /// audited: block (u32)
-    pub const BLOCK: usize = 0x200;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: MD::Cue_CreateInstance(this, static cue, parent instance)
-        pub const CREATE_INSTANCE: Function =
-            Function::new(0x1111a40, 0x65, c"e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d", c"cue.create_instance");
-        /// checked: SHA-256 pin of its first 0x64f bytes on 9.00
-        pub const DESTROY: Function =
-            Function::new(0x1113900, 0x64f, c"2df542fc69291a980fcab15044f09a3458ce5bf9f1efed7ec79d5f34d4a63914", c"cue.destroy");
-        /// audited: SHA-256 pin of its first 0x2c8 bytes on 9.00
-        pub const CHECK_CONDITIONS: Function =
-            Function::new(0x111c290, 0x2c8, c"5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1", c"cue.check_conditions");
-        /// audited: the engine's cue name getter (reads +0x160, +0x150, +0xc8); layout pin
-        pub const GET_NAME: Function =
-            Function::new(0x1118b30, 0x0, c"", c"cue.get_name");
-        /// audited: MD::Cue_ScheduleNextCheck
-        pub const SCHEDULE_NEXT_CHECK: Function =
-            Function::new(0x111c560, 0x0, c"", c"cue.schedule_next_check");
-        /// audited: MD::Cue_RunActions(cue): kind 2, delayed actions
-        pub const RUN_ACTIONS: Function =
-            Function::new(0x111c5f0, 0x0, c"", c"cue.run_actions");
-        /// checked: MD::Cue_Force(cue)
-        pub const FORCE: Function =
-            Function::new(0x111cbe0, 0x0, c"", c"cue.force");
-        /// evidenced: Cue_EnterWaiting
-        pub const ENTER_WAITING: Function =
-            Function::new(0x111d090, 0x0, c"", c"cue.enter_waiting");
-        /// audited: MD::Cue_Activate
-        pub const ACTIVATE: Function =
-            Function::new(0x111d360, 0x0, c"", c"cue.activate");
-        /// checked: MD::Cue_ApplyPendingState(cue)
-        pub const APPLY_PENDING_STATE: Function =
-            Function::new(0x111e0a0, 0x0, c"", c"cue.apply_pending_state");
-        /// audited: MD::Cue_RaiseCueEvent
-        pub const RAISE_CUE_EVENT: Function =
-            Function::new(0x111e370, 0x0, c"", c"cue.raise_cue_event");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: call Cue_CreateInstance (no parent: xor r8d,r8d 9 bytes before) in Cue_CheckConditions -> our hook
-        pub const CHECK_CONDITIONS_CREATE_ROOT: Site = Site::new(
-            0x111c472,
-            &[],
-            Some(&crate::generated::cue::function::CHECK_CONDITIONS),
-            0x1111a40,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: call Cue_CreateInstance (no parent) inside Cue_Force (+0x88) -> our hook
-        pub const FORCE_CREATE_ROOT: Site = Site::new(
-            0x111cc68,
-            &[],
-            Some(&crate::generated::cue::function::FORCE),
-            0x1111a40,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: e8 rel32 call in Cue_EnterWaiting (+0x206)
-        pub const ENTER_WAITING_CHECK_CONDITIONS_CALL: Site = Site::new(
-            0x111d296,
-            &[],
-            Some(&crate::generated::cue::function::ENTER_WAITING),
-            0x111c290,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: e8 rel32 call in Cue_RaiseCueEvent (+0x195), one per listener
-        pub const RAISE_CUE_EVENT_CHECK_CONDITIONS_CALL: Site = Site::new(
-            0x111e505,
-            &[],
-            Some(&crate::generated::cue::function::RAISE_CUE_EVENT),
-            0x111c290,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT
-        pub const VTABLE: Global = Global { rva: 0x2c75170 };
-    }
-    pub mod rva {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// evidenced: MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions
-        pub const HANDLE_SCRIPT_EVENT: u32 = 0x111f990;
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE)
-        pub const STATE_WAITING: u32 = 0x1;
-        /// unverified: comment only: offset of the ID call inside the constructor
-        pub const CREATE_INSTANCE_ID_CALL: u32 = 0x65;
-        /// unverified: pinned bytes of cue_instantiate_sub_cues
-        pub const INSTANTIATE_SUB_CUES_SIZE: u32 = 0x181;
-        /// unverified: pinned bytes of cue_check_conditions
-        pub const CHECK_CONDITIONS_SIZE: u32 = 0x2c8;
-        /// unverified: pinned bytes of cue_resume_after_load
-        pub const RESUME_AFTER_LOAD_SIZE: u32 = 0x2cc;
-        /// unverified: pinned bytes of cue_create_instance
-        pub const CREATE_INSTANCE_SIZE: u32 = 0x389;
-        /// unverified: pinned bytes of cue_destroy
-        pub const DESTROY_SIZE: u32 = 0x64f;
-        /// unverified: pinned bytes of cue_export
-        pub const EXPORT_SIZE: u32 = 0x1163;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin of the cue import's first 131 bytes
-            pub const IMPORT: Function =
-                Function::new(0x11121d0, 0x83, c"84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0", c"cue.import");
-            /// unverified: SHA-256 pin of its first 0x2cc bytes on 9.00
-            pub const RESUME_AFTER_LOAD: Function =
-                Function::new(0x1115960, 0x2cc, c"13f50df874238bf75f8b6ed321847b42ef380e507775f419843ede0aefc93439", c"cue.resume_after_load");
-            /// unverified: SHA-256 pin of its first 0x1163 bytes on 9.00
-            pub const EXPORT: Function =
-                Function::new(0x111a260, 0x1163, c"59e960f1280ec1c151182e97eba2c3c8f85e8945e4449aa2f1a4e3cce18f1632", c"cue.export");
-            /// unverified: SHA-256 pin of its first 0x181 bytes on 9.00
-            pub const INSTANTIATE_SUB_CUES: Function =
-                Function::new(0x111dbb0, 0x181, c"2936e25735e703b06b9563d494dfe8588e4865a14a87890b575d50e608a6ceb5", c"cue.instantiate_sub_cues");
-            /// unverified: writes a static cue's path fields from XML
-            pub const CREATE_FROM_XML: Function =
-                Function::new(0x1111170, 0x0, c"", c"cue.create_from_xml");
-            /// unverified: a library user's sub-cue copy
-            pub const COPY_LIBRARY_SUB_CUE: Function =
-                Function::new(0x1111dd0, 0x0, c"", c"cue.copy_library_sub_cue");
-            /// unverified: MD import, second pass
-            pub const IMPORT_SECOND_PASS: Function =
-                Function::new(0x1118d70, 0x0, c"", c"cue.import_second_pass");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event
-            pub const VTABLE_HANDLE_SCRIPT_EVENT_ENTRY: Site = Site::new(
-                0x2c76318,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: return address: the cue import's call of the handler constructor (frame to unwind to)
-            pub const IMPORT_HANDLER_RETURN: u32 = 0x1112253;
-        }
     }
 }
 

@@ -2045,6 +2045,21 @@ int64_t x4tsw_const_VIEW_UI_RENDER(void);
 int64_t x4tsw_const_VIEW_UI_SLOT6(void);
 int64_t x4tsw_const_VIEW_UI_CAMERA(void);
 uint64_t x4tsw_layout_tsw_row_t(uint32_t index);
+int64_t x4mdres_const_MD_RESUME_DOMAIN(void);
+int64_t x4mdres_const_MD_RESUME_TABLE(void);
+int64_t x4mdres_const_MD_RESUME_PROBES(void);
+int64_t x4mdres_const_MD_RESUME_RING(void);
+int64_t x4mdres_const_SCRIPT_RNG_MD(void);
+int64_t x4mdres_const_SR_OK(void);
+int64_t x4mdres_const_SR_UNREADABLE(void);
+int64_t x4mdres_const_SR_UNNAMED(void);
+uint64_t x4mdres_layout_md_resume_slot_t(uint32_t index);
+uint64_t x4mdres_layout_md_resume_row_t(uint32_t index);
+uint64_t x4mdres_layout_script_rng_identity(uint32_t index);
+int64_t x4eev_const_EEV_REPAIR_AFTER(void);
+int64_t x4eev_const_EEV_PERIOD(void);
+int64_t x4eev_const_EEV_NODES_MAX(void);
+int64_t x4eev_const_EEV_STUB(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -19179,6 +19194,226 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4tsw_layout_tsw_row_t(6u) != (uint64_t)(offsetof(tsw_row_t, swept))) {
         printf("rust shells: determinism/scripts/timed_sweep: tsw_row_t: offsetof(tsw_row_t, swept) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_MD_RESUME_DOMAIN() != X4_RUST_CONST_BITS(MD_RESUME_DOMAIN)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: MD_RESUME_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_MD_RESUME_TABLE() != X4_RUST_CONST_BITS(MD_RESUME_TABLE)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: MD_RESUME_TABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_MD_RESUME_PROBES() != X4_RUST_CONST_BITS(MD_RESUME_PROBES)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: MD_RESUME_PROBES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_MD_RESUME_RING() != X4_RUST_CONST_BITS(MD_RESUME_RING)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: MD_RESUME_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_SCRIPT_RNG_MD() != X4_RUST_CONST_BITS(SCRIPT_RNG_MD)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: SCRIPT_RNG_MD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_SR_OK() != X4_RUST_CONST_BITS(SR_OK)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: SR_OK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_SR_UNREADABLE() != X4_RUST_CONST_BITS(SR_UNREADABLE)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: SR_UNREADABLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_const_SR_UNNAMED() != X4_RUST_CONST_BITS(SR_UNNAMED)) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: SR_UNNAMED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(0u) != (uint64_t)(sizeof(md_resume_slot_t))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: sizeof(md_resume_slot_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(1u) != (uint64_t)(offsetof(md_resume_slot_t, tick))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(2u) != (uint64_t)(offsetof(md_resume_slot_t, owner))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(3u) != (uint64_t)(offsetof(md_resume_slot_t, slot))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(4u) != (uint64_t)(offsetof(md_resume_slot_t, activation))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, activation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(5u) != (uint64_t)(offsetof(md_resume_slot_t, count))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_slot_t(6u) != (uint64_t)(offsetof(md_resume_slot_t, used))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_slot_t: offsetof(md_resume_slot_t, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(0u) != (uint64_t)(sizeof(md_resume_row_t))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: sizeof(md_resume_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(1u) != (uint64_t)(offsetof(md_resume_row_t, tick))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(2u) != (uint64_t)(offsetof(md_resume_row_t, owner))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(3u) != (uint64_t)(offsetof(md_resume_row_t, slot))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(4u) != (uint64_t)(offsetof(md_resume_row_t, activation))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, activation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(5u) != (uint64_t)(offsetof(md_resume_row_t, ordinal))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(6u) != (uint64_t)(offsetof(md_resume_row_t, key))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(7u) != (uint64_t)(offsetof(md_resume_row_t, natural))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, natural) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(8u) != (uint64_t)(offsetof(md_resume_row_t, exit))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, exit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(9u) != (uint64_t)(offsetof(md_resume_row_t, delay))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, delay) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(10u) != (uint64_t)(offsetof(md_resume_row_t, draws))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, draws) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(11u) != (uint64_t)(offsetof(md_resume_row_t, unnamed))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, unnamed) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(12u) != (uint64_t)(offsetof(md_resume_row_t, thread))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, thread) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_md_resume_row_t(13u) != (uint64_t)(offsetof(md_resume_row_t, name))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: md_resume_row_t: offsetof(md_resume_row_t, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(0u) != (uint64_t)(sizeof(script_rng_identity))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: sizeof(script_rng_identity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(1u) != (uint64_t)(offsetof(script_rng_identity, owner))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(2u) != (uint64_t)(offsetof(script_rng_identity, script))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(3u) != (uint64_t)(offsetof(script_rng_identity, program))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, program) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(4u) != (uint64_t)(offsetof(script_rng_identity, detail))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, detail) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(5u) != (uint64_t)(offsetof(script_rng_identity, stream))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, stream) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(6u) != (uint64_t)(offsetof(script_rng_identity, local))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(7u) != (uint64_t)(offsetof(script_rng_identity, kind))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(8u) != (uint64_t)(offsetof(script_rng_identity, instance))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, instance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(9u) != (uint64_t)(offsetof(script_rng_identity, created))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, created) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4mdres_layout_script_rng_identity(10u) != (uint64_t)(offsetof(script_rng_identity, name))) {
+        printf("rust shells: determinism/scripts/md/md_resume_rng: script_rng_identity: offsetof(script_rng_identity, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4eev_const_EEV_REPAIR_AFTER() != X4_RUST_CONST_BITS(EEV_REPAIR_AFTER)) {
+        printf("rust shells: determinism/scripts/engine_event: EEV_REPAIR_AFTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4eev_const_EEV_PERIOD() != X4_RUST_CONST_BITS(EEV_PERIOD)) {
+        printf("rust shells: determinism/scripts/engine_event: EEV_PERIOD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4eev_const_EEV_NODES_MAX() != X4_RUST_CONST_BITS(EEV_NODES_MAX)) {
+        printf("rust shells: determinism/scripts/engine_event: EEV_NODES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4eev_const_EEV_STUB() != X4_RUST_CONST_BITS(EEV_STUB)) {
+        printf("rust shells: determinism/scripts/engine_event: EEV_STUB differs from C's\n");
         abort();
     }
     ++checked;

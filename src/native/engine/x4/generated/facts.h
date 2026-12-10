@@ -122,6 +122,7 @@ typedef struct { uintptr_t raw; } x4_node_chunk; /*  */
 typedef struct { uintptr_t raw; } x4_pathing_list_node; /*  */
 typedef struct { uintptr_t raw; } x4_job_payload; /*  */
 typedef struct { uintptr_t raw; } x4_avoidance_cache; /*  */
+typedef struct { uintptr_t raw; } x4_cue; /*  */
 typedef struct { uintptr_t raw; } x4_notification_manager; /*  */
 typedef struct { uintptr_t raw; } x4_thread_block; /* X4's per-thread block (TEB +0x58, slot 0) */
 typedef struct { uintptr_t raw; } x4_ware_faction_vector; /*  */
@@ -861,7 +862,6 @@ typedef struct { uintptr_t raw; } x4_ai_order_ready_event; /*  */
 typedef struct { uintptr_t raw; } x4_ai_script; /*  */
 typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
 typedef struct { uintptr_t raw; } x4_blackboard; /*  */
-typedef struct { uintptr_t raw; } x4_cue; /*  */
 typedef struct { uintptr_t raw; } x4_cue_definition; /*  */
 typedef struct { uintptr_t raw; } x4_job; /*  */
 typedef struct { uintptr_t raw; } x4_job_db; /*  */
@@ -6487,6 +6487,87 @@ static const x4_function x4_pin_avoidance_cache_refresh_whole = {0xeaf660u, 0xe5
 static const x4_function x4_fn_avoidance_cache_refresh = {0xeaf660u, 0x0u, "", "avoidance_cache.refresh"};
 /* unverified: the refresh's path for a missing or passive unit (named in the comment) */
 #define X4_AVOIDANCE_CACHE_REFRESH_SKIP_UNIT 0xeb03c6u
+
+/* ---- cue ---- */
+
+/* unverified: the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller */
+#define X4_RVA_CUE_RESUME_AFTER_LOAD_EVALUATE_DELAY_RETURN 0x1115bb2u
+/* audited: MD::Cue_CreateInstance(this, static cue, parent instance) */
+#define X4_RVA_CUE_CREATE_INSTANCE 0x1111a40u
+static const x4_function x4_fn_cue_create_instance = {0x1111a40u, 0x65u, "e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d", "cue.create_instance"};
+#define X4_RVA_CUE_IMPORT 0x11121d0u /* unverified: pin of the cue import's first 131 bytes */
+static const x4_function x4_fn_cue_import = {0x11121d0u, 0x83u, "84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0", "cue.import"};
+#define X4_RVA_CUE_DESTROY 0x1113900u /* checked: SHA-256 pin of its first 0x64f bytes on 9.00 */
+static const x4_function x4_fn_cue_destroy = {0x1113900u, 0x64fu, "2df542fc69291a980fcab15044f09a3458ce5bf9f1efed7ec79d5f34d4a63914", "cue.destroy"};
+#define X4_RVA_CUE_RESUME_AFTER_LOAD 0x1115960u /* unverified: SHA-256 pin of its first 0x2cc bytes on 9.00 */
+static const x4_function x4_fn_cue_resume_after_load = {0x1115960u, 0x2ccu, "13f50df874238bf75f8b6ed321847b42ef380e507775f419843ede0aefc93439", "cue.resume_after_load"};
+#define X4_RVA_CUE_EXPORT 0x111a260u /* unverified: SHA-256 pin of its first 0x1163 bytes on 9.00 */
+static const x4_function x4_fn_cue_export = {0x111a260u, 0x1163u, "59e960f1280ec1c151182e97eba2c3c8f85e8945e4449aa2f1a4e3cce18f1632", "cue.export"};
+#define X4_RVA_CUE_CHECK_CONDITIONS 0x111c290u /* audited: SHA-256 pin of its first 0x2c8 bytes on 9.00 */
+static const x4_function x4_fn_cue_check_conditions = {0x111c290u, 0x2c8u, "5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1", "cue.check_conditions"};
+/* unverified: SHA-256 pin of its first 0x181 bytes on 9.00 */
+#define X4_RVA_CUE_INSTANTIATE_SUB_CUES 0x111dbb0u
+static const x4_function x4_fn_cue_instantiate_sub_cues = {0x111dbb0u, 0x181u, "2936e25735e703b06b9563d494dfe8588e4865a14a87890b575d50e608a6ceb5", "cue.instantiate_sub_cues"};
+#define X4_RVA_CUE_CREATE_FROM_XML 0x1111170u /* unverified: writes a static cue's path fields from XML */
+static const x4_function x4_fn_cue_create_from_xml = {0x1111170u, 0x0u, "", "cue.create_from_xml"};
+#define X4_RVA_CUE_COPY_LIBRARY_SUB_CUE 0x1111dd0u /* unverified: a library user's sub-cue copy */
+static const x4_function x4_fn_cue_copy_library_sub_cue = {0x1111dd0u, 0x0u, "", "cue.copy_library_sub_cue"};
+/* unverified: return address: the cue import's call of the handler constructor (frame to unwind to) */
+#define X4_RVA_CUE_IMPORT_HANDLER_RETURN 0x1112253u
+/* audited: the engine's cue name getter (reads +0x160, +0x150, +0xc8); layout pin */
+#define X4_RVA_CUE_GET_NAME 0x1118b30u
+static const x4_function x4_fn_cue_get_name = {0x1118b30u, 0x0u, "", "cue.get_name"};
+#define X4_RVA_CUE_IMPORT_SECOND_PASS 0x1118d70u /* unverified: MD import, second pass */
+static const x4_function x4_fn_cue_import_second_pass = {0x1118d70u, 0x0u, "", "cue.import_second_pass"};
+#define X4_RVA_CUE_SCHEDULE_NEXT_CHECK 0x111c560u /* audited: MD::Cue_ScheduleNextCheck */
+static const x4_function x4_fn_cue_schedule_next_check = {0x111c560u, 0x0u, "", "cue.schedule_next_check"};
+#define X4_RVA_CUE_RUN_ACTIONS 0x111c5f0u /* audited: MD::Cue_RunActions(cue): kind 2, delayed actions */
+static const x4_function x4_fn_cue_run_actions = {0x111c5f0u, 0x0u, "", "cue.run_actions"};
+#define X4_RVA_CUE_FORCE 0x111cbe0u /* checked: MD::Cue_Force(cue) */
+static const x4_function x4_fn_cue_force = {0x111cbe0u, 0x0u, "", "cue.force"};
+#define X4_RVA_CUE_ENTER_WAITING 0x111d090u /* evidenced: Cue_EnterWaiting */
+static const x4_function x4_fn_cue_enter_waiting = {0x111d090u, 0x0u, "", "cue.enter_waiting"};
+#define X4_RVA_CUE_ACTIVATE 0x111d360u /* audited: MD::Cue_Activate */
+static const x4_function x4_fn_cue_activate = {0x111d360u, 0x0u, "", "cue.activate"};
+#define X4_RVA_CUE_APPLY_PENDING_STATE 0x111e0a0u /* checked: MD::Cue_ApplyPendingState(cue) */
+static const x4_function x4_fn_cue_apply_pending_state = {0x111e0a0u, 0x0u, "", "cue.apply_pending_state"};
+#define X4_RVA_CUE_RAISE_CUE_EVENT 0x111e370u /* audited: MD::Cue_RaiseCueEvent */
+static const x4_function x4_fn_cue_raise_cue_event = {0x111e370u, 0x0u, "", "cue.raise_cue_event"};
+/* evidenced: MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions */
+#define X4_RVA_CUE_HANDLE_SCRIPT_EVENT 0x111f990u
+/* unverified: cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE) */
+#define X4_CUE_STATE_WAITING 0x1u
+#define X4_OFF_CUE_ID 0x8u /* checked: the cue's runtime ID, its key in the universe ID map */
+/* checked: the cue's current event record: event.object's value kind (record at +0x18) */
+#define X4_OFF_CUE_EVENT_OBJECT_KIND 0x20u
+/* checked: event.object's value (a component's ID when the kind is component) */
+#define X4_OFF_CUE_EVENT_OBJECT 0x28u
+#define X4_OFF_CUE_EVENT_PARAM_KIND 0x30u /* checked: event.param's value kind */
+#define X4_CUE_CONTEXT_REF_TYPE 0x5du /* audited: the Context ref type of a cue that owns an ExecState */
+/* unverified: comment only: offset of the ID call inside the constructor */
+#define X4_CUE_CREATE_INSTANCE_ID_CALL 0x65u
+#define X4_OFF_CUE_SCRIPT_REF_BASE 0xb0u /* checked: cue = ref - 0xb0 (also line 94) */
+/* audited: a static cue's own name (std::string); players agent may use x4_cue_* */
+#define X4_OFF_CUE_OWN_NAME 0xc8u
+#define X4_OFF_CUE_MD_SCRIPT 0x150u /* audited: the MD script the cue belongs to */
+#define X4_OFF_CUE_PARENT 0x158u /* audited: the parent cue (same fact as JOIN_CUE_PARENT) */
+#define X4_OFF_CUE_DEFINITION 0x160u /* audited: an MD cue's definition */
+#define X4_OFF_CUE_CREATOR 0x168u /* checked: a root instance's creator */
+#define X4_OFF_CUE_ROOT 0x170u /* checked: its root instance (a root: itself) */
+#define X4_OFF_CUE_STATE 0x180u /* audited: cue state: 1 waiting, 2 active, 3 complete (JOIN_CUE_STATE) */
+#define X4_CUE_INSTANTIATE_SUB_CUES_SIZE 0x181u /* unverified: pinned bytes of cue_instantiate_sub_cues */
+#define X4_OFF_CUE_TARGET_STATE 0x184u /* audited: the cue's requested state */
+#define X4_OFF_CUE_SUB_CUES 0x190u /* audited: sub-cues by slot {begin, end, capacity} */
+#define X4_OFF_CUE_CREATED_INSTANCES 0x1a8u /* checked: the root instances it created, in saved order */
+#define X4_OFF_CUE_ACTIVATION 0x1f8u /* audited: the activation time (double) */
+#define X4_OFF_CUE_BLOCK 0x200u /* audited: block (u32) */
+#define X4_CUE_CHECK_CONDITIONS_SIZE 0x2c8u /* unverified: pinned bytes of cue_check_conditions */
+#define X4_CUE_RESUME_AFTER_LOAD_SIZE 0x2ccu /* unverified: pinned bytes of cue_resume_after_load */
+#define X4_CUE_CREATE_INSTANCE_SIZE 0x389u /* unverified: pinned bytes of cue_create_instance */
+#define X4_CUE_DESTROY_SIZE 0x64fu /* unverified: pinned bytes of cue_destroy */
+#define X4_CUE_EXPORT_SIZE 0x1163u /* unverified: pinned bytes of cue_export */
+/* audited: comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT */
+#define X4_RVA_CUE_VTABLE 0x2c75170u
 
 /* ---- notification_manager ---- */
 
@@ -14561,85 +14642,6 @@ static const x4_function x4_fn_ai_order_destructor = {0x1075cb0u, 0x0u, "", "ai_
 /* checked: the blackboard key of $x4ep1_player_cover_ability_cooldown */
 #define X4_RVA_BLACKBOARD_KEY_PLAYER_COVER_COOLDOWN 0x2f59b68u
 
-/* ---- cue ---- */
-
-/* audited: MD::Cue_CreateInstance(this, static cue, parent instance) */
-#define X4_RVA_CUE_CREATE_INSTANCE 0x1111a40u
-static const x4_function x4_fn_cue_create_instance = {0x1111a40u, 0x65u, "e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d", "cue.create_instance"};
-#define X4_RVA_CUE_IMPORT 0x11121d0u /* unverified: pin of the cue import's first 131 bytes */
-static const x4_function x4_fn_cue_import = {0x11121d0u, 0x83u, "84c25647e0e24d45d501acbbaee9422b070de8bed50e0b09be0147912f36baf0", "cue.import"};
-#define X4_RVA_CUE_DESTROY 0x1113900u /* checked: SHA-256 pin of its first 0x64f bytes on 9.00 */
-static const x4_function x4_fn_cue_destroy = {0x1113900u, 0x64fu, "2df542fc69291a980fcab15044f09a3458ce5bf9f1efed7ec79d5f34d4a63914", "cue.destroy"};
-#define X4_RVA_CUE_RESUME_AFTER_LOAD 0x1115960u /* unverified: SHA-256 pin of its first 0x2cc bytes on 9.00 */
-static const x4_function x4_fn_cue_resume_after_load = {0x1115960u, 0x2ccu, "13f50df874238bf75f8b6ed321847b42ef380e507775f419843ede0aefc93439", "cue.resume_after_load"};
-#define X4_RVA_CUE_EXPORT 0x111a260u /* unverified: SHA-256 pin of its first 0x1163 bytes on 9.00 */
-static const x4_function x4_fn_cue_export = {0x111a260u, 0x1163u, "59e960f1280ec1c151182e97eba2c3c8f85e8945e4449aa2f1a4e3cce18f1632", "cue.export"};
-#define X4_RVA_CUE_CHECK_CONDITIONS 0x111c290u /* audited: SHA-256 pin of its first 0x2c8 bytes on 9.00 */
-static const x4_function x4_fn_cue_check_conditions = {0x111c290u, 0x2c8u, "5f9346c838fde113044bdca972ea8c18f13dadf33fb48dde50e69664ac5688d1", "cue.check_conditions"};
-/* unverified: SHA-256 pin of its first 0x181 bytes on 9.00 */
-#define X4_RVA_CUE_INSTANTIATE_SUB_CUES 0x111dbb0u
-static const x4_function x4_fn_cue_instantiate_sub_cues = {0x111dbb0u, 0x181u, "2936e25735e703b06b9563d494dfe8588e4865a14a87890b575d50e608a6ceb5", "cue.instantiate_sub_cues"};
-#define X4_RVA_CUE_CREATE_FROM_XML 0x1111170u /* unverified: writes a static cue's path fields from XML */
-static const x4_function x4_fn_cue_create_from_xml = {0x1111170u, 0x0u, "", "cue.create_from_xml"};
-#define X4_RVA_CUE_COPY_LIBRARY_SUB_CUE 0x1111dd0u /* unverified: a library user's sub-cue copy */
-static const x4_function x4_fn_cue_copy_library_sub_cue = {0x1111dd0u, 0x0u, "", "cue.copy_library_sub_cue"};
-/* unverified: return address: the cue import's call of the handler constructor (frame to unwind to) */
-#define X4_RVA_CUE_IMPORT_HANDLER_RETURN 0x1112253u
-/* audited: the engine's cue name getter (reads +0x160, +0x150, +0xc8); layout pin */
-#define X4_RVA_CUE_GET_NAME 0x1118b30u
-static const x4_function x4_fn_cue_get_name = {0x1118b30u, 0x0u, "", "cue.get_name"};
-#define X4_RVA_CUE_IMPORT_SECOND_PASS 0x1118d70u /* unverified: MD import, second pass */
-static const x4_function x4_fn_cue_import_second_pass = {0x1118d70u, 0x0u, "", "cue.import_second_pass"};
-#define X4_RVA_CUE_SCHEDULE_NEXT_CHECK 0x111c560u /* audited: MD::Cue_ScheduleNextCheck */
-static const x4_function x4_fn_cue_schedule_next_check = {0x111c560u, 0x0u, "", "cue.schedule_next_check"};
-#define X4_RVA_CUE_RUN_ACTIONS 0x111c5f0u /* audited: MD::Cue_RunActions(cue): kind 2, delayed actions */
-static const x4_function x4_fn_cue_run_actions = {0x111c5f0u, 0x0u, "", "cue.run_actions"};
-#define X4_RVA_CUE_FORCE 0x111cbe0u /* checked: MD::Cue_Force(cue) */
-static const x4_function x4_fn_cue_force = {0x111cbe0u, 0x0u, "", "cue.force"};
-#define X4_RVA_CUE_ENTER_WAITING 0x111d090u /* evidenced: Cue_EnterWaiting */
-static const x4_function x4_fn_cue_enter_waiting = {0x111d090u, 0x0u, "", "cue.enter_waiting"};
-#define X4_RVA_CUE_ACTIVATE 0x111d360u /* audited: MD::Cue_Activate */
-static const x4_function x4_fn_cue_activate = {0x111d360u, 0x0u, "", "cue.activate"};
-#define X4_RVA_CUE_APPLY_PENDING_STATE 0x111e0a0u /* checked: MD::Cue_ApplyPendingState(cue) */
-static const x4_function x4_fn_cue_apply_pending_state = {0x111e0a0u, 0x0u, "", "cue.apply_pending_state"};
-#define X4_RVA_CUE_RAISE_CUE_EVENT 0x111e370u /* audited: MD::Cue_RaiseCueEvent */
-static const x4_function x4_fn_cue_raise_cue_event = {0x111e370u, 0x0u, "", "cue.raise_cue_event"};
-/* evidenced: MD::Cue::HandleScriptEvent: tail jump into Cue_CheckConditions */
-#define X4_RVA_CUE_HANDLE_SCRIPT_EVENT 0x111f990u
-/* unverified: cue state waiting (2 active, 3 complete: MPP_STATE_ACTIVE/COMPLETE) */
-#define X4_CUE_STATE_WAITING 0x1u
-#define X4_OFF_CUE_ID 0x8u /* checked: the cue's runtime ID, its key in the universe ID map */
-/* checked: the cue's current event record: event.object's value kind (record at +0x18) */
-#define X4_OFF_CUE_EVENT_OBJECT_KIND 0x20u
-/* checked: event.object's value (a component's ID when the kind is component) */
-#define X4_OFF_CUE_EVENT_OBJECT 0x28u
-#define X4_OFF_CUE_EVENT_PARAM_KIND 0x30u /* checked: event.param's value kind */
-#define X4_CUE_CONTEXT_REF_TYPE 0x5du /* audited: the Context ref type of a cue that owns an ExecState */
-/* unverified: comment only: offset of the ID call inside the constructor */
-#define X4_CUE_CREATE_INSTANCE_ID_CALL 0x65u
-#define X4_OFF_CUE_SCRIPT_REF_BASE 0xb0u /* checked: cue = ref - 0xb0 (also line 94) */
-/* audited: a static cue's own name (std::string); players agent may use x4_cue_* */
-#define X4_OFF_CUE_OWN_NAME 0xc8u
-#define X4_OFF_CUE_MD_SCRIPT 0x150u /* audited: the MD script the cue belongs to */
-#define X4_OFF_CUE_PARENT 0x158u /* audited: the parent cue (same fact as JOIN_CUE_PARENT) */
-#define X4_OFF_CUE_DEFINITION 0x160u /* audited: an MD cue's definition */
-#define X4_OFF_CUE_CREATOR 0x168u /* checked: a root instance's creator */
-#define X4_OFF_CUE_ROOT 0x170u /* checked: its root instance (a root: itself) */
-#define X4_OFF_CUE_STATE 0x180u /* audited: cue state: 1 waiting, 2 active, 3 complete (JOIN_CUE_STATE) */
-#define X4_CUE_INSTANTIATE_SUB_CUES_SIZE 0x181u /* unverified: pinned bytes of cue_instantiate_sub_cues */
-#define X4_OFF_CUE_TARGET_STATE 0x184u /* audited: the cue's requested state */
-#define X4_OFF_CUE_SUB_CUES 0x190u /* audited: sub-cues by slot {begin, end, capacity} */
-#define X4_OFF_CUE_CREATED_INSTANCES 0x1a8u /* checked: the root instances it created, in saved order */
-#define X4_OFF_CUE_ACTIVATION 0x1f8u /* audited: the activation time (double) */
-#define X4_OFF_CUE_BLOCK 0x200u /* audited: block (u32) */
-#define X4_CUE_CHECK_CONDITIONS_SIZE 0x2c8u /* unverified: pinned bytes of cue_check_conditions */
-#define X4_CUE_RESUME_AFTER_LOAD_SIZE 0x2ccu /* unverified: pinned bytes of cue_resume_after_load */
-#define X4_CUE_CREATE_INSTANCE_SIZE 0x389u /* unverified: pinned bytes of cue_create_instance */
-#define X4_CUE_DESTROY_SIZE 0x64fu /* unverified: pinned bytes of cue_destroy */
-#define X4_CUE_EXPORT_SIZE 0x1163u /* unverified: pinned bytes of cue_export */
-/* audited: comment only: MD::Cue vtable; the code compares with SCRIPT_RNG_CUE_VT */
-#define X4_RVA_CUE_VTABLE 0x2c75170u
-
 /* ---- cue_definition ---- */
 
 #define X4_OFF_CUE_DEFINITION_MODULE 0x150u /* unverified: the definition's script module */
@@ -22258,6 +22260,78 @@ static inline void *x4_avoidance_cache_pointer(x4_avoidance_cache avoidance_cach
 static inline int x4_avoidance_cache_is_handle(x4_avoidance_cache handle) {
     return handle.raw != 0;
 }
+
+/* ---- cue: sites, tables and accessors ---- */
+
+/* checked: call Cue_CreateInstance (no parent: xor r8d,r8d 9 bytes before) in Cue_CheckConditions -> our hook */
+#define X4_RVA_CUE_CHECK_CONDITIONS_CREATE_ROOT 0x111c472u
+static const x4_site x4_site_cue_check_conditions_create_root = {0x111c472u, 0u, NULL, &x4_fn_cue_check_conditions, 0x1111a40u, X4_SITE_CALL, 0x00};
+/* checked: call Cue_CreateInstance (no parent) inside Cue_Force (+0x88) -> our hook */
+#define X4_RVA_CUE_FORCE_CREATE_ROOT 0x111cc68u
+static const x4_site x4_site_cue_force_create_root = {0x111cc68u, 0u, NULL, &x4_fn_cue_force, 0x1111a40u, X4_SITE_CALL, 0x00};
+/* checked: e8 rel32 call in Cue_EnterWaiting (+0x206) */
+#define X4_RVA_CUE_ENTER_WAITING_CHECK_CONDITIONS_CALL 0x111d296u
+static const x4_site x4_site_cue_enter_waiting_check_conditions_call = {0x111d296u, 0u, NULL, &x4_fn_cue_enter_waiting, 0x111c290u, X4_SITE_CALL, 0x00};
+/* checked: e8 rel32 call in Cue_RaiseCueEvent (+0x195), one per listener */
+#define X4_RVA_CUE_RAISE_CUE_EVENT_CHECK_CONDITIONS_CALL 0x111e505u
+static const x4_site x4_site_cue_raise_cue_event_check_conditions_call = {0x111e505u, 0u, NULL, &x4_fn_cue_raise_cue_event, 0x111c290u, X4_SITE_CALL, 0x00};
+/* unverified: MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event */
+#define X4_RVA_CUE_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY 0x2c76318u
+static const x4_site x4_site_cue_vtable_handle_script_event_entry = {0x2c76318u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_cue x4_cue_none(void) {
+    x4_cue none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_cue x4_cue_from_raw(uintptr_t raw) {
+    x4_cue handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_cue x4_cue_from_pointer(const void *pointer) {
+    x4_cue handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_cue_pointer(x4_cue cue) {
+    return (void *)cue.raw;
+}
+static inline int x4_cue_is_handle(x4_cue handle) {
+    return handle.raw != 0;
+}
+#define x4_cue_read_id(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ID), (out), (size)))
+#define x4_cue_read_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ID, (out), (size))
+#define x4_cue_read_event_object_kind(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_OBJECT_KIND), (out), (size)))
+#define x4_cue_read_event_object_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_OBJECT_KIND, (out), (size))
+#define x4_cue_read_event_object(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_OBJECT), (out), (size)))
+#define x4_cue_read_event_object_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_OBJECT, (out), (size))
+#define x4_cue_read_event_param_kind(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_PARAM_KIND), (out), (size)))
+#define x4_cue_read_event_param_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_PARAM_KIND, (out), (size))
+#define x4_cue_read_script_ref_base(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_SCRIPT_REF_BASE), (out), (size)))
+#define x4_cue_read_script_ref_base_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_SCRIPT_REF_BASE, (out), (size))
+#define x4_cue_read_own_name(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_OWN_NAME), (out), (size)))
+#define x4_cue_read_own_name_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_OWN_NAME, (out), (size))
+#define x4_cue_read_md_script(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_MD_SCRIPT), (out), (size)))
+#define x4_cue_read_md_script_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_MD_SCRIPT, (out), (size))
+#define x4_cue_read_parent(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_PARENT), (out), (size)))
+#define x4_cue_read_parent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_PARENT, (out), (size))
+#define x4_cue_read_definition(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_DEFINITION), (out), (size)))
+#define x4_cue_read_definition_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_DEFINITION, (out), (size))
+#define x4_cue_read_creator(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_CREATOR), (out), (size)))
+#define x4_cue_read_creator_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_CREATOR, (out), (size))
+#define x4_cue_read_root(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ROOT), (out), (size)))
+#define x4_cue_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ROOT, (out), (size))
+#define x4_cue_read_state(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_STATE), (out), (size)))
+#define x4_cue_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_STATE, (out), (size))
+#define x4_cue_read_target_state(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_TARGET_STATE), (out), (size)))
+#define x4_cue_read_target_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_TARGET_STATE, (out), (size))
+#define x4_cue_read_sub_cues(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_SUB_CUES), (out), (size)))
+#define x4_cue_read_sub_cues_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_SUB_CUES, (out), (size))
+#define x4_cue_read_created_instances(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_CREATED_INSTANCES), (out), (size)))
+#define x4_cue_read_created_instances_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_CREATED_INSTANCES, (out), (size))
+#define x4_cue_read_activation(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ACTIVATION), (out), (size)))
+#define x4_cue_read_activation_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ACTIVATION, (out), (size))
+#define x4_cue_read_block(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_BLOCK), (out), (size)))
+#define x4_cue_read_block_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_BLOCK, (out), (size))
 
 /* ---- notification_manager: sites, tables and accessors ---- */
 
@@ -45279,78 +45353,6 @@ static inline int x4_blackboard_is_handle(x4_blackboard handle) {
 }
 #define x4_blackboard_read_node_value(handle, out, size) ((void)sizeof(x4_blackboard_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BLACKBOARD_NODE_VALUE), (out), (size)))
 #define x4_blackboard_read_node_value_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BLACKBOARD_NODE_VALUE, (out), (size))
-
-/* ---- cue: sites, tables and accessors ---- */
-
-/* checked: call Cue_CreateInstance (no parent: xor r8d,r8d 9 bytes before) in Cue_CheckConditions -> our hook */
-#define X4_RVA_CUE_CHECK_CONDITIONS_CREATE_ROOT 0x111c472u
-static const x4_site x4_site_cue_check_conditions_create_root = {0x111c472u, 0u, NULL, &x4_fn_cue_check_conditions, 0x1111a40u, X4_SITE_CALL, 0x00};
-/* checked: call Cue_CreateInstance (no parent) inside Cue_Force (+0x88) -> our hook */
-#define X4_RVA_CUE_FORCE_CREATE_ROOT 0x111cc68u
-static const x4_site x4_site_cue_force_create_root = {0x111cc68u, 0u, NULL, &x4_fn_cue_force, 0x1111a40u, X4_SITE_CALL, 0x00};
-/* checked: e8 rel32 call in Cue_EnterWaiting (+0x206) */
-#define X4_RVA_CUE_ENTER_WAITING_CHECK_CONDITIONS_CALL 0x111d296u
-static const x4_site x4_site_cue_enter_waiting_check_conditions_call = {0x111d296u, 0u, NULL, &x4_fn_cue_enter_waiting, 0x111c290u, X4_SITE_CALL, 0x00};
-/* checked: e8 rel32 call in Cue_RaiseCueEvent (+0x195), one per listener */
-#define X4_RVA_CUE_RAISE_CUE_EVENT_CHECK_CONDITIONS_CALL 0x111e505u
-static const x4_site x4_site_cue_raise_cue_event_check_conditions_call = {0x111e505u, 0u, NULL, &x4_fn_cue_raise_cue_event, 0x111c290u, X4_SITE_CALL, 0x00};
-/* unverified: MD::Cue vtable 0x2c75170 slot 565 entry, swapped for script_rng_cue_event */
-#define X4_RVA_CUE_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY 0x2c76318u
-static const x4_site x4_site_cue_vtable_handle_script_event_entry = {0x2c76318u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_cue x4_cue_none(void) {
-    x4_cue none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_cue x4_cue_from_raw(uintptr_t raw) {
-    x4_cue handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_cue x4_cue_from_pointer(const void *pointer) {
-    x4_cue handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_cue_pointer(x4_cue cue) {
-    return (void *)cue.raw;
-}
-static inline int x4_cue_is_handle(x4_cue handle) {
-    return handle.raw != 0;
-}
-#define x4_cue_read_id(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ID), (out), (size)))
-#define x4_cue_read_id_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ID, (out), (size))
-#define x4_cue_read_event_object_kind(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_OBJECT_KIND), (out), (size)))
-#define x4_cue_read_event_object_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_OBJECT_KIND, (out), (size))
-#define x4_cue_read_event_object(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_OBJECT), (out), (size)))
-#define x4_cue_read_event_object_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_OBJECT, (out), (size))
-#define x4_cue_read_event_param_kind(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_EVENT_PARAM_KIND), (out), (size)))
-#define x4_cue_read_event_param_kind_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_EVENT_PARAM_KIND, (out), (size))
-#define x4_cue_read_script_ref_base(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_SCRIPT_REF_BASE), (out), (size)))
-#define x4_cue_read_script_ref_base_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_SCRIPT_REF_BASE, (out), (size))
-#define x4_cue_read_own_name(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_OWN_NAME), (out), (size)))
-#define x4_cue_read_own_name_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_OWN_NAME, (out), (size))
-#define x4_cue_read_md_script(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_MD_SCRIPT), (out), (size)))
-#define x4_cue_read_md_script_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_MD_SCRIPT, (out), (size))
-#define x4_cue_read_parent(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_PARENT), (out), (size)))
-#define x4_cue_read_parent_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_PARENT, (out), (size))
-#define x4_cue_read_definition(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_DEFINITION), (out), (size)))
-#define x4_cue_read_definition_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_DEFINITION, (out), (size))
-#define x4_cue_read_creator(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_CREATOR), (out), (size)))
-#define x4_cue_read_creator_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_CREATOR, (out), (size))
-#define x4_cue_read_root(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ROOT), (out), (size)))
-#define x4_cue_read_root_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ROOT, (out), (size))
-#define x4_cue_read_state(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_STATE), (out), (size)))
-#define x4_cue_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_STATE, (out), (size))
-#define x4_cue_read_target_state(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_TARGET_STATE), (out), (size)))
-#define x4_cue_read_target_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_TARGET_STATE, (out), (size))
-#define x4_cue_read_sub_cues(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_SUB_CUES), (out), (size)))
-#define x4_cue_read_sub_cues_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_SUB_CUES, (out), (size))
-#define x4_cue_read_created_instances(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_CREATED_INSTANCES), (out), (size)))
-#define x4_cue_read_created_instances_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_CREATED_INSTANCES, (out), (size))
-#define x4_cue_read_activation(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_ACTIVATION), (out), (size)))
-#define x4_cue_read_activation_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_ACTIVATION, (out), (size))
-#define x4_cue_read_block(handle, out, size) ((void)sizeof(x4_cue_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CUE_BLOCK), (out), (size)))
-#define x4_cue_read_block_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CUE_BLOCK, (out), (size))
 
 /* ---- cue_definition: sites, tables and accessors ---- */
 

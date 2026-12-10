@@ -116,3 +116,5 @@ players/on_foot/pilot_foot_body c
 players/on_foot/pilot_foot c
 session/join/join_ids c
 determinism/scripts/timed_sweep c
+determinism/scripts/md/md_resume_rng c
+determinism/scripts/engine_event c
