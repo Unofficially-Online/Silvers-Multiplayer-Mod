@@ -11,6 +11,11 @@
 #include "players/factions/faction_notices/types.h"
 #include "players/factions/faction_notices/c_shared.h"
 
+/* ---- The module's thread-locals (zero at a thread's start), read in place by the Rust ---- */
+
+static _Thread_local fnot_record fnot_records[19];
+static _Thread_local uint32_t fnot_seq;
+
 /* ---- State: the Rust fields under the C names ---- */
 
 volatile int64_t *x4fnot_state_fnot_asked(void);

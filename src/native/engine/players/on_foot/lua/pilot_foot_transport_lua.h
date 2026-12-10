@@ -3,6 +3,7 @@
  * Turn on: part of native_gate_pilot_foot_bodies (on by default).
  * History: docs/native/history/pilot_foot_transport.md */
 
+#ifndef X4MP_RUST_PILOT_FOOT_TRANSPORT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Test reading ---- */
 
 /* gate.pilot_foot_place(slot, space): x, y, z of that slot's walking player in the component `space` (a
@@ -47,3 +48,9 @@ static int lua_pilot_foot_place(lua_State *L) {
     p_lua_pushnumber(L, m[14]);
     return 5;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/on_foot/pilot_foot_transport/rust_check.h"
+#endif
+#else
+#include "players/on_foot/pilot_foot_transport/rust_lua.h"
+#endif

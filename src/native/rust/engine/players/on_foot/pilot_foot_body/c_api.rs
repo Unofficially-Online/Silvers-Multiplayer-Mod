@@ -3,7 +3,7 @@
 use x4::c::*;
 use x4::data;
 use x4::facts::Function;
-use x4::{Address, CText};
+use x4::{Address, CText, Row};
 
 use super::state::STATE;
 use super::types::{CAMERA_BYTES, KILL_STUB_OFFSET, LAST_SLOT, SETTLE_TICKS};
@@ -102,6 +102,14 @@ fn call_c(s: *mut SlotRecord, target: *mut void, fault: *mut c_int) -> CText {
     why
 }
 
+/// pfbody_status: the row continued in C's buffer, answering C's status_end (0 when it is cut, failed or empty;
+/// the C ends with status_end, not the part length).
+fn status_at(out: *mut c_char, capacity: usize) -> c_int {
+    let mut row = Row::continue_c(out, capacity);
+    status_write::status(&mut row);
+    row.end()
+}
+
 x4::c_api! {
     module "players/on_foot/pilot_foot_body" prefix x4pfbody;
     state {
@@ -166,7 +174,7 @@ x4::c_api! {
         fn pfbody_move_drive(object: *mut void, now: f64) = rooms_apply::drive(Address::new(object as usize), now);
         #[hook] fn pfbody_room(object: *mut void, target: *mut void, time: f64, room: *mut void, extra: *mut void, a: u8, b: u8) = rooms_apply::room(Address::new(object as usize), Address::new(target as usize), time, Address::new(room as usize), Address::new(extra as usize), a, b);
         fn pfbody_pins() -> c_int = flag(pins_verify::pins());
-        fn pfbody_status(out: *mut c_char, capacity: usize) -> c_int = row_part(out, capacity, status_write::status);
+        fn pfbody_status(out: *mut c_char, capacity: usize) -> c_int = status_at(out, capacity);
     }
     lua {
         lua_pilot_foot_bodies = lua_export::pilot_foot_bodies;

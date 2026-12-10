@@ -76,6 +76,11 @@ pub const NEGATIVE_ZERO_BITS: u32 = 0x8000_0000;
 /// The last slot number (pilot_inputs' PILOT_SLOTS, compared with C at start).
 pub const LAST_SLOT: u32 = 8;
 
+/// X4 9.00's word at the look site: `mov rcx,[rip+disp32]; cmp byte` (PFOOT_LOOK_ORIGINAL_900).
+pub const LOOK_ORIGINAL_900: u64 = 0x8005_f722_6c0d_8b48;
+/// Our word there: `jmp +0x51` (eb 51) to the controller's own +0x2e0 test, the rest as X4's (PFOOT_LOOK_PATCHED_900).
+pub const LOOK_PATCHED_900: u64 = 0x8005_f722_6c0d_51eb;
+
 /// The SPACE context's record id in the stock record (the record's context ids are X4's).
 pub const SPACE_RECORD_ID: u32 = 8;
 

@@ -1,6 +1,5 @@
-/* Pilot foot, part: K3's code patch: the look site's word by compare-and-swap. It stays C while the core has
- * no compare-and-swap of an X4 code word (core B4b's cas_block); with the module in Rust the generated rust.h
- * includes it, and the Rust calls it by these names. */
+/* Pilot foot, part: K3's code patch: the look site's word by compare-and-swap. The C module's (mouse_look.h
+ * includes it); with the module in Rust the patch is the Rust's (look_swap.rs, patch::swap_code). */
 
 /* The word in the running build: the mov's displacement to the same input pointer; the jmp's rel8 stays,
  * as site and target move together. */

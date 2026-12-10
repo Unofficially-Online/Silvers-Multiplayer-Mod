@@ -4,10 +4,10 @@ use x4::CText;
 use x4::data::{first_person_controller, input, message_manager, player, timer_base};
 use x4::facts::Function;
 
-use super::c_api;
 use super::pins_verify::pins;
 use super::state::STATE;
 use super::types::FootState;
+use super::{c_api, look_swap};
 
 /// An X4 function of the image when its pin holds (C's `hash_ok(...) ? X4P(rva) : NULL`).
 fn pinned(function: &Function) -> bool {
@@ -40,7 +40,7 @@ fn use_image() {
     STATE.ui_set_player.set(if pinned(set_player) { Some(set_player.as_c_fn()) } else { None });
     let undock = &player::proposed::function::UPDATE_UNDOCK_CONTEXT;
     STATE.undock_set.set(if pinned(undock) { Some(undock.as_c_fn()) } else { None });
-    c_api::set_look_site();
+    look_swap::set_site_from_image();
     c_api::set_time_lock(x4::image::address(timer_base::global::LOCK.rva));
 }
 

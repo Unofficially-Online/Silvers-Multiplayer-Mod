@@ -2,10 +2,10 @@
 use x4::Row;
 use x4::data::walking_bank;
 
+use super::base;
 use super::rows_write::diag;
 use super::state::{STATE, n};
 use super::types::FootState;
-use super::{base, c_api};
 
 /// The fields foot_why= to foot_restored= (pfoot_status_foot_why).
 fn foot_why(row: &mut Row<'_>) {
@@ -57,7 +57,7 @@ fn counts(row: &mut Row<'_>) {
         row.append_text("/").append_i64(n(&STATE.k1_unseated));
     }
     if row.fits() {
-        row.key("look").append_int(c_api::look_patched()).append_text("/").append_i64(c_api::look_held());
+        row.key("look").append_int(STATE.look_patched.raw()).append_text("/").append_i64(n(&STATE.look_held));
         let [off, on] = STATE.fp_ui.get();
         row.key("k1_ui").append_int(i32::from(off.is_some() && on.is_some()));
         row.append_text("/")

@@ -10,3 +10,4 @@ pub mod pilot_foot_body;
 pub mod pilot_foot_doors;
 pub mod pilot_foot_people;
 pub mod pilot_foot_slots;
+pub mod pilot_foot_transport;

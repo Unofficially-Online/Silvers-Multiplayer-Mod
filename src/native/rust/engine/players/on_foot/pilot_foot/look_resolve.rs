@@ -1,9 +1,11 @@
 //! K3: whether this process's four device values would let X4's look step take a mouse look value; the walker's
-//! own client records a look value only while they do (the patch itself is kept C).
+//! own client records a look value only while they do (the patch itself: look_swap).
 use x4::data::{frame, input, platform_api, xin_base};
 use x4::guard::{self, Filter};
 
+use super::state::STATE;
 use super::{at, c_api, input_object, read_object, read_pointer};
+use x4::Ordering;
 
 /// This process's four values as X4's look step reads them: true = X4 would take a mouse look value now
 /// (pfoot_look_device).
@@ -36,9 +38,9 @@ pub fn look_device() -> bool {
 /// The capture of a look value on the walker's own client: false = this client's device would not take it
 /// (pfoot_look_record).
 pub fn look_record() -> bool {
-    if c_api::look_patched() == 0 || c_api::look_scripted() != 0 || look_device() {
+    if !STATE.look_patched.is_set() || STATE.look_scripted.is_set() || look_device() {
         return true;
     }
-    c_api::count_look_held();
+    STATE.look_held.fetch_add(1, Ordering::SeqCst);
     false
 }

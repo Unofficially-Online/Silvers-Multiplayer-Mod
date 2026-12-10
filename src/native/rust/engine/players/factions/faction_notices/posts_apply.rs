@@ -4,7 +4,7 @@ use x4::{Address, Ordering};
 
 use super::c_api;
 use super::state::STATE;
-use super::types::LAST_SLOT;
+use super::types::{LAST_SLOT, Record};
 
 /// The slot (1..N) whose ship the object is: its pilot ship, or the ship its player sits in; 0 none
 /// (fnot_ship_slot).
@@ -41,18 +41,18 @@ fn x4_post(target: Address, event: Address, time: f64, immediate: u8) {
 fn take_latest(p: u32) -> (Address, u32) {
     let first = c_api::post_first(p);
     let end = first + c_api::post_count(p);
-    let mut best: Option<u32> = None;
+    let record = |i: u32| c_api::records.at(i as usize).expect("fnot_records index");
+    let mut best: Option<Record> = None;
     for i in first..end {
-        if c_api::record_yes(i) != 0
-            && best.is_none_or(|b| (c_api::record_seq(i).wrapping_sub(c_api::record_seq(b)) as i32) > 0)
-        {
-            best = Some(i);
+        let r = record(i);
+        if r.yes != 0 && best.is_none_or(|b| (r.seq.wrapping_sub(b.seq) as i32) > 0) {
+            best = Some(r);
         }
     }
-    let object = best.map_or(Address::NULL, |b| c_api::record_object(b));
-    let company = best.map_or(0, |b| c_api::record_company(b));
+    let object = best.map_or(Address::NULL, |b| b.object);
+    let company = best.map_or(0, |b| b.company);
     for i in first..end {
-        c_api::record_clear_yes(i);
+        c_api::records.modify(|all| all[i as usize].yes = 0);
     }
     (object, company)
 }

@@ -1893,6 +1893,7 @@ int64_t x4fnot_const_FNOT_STUB(void);
 int64_t x4fnot_const_FNOT_QUESTIONS(void);
 int64_t x4fnot_const_FNOT_POSTS(void);
 int64_t x4fnot_const_FNOT_SITES(void);
+uint64_t x4fnot_layout_fnot_record(uint32_t index);
 int64_t x4pnat_const_PNAT_MODE_STOCK(void);
 int64_t x4pnat_const_PNAT_SLOTS_ROUTED(void);
 int64_t x4pnat_const_PNAT_PATCH_COUNT(void);
@@ -2026,6 +2027,9 @@ int64_t x4pfoot_const_PFOOT_UNDOCK_CONTEXT(void);
 int64_t x4pfoot_const_PFOOT_UNDOCK_SET(void);
 int64_t x4pfoot_const_PFOOT_UNDOCK_SET_SIZE(void);
 int64_t x4pfoot_const_PFOOT_FPC_VTABLE(void);
+int64_t x4pfoot_const_PFOOT_LOOK_SITE(void);
+int64_t x4pfoot_const_PFOOT_LOOK_ORIGINAL_900(void);
+int64_t x4pfoot_const_PFOOT_LOOK_PATCHED_900(void);
 int64_t x4tsw_const_TSW_OFF(void);
 int64_t x4tsw_const_TSW_ON(void);
 int64_t x4tsw_const_TSW_OBSERVE(void);
@@ -2060,6 +2064,25 @@ int64_t x4eev_const_EEV_REPAIR_AFTER(void);
 int64_t x4eev_const_EEV_PERIOD(void);
 int64_t x4eev_const_EEV_NODES_MAX(void);
 int64_t x4eev_const_EEV_STUB(void);
+int64_t x4pftr_const_PILOT_SLOTS(void);
+int64_t x4pftr_const_PFTR_EVENT_DISPATCH_SLOT(void);
+int64_t x4pftr_const_PFTR_EVENT_DISPATCH(void);
+int64_t x4pftr_const_PFTR_EVENT_DISPATCH_SIZE(void);
+int64_t x4pftr_const_PFTR_EVENT_TARGET(void);
+int64_t x4pftr_const_PFTR_HANDLER(void);
+int64_t x4pftr_const_PFTR_HANDLER_SIZE(void);
+int64_t x4pftr_const_PFTR_CARRY_SITE(void);
+int64_t x4pftr_const_PFTR_CARRY(void);
+int64_t x4pftr_const_PFTR_CARRY_STUB(void);
+int64_t x4pftr_const_PFTR_EXECUTE(void);
+int64_t x4pftr_const_PFTR_EXECUTE_SIZE(void);
+int64_t x4pftr_const_PFTR_CONNECTION(void);
+int64_t x4pftr_const_PFTR_CONNECTION_SIZE(void);
+int64_t x4pftr_const_PFTR_RELATIVE(void);
+int64_t x4pftr_const_PFTR_RELATIVE_SIZE(void);
+int64_t x4pftr_const_PFTR_WAITS(void);
+int64_t x4pftr_const_PFTR_WAIT_TICKS(void);
+uint64_t x4pftr_layout_pftr_wait(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -18377,6 +18400,31 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4fnot_layout_fnot_record(0u) != (uint64_t)(sizeof(fnot_record))) {
+        printf("rust shells: players/factions/faction_notices: fnot_record: sizeof(fnot_record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_layout_fnot_record(1u) != (uint64_t)(offsetof(fnot_record, object))) {
+        printf("rust shells: players/factions/faction_notices: fnot_record: offsetof(fnot_record, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_layout_fnot_record(2u) != (uint64_t)(offsetof(fnot_record, company))) {
+        printf("rust shells: players/factions/faction_notices: fnot_record: offsetof(fnot_record, company) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_layout_fnot_record(3u) != (uint64_t)(offsetof(fnot_record, seq))) {
+        printf("rust shells: players/factions/faction_notices: fnot_record: offsetof(fnot_record, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4fnot_layout_fnot_record(4u) != (uint64_t)(offsetof(fnot_record, yes))) {
+        printf("rust shells: players/factions/faction_notices: fnot_record: offsetof(fnot_record, yes) differs\n");
+        abort();
+    }
+    ++checked;
     if (x4pnat_const_PNAT_MODE_STOCK() != X4_RUST_CONST_BITS(PNAT_MODE_STOCK)) {
         printf("rust shells: players/input/pilot_native: PNAT_MODE_STOCK differs from C's\n");
         abort();
@@ -19072,6 +19120,21 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4pfoot_const_PFOOT_LOOK_SITE() != X4_RUST_CONST_BITS(PFOOT_LOOK_SITE)) {
+        printf("rust shells: players/on_foot/pilot_foot: PFOOT_LOOK_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfoot_const_PFOOT_LOOK_ORIGINAL_900() != X4_RUST_CONST_BITS(PFOOT_LOOK_ORIGINAL_900)) {
+        printf("rust shells: players/on_foot/pilot_foot: PFOOT_LOOK_ORIGINAL_900 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pfoot_const_PFOOT_LOOK_PATCHED_900() != X4_RUST_CONST_BITS(PFOOT_LOOK_PATCHED_900)) {
+        printf("rust shells: players/on_foot/pilot_foot: PFOOT_LOOK_PATCHED_900 differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4tsw_const_TSW_OFF() != X4_RUST_CONST_BITS(TSW_OFF)) {
         printf("rust shells: determinism/scripts/timed_sweep: TSW_OFF differs from C's\n");
         abort();
@@ -19414,6 +19477,116 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4eev_const_EEV_STUB() != X4_RUST_CONST_BITS(EEV_STUB)) {
         printf("rust shells: determinism/scripts/engine_event: EEV_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EVENT_DISPATCH_SLOT() != X4_RUST_CONST_BITS(PFTR_EVENT_DISPATCH_SLOT)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EVENT_DISPATCH_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EVENT_DISPATCH() != X4_RUST_CONST_BITS(PFTR_EVENT_DISPATCH)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EVENT_DISPATCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EVENT_DISPATCH_SIZE() != X4_RUST_CONST_BITS(PFTR_EVENT_DISPATCH_SIZE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EVENT_DISPATCH_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EVENT_TARGET() != X4_RUST_CONST_BITS(PFTR_EVENT_TARGET)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EVENT_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_HANDLER() != X4_RUST_CONST_BITS(PFTR_HANDLER)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_HANDLER_SIZE() != X4_RUST_CONST_BITS(PFTR_HANDLER_SIZE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_HANDLER_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_CARRY_SITE() != X4_RUST_CONST_BITS(PFTR_CARRY_SITE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_CARRY_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_CARRY() != X4_RUST_CONST_BITS(PFTR_CARRY)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_CARRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_CARRY_STUB() != X4_RUST_CONST_BITS(PFTR_CARRY_STUB)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_CARRY_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EXECUTE() != X4_RUST_CONST_BITS(PFTR_EXECUTE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EXECUTE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_EXECUTE_SIZE() != X4_RUST_CONST_BITS(PFTR_EXECUTE_SIZE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_EXECUTE_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_CONNECTION() != X4_RUST_CONST_BITS(PFTR_CONNECTION)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_CONNECTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_CONNECTION_SIZE() != X4_RUST_CONST_BITS(PFTR_CONNECTION_SIZE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_CONNECTION_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_RELATIVE() != X4_RUST_CONST_BITS(PFTR_RELATIVE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_RELATIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_RELATIVE_SIZE() != X4_RUST_CONST_BITS(PFTR_RELATIVE_SIZE)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_RELATIVE_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_WAITS() != X4_RUST_CONST_BITS(PFTR_WAITS)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_WAITS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_const_PFTR_WAIT_TICKS() != X4_RUST_CONST_BITS(PFTR_WAIT_TICKS)) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: PFTR_WAIT_TICKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_layout_pftr_wait(0u) != (uint64_t)(sizeof(pftr_wait))) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: pftr_wait: sizeof(pftr_wait) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_layout_pftr_wait(1u) != (uint64_t)(offsetof(pftr_wait, slot))) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: pftr_wait: offsetof(pftr_wait, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_layout_pftr_wait(2u) != (uint64_t)(offsetof(pftr_wait, to))) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: pftr_wait: offsetof(pftr_wait, to) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pftr_layout_pftr_wait(3u) != (uint64_t)(offsetof(pftr_wait, tick))) {
+        printf("rust shells: players/on_foot/pilot_foot_transport: pftr_wait: offsetof(pftr_wait, tick) differs\n");
         abort();
     }
     ++checked;

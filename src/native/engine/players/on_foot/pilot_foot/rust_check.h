@@ -51,6 +51,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_adopted), volatile 
 _Static_assert(_Generic(&(pfoot_adopted), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfoot_adopted: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_kept_seated), volatile int64_t), "c_api.rs state pfoot_kept_seated: not the C type");
 _Static_assert(_Generic(&(pfoot_kept_seated), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfoot_kept_seated: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_site), unsigned char *), "c_api.rs state pfoot_look_site: not the C type");
+_Static_assert(_Generic(&(pfoot_look_site), volatile unsigned char **: 1, default: 0) == 0, "c_api.rs state pfoot_look_site: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_patched), int), "c_api.rs state pfoot_look_patched: not the C type");
+_Static_assert(_Generic(&(pfoot_look_patched), volatile int *: 1, default: 0) == 0, "c_api.rs state pfoot_look_patched: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_held), volatile int64_t), "c_api.rs state pfoot_look_held: not the C type");
+_Static_assert(_Generic(&(pfoot_look_held), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfoot_look_held: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_scripted), int), "c_api.rs state pfoot_look_scripted: not the C type");
+_Static_assert(_Generic(&(pfoot_look_scripted), volatile int *: 1, default: 0) == 0, "c_api.rs state pfoot_look_scripted: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_refused_pick), volatile int64_t), "c_api.rs state pfoot_refused_pick: not the C type");
 _Static_assert(_Generic(&(pfoot_refused_pick), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfoot_refused_pick: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_aim_off_seat), volatile int64_t), "c_api.rs state pfoot_aim_off_seat: not the C type");
@@ -162,6 +170,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_k1_reconcile), void
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_uninstall), void (void)), "c_api.rs function pfoot_uninstall: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_device), int (void)), "c_api.rs function pfoot_look_device: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_record), int (void)), "c_api.rs function pfoot_look_record: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_word), uint64_t (uint64_t word)), "c_api.rs function pfoot_look_word: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_install), int (void)), "c_api.rs function pfoot_look_install: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_uninstall), int (void)), "c_api.rs function pfoot_look_uninstall: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_look_intact), int (void)), "c_api.rs function pfoot_look_intact: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_check), int (uint64_t tick, uint8_t *controller, uint8_t **pnat_controller_io, uint8_t *pnat_ship_now, unsigned flight, unsigned replayed_flight)), "c_api.rs function pfoot_check: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_void_leave), void (uint64_t tick)), "c_api.rs function pfoot_void_leave: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfoot_flight_grace), int (uint64_t tick)), "c_api.rs function pfoot_flight_grace: not the C prototype");

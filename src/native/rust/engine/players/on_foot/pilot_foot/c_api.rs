@@ -9,11 +9,12 @@ use x4::{Address, CText, Row};
 use super::check_resolve::Check;
 use super::state::STATE;
 use super::types::{
-    CONTEXT_WALK, FootState, GRACE_TICKS, HASH_DOMAIN, LAST_SLOT, LEAVE_TICKS, POST_DEPTH, ReplayId, kind,
+    CONTEXT_WALK, FootState, GRACE_TICKS, HASH_DOMAIN, LAST_SLOT, LEAVE_TICKS, LOOK_ORIGINAL_900,
+    LOOK_PATCHED_900, POST_DEPTH, ReplayId, kind,
 };
 use super::{
     bank_compute, check_resolve, clock_apply, context_apply, entries_install, foot_arm, ids_resolve,
-    keys_apply, look_resolve, lua_export, pass_apply, pins_verify, posts_resolve, reconcile_apply,
+    keys_apply, look_resolve, look_swap, lua_export, pass_apply, pins_verify, posts_resolve, reconcile_apply,
     requests_read, rows_write, sensitivities_read, spaces_resolve, starts_latch, status_write,
 };
 
@@ -246,6 +247,10 @@ x4::c_api! {
         pfoot_walk_passes: Volatile<i64> = STATE.walk_passes;
         pfoot_adopted: Volatile<i64> = STATE.adopted;
         pfoot_kept_seated: Volatile<i64> = STATE.kept_seated;
+        pfoot_look_site: Address = STATE.look_site;
+        pfoot_look_patched: c_int = STATE.look_patched;
+        pfoot_look_held: Volatile<i64> = STATE.look_held;
+        pfoot_look_scripted: c_int = STATE.look_scripted;
         pfoot_refused_pick: Volatile<i64> = STATE.refused_pick;
         pfoot_aim_off_seat: Volatile<i64> = STATE.aim_off_seat;
         pfoot_frame_hash: u64 = STATE.frame_hash;
@@ -320,6 +325,10 @@ x4::c_api! {
         fn pfoot_uninstall() = entries_install::uninstall();
         fn pfoot_look_device() -> c_int = flag(look_resolve::look_device());
         fn pfoot_look_record() -> c_int = flag(look_resolve::look_record());
+        fn pfoot_look_word(word: u64) -> u64 = look_swap::look_word(word);
+        fn pfoot_look_install() -> c_int = flag(look_swap::install());
+        fn pfoot_look_uninstall() -> c_int = flag(look_swap::uninstall());
+        fn pfoot_look_intact() -> c_int = flag(look_swap::intact());
         fn pfoot_check(tick: u64, controller: *mut u8, pnat_controller_io: *mut *mut u8, pnat_ship_now: *mut u8, flight: c_uint, replayed_flight: c_uint) -> c_int = check_c(tick, controller, pnat_controller_io, pnat_ship_now, flight, replayed_flight);
         fn pfoot_void_leave(tick: u64) = check_resolve::void_leave(tick);
         fn pfoot_flight_grace(tick: u64) -> c_int = flag(check_resolve::flight_grace(tick));
@@ -380,14 +389,6 @@ x4::c_api! {
         fn accept_ui() -> c_int = "accept_ui()";
         fn world_key(id: u64, class: &mut c_uint) -> u64 = "world_identity_key(id, class)";
         fn context_hook() -> Address = "(unsigned char *)(void *)pfoot_context";
-        fn look_install() -> c_int = "pfoot_look_install()";
-        fn look_uninstall() -> c_int = "pfoot_look_uninstall()";
-        fn look_intact() -> c_int = "pfoot_look_intact()";
-        fn look_patched() -> c_int = "pfoot_look_patched";
-        fn look_scripted() -> c_int = "pfoot_look_scripted";
-        fn look_held() -> i64 = "pfoot_look_held";
-        fn count_look_held() = "(void)InterlockedIncrement64(&pfoot_look_held)";
-        fn set_look_site() = "(void)(pfoot_look_site = X4P(PFOOT_LOOK_SITE))";
     }
     constants {
         PILOT_SLOTS = LAST_SLOT;
@@ -456,9 +457,11 @@ x4::c_api! {
         PFOOT_UNDOCK_SET = data::player::proposed::function::UPDATE_UNDOCK_CONTEXT.rva;
         PFOOT_UNDOCK_SET_SIZE = data::player::proposed::function::UPDATE_UNDOCK_CONTEXT.size;
         PFOOT_FPC_VTABLE = first_person_controller::global::VTABLE.rva;
+        PFOOT_LOOK_SITE = first_person_controller::site::LOOK_DEVICE_TESTS.rva;
+        PFOOT_LOOK_ORIGINAL_900 = LOOK_ORIGINAL_900;
+        PFOOT_LOOK_PATCHED_900 = LOOK_PATCHED_900;
     }
     c_includes {
         "players/on_foot/pilot_foot/forward.h";
-        "players/on_foot/pilot_foot/c_kept.h";
     }
 }

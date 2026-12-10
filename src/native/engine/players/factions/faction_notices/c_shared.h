@@ -64,5 +64,7 @@ static int view_cas_bytes(unsigned rva,const unsigned char *expected,const unsig
 // clang-format on
 
 /* The post takes the latest record that said yes and clears its own. */
+#ifndef X4MP_RUST_FACTION_NOTICES /* with the module in Rust the shell defines them (#[thread_own]) */
 static _Thread_local fnot_record fnot_records[FNOT_QUESTIONS];
 static _Thread_local uint32_t fnot_seq;
+#endif

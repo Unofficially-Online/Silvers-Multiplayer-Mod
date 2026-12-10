@@ -194,13 +194,6 @@ x4::c_api! {
             "hash_ok(X4P(fnot_posts[i].pin), fnot_posts[i].pin_size, fnot_posts[i].sha)";
         fn inline_byte(i: c_uint) -> u8 = "fnot_inline_original[i]";
         fn target_c(i: c_uint) -> Opaque = "fnot_targets[i]";
-        fn record_note(q: c_uint, object: Address, company: c_uint, yes: u8) =
-            "(void)(fnot_records[q].object = object, fnot_records[q].company = company, fnot_records[q].yes = yes, fnot_records[q].seq = ++fnot_seq)";
-        fn record_yes(i: c_uint) -> u8 = "fnot_records[i].yes";
-        fn record_seq(i: c_uint) -> u32 = "fnot_records[i].seq";
-        fn record_object(i: c_uint) -> Address = "fnot_records[i].object";
-        fn record_company(i: c_uint) -> c_uint = "fnot_records[i].company";
-        fn record_clear_yes(i: c_uint) = "(void)(fnot_records[i].yes = 0)";
         fn cell_test_set() -> c_int = "fnot_cell_test != NULL";
         fn cell_from_test() -> Address = "(unsigned char *)fnot_cell_test()";
         fn player_faction_cell() -> Address = "(unsigned char *)uitrade_player_faction()";
@@ -223,6 +216,10 @@ x4::c_api! {
         fn ui_thread() -> u32 = "ui_thread";
         fn accept_ui() -> c_int = "accept_ui()";
     }
+    c_vars {
+        #[thread_own] records: [Record; 19] = "fnot_records";
+        #[thread_own] seq: u32 = "fnot_seq";
+    }
     constants {
         PILOT_SLOTS = LAST_SLOT;
         FNOT_POST_EVENT = event_source::function::POST_EVENT.rva;
@@ -232,6 +229,9 @@ x4::c_api! {
         FNOT_QUESTIONS = QUESTIONS;
         FNOT_POSTS = POSTS;
         FNOT_SITES = SITES;
+    }
+    layouts {
+        type fnot_record = Record { object: object, company: company, seq: seq, yes: yes };
     }
     c_includes {
         "players/factions/faction_notices/c_shared_cell.h";

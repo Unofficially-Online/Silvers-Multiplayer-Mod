@@ -1,7 +1,7 @@
 //! What the foot module keeps. Armed on the UI thread before the first tick; passes, replays and the context
 //! callback on the frame thread; counters interlocked; the status row from any thread. C tests set the X4
 //! function pointers to fakes.
-use x4::{AtomicI64, CText, Cell, Flag};
+use x4::{Address, AtomicI64, CText, Cell, Flag};
 
 use super::c_api::{
     HandlerPointers, LockPointer, NO_HANDLERS, NO_LOCK, PostPlayerFn, SetPlayerFn, ShipDocksFn, UndockSetFn,
@@ -62,6 +62,14 @@ pub struct State {
     pub adopted: AtomicI64,
     /// GET_UPs X4 did not take (kept seated).
     pub kept_seated: AtomicI64,
+    /// K3: the look site in the image (a C test sets its own; null: no patch).
+    pub look_site: Cell<Address>,
+    /// K3: our word is at the look site.
+    pub look_patched: Flag,
+    /// K3: look values not recorded because this client's device would not take them.
+    pub look_held: AtomicI64,
+    /// K3: a scripted mouse look of this client (pilot_stock's drain) stands for a person's device.
+    pub look_scripted: Flag,
     /// First-person pick clicks refused (pilot_stock counts it).
     pub refused_pick: AtomicI64,
     /// Aim refused off the seat (pilot_stock counts it).
@@ -169,6 +177,10 @@ pub static STATE: State = State {
     walk_passes: AtomicI64::new(0),
     adopted: AtomicI64::new(0),
     kept_seated: AtomicI64::new(0),
+    look_site: Cell::new(Address::NULL),
+    look_patched: Flag::new(false),
+    look_held: AtomicI64::new(0),
+    look_scripted: Flag::new(false),
     refused_pick: AtomicI64::new(0),
     aim_off_seat: AtomicI64::new(0),
     frame_hash: Cell::new(0),

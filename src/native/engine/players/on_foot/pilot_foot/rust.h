@@ -62,6 +62,14 @@ volatile int64_t *x4pfoot_state_pfoot_adopted(void);
 #define pfoot_adopted (*x4pfoot_state_pfoot_adopted())
 volatile int64_t *x4pfoot_state_pfoot_kept_seated(void);
 #define pfoot_kept_seated (*x4pfoot_state_pfoot_kept_seated())
+unsigned char **x4pfoot_state_pfoot_look_site(void);
+#define pfoot_look_site (*x4pfoot_state_pfoot_look_site())
+int *x4pfoot_state_pfoot_look_patched(void);
+#define pfoot_look_patched (*x4pfoot_state_pfoot_look_patched())
+volatile int64_t *x4pfoot_state_pfoot_look_held(void);
+#define pfoot_look_held (*x4pfoot_state_pfoot_look_held())
+int *x4pfoot_state_pfoot_look_scripted(void);
+#define pfoot_look_scripted (*x4pfoot_state_pfoot_look_scripted())
 volatile int64_t *x4pfoot_state_pfoot_refused_pick(void);
 #define pfoot_refused_pick (*x4pfoot_state_pfoot_refused_pick())
 volatile int64_t *x4pfoot_state_pfoot_aim_off_seat(void);
@@ -273,6 +281,22 @@ int x4pfoot_pfoot_look_record(void);
 static inline int pfoot_look_record(void) {
     return x4pfoot_pfoot_look_record();
 }
+uint64_t x4pfoot_pfoot_look_word(uint64_t word);
+static inline uint64_t pfoot_look_word(uint64_t word) {
+    return x4pfoot_pfoot_look_word(word);
+}
+int x4pfoot_pfoot_look_install(void);
+static inline int pfoot_look_install(void) {
+    return x4pfoot_pfoot_look_install();
+}
+int x4pfoot_pfoot_look_uninstall(void);
+static inline int pfoot_look_uninstall(void) {
+    return x4pfoot_pfoot_look_uninstall();
+}
+int x4pfoot_pfoot_look_intact(void);
+static inline int pfoot_look_intact(void) {
+    return x4pfoot_pfoot_look_intact();
+}
 int x4pfoot_pfoot_check(uint64_t tick, uint8_t *controller, uint8_t **pnat_controller_io, uint8_t *pnat_ship_now, unsigned flight, unsigned replayed_flight);
 static inline int pfoot_check(uint64_t tick, uint8_t *controller, uint8_t **pnat_controller_io, uint8_t *pnat_ship_now, unsigned flight, unsigned replayed_flight) {
     return x4pfoot_pfoot_check(tick, controller, pnat_controller_io, pnat_ship_now, flight, replayed_flight);
@@ -321,4 +345,3 @@ static inline int pfoot_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/on_foot/pilot_foot/forward.h"
-#include "players/on_foot/pilot_foot/c_kept.h"

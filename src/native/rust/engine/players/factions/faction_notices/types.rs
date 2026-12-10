@@ -1,4 +1,6 @@
-//! Faction notices' own numbers: how many sites, the stub page's layout, the site and reach sizes.
+//! Faction notices' own numbers: how many sites, the stub page's layout, the site and reach sizes, the per-thread
+//! record.
+use x4::Address;
 
 /// The question sites (FNOT_QUESTIONS; their table is C data, c_shared.h).
 pub const QUESTIONS: u32 = 19;
@@ -10,6 +12,23 @@ pub const SITES: u32 = QUESTIONS + POSTS;
 pub const STUB_BYTES: u32 = 16;
 /// Our page's size (FNOT_PAGE).
 pub const PAGE_BYTES: usize = 0x1000;
+
+/// What a question saw, per question and thread (C: fnot_record; 24 bytes, its tail padding explicit).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Record {
+    /// The object the question was about.
+    pub object: Address,
+    /// The company (slot) that owns it, 0 none.
+    pub company: u32,
+    /// The thread's question counter when it was asked.
+    pub seq: u32,
+    /// 1 when the answer was yes.
+    pub yes: u8,
+    /// C's tail padding.
+    pub pad: [u8; 7],
+}
+x4::plain_struct!(Record { object, company, seq, yes, pad });
 /// The stubs' bytes at the page's start.
 pub const STUBS_BYTES: usize = (STUB_BYTES * SITES) as usize;
 /// A site must reach our page with this much room in a rel32.

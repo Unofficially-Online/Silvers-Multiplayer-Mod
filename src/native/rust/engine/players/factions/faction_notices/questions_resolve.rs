@@ -29,7 +29,15 @@ fn company(owner: Address) -> u32 {
 
 /// Records what question q saw on this thread (fnot_note).
 fn note(q: u32, object: Address, company: u32, yes: bool) {
-    c_api::record_note(q, object, company, u8::from(yes));
+    let i = q as usize;
+    let mut record = c_api::records.at(i).expect("fnot_records index");
+    record.object = object;
+    record.company = company;
+    record.yes = u8::from(yes);
+    let seq = c_api::seq.get().wrapping_add(1);
+    c_api::seq.set(seq);
+    record.seq = seq;
+    c_api::records.set_at(i, record);
     STATE.asked.fetch_add(1, Ordering::SeqCst);
 }
 

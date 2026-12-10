@@ -14,6 +14,7 @@ mod foot_arm;
 mod ids_resolve;
 mod keys_apply;
 mod look_resolve;
+mod look_swap;
 mod lua_export;
 mod pass_apply;
 mod pins_verify;
