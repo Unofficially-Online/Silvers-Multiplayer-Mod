@@ -4,6 +4,7 @@
  * Turn on: through render_frames (native_gate_render_fps = 240 in every session).
  * History: docs/native/history/render_frames.md */
 
+#ifndef X4MP_RUST_RENDER_FRAMES /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_render_frames(fps)        at arming, before the start: rf_configure
  *   lua_render_frames_status()    the RENDER_FRAMES rows and RENDER_FRAMES_STOP at the end
@@ -37,3 +38,9 @@ static int lua_render_split(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/render_frames/rust_check.h"
+#endif
+#else
+#include "presentation/render/render_frames/rust_lua.h"
+#endif

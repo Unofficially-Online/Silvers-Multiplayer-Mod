@@ -1,0 +1,16 @@
+//! Render RNG: X4's render step runs on its own random word, so drawing takes no simulation numbers.
+//! X4 draws about 150 thread-RNG steps per drawn frame, as a function of what the camera sees, on the word the
+//! simulation uses right after. The module wraps the render step (VBI slot 10) and swaps in a private word; every
+//! display-only module enters and leaves around X4's render here. Turn on: native_gate_render_rng_split = true (on
+//! in every session); 'observe' counts without the swap. History: docs/native/history/render_rng.md
+mod c_api;
+mod entry_install;
+mod entry_verify;
+mod lua_export;
+mod pins_verify;
+mod renders_set;
+mod session_arm;
+mod state;
+mod status_write;
+mod steps_count;
+mod types;

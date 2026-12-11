@@ -123,8 +123,6 @@ static void peye_enter_main(unsigned char *view, unsigned bank) {
  * pose held at a seat or at slot k's own walk, the scene's published pose in both banks is the
  * identity, as at rest (the w lanes kept). The engine's pointers go back at the exit. The D pose keeps
  * X4's scene. Counted eye_anchor=. */
-#define PEYE_UI_ANCHOR_VTABLE 0x2ad0c20u /* U::UIAnchorController */
-#define PEYE_CAMERA_ANCHOR 0x778u /* camera: the component its anchor is on */
 static __attribute__((aligned(16))) float peye_anchor_block[2][16];
 static unsigned char *peye_anchor_saved[2], *volatile *peye_anchor_at[2];
 static unsigned peye_anchor_published; /* bit per bank */

@@ -6,6 +6,9 @@
  * Limits: needs serial pathing, radar serial, the render RNG split and synced passes; stop reason 182.
  * History: docs/native/history/render_frames.md */
 
+#ifndef X4MP_RUST_RENDER_FRAMES /* the C module; Rust: src/native/rust/engine */
+#include "presentation/render/render_frames/types.h"
+#include "presentation/render/render_frames/c_shared.h"
 /* How it works.
  * In a render-only frame every VBI slot but the render one is masked, the synced passes are held, FrameTick's
  * dt is 0 for that tick only, and the MoveWorker's pathing kick does nothing. The planner draws one when it
@@ -34,6 +37,7 @@
 
 /* Parts, in include order (each needs only the ones above it):
  *   presentation/render/render_frames/types.h   the constants, the planner's input, the pacing modes
+ *   presentation/render/render_frames/c_shared.h  kept C for the Rust module (nothing in the C-only build)
  *   presentation/render/render_frames/plan.h    the planner and the cap (pure), state, pins, clocks, display
  *   presentation/render/render_frames/config.h  configuration, the frame's timing, readiness
  *   presentation/render/render_frames/gap.h     the slot table's mask, the pass holds, the dt word, restore
@@ -41,10 +45,12 @@
  *   presentation/render/render_frames/admit.h   the permits, the planner's loop, the step boundary
  *   presentation/render/render_frames/status.h  the RENDER_FRAMES row and the frame split */
 
-#include "presentation/render/render_frames/types.h"
 #include "presentation/render/render_frames/plan.h"
 #include "presentation/render/render_frames/config.h"
 #include "presentation/render/render_frames/gap.h"
 #include "presentation/render/render_frames/frame.h"
 #include "presentation/render/render_frames/admit.h"
 #include "presentation/render/render_frames/status.h"
+#else
+#include "presentation/render/render_frames/rust.h"
+#endif

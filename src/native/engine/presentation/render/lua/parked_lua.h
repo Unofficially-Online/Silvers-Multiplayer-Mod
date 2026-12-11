@@ -3,6 +3,7 @@
  * Turn on: native_gate_parked = {slot = K, every = N} (the launcher sets it; off in other sessions).
  * History: docs/native/history/parked.md */
 
+#ifndef X4MP_RUST_PARKED /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua).
  *   lua_parked(N)          before the boot: N = 0 no picture, N >= 1 one step of every N drawn; after the
  *                          start it only confirms
@@ -25,3 +26,9 @@ static int lua_parked_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/parked/rust_check.h"
+#endif
+#else
+#include "presentation/render/parked/rust_lua.h"
+#endif

@@ -3,6 +3,7 @@
  * Turn on: native_gate_texture_find (on in every session).
  * History: docs/native/history/texture_find.md */
 
+#ifndef X4MP_RUST_TEXTURE_FIND /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_texture_find()           at arming; 1 armed
  *   lua_texture_find_status()    the TEXTURE_FIND row */
@@ -24,3 +25,9 @@ static int lua_texture_find_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/texture_find/rust_check.h"
+#endif
+#else
+#include "presentation/render/texture_find/rust_lua.h"
+#endif

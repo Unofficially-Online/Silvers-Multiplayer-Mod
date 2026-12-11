@@ -76,6 +76,7 @@ presentation/render/own_throttle c
 presentation/render/pilot_aim_present c
 players/player_colours c
 players/camera/fpc_base c
+players/camera/pilot_eye c
 presentation/render/head_own c
 presentation/render/own_predict c
 presentation/ui/own_predict_hud c
@@ -187,3 +188,7 @@ determinism/scripts/md/script_rng_hooks c
 diagnostics/mem_count c
 determinism/scripts/npc/npc_speak c
 players/input/pilot_stock c
+presentation/render/render_rng c
+presentation/render/parked c
+presentation/render/texture_find c
+presentation/render/render_frames c

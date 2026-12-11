@@ -142,6 +142,8 @@ typedef struct { uintptr_t raw; } x4_ik_value; /*  */
 typedef struct { uintptr_t raw; } x4_ffi; /*  */
 typedef struct { uintptr_t raw; } x4_anark; /*  */
 typedef struct { uintptr_t raw; } x4_effect_object; /*  */
+typedef struct { uintptr_t raw; } x4_game_client; /*  */
+typedef struct { uintptr_t raw; } x4_frame; /*  */
 typedef struct { uintptr_t raw; } x4_find_space_in_range_action; /*  */
 typedef struct { uintptr_t raw; } x4_std_vector; /*  */
 typedef struct { uintptr_t raw; } x4_small_vector; /*  */
@@ -294,7 +296,6 @@ typedef struct { uintptr_t raw; } x4_event_source_entry; /*  */
 typedef struct { uintptr_t raw; } x4_event_system; /*  */
 typedef struct { uintptr_t raw; } x4_event_tree_node; /*  */
 typedef struct { uintptr_t raw; } x4_game_class; /*  */
-typedef struct { uintptr_t raw; } x4_game_client; /*  */
 typedef struct { uintptr_t raw; } x4_game_config; /*  */
 typedef struct { uintptr_t raw; } x4_game_module; /*  */
 typedef struct { uintptr_t raw; } x4_game_modules; /*  */
@@ -953,7 +954,6 @@ typedef struct { uintptr_t raw; } x4_production_module; /*  */
 typedef struct { uintptr_t raw; } x4_production_started_event; /*  */
 typedef struct { uintptr_t raw; } x4_station; /*  */
 typedef struct { uintptr_t raw; } x4_storage_module; /*  */
-typedef struct { uintptr_t raw; } x4_frame; /*  */
 typedef struct { uintptr_t raw; } x4_frame_generation; /*  */
 typedef struct { uintptr_t raw; } x4_frame_tick; /*  */
 typedef struct { uintptr_t raw; } x4_gravidar_has_scanned_event; /*  */
@@ -1708,6 +1708,9 @@ static const x4_function x4_fn_universe_id_map_find = {0xced70u, 0xb8u, "3209f7b
 #define X4_UNIVERSE_ID_MAP_BLOCK_SLOT_MASK 0xfffffu
 /* unverified: Find 0xced70's flags argument for a component: it returns an entry only when its flag nibble holds these bits; bit 2 is set only through 0x3d2f70 from the U::Component constructor (the FFI exports and IsValidComponent pass 4) */
 #define X4_UNIVERSE_ID_MAP_FIND_COMPONENT_FLAG 0x4u
+/* unverified: AutoIDMap::InsertAtSlot's inc qword [r10+0x38]: the insert count the render RNG split reads around slot 10 */
+#define X4_RVA_UNIVERSE_ID_MAP_INSERT_AT_SLOT_COUNT 0xcc64du
+static const x4_function x4_pin_universe_id_map_insert_at_slot_count = {0xcc64du, 0x4u, "7e104436070ef74ec041571d6ced9696c075c6783c63a65a92125a49fc548d74", "universe_id_map.insert_at_slot_count"};
 /* unverified: three entries per 32-byte bucket (bucket at block + k*32, line 134) */
 #define X4_UNIVERSE_ID_MAP_ENTRIES_PER_BUCKET 0x3u
 /* unverified: 2^20 slots per block (index >> 20, index & 0xfffff) */
@@ -1739,6 +1742,11 @@ static const x4_function x4_pin_camera_is_floating_view_whole = {0x9fbf50u, 0x14
 /* unverified: the first 0x40 bytes of fov_factor 0x97c140 (of 0x1f4): its entry as studied */
 #define X4_RVA_CAMERA_FOV_FACTOR_ENTRY 0x97c140u
 static const x4_function x4_pin_camera_fov_factor_entry = {0x97c140u, 0x40u, "77e5a7025cc9214fb24212fd50f05f2f158e159ab000d24ae649826227b5e11b", "camera.fov_factor_entry"};
+/* unverified: U::Camera's render (slot 3), its first 0x20 bytes: what the render RNG split relies on before it swaps the render step's word */
+#define X4_RVA_CAMERA_RENDER_START 0x983160u
+static const x4_function x4_pin_camera_render_start = {0x983160u, 0x20u, "67aa70787d093d7f2511df0076d4e86a07c3adb0a846cfeb50568d75f504b55d", "camera.render_start"};
+/* unverified: the component the camera's anchor is on, the second word of the anchor pair (+0x770): pilot_eye's HUD anchor scene (parent the player, movement controller U::UIAnchorController) */
+#define X4_OFF_CAMERA_ANCHOR_SCENE 0x778u
 /* unverified: the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move) */
 #define X4_RVA_CAMERA_PREPASS_WHOLE 0x97a160u
 static const x4_function x4_pin_camera_prepass_whole = {0x97a160u, 0xdeu, "2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6", "camera.prepass_whole"};
@@ -4576,6 +4584,15 @@ static const x4_function x4_fn_movement_controller_pose_constant_stored_transfor
 
 /* unverified: return address of the call of 0x10b12c0 at 0xef45d9 in MoveWorker::Run 0xef4400 (mov edx,-1 starts here) */
 #define X4_RVA_MOVE_WORKER_RUN_PUBLISH_CALL_RETURN 0xef45deu
+/* unverified: MoveWorker::Run's VBI dispatch, slots 0..16 in index order, 0x40 bytes (the render step is slot 10) */
+#define X4_RVA_MOVE_WORKER_RUN_VBI_DISPATCH 0xef4681u
+static const x4_function x4_pin_move_worker_run_vbi_dispatch = {0xef4681u, 0x40u, "161234434ac6f861075f55a3b7b5e4643a45c7b72045b225e4c6a3cdbc78cd6d", "move_worker.run_vbi_dispatch"};
+/* unverified: MoveWorker::Run's walk of g_VbiTable slots 0..16, 0x3e bytes: a NULL entry is skipped (what a render-only frame's masked table relies on) */
+#define X4_RVA_MOVE_WORKER_RUN_VBI_SLOTS 0xef4681u
+static const x4_function x4_pin_move_worker_run_vbi_slots = {0xef4681u, 0x3eu, "32056c7aba60c3f7345284bb1f620971c0120dc433c135ecf3367d04dc84db20", "move_worker.run_vbi_slots"};
+/* unverified: MoveWorker::Run's sound step, 0x1c bytes: it runs only when the game time is later than at its last run (a render-only frame's dt 0 skips it) */
+#define X4_RVA_MOVE_WORKER_RUN_SOUND_STEP_ON_LATER_TIME 0xef46bfu
+static const x4_function x4_pin_move_worker_run_sound_step_on_later_time = {0xef46bfu, 0x1cu, "924be6fc0dcb5d566e6582cf2a23670bdef8828ae2c55238c16832b79dfafaf4", "move_worker.run_sound_step_on_later_time"};
 #define X4_RVA_MOVE_WORKER_RUN 0xef4400u /* audited: pin of U::MoveWorker::Run, 1457 bytes */
 static const x4_function x4_fn_move_worker_run = {0xef4400u, 0x5b1u, "52bb5fc3c7a2df65acc46fa7c14b0b3d8c20515ccca98cdd97aff11c88cc9130", "move_worker.run"};
 /* unverified: 32 bytes of MoveWorker::Run around the publish call, pinned */
@@ -7430,6 +7447,105 @@ static const x4_function x4_fn_effect_object_scale = {0xd7b280u, 0x0u, "", "effe
 /* checked: of which culled by the camera distance (RC_EFFECT_CULLS) */
 #define X4_RVA_EFFECT_OBJECT_CREATE_CULLS 0x6adfd2cu
 
+/* ---- game_client ---- */
+
+/* unverified: GameClient's render of every camera of the universe's list in slot 10, its first 0xae bytes (past its .pdata start chunk) */
+#define X4_RVA_GAME_CLIENT_RENDER_WHOLE 0x122bfc0u
+static const x4_function x4_pin_game_client_render_whole = {0x122bfc0u, 0xaeu, "faf61b940146abf385a9fb155bf180348fcfc7b7246cd52284fa227bfa2629b2", "game_client.render_whole"};
+/* unverified: pin 0x1e9 bytes over the FPC handler registrations and vector push */
+#define X4_RVA_GAME_CLIENT_INIT_INPUT 0x9ed1f0u
+static const x4_function x4_fn_game_client_init_input = {0x9ed1f0u, 0x1e9u, "16fe9769e787fa69363180eb299f39f16cf23e06714eb705ff93ebfcb451337e", "game_client.init_input"};
+/* unverified: pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...) */
+#define X4_RVA_GAME_CLIENT_INIT_STORES_CONVERSATION_MANAGER 0x1224bd1u
+static const x4_function x4_pin_game_client_init_stores_conversation_manager = {0x1224bd1u, 0x7u, "1b9cdf4b576d06ffe271156bf1a7db4831a7db6030ae6f9c01d2a1f7ae2518f1", "game_client.init_stores_conversation_manager"};
+/* unverified: frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end. */
+#define X4_RVA_GAME_CLIENT_FRAME_MOVE_AND_MODULE_SWITCH 0x122b360u
+static const x4_function x4_fn_game_client_frame_move_and_module_switch = {0x122b360u, 0xc51u, "e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", "game_client.frame_move_and_module_switch"};
+/* checked: GameClient constructor registrations; pinned 1835 */
+#define X4_RVA_GAME_CLIENT_CONSTRUCT 0x121c390u
+static const x4_function x4_fn_game_client_construct = {0x121c390u, 0x0u, "", "game_client.construct"};
+#define X4_RVA_GAME_CLIENT_INIT 0x1223ce0u /* checked: X4::GameClient::Init (registrations); pinned 11423 */
+static const x4_function x4_fn_game_client_init = {0x1223ce0u, 0x0u, "", "game_client.init"};
+/* unverified: GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only) */
+#define X4_RVA_GAME_CLIENT_RENDER 0x122bfc0u
+static const x4_function x4_fn_game_client_render = {0x122bfc0u, 0x0u, "", "game_client.render"};
+/* checked: GameClient input handler (camera, options) (our name was on_input_1) */
+#define X4_RVA_GAME_CLIENT_ON_INPUT_ACTION 0x122c070u
+static const x4_function x4_fn_game_client_on_input_action = {0x122c070u, 0x0u, "", "game_client.on_input_action"};
+#define X4_RVA_GAME_CLIENT_ON_INPUT_2 0x122d740u /* unverified: GameClient input handler */
+static const x4_function x4_fn_game_client_on_input_2 = {0x122d740u, 0x0u, "", "game_client.on_input_2"};
+#define X4_RVA_GAME_CLIENT_ON_INPUT_3 0x122d970u /* unverified: GameClient input handler */
+static const x4_function x4_fn_game_client_on_input_3 = {0x122d970u, 0x0u, "", "game_client.on_input_3"};
+#define X4_OFF_GAME_CLIENT_USERDATA 0x178u /* checked: userdata document that GetUserData asks */
+/* checked: second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned */
+#define X4_OFF_GAME_CLIENT_USERDATA_SIGNED 0x1a8u
+#define X4_OFF_GAME_CLIENT_MODULE 0x2a0u /* checked: the current game module */
+/* checked: the cell holding the pointer to the UI controller (the UI controller is [[GameClient + 0x3b8]]) */
+#define X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL 0x3b8u
+/* unverified: the UniverseFrameUpdate call in GameClient::Move (comment) */
+#define X4_GAME_CLIENT_MOVE_CALL_UNIVERSE_FRAME_UPDATE 0x9fe5a4u
+#define X4_RVA_GAME_CLIENT_VTABLE 0x2c8abd0u /* audited: vtable of X4::GameClient (ROTATION_CLIENT_VTABLE) */
+/* unverified: RENDER_RNG_CLIENT_ENTRY: GameClient render bank vtable entry; checked unpatched (framediet camera context) */
+#define X4_RVA_GAME_CLIENT_RENDER_BANK_ENTRY 0x2c8abe0u
+/* checked: the X4::GameClient pointer (f-present named the same global x4_ui_controller: resolve) */
+#define X4_RVA_GAME_CLIENT_INSTANCE 0x6cf1520u
+
+/* ---- frame ---- */
+
+/* unverified: FrameTick+0x614: publish, flip, destroy queue, release, draw, present (0x105 bytes, inside render_midstep's pin); its je at +0xc9 draws the step's picture, parked turns it into a jmp */
+#define X4_RVA_FRAME_TICK_PRESENT_BLOCK 0xfa3384u
+static const x4_function x4_pin_frame_tick_present_block = {0xfa3384u, 0x105u, "825536b77cc392d6778abbf78535dbb8802b35cbd6a94e0c8920e9241dd0a40f", "frame.tick_present_block"};
+/* unverified: FrameTick's dt taken from g_movieCaptureFrameTime, 0x11 bytes: no time advance at dt <= 0 (a render-only frame's dt 0) */
+#define X4_RVA_FRAME_TICK_DT_USE 0xfa3304u
+static const x4_function x4_pin_frame_tick_dt_use = {0xfa3304u, 0x11u, "162af07c7a600edb4c7a1f47009becee5352b78352f17522013e7a0a9125139e", "frame.tick_dt_use"};
+/* unverified: X4::RenderPreviousFrame, the main thread's draw (comment only) */
+#define X4_RVA_FRAME_RENDER_PREVIOUS 0xf9ff40u
+static const x4_function x4_fn_frame_render_previous = {0xf9ff40u, 0x0u, "", "frame.render_previous"};
+#define X4_RVA_FRAME_BEGIN_THREADED_RENDER 0xfa23a0u /* unverified: BeginThreadedRenderFrame (comment only) */
+static const x4_function x4_fn_frame_begin_threaded_render = {0xfa23a0u, 0x0u, "", "frame.begin_threaded_render"};
+/* unverified: PresentAndFrameLimit: present and X4's frame limit (comment only) */
+#define X4_RVA_FRAME_PRESENT_AND_LIMIT 0xfa2ba0u
+static const x4_function x4_fn_frame_present_and_limit = {0xfa2ba0u, 0x0u, "", "frame.present_and_limit"};
+/* unverified: ProcessGraphicsStateChanges (comment only) */
+#define X4_RVA_FRAME_PROCESS_GRAPHICS_STATE_CHANGES 0xfa3690u
+static const x4_function x4_fn_frame_process_graphics_state_changes = {0xfa3690u, 0x0u, "", "frame.process_graphics_state_changes"};
+/* unverified: X4's frame end without a picture (comment only) */
+#define X4_RVA_FRAME_END_WITHOUT_PICTURE 0xfa4030u
+static const x4_function x4_fn_frame_end_without_picture = {0xfa4030u, 0x0u, "", "frame.end_without_picture"};
+/* unverified: PARK_BRANCH: distance of the draw branch from PARK_PIN (0xfa344d - 0xfa3384) */
+#define X4_FRAME_TICK_DRAW_BRANCH_SITE_SIZE 0xc9u
+#define X4_OFF_FRAME_RENDER_FLAG 0x1e4u /* unverified: byte: 1 draws and presents the step (comment only) */
+/* unverified: RMID_FRAME_FLAG: zeroed by FrameTick's step path (dword) */
+#define X4_OFF_FRAME_FLAG_1E8 0x1e8u
+/* checked: RMID_FRAME_MS: ms since the last present (defined, unused) */
+#define X4_OFF_FRAME_MS_SINCE_PRESENT 0x228u
+#define X4_OFF_FRAME_COUNT 0x238u /* unverified: RMID_FRAME_COUNT: X4's frame count (u32, its fps figure) */
+/* unverified: the frame constructor (0xf9e0f0) sets the render flag to 1 (comment only) */
+#define X4_FRAME_CONSTRUCT_RENDER_FLAG_SITE 0xf9e1c3u
+/* unverified: PresentAndFrameLimit reads the limit (comment only) */
+#define X4_FRAME_PRESENT_AND_LIMIT_READ_SITE 0xfa2ca1u
+/* unverified: FrameTick's call of slGetNewFrameToken (comment only) */
+#define X4_FRAME_TICK_FRAME_TOKEN_SITE 0xfa2db1u
+/* unverified: the gate's dt patch site (nop'd), owned by the gate's dt module (comment only) */
+#define X4_FRAME_TICK_DT_PATCH_SITE 0xfa3302u
+/* unverified: comisd/jbe that skips the time advance at dt <= 0 (comment only) */
+#define X4_FRAME_TICK_TIME_ADVANCE_TEST_SITE 0xfa330fu
+/* unverified: end of FrameTick's clock update range (comment only) */
+#define X4_FRAME_TICK_UNPAUSED_CLOCK_UPDATE_END_SITE 0xfa3372u
+/* unverified: first test of the render flag: uploads, list clear, buffer flip (comment only; test reads its bytes) */
+#define X4_FRAME_TICK_RENDER_FLAG_TEST_SITE 0xfa339eu
+/* unverified: destroy queue and release, always run (comment only) */
+#define X4_FRAME_TICK_DESTROY_QUEUE_SITE 0xfa33dcu
+/* unverified: second test of the render flag (comment only) */
+#define X4_FRAME_TICK_RENDER_FLAG_SECOND_TEST_SITE 0xfa3446u
+/* unverified: frame end without a picture, target of the draw branch (comment only) */
+#define X4_FRAME_TICK_NO_PICTURE_SITE 0xfa346eu
+/* checked: RF_LIMIT_ENABLED: X4's frame-rate limit on (byte) */
+#define X4_RVA_FRAME_RATE_LIMIT_ENABLED 0x6adfbb0u
+/* checked: RF_LIMIT_FPS: X4's frame-rate target (u32, 0 = 60) */
+#define X4_RVA_FRAME_RATE_LIMIT_FPS 0x6adfbb4u
+#define X4_RVA_FRAME_OBJECT 0x6cf1578u /* checked: RMID_FRAME: pointer to the frame object FrameTick takes */
+
 /* ---- find_space_in_range_action ---- */
 
 /* unverified: the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk */
@@ -9570,46 +9686,6 @@ static const x4_function x4_fn_game_class_is_saving_possible = {0x9f2510u, 0xffu
 #define X4_RVA_GAME_CLASS_INSTANCE 0x3d196f0u
 /* checked: g_SaveCountdown: an engine save is pending while not 0 */
 #define X4_RVA_GAME_CLASS_SAVE_COUNTDOWN 0x3d198a8u
-
-/* ---- game_client ---- */
-
-/* unverified: pin 0x1e9 bytes over the FPC handler registrations and vector push */
-#define X4_RVA_GAME_CLIENT_INIT_INPUT 0x9ed1f0u
-static const x4_function x4_fn_game_client_init_input = {0x9ed1f0u, 0x1e9u, "16fe9769e787fa69363180eb299f39f16cf23e06714eb705ff93ebfcb451337e", "game_client.init_input"};
-/* unverified: pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...) */
-#define X4_RVA_GAME_CLIENT_INIT_STORES_CONVERSATION_MANAGER 0x1224bd1u
-static const x4_function x4_pin_game_client_init_stores_conversation_manager = {0x1224bd1u, 0x7u, "1b9cdf4b576d06ffe271156bf1a7db4831a7db6030ae6f9c01d2a1f7ae2518f1", "game_client.init_stores_conversation_manager"};
-/* unverified: frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end. */
-#define X4_RVA_GAME_CLIENT_FRAME_MOVE_AND_MODULE_SWITCH 0x122b360u
-static const x4_function x4_fn_game_client_frame_move_and_module_switch = {0x122b360u, 0xc51u, "e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", "game_client.frame_move_and_module_switch"};
-/* checked: GameClient constructor registrations; pinned 1835 */
-#define X4_RVA_GAME_CLIENT_CONSTRUCT 0x121c390u
-static const x4_function x4_fn_game_client_construct = {0x121c390u, 0x0u, "", "game_client.construct"};
-#define X4_RVA_GAME_CLIENT_INIT 0x1223ce0u /* checked: X4::GameClient::Init (registrations); pinned 11423 */
-static const x4_function x4_fn_game_client_init = {0x1223ce0u, 0x0u, "", "game_client.init"};
-/* unverified: GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only) */
-#define X4_RVA_GAME_CLIENT_RENDER 0x122bfc0u
-static const x4_function x4_fn_game_client_render = {0x122bfc0u, 0x0u, "", "game_client.render"};
-/* checked: GameClient input handler (camera, options) (our name was on_input_1) */
-#define X4_RVA_GAME_CLIENT_ON_INPUT_ACTION 0x122c070u
-static const x4_function x4_fn_game_client_on_input_action = {0x122c070u, 0x0u, "", "game_client.on_input_action"};
-#define X4_RVA_GAME_CLIENT_ON_INPUT_2 0x122d740u /* unverified: GameClient input handler */
-static const x4_function x4_fn_game_client_on_input_2 = {0x122d740u, 0x0u, "", "game_client.on_input_2"};
-#define X4_RVA_GAME_CLIENT_ON_INPUT_3 0x122d970u /* unverified: GameClient input handler */
-static const x4_function x4_fn_game_client_on_input_3 = {0x122d970u, 0x0u, "", "game_client.on_input_3"};
-#define X4_OFF_GAME_CLIENT_USERDATA 0x178u /* checked: userdata document that GetUserData asks */
-/* checked: second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned */
-#define X4_OFF_GAME_CLIENT_USERDATA_SIGNED 0x1a8u
-#define X4_OFF_GAME_CLIENT_MODULE 0x2a0u /* checked: the current game module */
-/* checked: the cell holding the pointer to the UI controller (the UI controller is [[GameClient + 0x3b8]]) */
-#define X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL 0x3b8u
-/* unverified: the UniverseFrameUpdate call in GameClient::Move (comment) */
-#define X4_GAME_CLIENT_MOVE_CALL_UNIVERSE_FRAME_UPDATE 0x9fe5a4u
-#define X4_RVA_GAME_CLIENT_VTABLE 0x2c8abd0u /* audited: vtable of X4::GameClient (ROTATION_CLIENT_VTABLE) */
-/* unverified: RENDER_RNG_CLIENT_ENTRY: GameClient render bank vtable entry; checked unpatched (framediet camera context) */
-#define X4_RVA_GAME_CLIENT_RENDER_BANK_ENTRY 0x2c8abe0u
-/* checked: the X4::GameClient pointer (f-present named the same global x4_ui_controller: resolve) */
-#define X4_RVA_GAME_CLIENT_INSTANCE 0x6cf1520u
 
 /* ---- game_config ---- */
 
@@ -15992,56 +16068,6 @@ static const x4_function x4_fn_station_hack_module = {0x443850u, 0x0u, "", "stat
 
 #define X4_RVA_STORAGE_MODULE_VTABLE 0x2b74548u /* checked: vtable of U::StorageModule */
 
-/* ---- frame ---- */
-
-/* unverified: X4::RenderPreviousFrame, the main thread's draw (comment only) */
-#define X4_RVA_FRAME_RENDER_PREVIOUS 0xf9ff40u
-static const x4_function x4_fn_frame_render_previous = {0xf9ff40u, 0x0u, "", "frame.render_previous"};
-#define X4_RVA_FRAME_BEGIN_THREADED_RENDER 0xfa23a0u /* unverified: BeginThreadedRenderFrame (comment only) */
-static const x4_function x4_fn_frame_begin_threaded_render = {0xfa23a0u, 0x0u, "", "frame.begin_threaded_render"};
-/* unverified: PresentAndFrameLimit: present and X4's frame limit (comment only) */
-#define X4_RVA_FRAME_PRESENT_AND_LIMIT 0xfa2ba0u
-static const x4_function x4_fn_frame_present_and_limit = {0xfa2ba0u, 0x0u, "", "frame.present_and_limit"};
-/* unverified: ProcessGraphicsStateChanges (comment only) */
-#define X4_RVA_FRAME_PROCESS_GRAPHICS_STATE_CHANGES 0xfa3690u
-static const x4_function x4_fn_frame_process_graphics_state_changes = {0xfa3690u, 0x0u, "", "frame.process_graphics_state_changes"};
-/* unverified: X4's frame end without a picture (comment only) */
-#define X4_RVA_FRAME_END_WITHOUT_PICTURE 0xfa4030u
-static const x4_function x4_fn_frame_end_without_picture = {0xfa4030u, 0x0u, "", "frame.end_without_picture"};
-/* unverified: PARK_BRANCH: distance of the draw branch from PARK_PIN (0xfa344d - 0xfa3384) */
-#define X4_FRAME_TICK_DRAW_BRANCH_SITE_SIZE 0xc9u
-#define X4_OFF_FRAME_RENDER_FLAG 0x1e4u /* unverified: byte: 1 draws and presents the step (comment only) */
-/* unverified: RMID_FRAME_FLAG: zeroed by FrameTick's step path (dword) */
-#define X4_OFF_FRAME_FLAG_1E8 0x1e8u
-/* checked: RMID_FRAME_MS: ms since the last present (defined, unused) */
-#define X4_OFF_FRAME_MS_SINCE_PRESENT 0x228u
-#define X4_OFF_FRAME_COUNT 0x238u /* unverified: RMID_FRAME_COUNT: X4's frame count (u32, its fps figure) */
-/* unverified: the frame constructor (0xf9e0f0) sets the render flag to 1 (comment only) */
-#define X4_FRAME_CONSTRUCT_RENDER_FLAG_SITE 0xf9e1c3u
-/* unverified: PresentAndFrameLimit reads the limit (comment only) */
-#define X4_FRAME_PRESENT_AND_LIMIT_READ_SITE 0xfa2ca1u
-/* unverified: FrameTick's call of slGetNewFrameToken (comment only) */
-#define X4_FRAME_TICK_FRAME_TOKEN_SITE 0xfa2db1u
-/* unverified: the gate's dt patch site (nop'd), owned by the gate's dt module (comment only) */
-#define X4_FRAME_TICK_DT_PATCH_SITE 0xfa3302u
-/* unverified: comisd/jbe that skips the time advance at dt <= 0 (comment only) */
-#define X4_FRAME_TICK_TIME_ADVANCE_TEST_SITE 0xfa330fu
-/* unverified: end of FrameTick's clock update range (comment only) */
-#define X4_FRAME_TICK_UNPAUSED_CLOCK_UPDATE_END_SITE 0xfa3372u
-/* unverified: first test of the render flag: uploads, list clear, buffer flip (comment only; test reads its bytes) */
-#define X4_FRAME_TICK_RENDER_FLAG_TEST_SITE 0xfa339eu
-/* unverified: destroy queue and release, always run (comment only) */
-#define X4_FRAME_TICK_DESTROY_QUEUE_SITE 0xfa33dcu
-/* unverified: second test of the render flag (comment only) */
-#define X4_FRAME_TICK_RENDER_FLAG_SECOND_TEST_SITE 0xfa3446u
-/* unverified: frame end without a picture, target of the draw branch (comment only) */
-#define X4_FRAME_TICK_NO_PICTURE_SITE 0xfa346eu
-/* checked: RF_LIMIT_ENABLED: X4's frame-rate limit on (byte) */
-#define X4_RVA_FRAME_RATE_LIMIT_ENABLED 0x6adfbb0u
-/* checked: RF_LIMIT_FPS: X4's frame-rate target (u32, 0 = 60) */
-#define X4_RVA_FRAME_RATE_LIMIT_FPS 0x6adfbb4u
-#define X4_RVA_FRAME_OBJECT 0x6cf1578u /* checked: RMID_FRAME: pointer to the frame object FrameTick takes */
-
 /* ---- frame_generation ---- */
 
 #define X4_OFF_FRAME_GENERATION_ON 0x25e71au /* unverified: RMID_FRAMEGEN_ON: frame generation on (byte) */
@@ -18261,6 +18287,8 @@ static inline void *x4_camera_pointer(x4_camera camera) {
 static inline int x4_camera_is_handle(x4_camera handle) {
     return handle.raw != 0;
 }
+#define x4_camera_read_anchor_scene(handle, out, size) ((void)sizeof(x4_camera_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CAMERA_ANCHOR_SCENE), (out), (size)))
+#define x4_camera_read_anchor_scene_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CAMERA_ANCHOR_SCENE, (out), (size))
 #define x4_camera_read_movement_controller(handle, out, size) ((void)sizeof(x4_camera_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CAMERA_MOVEMENT_CONTROLLER), (out), (size)))
 #define x4_camera_read_movement_controller_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_CAMERA_MOVEMENT_CONTROLLER, (out), (size))
 #define x4_camera_read_view_banks(handle, out, size) ((void)sizeof(x4_camera_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_CAMERA_VIEW_BANKS), (out), (size)))
@@ -23421,6 +23449,92 @@ static inline int x4_effect_object_is_handle(x4_effect_object handle) {
 #define x4_effect_object_read_create_frame_time(handle, out, size) ((void)sizeof(x4_effect_object_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME), (out), (size)))
 #define x4_effect_object_read_create_frame_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME, (out), (size))
 
+/* ---- game_client: sites, tables and accessors ---- */
+
+/* unverified: Shutdown: call [WaitForSingleObject] on the MoveWorker thread */
+#define X4_RVA_GAME_CLIENT_SHUTDOWN_WAIT_CALL 0x1226a0au
+static const x4_site x4_site_game_client_shutdown_wait_call = {0x1226a0au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_game_client x4_game_client_none(void) {
+    x4_game_client none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_game_client x4_game_client_from_raw(uintptr_t raw) {
+    x4_game_client handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_game_client x4_game_client_from_pointer(const void *pointer) {
+    x4_game_client handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_game_client_pointer(x4_game_client game_client) {
+    return (void *)game_client.raw;
+}
+static inline int x4_game_client_is_handle(x4_game_client handle) {
+    return handle.raw != 0;
+}
+#define x4_game_client_read_userdata(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_USERDATA), (out), (size)))
+#define x4_game_client_read_userdata_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_USERDATA, (out), (size))
+#define x4_game_client_read_userdata_signed(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_USERDATA_SIGNED), (out), (size)))
+#define x4_game_client_read_userdata_signed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_USERDATA_SIGNED, (out), (size))
+#define x4_game_client_read_module(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_MODULE), (out), (size)))
+#define x4_game_client_read_module_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_MODULE, (out), (size))
+#define x4_game_client_read_ui_controller_cell(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL), (out), (size)))
+#define x4_game_client_read_ui_controller_cell_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL, (out), (size))
+
+/* ---- frame: sites, tables and accessors ---- */
+
+/* checked: DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub */
+#define X4_RVA_FRAME_BEGIN_THREADED_RENDER_SYNC_CALL_SITE 0xfa2404u
+static const x4_site x4_site_frame_begin_threaded_render_sync_call_site = {0xfa2404u, 0u, NULL, &x4_fn_frame_begin_threaded_render, 0x14b8e20u, X4_SITE_CALL, 0x00};
+/* checked: FrameTick: Streamline's frame token; pinned, 0x4e bytes */
+#define X4_RVA_FRAME_TICK_STREAMLINE_TOKEN_SITE 0xfa2d9bu
+static const x4_site x4_site_frame_tick_streamline_token_site = {0xfa2d9bu, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x6cf1908u, X4_SITE_LOAD, 0x1d};
+/* unverified: FrameTick: dt from the word, no advance at dt <= 0; pinned, 17 bytes */
+#define X4_RVA_FRAME_TICK_DT_READ_SITE 0xfa3304u
+static const x4_site x4_site_frame_tick_dt_read_site = {0xfa3304u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: FrameTick loads the unpaused clock before adding dt (pinned movsd) */
+#define X4_RVA_FRAME_TICK_UNPAUSED_CLOCK_READ_SITE 0xfa3352u
+static const x4_site x4_site_frame_tick_unpaused_clock_read_site = {0xfa3352u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: FrameTick stores the advanced unpaused clock (pinned movsd) */
+#define X4_RVA_FRAME_TICK_UNPAUSED_CLOCK_WRITE_SITE 0xfa335eu
+static const x4_site x4_site_frame_tick_unpaused_clock_write_site = {0xfa335eu, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: PARK_PIN: FrameTick+0x614, publish, flip, destroy queue, release, draw, present; pinned, 0x105 bytes (inside render_midstep's pin) */
+#define X4_RVA_FRAME_TICK_PRESENT_SITE 0xfa3384u
+static const x4_site x4_site_frame_tick_present_site = {0xfa3384u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: je 0xfa346e (74 1f): patched to jmp (eb) for a step without a picture; = PARK_PIN + PARK_BRANCH */
+#define X4_RVA_FRAME_TICK_DRAW_BRANCH_SITE_FA344D 0xfa344du
+static const x4_site x4_site_frame_tick_draw_branch_site_fa344d = {0xfa344du, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_frame x4_frame_none(void) {
+    x4_frame none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_frame x4_frame_from_raw(uintptr_t raw) {
+    x4_frame handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_frame x4_frame_from_pointer(const void *pointer) {
+    x4_frame handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_frame_pointer(x4_frame frame) {
+    return (void *)frame.raw;
+}
+static inline int x4_frame_is_handle(x4_frame handle) {
+    return handle.raw != 0;
+}
+#define x4_frame_read_render_flag(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_RENDER_FLAG), (out), (size)))
+#define x4_frame_read_render_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_RENDER_FLAG, (out), (size))
+#define x4_frame_read_flag_1e8(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_FLAG_1E8), (out), (size)))
+#define x4_frame_read_flag_1e8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_FLAG_1E8, (out), (size))
+#define x4_frame_read_ms_since_present(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_MS_SINCE_PRESENT), (out), (size)))
+#define x4_frame_read_ms_since_present_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_MS_SINCE_PRESENT, (out), (size))
+#define x4_frame_read_count(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_COUNT), (out), (size)))
+#define x4_frame_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_COUNT, (out), (size))
+
 /* ---- find_space_in_range_action: sites, tables and accessors ---- */
 
 /* audited: E8 to the range store; rel32 CAS to a thunk slot */
@@ -27795,40 +27909,6 @@ static inline void *x4_game_class_pointer(x4_game_class game_class) {
 static inline int x4_game_class_is_handle(x4_game_class handle) {
     return handle.raw != 0;
 }
-
-/* ---- game_client: sites, tables and accessors ---- */
-
-/* unverified: Shutdown: call [WaitForSingleObject] on the MoveWorker thread */
-#define X4_RVA_GAME_CLIENT_SHUTDOWN_WAIT_CALL 0x1226a0au
-static const x4_site x4_site_game_client_shutdown_wait_call = {0x1226a0au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_game_client x4_game_client_none(void) {
-    x4_game_client none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_game_client x4_game_client_from_raw(uintptr_t raw) {
-    x4_game_client handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_game_client x4_game_client_from_pointer(const void *pointer) {
-    x4_game_client handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_game_client_pointer(x4_game_client game_client) {
-    return (void *)game_client.raw;
-}
-static inline int x4_game_client_is_handle(x4_game_client handle) {
-    return handle.raw != 0;
-}
-#define x4_game_client_read_userdata(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_USERDATA), (out), (size)))
-#define x4_game_client_read_userdata_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_USERDATA, (out), (size))
-#define x4_game_client_read_userdata_signed(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_USERDATA_SIGNED), (out), (size)))
-#define x4_game_client_read_userdata_signed_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_USERDATA_SIGNED, (out), (size))
-#define x4_game_client_read_module(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_MODULE), (out), (size)))
-#define x4_game_client_read_module_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_MODULE, (out), (size))
-#define x4_game_client_read_ui_controller_cell(handle, out, size) ((void)sizeof(x4_game_client_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL), (out), (size)))
-#define x4_game_client_read_ui_controller_cell_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_GAME_CLIENT_UI_CONTROLLER_CELL, (out), (size))
 
 /* ---- game_config: sites, tables and accessors ---- */
 
@@ -48420,58 +48500,6 @@ static inline void *x4_storage_module_pointer(x4_storage_module storage_module) 
 static inline int x4_storage_module_is_handle(x4_storage_module handle) {
     return handle.raw != 0;
 }
-
-/* ---- frame: sites, tables and accessors ---- */
-
-/* checked: DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub */
-#define X4_RVA_FRAME_BEGIN_THREADED_RENDER_SYNC_CALL_SITE 0xfa2404u
-static const x4_site x4_site_frame_begin_threaded_render_sync_call_site = {0xfa2404u, 0u, NULL, &x4_fn_frame_begin_threaded_render, 0x14b8e20u, X4_SITE_CALL, 0x00};
-/* checked: FrameTick: Streamline's frame token; pinned, 0x4e bytes */
-#define X4_RVA_FRAME_TICK_STREAMLINE_TOKEN_SITE 0xfa2d9bu
-static const x4_site x4_site_frame_tick_streamline_token_site = {0xfa2d9bu, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x6cf1908u, X4_SITE_LOAD, 0x1d};
-/* unverified: FrameTick: dt from the word, no advance at dt <= 0; pinned, 17 bytes */
-#define X4_RVA_FRAME_TICK_DT_READ_SITE 0xfa3304u
-static const x4_site x4_site_frame_tick_dt_read_site = {0xfa3304u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: FrameTick loads the unpaused clock before adding dt (pinned movsd) */
-#define X4_RVA_FRAME_TICK_UNPAUSED_CLOCK_READ_SITE 0xfa3352u
-static const x4_site x4_site_frame_tick_unpaused_clock_read_site = {0xfa3352u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: FrameTick stores the advanced unpaused clock (pinned movsd) */
-#define X4_RVA_FRAME_TICK_UNPAUSED_CLOCK_WRITE_SITE 0xfa335eu
-static const x4_site x4_site_frame_tick_unpaused_clock_write_site = {0xfa335eu, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: PARK_PIN: FrameTick+0x614, publish, flip, destroy queue, release, draw, present; pinned, 0x105 bytes (inside render_midstep's pin) */
-#define X4_RVA_FRAME_TICK_PRESENT_SITE 0xfa3384u
-static const x4_site x4_site_frame_tick_present_site = {0xfa3384u, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: je 0xfa346e (74 1f): patched to jmp (eb) for a step without a picture; = PARK_PIN + PARK_BRANCH */
-#define X4_RVA_FRAME_TICK_DRAW_BRANCH_SITE_FA344D 0xfa344du
-static const x4_site x4_site_frame_tick_draw_branch_site_fa344d = {0xfa344du, 0u, NULL, &x4_fn_frame_tick_frame_tick, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_frame x4_frame_none(void) {
-    x4_frame none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_frame x4_frame_from_raw(uintptr_t raw) {
-    x4_frame handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_frame x4_frame_from_pointer(const void *pointer) {
-    x4_frame handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_frame_pointer(x4_frame frame) {
-    return (void *)frame.raw;
-}
-static inline int x4_frame_is_handle(x4_frame handle) {
-    return handle.raw != 0;
-}
-#define x4_frame_read_render_flag(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_RENDER_FLAG), (out), (size)))
-#define x4_frame_read_render_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_RENDER_FLAG, (out), (size))
-#define x4_frame_read_flag_1e8(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_FLAG_1E8), (out), (size)))
-#define x4_frame_read_flag_1e8_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_FLAG_1E8, (out), (size))
-#define x4_frame_read_ms_since_present(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_MS_SINCE_PRESENT), (out), (size)))
-#define x4_frame_read_ms_since_present_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_MS_SINCE_PRESENT, (out), (size))
-#define x4_frame_read_count(handle, out, size) ((void)sizeof(x4_frame_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FRAME_COUNT), (out), (size)))
-#define x4_frame_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FRAME_COUNT, (out), (size))
 
 /* ---- frame_generation: sites, tables and accessors ---- */
 

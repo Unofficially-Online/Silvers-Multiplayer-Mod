@@ -6,6 +6,7 @@
  * Limits: presentation only, this client only; a slot's seated head does not move (not simulated).
  * History: docs/native/history/pilot_eye.md */
 
+#ifndef X4MP_RUST_PILOT_EYE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Once per tick, outside any scope, peye_update finds what to present: slot k's seat from X4's seat anchor
  * (stage 'seat'), or slot k's own first-person pose while it walks (stage 'walk'). At the scope's entry the
@@ -34,25 +35,8 @@
  *   players/camera/pilot_eye/scope.h   the live pose, scope entry and exit, the HUD's anchor scene
  *   players/camera/pilot_eye/status.h  reset and the status fragment */
 
-/* ---- X4 facts and limits ---- */
-
-#define PEYE_SEAT 0x75d110u /* (component, out PosRot, relative to, &control position) -> found */
-#define PEYE_SEAT_SIZE 0x142u
-#define PEYE_FPC_VTABLE 0x2c3eec0u /* U::FirstPersonController */
-#define PEYE_FPC_SLOTS 49u
-/* its slot 6: (this, out PosRot, time, overwrite); else out = out in its frame */
-#define PEYE_FPC_POSE 0xd81ec0u
-#define PEYE_FPC_POSE_SIZE 0x46fu
-#define PEYE_POSE_SLOT 6u
-#define PEYE_MOVEMENT 0x200u /* Component: movement controller */
-#define PEYE_VIEW_BLOCK 0x28u /* view cache [A]: the published local PosRot, NULL = identity */
-#define PEYE_POSITION 0x6ab8u /* Player: control position */
-#define PEYE_POSITION_NONE 0x6d113d0u /* the control position of a player that stands (716e20) */
-#define PEYE_SAME_TRANSLATION 1e-4 /* m: a smaller D is the same seat */
-#define PEYE_SAME_ROTATION 1e-5
-#define PEYE_RIGID 1e-3 /* a seat's rows must be orthonormal to this */
-typedef void (*peye_pose_fn)(void *, float *, double, unsigned char);
-typedef unsigned char (*peye_seat_fn)(void *, float *, void *, const int *);
+#include "players/camera/pilot_eye/types.h"
+#include "players/camera/pilot_eye/c_shared.h"
 
 /* ---- State ---- */
 
@@ -60,14 +44,12 @@ static void peye_pose(void *self, float *out, double time, unsigned char overwri
 /* X4's functions and the vtable copy: set at arming, frame thread. */
 static peye_seat_fn peye_seat;
 static peye_pose_fn peye_fpc_pose;
-static void **peye_fpc_stock; /* the stock vtable */
 static void *peye_vt[1 + PEYE_FPC_SLOTS]; /* the column object, then the slots */
 /* This tick's pose (peye_update) and the scope's blocks (frame thread). */
 static __attribute__((aligned(16))) float peye_delta[16], peye_block[2][16];
 static int peye_on, peye_vt_ready, peye_live, peye_published;
 static int peye_seat_mode; /* slot 1 on foot: the presented pose is slot k's seat itself */
 static unsigned char *peye_walk_fpc; /* slot k on foot: its FPC, whose pose is presented */
-static unsigned char *pfslot_walking_fpc(unsigned k); /* players/on_foot/pilot_foot_slots.h */
 static __attribute__((aligned(16))) float peye_seat_pose[16];
 static unsigned peye_bank;
 static const char *peye_stage = "off";
@@ -90,3 +72,9 @@ static unsigned peye_other_vtable;
 #include "players/camera/pilot_eye/seat.h"
 #include "players/camera/pilot_eye/scope.h"
 #include "players/camera/pilot_eye/status.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/camera/pilot_eye/rust_check.h"
+#endif
+#else
+#include "players/camera/pilot_eye/rust.h"
+#endif

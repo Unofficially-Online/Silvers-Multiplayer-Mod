@@ -6,6 +6,7 @@
  * Limits: not with the gate's extra frames (render_fps, render_midstep); the gate stops (245) if both.
  * History: docs/native/history/parked.md */
 
+#ifndef X4MP_RUST_PARKED /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/render/lua/parked_lua.h).
  *   park_configure(stride, started)     gate.parked(N) before the start: arms; after it only confirms
  *   park_step(tick, extra)              main thread, before each admitted step's FrameTick
@@ -19,14 +20,7 @@
  *   native_gate_parked   {slot = K, every = N}: client K draws one step of every N (0 none, absent 30); off.
  * Stop reason PARK_STOP_REASON names why: extra_frames, pins, site_lost or site_foreign. */
 
-/* ---- X4 code this module needs ---- */
-
-#define PARK_PIN 0xfa3384u          /* FrameTick: publish, flip, destroy queue, release, draw, present */
-#define PARK_PIN_SIZE 0x105u
-#define PARK_PIN_SHA "825536b77cc392d6778abbf78535dbb8802b35cbd6a94e0c8920e9241dd0a40f"
-#define PARK_BRANCH 0xc9u           /* 0xfa344d - PARK_PIN */
-#define PARK_STRIDE_MAX 3600u
-#define PARK_STOP_REASON 245u
+#include "presentation/render/parked/types.h"
 
 /* ---- State ---- */
 
@@ -192,3 +186,6 @@ static int park_status(char *out, size_t capacity) {
     status_text(&row, "why", park_why);
     return status_end(&row);
 }
+#else
+#include "presentation/render/parked/rust.h"
+#endif

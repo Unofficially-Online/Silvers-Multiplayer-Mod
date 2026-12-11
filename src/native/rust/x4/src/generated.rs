@@ -401,6 +401,12 @@ crate::handle!(
     EffectObject
 );
 crate::handle!(
+    GameClient
+);
+crate::handle!(
+    Frame
+);
+crate::handle!(
     FindSpaceInRangeAction
 );
 crate::handle!(
@@ -855,9 +861,6 @@ crate::handle!(
 );
 crate::handle!(
     GameClass
-);
-crate::handle!(
-    GameClient
 );
 crate::handle!(
     GameConfig
@@ -2834,9 +2837,6 @@ crate::handle!(
     StorageModule
 );
 crate::handle!(
-    Frame
-);
-crate::handle!(
     FrameGeneration
 );
 crate::handle!(
@@ -4496,6 +4496,12 @@ pub mod universe_id_map {
         pub const BLOCKS: usize = 0x58;
         /// unverified: a runtime ID's low 25 bits: slot + 1
         pub const SLOT_MASK: u32 = 0x1ffffff;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: AutoIDMap::InsertAtSlot's inc qword [r10+0x38]: the insert count the render RNG split reads around slot 10
+            pub const INSERT_AT_SLOT_COUNT: Function =
+                Function::new(0xcc64d, 0x4, c"7e104436070ef74ec041571d6ced9696c075c6783c63a65a92125a49fc548d74", c"universe_id_map.insert_at_slot_count");
+        }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: AutoIDMap::InsertAtSlot+0x14d, inc qword [r10+0x38]; pinned, 4 bytes
@@ -4606,6 +4612,8 @@ pub mod camera {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the component the camera's anchor is on, the second word of the anchor pair (+0x770): pilot_eye's HUD anchor scene (parent the player, movement controller U::UIAnchorController)
+        pub const ANCHOR_SCENE: usize = 0x778;
         /// unverified: camera mode 1: GetOffset bases the camera on the anchor (+0x770) (CAMFOL_CHASE_MODE)
         pub const MODE_ANCHOR: u32 = 0x1;
         /// unverified: camera modes are 0..6 (a pair the engine wrote is accepted only with such a mode)
@@ -4706,6 +4714,9 @@ pub mod camera {
             /// unverified: the first 0x40 bytes of fov_factor 0x97c140 (of 0x1f4): its entry as studied
             pub const FOV_FACTOR_ENTRY: Function =
                 Function::new(0x97c140, 0x40, c"77e5a7025cc9214fb24212fd50f05f2f158e159ab000d24ae649826227b5e11b", c"camera.fov_factor_entry");
+            /// unverified: U::Camera's render (slot 3), its first 0x20 bytes: what the render RNG split relies on before it swaps the render step's word
+            pub const RENDER_START: Function =
+                Function::new(0x983160, 0x20, c"67aa70787d093d7f2511df0076d4e86a07c3adb0a846cfeb50568d75f504b55d", c"camera.render_start");
             /// unverified: the camera's pre-pass, whole: it empties the view matrices the camera made (hud_boxes runs it in a step's frame before the boxes move)
             pub const PREPASS_WHOLE: Function =
                 Function::new(0x97a160, 0xde, c"2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6", c"camera.prepass_whole");
@@ -10484,6 +10495,15 @@ pub mod move_worker {
         pub const RUN_NULL_SLOT_SKIP_SITE: u32 = 0xef469b;
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: MoveWorker::Run's VBI dispatch, slots 0..16 in index order, 0x40 bytes (the render step is slot 10)
+            pub const RUN_VBI_DISPATCH: Function =
+                Function::new(0xef4681, 0x40, c"161234434ac6f861075f55a3b7b5e4643a45c7b72045b225e4c6a3cdbc78cd6d", c"move_worker.run_vbi_dispatch");
+            /// unverified: MoveWorker::Run's walk of g_VbiTable slots 0..16, 0x3e bytes: a NULL entry is skipped (what a render-only frame's masked table relies on)
+            pub const RUN_VBI_SLOTS: Function =
+                Function::new(0xef4681, 0x3e, c"32056c7aba60c3f7345284bb1f620971c0120dc433c135ecf3367d04dc84db20", c"move_worker.run_vbi_slots");
+            /// unverified: MoveWorker::Run's sound step, 0x1c bytes: it runs only when the game time is later than at its last run (a render-only frame's dt 0 skips it)
+            pub const RUN_SOUND_STEP_ON_LATER_TIME: Function =
+                Function::new(0xef46bf, 0x1c, c"924be6fc0dcb5d566e6582cf2a23670bdef8828ae2c55238c16832b79dfafaf4", c"move_worker.run_sound_step_on_later_time");
             /// unverified: 32 bytes of MoveWorker::Run around the publish call, pinned
             pub const RUN_GRAVIDAR_PUBLISH_CALL_PIN: Function =
                 Function::new(0xef45d0, 0x20, c"4aa7f759764741aba58f7f43083af1205437074ae9821d0793d99e20c735e1f8", c"move_worker.run_gravidar_publish_call_pin");
@@ -16837,6 +16857,234 @@ pub mod effect_object {
     }
 }
 
+pub mod game_client {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: userdata document that GetUserData asks
+    pub const USERDATA: usize = 0x178;
+    /// checked: second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned
+    pub const USERDATA_SIGNED: usize = 0x1a8;
+    /// checked: the current game module
+    pub const MODULE: usize = 0x2a0;
+    /// checked: the cell holding the pointer to the UI controller (the UI controller is [[GameClient + 0x3b8]])
+    pub const UI_CONTROLLER_CELL: usize = 0x3b8;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: GameClient constructor registrations; pinned 1835
+        pub const CONSTRUCT: Function =
+            Function::new(0x121c390, 0x0, c"", c"game_client.construct");
+        /// checked: X4::GameClient::Init (registrations); pinned 11423
+        pub const INIT: Function =
+            Function::new(0x1223ce0, 0x0, c"", c"game_client.init");
+        /// checked: GameClient input handler (camera, options) (our name was on_input_1)
+        pub const ON_INPUT_ACTION: Function =
+            Function::new(0x122c070, 0x0, c"", c"game_client.on_input_action");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: vtable of X4::GameClient (ROTATION_CLIENT_VTABLE)
+        pub const VTABLE: Global = Global { rva: 0x2c8abd0 };
+        /// checked: the X4::GameClient pointer (f-present named the same global x4_ui_controller: resolve)
+        pub const INSTANCE: Global = Global { rva: 0x6cf1520 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the UniverseFrameUpdate call in GameClient::Move (comment)
+        pub const MOVE_CALL_UNIVERSE_FRAME_UPDATE: u32 = 0x9fe5a4;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: pin 0x1e9 bytes over the FPC handler registrations and vector push
+            pub const INIT_INPUT: Function =
+                Function::new(0x9ed1f0, 0x1e9, c"16fe9769e787fa69363180eb299f39f16cf23e06714eb705ff93ebfcb451337e", c"game_client.init_input");
+            /// unverified: frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end.
+            pub const FRAME_MOVE_AND_MODULE_SWITCH: Function =
+                Function::new(0x122b360, 0xc51, c"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", c"game_client.frame_move_and_module_switch");
+            /// unverified: GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only)
+            pub const RENDER: Function =
+                Function::new(0x122bfc0, 0x0, c"", c"game_client.render");
+            /// unverified: GameClient input handler
+            pub const ON_INPUT_2: Function =
+                Function::new(0x122d740, 0x0, c"", c"game_client.on_input_2");
+            /// unverified: GameClient input handler
+            pub const ON_INPUT_3: Function =
+                Function::new(0x122d970, 0x0, c"", c"game_client.on_input_3");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: GameClient's render of every camera of the universe's list in slot 10, its first 0xae bytes (past its .pdata start chunk)
+            pub const RENDER_WHOLE: Function =
+                Function::new(0x122bfc0, 0xae, c"faf61b940146abf385a9fb155bf180348fcfc7b7246cd52284fa227bfa2629b2", c"game_client.render_whole");
+            /// unverified: pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...)
+            pub const INIT_STORES_CONVERSATION_MANAGER: Function =
+                Function::new(0x1224bd1, 0x7, c"1b9cdf4b576d06ffe271156bf1a7db4831a7db6030ae6f9c01d2a1f7ae2518f1", c"game_client.init_stores_conversation_manager");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: Shutdown: call [WaitForSingleObject] on the MoveWorker thread
+            pub const SHUTDOWN_WAIT_CALL: Site = Site::new(
+                0x1226a0a,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: RENDER_RNG_CLIENT_ENTRY: GameClient render bank vtable entry; checked unpatched (framediet camera context)
+            pub const RENDER_BANK_ENTRY: Global = Global { rva: 0x2c8abe0 };
+        }
+    }
+}
+
+pub mod frame {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: RMID_FRAME_MS: ms since the last present (defined, unused)
+    pub const MS_SINCE_PRESENT: usize = 0x228;
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub
+        pub const BEGIN_THREADED_RENDER_SYNC_CALL_SITE: Site = Site::new(
+            0xfa2404,
+            &[],
+            Some(&crate::generated::frame::proposed::function::BEGIN_THREADED_RENDER),
+            0x14b8e20,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: FrameTick: Streamline's frame token; pinned, 0x4e bytes
+        pub const TICK_STREAMLINE_TOKEN_SITE: Site = Site::new(
+            0xfa2d9b,
+            &[],
+            Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+            0x6cf1908,
+            SiteKind::Load,
+            0x1d,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: RF_LIMIT_ENABLED: X4's frame-rate limit on (byte)
+        pub const RATE_LIMIT_ENABLED: Global = Global { rva: 0x6adfbb0 };
+        /// checked: RF_LIMIT_FPS: X4's frame-rate target (u32, 0 = 60)
+        pub const RATE_LIMIT_FPS: Global = Global { rva: 0x6adfbb4 };
+        /// checked: RMID_FRAME: pointer to the frame object FrameTick takes
+        pub const OBJECT: Global = Global { rva: 0x6cf1578 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: PARK_BRANCH: distance of the draw branch from PARK_PIN (0xfa344d - 0xfa3384)
+        pub const TICK_DRAW_BRANCH_SITE_SIZE: u32 = 0xc9;
+        /// unverified: byte: 1 draws and presents the step (comment only)
+        pub const RENDER_FLAG: usize = 0x1e4;
+        /// unverified: RMID_FRAME_FLAG: zeroed by FrameTick's step path (dword)
+        pub const FLAG_1E8: usize = 0x1e8;
+        /// unverified: RMID_FRAME_COUNT: X4's frame count (u32, its fps figure)
+        pub const COUNT: usize = 0x238;
+        /// unverified: the frame constructor (0xf9e0f0) sets the render flag to 1 (comment only)
+        pub const CONSTRUCT_RENDER_FLAG_SITE: u32 = 0xf9e1c3;
+        /// unverified: PresentAndFrameLimit reads the limit (comment only)
+        pub const PRESENT_AND_LIMIT_READ_SITE: u32 = 0xfa2ca1;
+        /// unverified: FrameTick's call of slGetNewFrameToken (comment only)
+        pub const TICK_FRAME_TOKEN_SITE: u32 = 0xfa2db1;
+        /// unverified: the gate's dt patch site (nop'd), owned by the gate's dt module (comment only)
+        pub const TICK_DT_PATCH_SITE: u32 = 0xfa3302;
+        /// unverified: comisd/jbe that skips the time advance at dt <= 0 (comment only)
+        pub const TICK_TIME_ADVANCE_TEST_SITE: u32 = 0xfa330f;
+        /// unverified: end of FrameTick's clock update range (comment only)
+        pub const TICK_UNPAUSED_CLOCK_UPDATE_END_SITE: u32 = 0xfa3372;
+        /// unverified: first test of the render flag: uploads, list clear, buffer flip (comment only; test reads its bytes)
+        pub const TICK_RENDER_FLAG_TEST_SITE: u32 = 0xfa339e;
+        /// unverified: destroy queue and release, always run (comment only)
+        pub const TICK_DESTROY_QUEUE_SITE: u32 = 0xfa33dc;
+        /// unverified: second test of the render flag (comment only)
+        pub const TICK_RENDER_FLAG_SECOND_TEST_SITE: u32 = 0xfa3446;
+        /// unverified: frame end without a picture, target of the draw branch (comment only)
+        pub const TICK_NO_PICTURE_SITE: u32 = 0xfa346e;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: X4::RenderPreviousFrame, the main thread's draw (comment only)
+            pub const RENDER_PREVIOUS: Function =
+                Function::new(0xf9ff40, 0x0, c"", c"frame.render_previous");
+            /// unverified: BeginThreadedRenderFrame (comment only)
+            pub const BEGIN_THREADED_RENDER: Function =
+                Function::new(0xfa23a0, 0x0, c"", c"frame.begin_threaded_render");
+            /// unverified: PresentAndFrameLimit: present and X4's frame limit (comment only)
+            pub const PRESENT_AND_LIMIT: Function =
+                Function::new(0xfa2ba0, 0x0, c"", c"frame.present_and_limit");
+            /// unverified: ProcessGraphicsStateChanges (comment only)
+            pub const PROCESS_GRAPHICS_STATE_CHANGES: Function =
+                Function::new(0xfa3690, 0x0, c"", c"frame.process_graphics_state_changes");
+            /// unverified: X4's frame end without a picture (comment only)
+            pub const END_WITHOUT_PICTURE: Function =
+                Function::new(0xfa4030, 0x0, c"", c"frame.end_without_picture");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: FrameTick+0x614: publish, flip, destroy queue, release, draw, present (0x105 bytes, inside render_midstep's pin); its je at +0xc9 draws the step's picture, parked turns it into a jmp
+            pub const TICK_PRESENT_BLOCK: Function =
+                Function::new(0xfa3384, 0x105, c"825536b77cc392d6778abbf78535dbb8802b35cbd6a94e0c8920e9241dd0a40f", c"frame.tick_present_block");
+            /// unverified: FrameTick's dt taken from g_movieCaptureFrameTime, 0x11 bytes: no time advance at dt <= 0 (a render-only frame's dt 0)
+            pub const TICK_DT_USE: Function =
+                Function::new(0xfa3304, 0x11, c"162af07c7a600edb4c7a1f47009becee5352b78352f17522013e7a0a9125139e", c"frame.tick_dt_use");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: FrameTick: dt from the word, no advance at dt <= 0; pinned, 17 bytes
+            pub const TICK_DT_READ_SITE: Site = Site::new(
+                0xfa3304,
+                &[],
+                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: FrameTick loads the unpaused clock before adding dt (pinned movsd)
+            pub const TICK_UNPAUSED_CLOCK_READ_SITE: Site = Site::new(
+                0xfa3352,
+                &[],
+                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: FrameTick stores the advanced unpaused clock (pinned movsd)
+            pub const TICK_UNPAUSED_CLOCK_WRITE_SITE: Site = Site::new(
+                0xfa335e,
+                &[],
+                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: PARK_PIN: FrameTick+0x614, publish, flip, destroy queue, release, draw, present; pinned, 0x105 bytes (inside render_midstep's pin)
+            pub const TICK_PRESENT_SITE: Site = Site::new(
+                0xfa3384,
+                &[],
+                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: je 0xfa346e (74 1f): patched to jmp (eb) for a step without a picture; = PARK_PIN + PARK_BRANCH
+            pub const TICK_DRAW_BRANCH_SITE_FA344D: Site = Site::new(
+                0xfa344d,
+                &[],
+                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
 pub mod find_space_in_range_action {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -22231,86 +22479,6 @@ pub mod game_class {
                 SiteKind::Other,
                 0x00,
             );
-        }
-    }
-}
-
-pub mod game_client {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: userdata document that GetUserData asks
-    pub const USERDATA: usize = 0x178;
-    /// checked: second userdata document, asked with +0x178 by GetUserDataSigned and MD userdatasigned
-    pub const USERDATA_SIGNED: usize = 0x1a8;
-    /// checked: the current game module
-    pub const MODULE: usize = 0x2a0;
-    /// checked: the cell holding the pointer to the UI controller (the UI controller is [[GameClient + 0x3b8]])
-    pub const UI_CONTROLLER_CELL: usize = 0x3b8;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: GameClient constructor registrations; pinned 1835
-        pub const CONSTRUCT: Function =
-            Function::new(0x121c390, 0x0, c"", c"game_client.construct");
-        /// checked: X4::GameClient::Init (registrations); pinned 11423
-        pub const INIT: Function =
-            Function::new(0x1223ce0, 0x0, c"", c"game_client.init");
-        /// checked: GameClient input handler (camera, options) (our name was on_input_1)
-        pub const ON_INPUT_ACTION: Function =
-            Function::new(0x122c070, 0x0, c"", c"game_client.on_input_action");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: vtable of X4::GameClient (ROTATION_CLIENT_VTABLE)
-        pub const VTABLE: Global = Global { rva: 0x2c8abd0 };
-        /// checked: the X4::GameClient pointer (f-present named the same global x4_ui_controller: resolve)
-        pub const INSTANCE: Global = Global { rva: 0x6cf1520 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: the UniverseFrameUpdate call in GameClient::Move (comment)
-        pub const MOVE_CALL_UNIVERSE_FRAME_UPDATE: u32 = 0x9fe5a4;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 0x1e9 bytes over the FPC handler registrations and vector push
-            pub const INIT_INPUT: Function =
-                Function::new(0x9ed1f0, 0x1e9, c"16fe9769e787fa69363180eb299f39f16cf23e06714eb705ff93ebfcb451337e", c"game_client.init_input");
-            /// unverified: frame move and module switch: slot 1 of GameClient; Shows the per frame move with module switch and progress loading. 3 KB, not read end to end.
-            pub const FRAME_MOVE_AND_MODULE_SWITCH: Function =
-                Function::new(0x122b360, 0xc51, c"e764663920e9cf186717d15f20dff1945ae65239cb04316318aca035b65f1083", c"game_client.frame_move_and_module_switch");
-            /// unverified: GameClient::vfunc2: renders every camera of the universe's list in slot 10 (comment only)
-            pub const RENDER: Function =
-                Function::new(0x122bfc0, 0x0, c"", c"game_client.render");
-            /// unverified: GameClient input handler
-            pub const ON_INPUT_2: Function =
-                Function::new(0x122d740, 0x0, c"", c"game_client.on_input_2");
-            /// unverified: GameClient input handler
-            pub const ON_INPUT_3: Function =
-                Function::new(0x122d970, 0x0, c"", c"game_client.on_input_3");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: pin 7 bytes inside GameClient::Init (0x1223ce0+0xef1): stores 0x38ee230 (sha 1b9cdf4b576d06ff...)
-            pub const INIT_STORES_CONVERSATION_MANAGER: Function =
-                Function::new(0x1224bd1, 0x7, c"1b9cdf4b576d06ffe271156bf1a7db4831a7db6030ae6f9c01d2a1f7ae2518f1", c"game_client.init_stores_conversation_manager");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: Shutdown: call [WaitForSingleObject] on the MoveWorker thread
-            pub const SHUTDOWN_WAIT_CALL: Site = Site::new(
-                0x1226a0a,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-        pub mod global {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: RENDER_RNG_CLIENT_ENTRY: GameClient render bank vtable entry; checked unpatched (framediet camera context)
-            pub const RENDER_BANK_ENTRY: Global = Global { rva: 0x2c8abe0 };
         }
     }
 }
@@ -48010,142 +48178,6 @@ pub mod storage_module {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: vtable of U::StorageModule
         pub const VTABLE: Global = Global { rva: 0x2b74548 };
-    }
-}
-
-pub mod frame {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: RMID_FRAME_MS: ms since the last present (defined, unused)
-    pub const MS_SINCE_PRESENT: usize = 0x228;
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: DCLK_SYNC_SITE: call SyncThreadGameTime (e8 rel32, 5 bytes) rewritten to our stub
-        pub const BEGIN_THREADED_RENDER_SYNC_CALL_SITE: Site = Site::new(
-            0xfa2404,
-            &[],
-            Some(&crate::generated::frame::proposed::function::BEGIN_THREADED_RENDER),
-            0x14b8e20,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: FrameTick: Streamline's frame token; pinned, 0x4e bytes
-        pub const TICK_STREAMLINE_TOKEN_SITE: Site = Site::new(
-            0xfa2d9b,
-            &[],
-            Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-            0x6cf1908,
-            SiteKind::Load,
-            0x1d,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: RF_LIMIT_ENABLED: X4's frame-rate limit on (byte)
-        pub const RATE_LIMIT_ENABLED: Global = Global { rva: 0x6adfbb0 };
-        /// checked: RF_LIMIT_FPS: X4's frame-rate target (u32, 0 = 60)
-        pub const RATE_LIMIT_FPS: Global = Global { rva: 0x6adfbb4 };
-        /// checked: RMID_FRAME: pointer to the frame object FrameTick takes
-        pub const OBJECT: Global = Global { rva: 0x6cf1578 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: PARK_BRANCH: distance of the draw branch from PARK_PIN (0xfa344d - 0xfa3384)
-        pub const TICK_DRAW_BRANCH_SITE_SIZE: u32 = 0xc9;
-        /// unverified: byte: 1 draws and presents the step (comment only)
-        pub const RENDER_FLAG: usize = 0x1e4;
-        /// unverified: RMID_FRAME_FLAG: zeroed by FrameTick's step path (dword)
-        pub const FLAG_1E8: usize = 0x1e8;
-        /// unverified: RMID_FRAME_COUNT: X4's frame count (u32, its fps figure)
-        pub const COUNT: usize = 0x238;
-        /// unverified: the frame constructor (0xf9e0f0) sets the render flag to 1 (comment only)
-        pub const CONSTRUCT_RENDER_FLAG_SITE: u32 = 0xf9e1c3;
-        /// unverified: PresentAndFrameLimit reads the limit (comment only)
-        pub const PRESENT_AND_LIMIT_READ_SITE: u32 = 0xfa2ca1;
-        /// unverified: FrameTick's call of slGetNewFrameToken (comment only)
-        pub const TICK_FRAME_TOKEN_SITE: u32 = 0xfa2db1;
-        /// unverified: the gate's dt patch site (nop'd), owned by the gate's dt module (comment only)
-        pub const TICK_DT_PATCH_SITE: u32 = 0xfa3302;
-        /// unverified: comisd/jbe that skips the time advance at dt <= 0 (comment only)
-        pub const TICK_TIME_ADVANCE_TEST_SITE: u32 = 0xfa330f;
-        /// unverified: end of FrameTick's clock update range (comment only)
-        pub const TICK_UNPAUSED_CLOCK_UPDATE_END_SITE: u32 = 0xfa3372;
-        /// unverified: first test of the render flag: uploads, list clear, buffer flip (comment only; test reads its bytes)
-        pub const TICK_RENDER_FLAG_TEST_SITE: u32 = 0xfa339e;
-        /// unverified: destroy queue and release, always run (comment only)
-        pub const TICK_DESTROY_QUEUE_SITE: u32 = 0xfa33dc;
-        /// unverified: second test of the render flag (comment only)
-        pub const TICK_RENDER_FLAG_SECOND_TEST_SITE: u32 = 0xfa3446;
-        /// unverified: frame end without a picture, target of the draw branch (comment only)
-        pub const TICK_NO_PICTURE_SITE: u32 = 0xfa346e;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: X4::RenderPreviousFrame, the main thread's draw (comment only)
-            pub const RENDER_PREVIOUS: Function =
-                Function::new(0xf9ff40, 0x0, c"", c"frame.render_previous");
-            /// unverified: BeginThreadedRenderFrame (comment only)
-            pub const BEGIN_THREADED_RENDER: Function =
-                Function::new(0xfa23a0, 0x0, c"", c"frame.begin_threaded_render");
-            /// unverified: PresentAndFrameLimit: present and X4's frame limit (comment only)
-            pub const PRESENT_AND_LIMIT: Function =
-                Function::new(0xfa2ba0, 0x0, c"", c"frame.present_and_limit");
-            /// unverified: ProcessGraphicsStateChanges (comment only)
-            pub const PROCESS_GRAPHICS_STATE_CHANGES: Function =
-                Function::new(0xfa3690, 0x0, c"", c"frame.process_graphics_state_changes");
-            /// unverified: X4's frame end without a picture (comment only)
-            pub const END_WITHOUT_PICTURE: Function =
-                Function::new(0xfa4030, 0x0, c"", c"frame.end_without_picture");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: FrameTick: dt from the word, no advance at dt <= 0; pinned, 17 bytes
-            pub const TICK_DT_READ_SITE: Site = Site::new(
-                0xfa3304,
-                &[],
-                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: FrameTick loads the unpaused clock before adding dt (pinned movsd)
-            pub const TICK_UNPAUSED_CLOCK_READ_SITE: Site = Site::new(
-                0xfa3352,
-                &[],
-                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: FrameTick stores the advanced unpaused clock (pinned movsd)
-            pub const TICK_UNPAUSED_CLOCK_WRITE_SITE: Site = Site::new(
-                0xfa335e,
-                &[],
-                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: PARK_PIN: FrameTick+0x614, publish, flip, destroy queue, release, draw, present; pinned, 0x105 bytes (inside render_midstep's pin)
-            pub const TICK_PRESENT_SITE: Site = Site::new(
-                0xfa3384,
-                &[],
-                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: je 0xfa346e (74 1f): patched to jmp (eb) for a step without a picture; = PARK_PIN + PARK_BRANCH
-            pub const TICK_DRAW_BRANCH_SITE_FA344D: Site = Site::new(
-                0xfa344d,
-                &[],
-                Some(&crate::generated::frame_tick::proposed::function::FRAME_TICK),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
     }
 }
 

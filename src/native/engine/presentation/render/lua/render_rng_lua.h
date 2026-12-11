@@ -3,6 +3,7 @@
  * Turn on: native_gate_render_rng_split (on in every session; 'observe' counts without the swap).
  * History: docs/native/history/render_rng.md */
 
+#ifndef X4MP_RUST_RENDER_RNG /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_render_rng_split(mode)        'split' or 'observe'; 1 armed
  *   lua_render_rng_split_status()     RENDER_RNG_SPLIT_STOP */
@@ -30,3 +31,9 @@ static int lua_render_rng_split_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/render_rng/rust_check.h"
+#endif
+#else
+#include "presentation/render/render_rng/rust_lua.h"
+#endif

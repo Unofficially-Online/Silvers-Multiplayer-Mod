@@ -3,5 +3,6 @@
 
 // Modules (one line each, sorted).
 pub mod fpc_base;
+pub mod pilot_eye;
 pub mod pilot_hud_zone;
 pub mod pilot_walk_camera;

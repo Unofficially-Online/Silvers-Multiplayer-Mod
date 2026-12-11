@@ -27,3 +27,25 @@ pin make_cockpit_head_start  0xd895a0  len=0x40  in=make_cockpit_head  status=pr
 
 class effect_object
 slot draw  693  status=proposed  -- the effect's draw (vtable +0x15a8): U::EffectObject's vtable 0x2c39778 holds the draw 0xd79d40 there; the display clock and fx_clock swap that entry
+
+# render_rng's pins (presentation/render/render_rng.h render_rng_pins; each derived SHA equals the C's literal).
+class camera
+pin render_start  0x983160  len=0x20  in=render  status=proposed  -- U::Camera's render (slot 3), its first 0x20 bytes: what the render RNG split relies on before it swaps the render step's word
+field anchor_scene  0x778  status=proposed  -- the component the camera's anchor is on, the second word of the anchor pair (+0x770): pilot_eye's HUD anchor scene (parent the player, movement controller U::UIAnchorController)
+
+class game_client
+pin render_whole  0x122bfc0  len=0xae  in=render  status=proposed  -- GameClient's render of every camera of the universe's list in slot 10, its first 0xae bytes (past its .pdata start chunk)
+
+class universe_id_map
+pin insert_at_slot_count  0xcc64d  len=0x4  status=proposed  -- AutoIDMap::InsertAtSlot's inc qword [r10+0x38]: the insert count the render RNG split reads around slot 10
+
+class move_worker
+pin run_vbi_dispatch  0xef4681  len=0x40  in=run  status=proposed  -- MoveWorker::Run's VBI dispatch, slots 0..16 in index order, 0x40 bytes (the render step is slot 10)
+pin run_vbi_slots  0xef4681  len=0x3e  status=proposed  -- MoveWorker::Run's walk of g_VbiTable slots 0..16, 0x3e bytes: a NULL entry is skipped (what a render-only frame's masked table relies on)
+pin run_sound_step_on_later_time  0xef46bf  len=0x1c  status=proposed  -- MoveWorker::Run's sound step, 0x1c bytes: it runs only when the game time is later than at its last run (a render-only frame's dt 0 skips it)
+
+# parked's pin (presentation/render/parked.h PARK_PIN; the derived SHA equals the C's literal).
+class frame
+pin tick_present_block  0xfa3384  len=0x105  status=proposed  -- FrameTick+0x614: publish, flip, destroy queue, release, draw, present (0x105 bytes, inside render_midstep's pin); its je at +0xc9 draws the step's picture, parked turns it into a jmp
+
+pin tick_dt_use  0xfa3304  len=0x11  status=proposed  -- FrameTick's dt taken from g_movieCaptureFrameTime, 0x11 bytes: no time advance at dt <= 0 (a render-only frame's dt 0)

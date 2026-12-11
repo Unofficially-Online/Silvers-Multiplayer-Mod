@@ -5,8 +5,6 @@
 /* The seat's own target, where the ship has no UI anchor for that control position (an L or XL
  * ship's bridge): X4 places its player's camera at the UI anchor of the seat's connection target.
  * Asked through the same lookup as the chair and the stand-up; counted eye_target=. */
-static unsigned char *pfslot_seat_lookup(pslot_slot *s,
-                                         void *out[2]); /* players/on_foot/pilot_foot_slots.h */
 static void *peye_seat_target(const pslot_slot *s) {
     void *out[2] = {NULL, NULL};
     if (!pfslot_armed) {

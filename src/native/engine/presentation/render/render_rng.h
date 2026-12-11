@@ -6,6 +6,7 @@
  * Limits: universe IDs that the render walk creates are counted, not split.
  * History: docs/native/history/render_rng.md */
 
+#ifndef X4MP_RUST_RENDER_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c; the Lua surface is presentation/render/lua/render_rng_lua.h).
  *   render_rng_arm(mode)            gate.render_rng_split: before the first step (UI thread); a rerun after a
  *                                   loading-UI reload succeeds
@@ -20,67 +21,8 @@
  *   native_gate_render_rng_split   true (default) | 'observe': the draws of slot 10 counted on the caller's
  *                                  word */
 
-/* ---- X4 code this module needs ---- */
-
-#define RENDER_RNG_ENTRY 0x2c8ac10u        /* X4::GameRender vtable 0x2c8ac08 slot 1 */
-#define RENDER_RNG_MOVE 0x121c1f0u
-#define RENDER_RNG_CLIENT_ENTRY 0x2c8abe0u /* X4::GameClient render bank (framediet camera context) */
-#define RENDER_RNG_CLIENT 0x122bfc0u
-#define RENDER_RNG_CAMERA_ENTRY 0x2bae1b8u /* U::Camera slot 3 Render */
-#define RENDER_RNG_CAMERA 0x983160u
-#define RENDER_RNG_ID_MAP 0x6cf1500u
-#define RENDER_RNG_DOMAIN 0x58344c52454e4452ULL /* "X4LRENDR" */
-#define RENDER_RNG_STEP_BOUND 65536u
-enum {
-    RENDER_RNG_OFF,
-    RENDER_RNG_SPLIT,
-    RENDER_RNG_OBSERVE
-};
-typedef void (*render_rng_fn)(void *);
-
-/* ---- Hooks the wrapper calls (each display module enters in order and leaves in reverse) ---- */
-
-/* Presentation prediction (players/input/pilot_predict.h): a scoped, render-only
- * pose substitution around the original slot 10; inert unless armed. */
-static int predict_present_enter(void);
-static void predict_present_leave(int entered);
-/* Display transforms between two steps (presentation/render/render_display.h): the step's sample first, then
- * after the predictor's entry the frame's offsets; undone before the predictor's exit. */
-static void rdisp_sample(void);
-static int rdisp_enter(void);
-static void rdisp_leave(int entered);
-/* The camera's view bank follows the presented own ship (render_display.h). */
-static int rdisp_follow_enter(int displayed);
-static void rdisp_follow_leave(int entered);
-/* The other cameras (a cutscene's, the comm monitor's) follow a displaced object they hang from. */
-static int rdisp_others_enter(void);
-static void fxc_render(void);   /* diagnostics/watches/fx_clock.h */
-static void dclk_frame_enter(void);
-static void dclk_frame_leave(void);   /* presentation/render/display_clock.h */
-static void mwatch_render(void);   /* diagnostics/watches/map_watch.h */
-static void rdisp_others_leave(int entered);
-/* Bullets drawn moving between the steps (render_shots.h): the step's sample after rdisp_sample, the swaps
- * after the other cameras; the HUD radar's camera turned with the drawn own ship (render_radar.h). */
-static void rshot_sample(void);
-static int rshot_enter(void);
-static void rshot_leave(int entered);
-static int rradar_enter(void);
-static void rradar_leave(int entered);
-/* This client's own guns at its latest aim, not the replayed one (pilot_aim_present.h): last in, first out. */
-static int paimp_enter(void);
-static void paimp_leave(int entered);
-/* People on foot drawn moving between the steps, and the per-frame walk trace (render_foot.h): the sample
- * after rshot_sample, the swaps after rshot_enter, the frame's row after the original. */
-static void rfoot_sample(void);
-static int rfoot_enter(void);
-static void rfoot_leave(int entered);
-static void rfoot_frame(void);
-/* What moves on screen frame by frame (render_smooth.h, a diagnostic): the sample before rshot_sample takes
- * the bullet notes; the frame's reading right before the original. Reads only. */
-static void rsm_sample(void);
-static void rsm_frame(void);
-/* Slot 10 inside the presentation scope (players/slots/pilot_present.h); the original alone when off. */
-static void pres_render_call(render_rng_fn original, void *self);
+#include "presentation/render/render_rng/types.h"
+#include "presentation/render/render_rng/c_shared.h"
 
 /* ---- State ---- */
 
@@ -118,9 +60,6 @@ static uint64_t render_rng_distance(uint64_t from, uint64_t to) {
 
 /* ---- The slot-10 wrapper ---- */
 
-static int scl_ring_enter(void);
-static void
-scl_ring_leave(int entered);   /* presentation/ui/scan_long.h: slot 1's charge ring by the display clock */
 static void render_rng_execute(render_rng_fn original, void *self, volatile uint64_t *word,
                                const volatile uint64_t *inserts) {
     const int split = render_rng_mode == RENDER_RNG_SPLIT;
@@ -199,8 +138,6 @@ static void render_rng_execute(render_rng_fn original, void *self, volatile uint
     }
     render_rng_stage = "done";
 }
-/* The map and the fullscreen menus in an extra frame, and the measurement of every call (ui_frames.h). */
-static void uif_frame(volatile uint64_t *word);
 static void render_rng_move(void *self) {
     render_rng_fn original = (render_rng_fn)(X4P(RENDER_RNG_MOVE));
     if (!InterlockedCompareExchange(&render_rng_active, 0, 0)) {
@@ -334,3 +271,6 @@ static int render_rng_status(char *out, size_t capacity) {
     status_i64(&row, "failures", render_rng_failures);
     return status_end(&row);
 }
+#else
+#include "presentation/render/render_rng/rust.h"
+#endif

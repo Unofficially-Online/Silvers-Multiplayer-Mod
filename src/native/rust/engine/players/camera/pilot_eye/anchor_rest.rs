@@ -1,0 +1,76 @@
+//! The HUD's anchor scene: it answers the inverse of the head movement. With a pose held at a seat or at slot k's
+//! own walk, the scene's published pose in both banks is the identity, as at rest (the w lanes kept); the
+//! engine's pointers go back at the exit. The D pose keeps X4's scene. Counted eye_anchor=.
+use x4::data::{component, ui_anchor_controller as ui_anchor};
+use x4::{Address, Ordering, image};
+
+use super::c_api;
+use super::pose_compose::identity;
+use super::state::STATE;
+use super::types::{CAMERA_ANCHOR, MOVEMENT, Pose, VIEW_BLOCK};
+
+/// The camera's anchor scene when it is the canonical player's and wears X4's UI anchor controller (the checks of
+/// peye_anchor_enter, in C's order).
+fn scene_of(p1: Address, camera: Address) -> Option<Address> {
+    let scene = camera.offset(CAMERA_ANCHOR).read::<Address>().filter(|scene| !scene.is_null())?;
+    let parent = scene.offset(component::PARENT.offset).read::<Address>()?;
+    if parent != p1 {
+        return None;
+    }
+    let ctl = scene.offset(MOVEMENT).read::<Address>().filter(|ctl| !ctl.is_null())?;
+    let vt = ctl.read::<Address>()?;
+    (vt == image::address_in(c_api::pnat_base(), ui_anchor::global::VTABLE.rva)).then_some(scene)
+}
+
+/// In pres_enter, after the eye: both banks' published poses of the anchor scene become the identity with X4's
+/// w lanes (peye_anchor_enter).
+pub fn enter(p1: Address, camera: Address) {
+    STATE.anchor_published.set(0);
+    let held = STATE.seat_mode.is_set() || !STATE.walk_fpc.get().is_null(); // at a seat or at slot k's own walk
+    if !STATE.published.is_set() || !held || camera.is_null() {
+        return;
+    }
+    let Some(scene) = scene_of(p1, camera) else {
+        return;
+    };
+    for bank in 0..2u32 {
+        let at =
+            scene.offset(component::VIEW_CACHE + bank as usize * component::VIEW_CACHE_STRIDE + VIEW_BLOCK);
+        let published = at.load_plain::<Address>();
+        let Some(pose) = (!published.is_null()).then(|| published.read::<Pose>()).flatten() else {
+            continue; // none: the identity already
+        };
+        let mut block = identity();
+        for i in 0..4 {
+            block[4 * i + 3] = pose[4 * i + 3];
+        }
+        STATE.anchor_block.set_at(bank as usize, block);
+        let mut where_at = STATE.anchor_at.get();
+        let mut saved = STATE.anchor_saved.get();
+        where_at[bank as usize] = at;
+        saved[bank as usize] = published;
+        STATE.anchor_at.set(where_at);
+        STATE.anchor_saved.set(saved);
+        at.store_plain(c_api::anchor_block_address(bank));
+        STATE.anchor_published.set(STATE.anchor_published.get() | 1 << bank);
+    }
+    if STATE.anchor_published.get() != 0 {
+        STATE.anchor_scopes.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The anchor scene's entries back where they still hold our blocks; one the engine replaced stays (counted
+/// lost) (peye_anchor_leave).
+pub fn leave() {
+    for bank in 0..2u32 {
+        if STATE.anchor_published.get() >> bank & 1 != 0 {
+            let at = STATE.anchor_at.get()[bank as usize];
+            if at.load_plain::<Address>() == c_api::anchor_block_address(bank) {
+                at.store_plain(STATE.anchor_saved.get()[bank as usize]);
+            } else {
+                STATE.lost.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+    STATE.anchor_published.set(0);
+}
