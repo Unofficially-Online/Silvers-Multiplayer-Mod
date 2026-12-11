@@ -3914,6 +3914,9 @@ int64_t x4nsolv_const_NSOLV_STEER(void);
 int64_t x4nsolv_const_NSOLV_STEER_SIZE(void);
 int64_t x4nsolv_const_NSOLV_AGENT_BLOCK(void);
 uint64_t x4nsolv_layout_nsolv_ship(uint32_t index);
+int64_t x4pbud_const_PBUD_STOP_REASON(void);
+int64_t x4pbud_const_PBUD_MAX(void);
+int64_t x4pbud_const_PBUD_SIZE(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37978,6 +37981,21 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4nsolv_layout_nsolv_ship(5u) != (uint64_t)(offsetof(nsolv_ship, ahead))) {
         printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, ahead) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbud_const_PBUD_STOP_REASON() != X4_RUST_CONST_BITS(PBUD_STOP_REASON)) {
+        printf("rust shells: determinism/navigation/path_budget: PBUD_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbud_const_PBUD_MAX() != X4_RUST_CONST_BITS(PBUD_MAX)) {
+        printf("rust shells: determinism/navigation/path_budget: PBUD_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pbud_const_PBUD_SIZE() != X4_RUST_CONST_BITS(PBUD_SIZE)) {
+        printf("rust shells: determinism/navigation/path_budget: PBUD_SIZE differs from C's\n");
         abort();
     }
     ++checked;

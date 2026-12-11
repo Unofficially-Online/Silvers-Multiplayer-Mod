@@ -15565,6 +15565,78 @@ void x4pbomb_c_zone_set_c(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_accept_ui(void);
+void x4pbud_c_accept_ui(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_boot_mode(void);
+void x4pbud_c_boot_mode(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_boot_phase(void);
+void x4pbud_c_boot_phase(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_freeze_c(void);
+void x4pbud_c_freeze_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_frozen_count_c(void);
+void x4pbud_c_frozen_count_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_frozen_thread_c(void);
+void x4pbud_c_frozen_thread_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_path_installed(void);
+void x4pbud_c_path_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_path_options(void);
+void x4pbud_c_path_options(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_stats_active(void);
+void x4pbud_c_stats_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_stats_issued(void);
+void x4pbud_c_stats_issued(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_thaw_c(void);
+void x4pbud_c_thaw_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_ui_thread(void);
+void x4pbud_c_ui_thread(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_PLAYER_COLOURS
 void x4pcol_c_accept_ui(void);
 void x4pcol_c_accept_ui(void) {

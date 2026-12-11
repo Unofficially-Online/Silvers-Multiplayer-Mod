@@ -8674,6 +8674,9 @@ pub mod pathing_manager {
             /// unverified: the manager constructor's store of the pass budget: movabs rax (0.001) at 0xeabb8d, mov [r14+0x218],rax at 0xeabb97
             pub const CONSTRUCT_BUDGET_STORE: Function =
                 Function::new(0xeabb8d, 0x11, c"13ac1795954cab2bc61fac315ec5635c94ac92bf19c51d5c079da5ec9a4d05f7", c"pathing_manager.construct_budget_store");
+            /// unverified: UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes
+            pub const UPDATE_BATCH_CLOCK_BLOCK_WHOLE: Function =
+                Function::new(0xeaeda6, 0x56, c"3ae2bb137978a0e5817c2fd42abb8c2911841298ce23338f302e625c72042dc6", c"pathing_manager.update_batch_clock_block_whole");
             /// unverified: the constructor's layout from the worker count (+0x11 into ctor_budget 0xeabb8d), pin 215 bytes (WLAY_CTOR_BLOCK)
             pub const CONSTRUCT_LAYOUT: Function =
                 Function::new(0xeabb9e, 0xd7, c"1d2a5d094b5eea5ff4dceac3425a346095793b15099dbab5c6605e9eb441f253", c"pathing_manager.construct_layout");

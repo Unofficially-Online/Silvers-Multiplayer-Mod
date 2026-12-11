@@ -1,0 +1,5 @@
+# Facts of the nav lane (determinism/navigation: the modules started 11 Dec), entered by the lane's owner
+# (RESHAPE\FACTS-SELF-SERVICE.md). Proposed until a blind reading finds them right at a use.
+
+class pathing_manager
+pin update_batch_clock_block_whole  0xeaeda6  len=0x56  in=update_batch  status=proposed  -- UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes

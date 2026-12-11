@@ -3572,6 +3572,9 @@ static const x4_function x4_pin_pathing_manager_update_batch_after_agent_call = 
 /* unverified: the manager constructor's store of the pass budget: movabs rax (0.001) at 0xeabb8d, mov [r14+0x218],rax at 0xeabb97 */
 #define X4_RVA_PATHING_MANAGER_CONSTRUCT_BUDGET_STORE 0xeabb8du
 static const x4_function x4_pin_pathing_manager_construct_budget_store = {0xeabb8du, 0x11u, "13ac1795954cab2bc61fac315ec5635c94ac92bf19c51d5c079da5ec9a4d05f7", "pathing_manager.construct_budget_store"};
+/* unverified: UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes */
+#define X4_RVA_PATHING_MANAGER_UPDATE_BATCH_CLOCK_BLOCK_WHOLE 0xeaeda6u
+static const x4_function x4_pin_pathing_manager_update_batch_clock_block_whole = {0xeaeda6u, 0x56u, "3ae2bb137978a0e5817c2fd42abb8c2911841298ce23338f302e625c72042dc6", "pathing_manager.update_batch_clock_block_whole"};
 /* unverified: capacity end of the first batch vector {begin +0x180, end +0x188, capacity +0x190}: the batch vector's _Reallocate_exactly 0xf1fad0 stores the new capacity end at vector+0x10 */
 #define X4_OFF_PATHING_MANAGER_BATCHES_CAPACITY 0x190u
 /* unverified: sha256=4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e; SHA of 0xe89e40's 0x8d bytes (appends to the pending points +0x6c0) */

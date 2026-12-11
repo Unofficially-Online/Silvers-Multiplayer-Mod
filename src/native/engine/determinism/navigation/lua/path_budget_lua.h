@@ -3,6 +3,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/path_budget.md */
 
+#ifndef X4MP_RUST_PATH_BUDGET /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.path_budget(N): N full agent updates per batch and pass (native_gate_path_budget); 1 armed. */
@@ -24,3 +25,9 @@ static int lua_path_budget_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/path_budget/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/path_budget/rust_lua.h"
+#endif

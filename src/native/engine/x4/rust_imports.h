@@ -28381,4 +28381,58 @@ X4_API int x4nsolv_c_view_cas_bytes(unsigned rva, const uint8_t *expected, const
     return view_cas_bytes(rva, expected, value, n);
 }
 #endif
+
+/* ---- determinism/navigation/path_budget ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_PATH_BUDGET)
+X4_API int x4pbud_c_stats_active(void);
+X4_API int x4pbud_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint64_t x4pbud_c_stats_issued(void);
+X4_API uint64_t x4pbud_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API uint32_t x4pbud_c_ui_thread(void);
+X4_API uint32_t x4pbud_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4pbud_c_boot_phase(void);
+X4_API int x4pbud_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API int x4pbud_c_boot_mode(void);
+X4_API int x4pbud_c_boot_mode(void) {
+    return boot_mode;
+}
+X4_API int x4pbud_c_path_installed(void);
+X4_API int x4pbud_c_path_installed(void) {
+    return path_installed;
+}
+X4_API unsigned x4pbud_c_path_options(void);
+X4_API unsigned x4pbud_c_path_options(void) {
+    return path_options;
+}
+X4_API int x4pbud_c_accept_ui(void);
+X4_API int x4pbud_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API int x4pbud_c_freeze_c(void);
+X4_API int x4pbud_c_freeze_c(void) {
+    return pmath_freeze();
+}
+X4_API int x4pbud_c_thaw_c(void);
+X4_API int x4pbud_c_thaw_c(void) {
+    return (pmath_thaw(), 0);
+}
+X4_API unsigned x4pbud_c_frozen_count_c(void);
+X4_API unsigned x4pbud_c_frozen_count_c(void) {
+    return pmath_frozen_count;
+}
+X4_API void *x4pbud_c_frozen_thread_c(unsigned i);
+X4_API void *x4pbud_c_frozen_thread_c(unsigned i) {
+    (void)i;
+    return pmath_frozen[i];
+}
+#endif
 #endif

@@ -201,3 +201,4 @@ determinism/scripts/interrupt c
 determinism/scripts/interrupt_step c
 diagnostics/crash_note c
 determinism/flight/near_solver c
+determinism/navigation/path_budget c

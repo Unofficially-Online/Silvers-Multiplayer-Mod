@@ -5,6 +5,7 @@
  * On in every session: native_gate_path_budget = 100; needs native_gate_serial_pathing.
  * History: docs/native/history/path_budget.md */
 
+#ifndef X4MP_RUST_PATH_BUDGET /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's clock block in UpdateBatch becomes: compare the loop index with N-1, then the block's own two exits
  * (stay full, turn cheap). Stock's round robin stays: the next pass starts at the first cheap agent.
@@ -24,18 +25,10 @@
  * Stop reason 176 (PBUD_STOP_REASON): the block changed under us, or the restore failed.
  * Status: installed, n, restored, stage, busy (tries while a thread was inside the block), failures. */
 
-/* ---- The site ---- */
+#include "determinism/navigation/path_budget/types.h"
 
-#define PBUD_BLOCK 0xeaeda6u
-#define PBUD_SIZE 0x56u
-#define PBUD_NEXT X4_RVA_PATHING_MANAGER_UPDATE_BATCH_NEXT_AGENT
-#define PBUD_CHEAP 0xeaedfeu
-#define PBUD_SHA "3ae2bb137978a0e5817c2fd42abb8c2911841298ce23338f302e625c72042dc6"
+/* ---- State ---- */
 
-/* ---- Constants and state ---- */
-
-#define PBUD_STOP_REASON 176u /* 175 macro arena */
-#define PBUD_MAX 100000u
 /* X4's block and ours (UI thread at arm). */
 static unsigned char pbud_original[PBUD_SIZE], pbud_ours[PBUD_SIZE];
 /* Set on the UI thread at arm and restore. */
@@ -203,3 +196,6 @@ static int pbud_status(char *out, size_t capacity) {
     status_i64(&row, "failures", pbud_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/navigation/path_budget/rust.h"
+#endif
