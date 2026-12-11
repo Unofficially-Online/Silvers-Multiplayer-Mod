@@ -2,13 +2,17 @@
 //! MoveWorker builds it right after the step's pathing join, when nothing else runs; the main thread, parked in
 //! X4's frame wait, flips the lists and draws and presents it at its due time (C: presentation/render/
 //! render_midstep.h; history docs/native/history/render_midstep.md).
-//! Part 1 in Rust, written in readable form, not yet proven (off by default: modules.txt `c`): the state, the
-//! presents and the adaptive rule, the two rows, the configuration and the Lua methods. Kept C (c_kept_*.h): the
-//! wait site, X4's conditions, the MoveWorker side, the main thread side and the pins.
+//! Parts 1 to 4 in Rust, written in readable form (off by default: modules.txt `c`): the state, the presents and
+//! the adaptive rule, the two rows, the configuration, the Lua methods (part 1), the wait site's install, check and
+//! restore (part 2), the conditions X4 draws under (part 3), the MoveWorker's due time (part 4). Kept C
+//! (c_kept_*.h): the MoveWorker side's draw, the main thread side (rmid_wait) and the pins.
 mod c_api;
+mod conditions_read;
+mod due_plan;
 mod fits_check;
 mod lua_export;
 mod presents_note;
+mod site_install;
 mod state;
 mod status_write;
 mod types;

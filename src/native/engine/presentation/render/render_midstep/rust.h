@@ -201,6 +201,12 @@ SRWLOCK *x4rmid_state_rmid_present_lock(void);
 #define rmid_present_lock (*x4rmid_state_rmid_present_lock())
 uint64_t *x4rmid_state_rmid_last_mid_us(void);
 #define rmid_last_mid_us (*x4rmid_state_rmid_last_mid_us())
+uint8_t (*x4rmid_state_rmid_sl_bytes(void))[4];
+#define rmid_sl_bytes (*x4rmid_state_rmid_sl_bytes())
+uint64_t *x4rmid_state_rmid_tokens(void);
+#define rmid_tokens (*x4rmid_state_rmid_tokens())
+uint64_t *x4rmid_state_rmid_token_errors(void);
+#define rmid_token_errors (*x4rmid_state_rmid_token_errors())
 
 /* ---- Functions ---- */
 
@@ -264,13 +270,71 @@ int x4rmid_rmid_status(char *out, size_t capacity);
 static inline int rmid_status(char *out, size_t capacity) {
     return x4rmid_rmid_status(out, capacity);
 }
+int32_t x4rmid_rmid_disp_to(const void *target);
+static inline int32_t rmid_disp_to(const void *target) {
+    return x4rmid_rmid_disp_to(target);
+}
+int x4rmid_rmid_site_state(void);
+static inline int rmid_site_state(void) {
+    return x4rmid_rmid_site_state();
+}
+int x4rmid_rmid_site_swap(int32_t expected, int32_t value);
+static inline int rmid_site_swap(int32_t expected, int32_t value) {
+    return x4rmid_rmid_site_swap(expected, value);
+}
+int x4rmid_rmid_install(void);
+static inline int rmid_install(void) {
+    return x4rmid_rmid_install();
+}
+int x4rmid_rmid_check(void);
+static inline int rmid_check(void) {
+    return x4rmid_rmid_check();
+}
+int x4rmid_rmid_tick_check(void);
+static inline int rmid_tick_check(void) {
+    return x4rmid_rmid_tick_check();
+}
+void x4rmid_rmid_restore(void);
+static inline void rmid_restore(void) {
+    x4rmid_rmid_restore();
+}
+uint8_t *x4rmid_rmid_frame_object(void);
+static inline uint8_t *rmid_frame_object(void) {
+    return x4rmid_rmid_frame_object();
+}
+int x4rmid_rmid_gfx_ok(uint8_t *frame);
+static inline int rmid_gfx_ok(uint8_t *frame) {
+    return x4rmid_rmid_gfx_ok(frame);
+}
+uint8_t *x4rmid_rmid_streamline(void);
+static inline uint8_t *rmid_streamline(void) {
+    return x4rmid_rmid_streamline();
+}
+int x4rmid_rmid_streamline_on(void);
+static inline int rmid_streamline_on(void) {
+    return x4rmid_rmid_streamline_on();
+}
+void x4rmid_rmid_frame_token(void);
+static inline void rmid_frame_token(void) {
+    x4rmid_rmid_frame_token();
+}
+int x4rmid_rmid_throttled(void);
+static inline int rmid_throttled(void) {
+    return x4rmid_rmid_throttled();
+}
+int x4rmid_rmid_skip_why(const char *why, uint64_t *counter);
+static inline int rmid_skip_why(const char *why, uint64_t *counter) {
+    return x4rmid_rmid_skip_why(why, counter);
+}
+int x4rmid_rmid_due_plan(int64_t now);
+static inline int rmid_due_plan(int64_t now) {
+    return x4rmid_rmid_due_plan(now);
+}
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/render/render_midstep/c_kept_phases.h"
 #include "presentation/render/render_midstep/c_kept_pins.h"
-#include "presentation/render/render_midstep/c_kept_site.h"
-#include "presentation/render/render_midstep/c_kept_conditions.h"
 #include "presentation/render/render_midstep/c_kept_worker.h"
 #include "presentation/render/render_midstep/c_kept_main.h"
 #endif /* X4_RUST_SHELL_RENDER_MIDSTEP_H */

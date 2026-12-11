@@ -44,10 +44,10 @@ fn status_park(row: &mut Row<'_>) {
     row.u64("foreign", STATE.wait_foreign.get());
     row.key("sl");
     for i in 0..4 {
-        row.append_uint(u32::from(c_api::sl_byte(i) != 0));
+        row.append_uint(u32::from(STATE.sl_bytes.at(i) != 0));
     }
-    row.u64("tokens", c_api::tokens());
-    row.u64("token_errors", c_api::token_errors());
+    row.u64("tokens", STATE.tokens.get());
+    row.u64("token_errors", STATE.token_errors.get());
     row.int("failures", STATE.failures.load(Ordering::SeqCst));
     row.int("restored", STATE.restored.get());
     row.u64("budget_skips", STATE.skip_budget.get());

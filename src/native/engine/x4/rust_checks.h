@@ -3779,6 +3779,25 @@ int64_t x4rmid_const_RF_PERIOD_TICKS(void);
 int64_t x4rmid_const_RMID_PRESENT_STEP(void);
 int64_t x4rmid_const_RMID_PRESENT_RENDER(void);
 int64_t x4rmid_const_RMID_PRESENT_MID(void);
+int64_t x4rmid_const_RMID_WAIT_SITE(void);
+int64_t x4rmid_const_RMID_WAIT_IAT(void);
+int64_t x4rmid_const_RMID_IDLE(void);
+int64_t x4rmid_const_PAGE_READONLY(void);
+int64_t x4rmid_const_RMID_FRAME(void);
+int64_t x4rmid_const_RMID_FRAME_RENDER(void);
+int64_t x4rmid_const_RMID_GFX_FLAGS(void);
+int64_t x4rmid_const_RMID_GFX_PENDING(void);
+int64_t x4rmid_const_RMID_MOVEWORKER(void);
+int64_t x4rmid_const_RMID_STREAMLINE(void);
+int64_t x4rmid_const_RMID_SL_NEW_TOKEN(void);
+int64_t x4rmid_const_RMID_SL_TOKEN(void);
+int64_t x4rmid_const_RMID_SL_FRAME(void);
+int64_t x4rmid_const_RMID_FRAMEGEN(void);
+int64_t x4rmid_const_RMID_FRAMEGEN_ON(void);
+int64_t x4rmid_const_RMID_THROTTLE(void);
+int64_t x4rmid_const_RMID_APP_ACTIVE(void);
+int64_t x4rmid_const_RMID_SUSPENDED(void);
+int64_t x4rmid_const_RF_MARGIN_US(void);
 int64_t x4rc_const_VIEW_MAX(void);
 int64_t x4rc_const_RC_MANAGER(void);
 int64_t x4rc_const_RC_MANAGER2(void);
@@ -37026,6 +37045,101 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4rmid_const_RMID_PRESENT_MID() != X4_RUST_CONST_BITS(RMID_PRESENT_MID)) {
         printf("rust shells: presentation/render/render_midstep: RMID_PRESENT_MID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_WAIT_SITE() != X4_RUST_CONST_BITS(RMID_WAIT_SITE)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_WAIT_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_WAIT_IAT() != X4_RUST_CONST_BITS(RMID_WAIT_IAT)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_WAIT_IAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_IDLE() != X4_RUST_CONST_BITS(RMID_IDLE)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_IDLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_PAGE_READONLY() != X4_RUST_CONST_BITS(PAGE_READONLY)) {
+        printf("rust shells: presentation/render/render_midstep: PAGE_READONLY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_FRAME() != X4_RUST_CONST_BITS(RMID_FRAME)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_FRAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_FRAME_RENDER() != X4_RUST_CONST_BITS(RMID_FRAME_RENDER)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_FRAME_RENDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_GFX_FLAGS() != X4_RUST_CONST_BITS(RMID_GFX_FLAGS)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_GFX_FLAGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_GFX_PENDING() != X4_RUST_CONST_BITS(RMID_GFX_PENDING)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_GFX_PENDING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_MOVEWORKER() != X4_RUST_CONST_BITS(RMID_MOVEWORKER)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_MOVEWORKER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_STREAMLINE() != X4_RUST_CONST_BITS(RMID_STREAMLINE)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_STREAMLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_SL_NEW_TOKEN() != X4_RUST_CONST_BITS(RMID_SL_NEW_TOKEN)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_SL_NEW_TOKEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_SL_TOKEN() != X4_RUST_CONST_BITS(RMID_SL_TOKEN)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_SL_TOKEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_SL_FRAME() != X4_RUST_CONST_BITS(RMID_SL_FRAME)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_SL_FRAME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_FRAMEGEN() != X4_RUST_CONST_BITS(RMID_FRAMEGEN)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_FRAMEGEN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_FRAMEGEN_ON() != X4_RUST_CONST_BITS(RMID_FRAMEGEN_ON)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_FRAMEGEN_ON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_THROTTLE() != X4_RUST_CONST_BITS(RMID_THROTTLE)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_THROTTLE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_APP_ACTIVE() != X4_RUST_CONST_BITS(RMID_APP_ACTIVE)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_APP_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RMID_SUSPENDED() != X4_RUST_CONST_BITS(RMID_SUSPENDED)) {
+        printf("rust shells: presentation/render/render_midstep: RMID_SUSPENDED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rmid_const_RF_MARGIN_US() != X4_RUST_CONST_BITS(RF_MARGIN_US)) {
+        printf("rust shells: presentation/render/render_midstep: RF_MARGIN_US differs from C's\n");
         abort();
     }
     ++checked;

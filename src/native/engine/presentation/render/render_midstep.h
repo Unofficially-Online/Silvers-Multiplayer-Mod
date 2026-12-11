@@ -30,18 +30,20 @@
 /* Parts, in include order (each needs only the ones above it):
  *   presentation/render/render_midstep/types.h              the X4 facts, the tuning, the types
  *   presentation/render/render_midstep/state.h              X4's functions, the state, configuration
- *   presentation/render/render_midstep/c_kept_site.h        X4's wait site: install, check, restore
+ *   presentation/render/render_midstep/site.h               X4's wait site: install, check, restore
  *   presentation/render/render_midstep/presents.h           presents and the adaptive rule (main thread)
- *   presentation/render/render_midstep/c_kept_conditions.h  the conditions X4 draws under
+ *   presentation/render/render_midstep/conditions.h         the conditions X4 draws under
+ *   presentation/render/render_midstep/due.h                the MoveWorker's due time, the skip note
  *   presentation/render/render_midstep/c_kept_worker.h      the MoveWorker side, after the pathing join
  *   presentation/render/render_midstep/c_kept_main.h        the main thread side: flip, draw, X4's frame wait
  *   presentation/render/render_midstep/status.h             the RENDER_MIDSTEP row */
 
 #include "presentation/render/render_midstep/types.h"
 #include "presentation/render/render_midstep/state.h"
-#include "presentation/render/render_midstep/c_kept_site.h"
+#include "presentation/render/render_midstep/site.h"
 #include "presentation/render/render_midstep/presents.h"
-#include "presentation/render/render_midstep/c_kept_conditions.h"
+#include "presentation/render/render_midstep/conditions.h"
+#include "presentation/render/render_midstep/due.h"
 #include "presentation/render/render_midstep/c_kept_worker.h"
 #include "presentation/render/render_midstep/c_kept_main.h"
 #include "presentation/render/render_midstep/status.h"

@@ -26923,6 +26923,12 @@ void x4rmid_c_busy_mean_us(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_event_new(void);
+void x4rmid_c_event_new(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_ft_wait(void);
 void x4rmid_c_ft_wait(void) {
     __builtin_trap();
@@ -26931,6 +26937,12 @@ void x4rmid_c_ft_wait(void) {
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_installed(void);
 void x4rmid_c_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_main_thread(void);
+void x4rmid_c_main_thread(void) {
     __builtin_trap();
 }
 #endif
@@ -26953,14 +26965,50 @@ void x4rmid_c_period(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_period_cur(void);
+void x4rmid_c_period_cur(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_period_ph(void);
 void x4rmid_c_period_ph(void) {
     __builtin_trap();
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_pins(void);
+void x4rmid_c_pins(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_qpc(void);
 void x4rmid_c_qpc(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rdisp_unit(void);
+void x4rmid_c_rdisp_unit(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_resolve(void);
+void x4rmid_c_resolve(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_resolved(void);
+void x4rmid_c_resolved(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_estimate(void);
+void x4rmid_c_rf_estimate(void) {
     __builtin_trap();
 }
 #endif
@@ -26977,8 +27025,32 @@ void x4rmid_c_rf_freq(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_gap_first(void);
+void x4rmid_c_rf_gap_first(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_interval(void);
+void x4rmid_c_rf_interval(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_last_gap(void);
+void x4rmid_c_rf_last_gap(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_rf_pacing(void);
 void x4rmid_c_rf_pacing(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_ready(void);
+void x4rmid_c_rf_ready(void) {
     __builtin_trap();
 }
 #endif
@@ -27013,6 +27085,12 @@ void x4rmid_c_set_busy_mean_us(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_installed(void);
+void x4rmid_c_set_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_set_period(void);
 void x4rmid_c_set_period(void) {
     __builtin_trap();
@@ -27027,6 +27105,18 @@ void x4rmid_c_set_period_cur(void) {
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_set_period_ph(void);
 void x4rmid_c_set_period_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_present(void);
+void x4rmid_c_set_present(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_s(void);
+void x4rmid_c_set_s(void) {
     __builtin_trap();
 }
 #endif
@@ -27055,8 +27145,8 @@ void x4rmid_c_set_window_mean_us(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
-void x4rmid_c_sl_byte(void);
-void x4rmid_c_sl_byte(void) {
+void x4rmid_c_site_read(void);
+void x4rmid_c_site_read(void) {
     __builtin_trap();
 }
 #endif
@@ -27073,14 +27163,8 @@ void x4rmid_c_tick_hz(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
-void x4rmid_c_token_errors(void);
-void x4rmid_c_token_errors(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
-void x4rmid_c_tokens(void);
-void x4rmid_c_tokens(void) {
+void x4rmid_c_timer_new(void);
+void x4rmid_c_timer_new(void) {
     __builtin_trap();
 }
 #endif
@@ -27093,6 +27177,12 @@ void x4rmid_c_unit(void) {
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
 void x4rmid_c_unit_ph(void);
 void x4rmid_c_unit_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_wait_entry(void);
+void x4rmid_c_wait_entry(void) {
     __builtin_trap();
 }
 #endif

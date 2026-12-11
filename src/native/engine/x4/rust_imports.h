@@ -27292,19 +27292,6 @@ X4_API void x4rmid_c_set_period_cur(int64_t value) {
     (void)value;
     (void)InterlockedExchange64(&rmid_period_cur, value);
 }
-X4_API uint8_t x4rmid_c_sl_byte(size_t i);
-X4_API uint8_t x4rmid_c_sl_byte(size_t i) {
-    (void)i;
-    return rmid_sl_bytes[i];
-}
-X4_API uint64_t x4rmid_c_tokens(void);
-X4_API uint64_t x4rmid_c_tokens(void) {
-    return rmid_tokens;
-}
-X4_API uint64_t x4rmid_c_token_errors(void);
-X4_API uint64_t x4rmid_c_token_errors(void) {
-    return rmid_token_errors;
-}
 X4_API unsigned x4rmid_c_mt_stride(void);
 X4_API unsigned x4rmid_c_mt_stride(void) {
     return mt_stride;
@@ -27365,6 +27352,84 @@ X4_API int x4rmid_c_started(void) {
 X4_API int x4rmid_c_accept_ui(void);
 X4_API int x4rmid_c_accept_ui(void) {
     return accept_ui();
+}
+X4_API int x4rmid_c_site_read(uint8_t *out);
+X4_API int x4rmid_c_site_read(uint8_t *out) {
+    (void)out;
+    return read_local(X4P(RMID_WAIT_SITE), out, 6);
+}
+X4_API uint32_t x4rmid_c_main_thread(void);
+X4_API uint32_t x4rmid_c_main_thread(void) {
+    return main_thread;
+}
+X4_API int x4rmid_c_pins(void);
+X4_API int x4rmid_c_pins(void) {
+    return rmid_pins();
+}
+X4_API int x4rmid_c_resolved(void);
+X4_API int x4rmid_c_resolved(void) {
+    return rmid_fn.flush != NULL;
+}
+X4_API void x4rmid_c_resolve(void);
+X4_API void x4rmid_c_resolve(void) {
+    rmid_resolve();
+}
+X4_API unsigned char *x4rmid_c_wait_entry(void);
+X4_API unsigned char *x4rmid_c_wait_entry(void) {
+    return (void *)rmid_wait;
+}
+X4_API void x4rmid_c_set_installed(int value);
+X4_API void x4rmid_c_set_installed(int value) {
+    (void)value;
+    (void)(rmid_installed = value);
+}
+X4_API void *x4rmid_c_event_new(void);
+X4_API void *x4rmid_c_event_new(void) {
+    return CreateEventW(NULL, FALSE, FALSE, NULL);
+}
+X4_API void *x4rmid_c_timer_new(uint32_t flags);
+X4_API void *x4rmid_c_timer_new(uint32_t flags) {
+    (void)flags;
+    return CreateWaitableTimerExW(NULL, NULL, flags, TIMER_ALL_ACCESS);
+}
+X4_API long x4rmid_c_rf_ready(void);
+X4_API long x4rmid_c_rf_ready(void) {
+    return InterlockedCompareExchange(&rf_ready_flag, 0, 0);
+}
+X4_API int64_t x4rmid_c_period_cur(void);
+X4_API int64_t x4rmid_c_period_cur(void) {
+    return InterlockedCompareExchange64(&rmid_period_cur, 0, 0);
+}
+X4_API int64_t x4rmid_c_rf_interval(void);
+X4_API int64_t x4rmid_c_rf_interval(void) {
+    return rf_interval;
+}
+X4_API int64_t x4rmid_c_rf_estimate(void);
+X4_API int64_t x4rmid_c_rf_estimate(void) {
+    return rf_estimate;
+}
+X4_API int64_t x4rmid_c_rf_gap_first(void);
+X4_API int64_t x4rmid_c_rf_gap_first(void) {
+    return rf_gap_first;
+}
+X4_API uint64_t x4rmid_c_rf_last_gap(void);
+X4_API uint64_t x4rmid_c_rf_last_gap(void) {
+    return rf_last_gap;
+}
+X4_API int64_t x4rmid_c_rdisp_unit(int64_t step);
+X4_API int64_t x4rmid_c_rdisp_unit(int64_t step) {
+    (void)step;
+    return rdisp_unit(step);
+}
+X4_API void x4rmid_c_set_s(double value);
+X4_API void x4rmid_c_set_s(double value) {
+    (void)value;
+    (void)(rmid_s = value);
+}
+X4_API void x4rmid_c_set_present(int64_t value);
+X4_API void x4rmid_c_set_present(int64_t value) {
+    (void)value;
+    (void)(rmid_present = value);
 }
 #endif
 

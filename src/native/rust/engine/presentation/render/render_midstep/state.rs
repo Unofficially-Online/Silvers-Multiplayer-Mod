@@ -2,7 +2,7 @@
 //! noted; the MoveWorker writes its side (the kept C worker part). C-owned, not here: rmid_installed (core/gate.c),
 //! rmid_busy_mean_us (core/cpu_home.h), the stride phases' periods (c_kept_phases.h: core/gate.c rescales them),
 //! rmid_fn and the pin table (c_shared.h: the tests put their own functions in), the conditions' Streamline bytes
-//! and tokens (c_kept_conditions.h), and core/gate.c's rmid_open, period, unit, unit_gap, window_mean_us, s, present.
+//! and core/gate.c's rmid_open, period, unit, unit_gap, window_mean_us, s, present.
 use core::ffi::{c_int, c_uint};
 
 use x4::c::Opaque;
@@ -200,6 +200,12 @@ pub struct State {
     pub present_lock: SrwLock,
     /// The last ended step's midstep MoveWorker cost in us (0: none; core/tick_rate.h's load).
     pub last_mid_us: Cell<u64>,
+    /// Streamline's bytes 0, 3, 4 and 5 as last read (C's conditions.h; for the status).
+    pub sl_bytes: Cell<[u8; 4]>,
+    /// New frame tokens taken (main thread).
+    pub tokens: Cell<u64>,
+    /// slGetNewFrameToken missing or failing (main thread).
+    pub token_errors: Cell<u64>,
 }
 
 /// The one instance (C's file-scope statics and their initial values).
@@ -297,4 +303,7 @@ pub static STATE: State = State {
     last_step_start: Cell::new(0),
     present_lock: SrwLock::new(),
     last_mid_us: Cell::new(0),
+    sl_bytes: Cell::new([0; 4]),
+    tokens: Cell::new(0),
+    token_errors: Cell::new(0),
 };

@@ -1,16 +1,17 @@
-//! What the C unit sees of the render midstep while its kept C parts (the wait site, X4's conditions, the
-//! MoveWorker side, the main thread side, the pins), core/gate.c and the tests still read it (tools/dev/
-//! rust_shell.py): the state, the entry points of part 1, the Lua methods; and the module's C neighbours: the
-//! gate's periods and session state, render_frames' clock and pacing, render_display's present note and row.
-use core::ffi::{c_char, c_int, c_long, c_uint};
+//! What the C unit sees of the render midstep while its kept C parts (the MoveWorker side, the main thread side,
+//! the pins), core/gate.c and the tests still read it (tools/dev/rust_shell.py): the state, the
+//! entry points of parts 1 to 4, the Lua methods; and the module's C neighbours: the gate's periods and session
+//! state, render_frames' clock, pacing and readiness, render_display's present note and row, the kept C's pins,
+//! function table and rmid_wait.
+use core::ffi::{c_char, c_int, c_long, c_uint, c_void};
 
-use x4::CText;
 use x4::c::*;
+use x4::{Address, CText, data};
 
 use super::fits_check::{self, Why};
 use super::state::STATE;
 use super::types::*;
-use super::{lua_export, presents_note, status_write};
+use super::{conditions_read, due_plan, lua_export, presents_note, site_install, status_write};
 
 /// rmid_fits' and rmid_fits_paced's C form: `*why` written only when the rule names a reason, as C writes it.
 fn answer_c(answer: (bool, Why), why: *mut CText) -> c_int {
@@ -126,6 +127,9 @@ x4::c_api! {
         rmid_last_step_start: i64 = STATE.last_step_start;
         rmid_present_lock: SRWLOCK = STATE.present_lock;
         rmid_last_mid_us: u64 = STATE.last_mid_us;
+        rmid_sl_bytes: [u8; 4] = STATE.sl_bytes;
+        rmid_tokens: u64 = STATE.tokens;
+        rmid_token_errors: u64 = STATE.token_errors;
     }
     functions {
         fn rmid_fail(why: CText) -> c_int = flag(presents_note::fail(why));
@@ -149,6 +153,22 @@ x4::c_api! {
         fn rmid_present_status(out: *mut c_char, capacity: usize) -> c_int =
             row(out, capacity, status_write::present_status);
         fn rmid_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status_write::status);
+        fn rmid_disp_to(target: *const c_void) -> i32 = site_install::disp_to(target.cast());
+        fn rmid_site_state() -> c_int = site_install::site_state();
+        fn rmid_site_swap(expected: i32, value: i32) -> c_int = flag(site_install::site_swap(expected, value));
+        fn rmid_install() -> c_int = flag(site_install::install());
+        fn rmid_check() -> c_int = flag(site_install::check());
+        fn rmid_tick_check() -> c_int = flag(site_install::tick_check());
+        fn rmid_restore() = site_install::restore();
+        fn rmid_frame_object() -> *mut u8 = conditions_read::frame_object().as_c();
+        fn rmid_gfx_ok(frame: *mut u8) -> c_int = flag(conditions_read::gfx_ok(Address::new(frame as usize)));
+        fn rmid_streamline() -> *mut u8 = conditions_read::streamline_state().map_or(core::ptr::null_mut(), Address::as_c);
+        fn rmid_streamline_on() -> c_int = flag(conditions_read::streamline_on());
+        fn rmid_frame_token() = conditions_read::frame_token();
+        fn rmid_throttled() -> c_int = flag(conditions_read::throttled());
+        fn rmid_skip_why(why: CText, counter: *mut u64) -> c_int =
+            flag(due_plan::skip_why(why, Address::new(counter as usize)));
+        fn rmid_due_plan(now: i64) -> c_int = flag(due_plan::due_plan(now));
     }
     lua {
         lua_render_midstep = lua_export::render_midstep;
@@ -172,9 +192,6 @@ x4::c_api! {
         fn unit_ph(i: usize) -> i64 = "rmid_unit_ph[i]";
         fn set_unit_ph(i: usize, value: i64) = "(void)(rmid_unit_ph[i] = value)";
         fn set_period_cur(value: i64) = "(void)InterlockedExchange64(&rmid_period_cur, value)";
-        fn sl_byte(i: usize) -> u8 = "rmid_sl_bytes[i]";
-        fn tokens() -> u64 = "rmid_tokens";
-        fn token_errors() -> u64 = "rmid_token_errors";
         fn mt_stride() -> c_uint = "mt_stride";
         fn tick_hz() -> c_uint = "gate_tick_hz";
         fn pace_us() -> u64 = "gate_pace_us";
@@ -189,6 +206,24 @@ x4::c_api! {
         fn rpace_status(out: *mut c_char, capacity: usize) -> c_int = "rpace_status(out, capacity)";
         fn started() -> c_int = "used";
         fn accept_ui() -> c_int = "accept_ui()";
+        fn site_read(out: *mut u8) -> c_int = "read_local(X4P(RMID_WAIT_SITE), out, 6)";
+        fn main_thread() -> u32 = "main_thread";
+        fn pins() -> c_int = "rmid_pins()";
+        fn resolved() -> c_int = "rmid_fn.flush != NULL";
+        fn resolve() = "rmid_resolve()";
+        fn wait_entry() -> Address = "(void *)rmid_wait";
+        fn set_installed(value: c_int) = "(void)(rmid_installed = value)";
+        fn event_new() -> Opaque = "CreateEventW(NULL, FALSE, FALSE, NULL)";
+        fn timer_new(flags: u32) -> Opaque = "CreateWaitableTimerExW(NULL, NULL, flags, TIMER_ALL_ACCESS)";
+        fn rf_ready() -> c_long = "InterlockedCompareExchange(&rf_ready_flag, 0, 0)";
+        fn period_cur() -> i64 = "InterlockedCompareExchange64(&rmid_period_cur, 0, 0)";
+        fn rf_interval() -> i64 = "rf_interval";
+        fn rf_estimate() -> i64 = "rf_estimate";
+        fn rf_gap_first() -> i64 = "rf_gap_first";
+        fn rf_last_gap() -> u64 = "rf_last_gap";
+        fn rdisp_unit(step: i64) -> i64 = "rdisp_unit(step)";
+        fn set_s(value: f64) = "(void)(rmid_s = value)";
+        fn set_present(value: i64) = "(void)(rmid_present = value)";
     }
     constants {
         RMID_RATE_MAX = RATE_MAX;
@@ -206,12 +241,29 @@ x4::c_api! {
         RMID_PRESENT_STEP = Present::STEP.value();
         RMID_PRESENT_RENDER = Present::RENDER.value();
         RMID_PRESENT_MID = Present::MID.value();
+        RMID_WAIT_SITE = WAIT_SITE;
+        RMID_WAIT_IAT = WAIT_IAT;
+        RMID_IDLE = IDLE;
+        PAGE_READONLY = PAGE_READONLY;
+        RMID_FRAME = data::frame::global::OBJECT.rva;
+        RMID_FRAME_RENDER = data::frame::proposed::RENDER_FLAG;
+        RMID_GFX_FLAGS = data::graphics::global::PENDING_FLAGS.rva;
+        RMID_GFX_PENDING = data::graphics::proposed::PENDING_CHANGE;
+        RMID_MOVEWORKER = data::move_worker::global::INSTANCE.rva;
+        RMID_STREAMLINE = data::streamline::global::HELPER.rva;
+        RMID_SL_NEW_TOKEN = data::streamline::global::GET_NEW_FRAME_TOKEN.rva;
+        RMID_SL_TOKEN = data::streamline::proposed::STATE_FRAME_TOKEN;
+        RMID_SL_FRAME = data::streamline::proposed::STATE_FRAME_TAG;
+        RMID_FRAMEGEN = data::frame_generation::global::INSTANCE.rva;
+        RMID_FRAMEGEN_ON = data::frame_generation::proposed::ON;
+        RMID_THROTTLE = data::app::global::CPU_THROTTLE_ENABLED.rva;
+        RMID_APP_ACTIVE = data::app::global::ACTIVE.rva;
+        RMID_SUSPENDED = data::app::global::SUSPENDED.rva;
+        RF_MARGIN_US = RF_MARGIN_US;
     }
     c_includes {
         "presentation/render/render_midstep/c_kept_phases.h";
         "presentation/render/render_midstep/c_kept_pins.h";
-        "presentation/render/render_midstep/c_kept_site.h";
-        "presentation/render/render_midstep/c_kept_conditions.h";
         "presentation/render/render_midstep/c_kept_worker.h";
         "presentation/render/render_midstep/c_kept_main.h";
     }
