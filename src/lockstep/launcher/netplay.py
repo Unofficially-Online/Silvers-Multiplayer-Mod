@@ -50,8 +50,9 @@ SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN'
 # player back in the newest save; RESTART|back=N (parse_request): /restart -N, the N-th save of the game, newest first
 # REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
 # the players' chat names in it, why is what prompted it (REPORT_KINDS), note the player's few words. COPYREPORT puts
-# the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game, on by
-# default); REPORTNOTICE: the player has read the page's line about it.
+# the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game; off
+# unless the player turns it on, since 0.26.5.1); REPORTNOTICE: the player has read the page's line about it (no line is
+# shown any more: kept for older pages).
 REPORT_KINDS = ('manual', 'error', 'ended', 'desync', 'session')
 REPORT_NOTE_MAX_BYTES = 150
 AUTO_REPORTS_VARIABLE = 'X4MP_AUTO_REPORTS'   # 0: no automatic reports in this launcher (test rigs), whatever the page says
@@ -1975,15 +1976,16 @@ class Flow:
         return {'state': 'saved', 'path': outcome.path, 'name': Path(outcome.path).name, 'what': what,
                 'why': outcome.why}
 
-    # automatic reports (report.queue_report / send_queue): after every game, on by default, never during play
+    # automatic reports (report.queue_report / send_queue): after every game, never during play; OFF unless the player
+    # turns "Send logs automatically" on (since 0.26.5.1, the owner's word: also for players who update from an older
+    # release, whose settings file held the old default: report.load_settings)
     AUTO_SEND_POLL_S = 300         # the queue is looked at this often (and at once after a game)
     AUTO_ERROR_GAP_S = 600         # at most one automatic report of a failed host or join in this long
-    AUTO_NOTICE = ('X4 Online sends its game logs (no saves, no personal data) to the developers after each game, '
-                   'to fix bugs. Settings: Send logs automatically.')
 
     def start_auto_reports(self):
-        """The player's setting (on unless turned off), the page's notice once per release, the last auto report's
-        code, and the sender of the queue."""
+        """The player's setting (off unless they turned it on), the last auto report's code, and the sender of the
+        queue (with sending off it sends only reports the player made by hand; an automatic one queued before waits on
+        disk, is sent if the player turns sending on, and is dropped a week after it was made)."""
         from . import report
         folder = self.report_folder()
         self.report_settings = report.load_settings(folder)
@@ -2000,9 +2002,9 @@ class Flow:
 
     def publish_report_auto(self):
         settings = self.report_settings
-        notice = settings['notice_release'] != str(self.config.release)
-        self.state.stick(report_auto={'on': settings['auto'], 'notice': notice,
-                                      'text': self.AUTO_NOTICE if notice else None})
+        # no start-up notice about it (the owner: no banners at a start; sending is off unless the player turned it
+        # on on the page, where the setting's own text says what is sent)
+        self.state.stick(report_auto={'on': settings['auto'], 'notice': False, 'text': None})
         last = settings.get('last')
         if isinstance(last, dict) and last.get('code'):
             self.state.stick(report_last={'code': str(last['code']), 'kind': str(last.get('kind') or ''), 'auto': True})

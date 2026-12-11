@@ -1311,7 +1311,7 @@ class ReportViews(unittest.TestCase):
                                      'Tell us this code.',
                  ('sending', None): 'Out of sync at step 5891 (a desync). A report is being sent automatically.',
                  ('later', None): 'Out of sync at step 5891 (a desync). A report was made; it is sent after the game.',
-                 (None, None): 'The game went out of step at step 5891 (a desync). A report helps us fix it.'}
+                 (None, None): 'The game went out of step at step 5891 (a desync). A report helps us fix it: press Send report.'}
         for (state, code), text in cases.items():
             trouble = lua.table_from({'kind': 'desync', 'tick': 5891, **({'report': state} if state else {}),
                                       **({'code': code} if code else {})})
@@ -1333,7 +1333,7 @@ class ReportViews(unittest.TestCase):
         g.menu.submenuHandler('x4lan_mp')
         drawn = fake.Drawn(lua, g)
         self.assertEqual(fake.lua_list(g.widget_errors), [])
-        self.assertIn('The game went out of step at step 229 (a desync). A report helps us fix it.', drawn.texts())
+        self.assertIn('The game went out of step at step 229 (a desync). A report helps us fix it: press Send report.', drawn.texts())
         drawn.press('Send report')
         end_session('stop', 104)
         g.menu.submenuHandler('x4lan_mp')

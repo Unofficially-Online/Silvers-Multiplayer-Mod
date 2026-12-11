@@ -383,8 +383,8 @@ function UI.report_words(report)
   return nil
 end
 
-UI.AUTO_TIP = 'On: after every game X4 Online sends that game\'s logs to the developers by itself (as Send report, '
-  .. 'without the chat; never while you play). Off: only when you press Send report.'
+UI.AUTO_TIP = 'On: after every game X4 Online sends that game\'s logs (no saves, no personal data) to the developers '
+  .. 'by itself (as Send report, without the chat; never while you play). Off (the default): only when you press Send report.'
 
 -- The last automatic report (state.report_last): (title, text, code) or nil.
 function UI.report_last_words(state)
@@ -414,7 +414,7 @@ function UI.report_notices(state)
       out[#out + 1] = {'Out of sync at step ' .. step .. ' (a desync). A report was made; it is sent after the game.',
         'text_warning'}
     else
-      out[#out + 1] = {'The game went out of step at step ' .. step .. ' (a desync). A report helps us fix it.',
+      out[#out + 1] = {'The game went out of step at step ' .. step .. ' (a desync). A report helps us fix it: press Send report.',
         'text_warning'}
     end
   end
@@ -468,7 +468,7 @@ function UI.report_section(ftable, cols, col, info)
     end
   end, info.active ~= false and not busy, UI.REPORT_TIP)
   local auto = type(state.report_auto) == 'table' and state.report_auto or nil
-  if auto then   -- automatic reports (after every game, on by default)
+  if auto then   -- automatic reports (after every game; off unless the player turns them on, 0.26.5.1)
     row = ftable:addRow({id = 'x4lan_report_auto'}, {})
     UI.text(row, col, left, 'Send logs automatically', 'label', nil, UI.AUTO_TIP)
     UI.button(row, col + left, span - left, auto.on and 'On' or 'Off', function()

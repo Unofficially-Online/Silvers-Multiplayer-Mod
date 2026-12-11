@@ -797,7 +797,7 @@ def make_and_send(sources, meta, names=False, master=None, master_url='', work=N
         return Outcome('saved', path=str(zip_path), why=why, manifest=manifest)
 
 
-# ---- automatic reports (docs/NETPLAY.md, "Problem reports": sent after every game, on by default) ----
+# ---- automatic reports (docs/NETPLAY.md, "Problem reports": sent after every game, OFF unless the player turns them on) ----
 SETTINGS = 'report-settings.json'
 QUEUE = 'reports/queue'
 QUEUE_KEEP_S = 7 * 86400          # an auto report the master never took is dropped after a week
@@ -806,8 +806,11 @@ AUTO_KINDS = ('ended', 'desync', 'stop', 'crash', 'error')
 
 
 def load_settings(folder):
-    """{'auto': True (the default), 'notice_release': the release whose notice the player has seen, 'last': the last
-    auto report {code, kind, game, at}}."""
+    """{'auto': the player's "Send logs automatically" (off unless they turned it on: the file's 'send' is true),
+    'notice_release': the release whose notice the player has seen, 'last': the last auto report {code, kind, game, at}}.
+    Since 0.26.5.1 automatic sending is off by default. The file's older key 'auto' is IGNORED: releases before
+    0.26.5.1 wrote 'auto': true back whenever they saved the file (the old default, not a choice), so only 'send',
+    which a player's own switch writes, turns it on; save_settings drops 'auto'."""
     data = {}
     if folder is not None:
         try:
@@ -816,18 +819,21 @@ def load_settings(folder):
             data = {}
     if not isinstance(data, dict):
         data = {}
-    return {'auto': data.get('auto') is not False, 'notice_release': str(data.get('notice_release') or ''),
+    return {'auto': data.get('send') is True, 'notice_release': str(data.get('notice_release') or ''),
             'last': data.get('last') if isinstance(data.get('last'), dict) else None}
 
 
 def save_settings(folder, settings):
+    """The settings as load_settings gives them, written as {'send', 'notice_release', 'last'} (no 'auto' key)."""
     if folder is None:
         return
+    data = {'send': settings.get('auto') is True, 'notice_release': str(settings.get('notice_release') or ''),
+            'last': settings.get('last') if isinstance(settings.get('last'), dict) else None}
     try:
         Path(folder).mkdir(parents=True, exist_ok=True)
         path = Path(folder) / SETTINGS
         part = path.with_name(path.name + '.part')
-        part.write_text(json.dumps(settings, indent=1) + '\n', encoding='utf-8')
+        part.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
         os.replace(part, path)
     except OSError:
         pass

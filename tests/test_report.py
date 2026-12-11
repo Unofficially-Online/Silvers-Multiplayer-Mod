@@ -367,10 +367,25 @@ class Queue(unittest.TestCase):
         self.assertEqual(report.queued(self.local), [])
         self.assertEqual(len(report.queued(self.local, now=time.time() + report.CLAIM_STALE_S + 5)), 1)   # it died
 
-    def test_settings_default_on(self):
-        self.assertEqual(report.load_settings(self.local), {'auto': True, 'notice_release': '', 'last': None})
+    def test_settings_default_off(self):
+        self.assertEqual(report.load_settings(self.local), {'auto': False, 'notice_release': '', 'last': None})
+        report.save_settings(self.local, {'auto': True, 'notice_release': 'r1', 'last': None})
+        self.assertTrue(report.load_settings(self.local)['auto'])
+        self.assertEqual(json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')),
+                         {'send': True, 'notice_release': 'r1', 'last': None})
         report.save_settings(self.local, {'auto': False, 'notice_release': 'r1', 'last': None})
         self.assertFalse(report.load_settings(self.local)['auto'])
+
+    def test_settings_an_older_release_auto_true_is_not_a_choice(self):
+        # releases before 0.26.5.1 wrote 'auto': true back (their default): ignored; only 'send' turns sending on
+        (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'notice_release': 'x', 'last': None}),
+                                                  encoding='utf-8')
+        settings = report.load_settings(self.local)
+        self.assertFalse(settings['auto'])
+        report.save_settings(self.local, settings)
+        self.assertNotIn('auto', json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')))
+        (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'send': 'yes'}), encoding='utf-8')
+        self.assertFalse(report.load_settings(self.local)['auto'])   # only true itself
 
     def test_what_a_game_end_was(self):
         run = self.local / 'runs' / '20261201-120000-lobby1'

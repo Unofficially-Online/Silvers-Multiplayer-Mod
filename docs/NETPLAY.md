@@ -1904,11 +1904,16 @@ sender sends the queue when nobody plays on this PC (this flow's session, or the
 the master does not take waits 5 min, 15 min, 1 h, then 4 h between
 tries, and one older than 7 days is dropped. A file being sent is renamed `.sending`, so the helper and a lobby on the
 same PC never send one twice; a report being made is `.making` and becomes `.zip` only after its `.json` is written, so
-no sender drops one half made (a `.zip` without its `.json` is dropped only after 2 minutes). The setting "Send logs automatically" (on by default; `.local/report-settings.json`)
-is on the Multiplayer page; off, nothing is made or sent but by Send report. A developer's test rig sets the
-environment variable `X4MP_AUTO_REPORTS=0` (that launcher sends nothing by itself, whatever the setting). The first start of every release shows
-the line "X4 Online sends its game logs (no saves, no personal data) to the developers after each game, to fix bugs"
-with OK and Turn off. The last automatic report's code stays on the page ("Last game's logs: R-...").
+no sender drops one half made (a `.zip` without its `.json` is dropped only after 2 minutes). The setting "Send logs automatically" (OFF by default since 0.26.5.1, the owner's word; `.local/report-settings.json`
+key `send`, written only by the player's switch) is on the Multiplayer page; off, nothing is made or sent but by Send
+report. The file's older key `auto` is ignored and dropped at the next save: releases before 0.26.5.1 wrote their
+default (`auto: true`) back, so a stored value was no choice; an update therefore turns sending off for everyone until
+the player turns it on. Automatic reports queued before the update wait on disk while it is off (sent if the player
+turns it on, dropped 7 days after they were made). A developer's test rig sets the environment variable
+`X4MP_AUTO_REPORTS=0` (that launcher sends nothing by itself, whatever the setting). No start-up line about it any
+more (before 0.26.5.1 the first start of every release showed one; the owner: no banners at a start): the setting's own
+tooltip says what is sent (that game's logs, no saves, no personal data) and to whom (the developers). The last
+automatic report's code stays on the page ("Last game's logs: R-...").
 
 **The desync report (3 Dec).** At a game's first desync every player's launcher sends a report of its own at once,
 while the game runs, the joiner's as well as the host's (no Send report needed; "Send logs automatically" off: nothing,
@@ -1976,8 +1981,10 @@ report now sends the whole X4 log after its zip (`report.pack_log`, `send_entry`
   waits for its log. Packed files are `<queue name>.log<k>.xz` beside the zip; a queued log that is not packed yet is
   packed only while its first 4 KB are the same (an X4 started again writes a new one). A master of an older release
   answers no `log_token`: the report goes without its log.
-- *Opt-out.* "Send logs automatically" off (or `X4MP_AUTO_REPORTS=0`): nothing automatic is made or sent; the whole log
-  of a report sent by hand still goes after it (the same queue, its entry marked `manual`).
+- *Opt-in.* "Send logs automatically" is off unless the player turns it on (0.26.5.1); off (or `X4MP_AUTO_REPORTS=0`):
+  nothing automatic is made or sent (not at a desync, a failed host or join, or a game's end); the page's desync line
+  asks for Send report; the whole log of a report sent by hand still goes after it (the same queue, its entry marked
+  `manual`).
 
 **The master** (`src/lockstep/master/reports.py`): `POST /api/v1/reports?release=&game=&slot=&kind=&names=&auto=&note=`
 with the zip as the body (its SHA-256 in `X-X4MP-Sha256`, at most 20 MiB, a zip's first bytes), and for a desync report

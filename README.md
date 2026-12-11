@@ -34,9 +34,10 @@ Your normal X4 saves and settings are not touched: multiplayer games run in thei
 
 ### Logs
 
-After each game, a release sends that game's text logs to the developers to help fix bugs: no saves, personal data
-removed. Turn it off with **Send logs automatically** on the Multiplayer page. **Send report** sends them
-immediately with a code you can quote. Details: [problem reports](docs/NETPLAY.md#problem-reports-1-dec).
+Nothing is sent by itself unless you turn on **Send logs automatically** on the Multiplayer page (off by default
+since 0.26.5.1, also after an update): then after each game a release sends that game's text logs to the developers
+to help fix bugs (no saves, personal data removed). **Send report** sends them by hand, at once, with a code you can
+quote: please use it after a desync. Details: [problem reports](docs/NETPLAY.md#problem-reports-1-dec).
 
 ## How it works
 

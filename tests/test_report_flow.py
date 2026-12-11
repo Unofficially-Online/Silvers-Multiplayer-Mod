@@ -150,8 +150,14 @@ class FlowCase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Automatic sending is off unless the player turns it on (0.26.5.1): these tests are about what it does when on, so
+    # each player's settings file says so unless a test sets send_on = False (the default-off tests).
+    send_on = True
+
     def flow(self, backend=None):
         self.backend = backend or Backend(self.local)
+        if self.send_on and not (self.backend.local / report.SETTINGS).exists():
+            report.save_settings(self.backend.local, {'auto': True})
         net = netplay.Network(masterclient=self.master.module(), nat=None, netifs=None, landisco=None)
         config = netplay.FlowConfig(kit=None, release=RELEASE, master_url='http://master.example.org:47100')
         with mock.patch.object(netplay.hoststarts, 'Starts') as starts:
@@ -234,18 +240,57 @@ class FlowReports(FlowCase):
         self.assertEqual(len(self.master.sent), 1)
 
     # ---- automatic reports ----
-    def test_the_notice_once_per_release_and_the_setting(self):
+    def test_no_notice_and_the_setting(self):
         flow = self.flow()
-        auto = self.fields(flow)['report_auto']
-        self.assertEqual((auto['on'], auto['notice']), (True, True))
-        self.assertIn('no saves, no personal data', auto['text'])
-        flow.request('REPORTNOTICE')
+        self.assertEqual(self.fields(flow)['report_auto'], {'on': True, 'notice': False})   # no start-up line, ever
+        flow.request('REPORTNOTICE')   # an older page's OK: harmless
         self.assertEqual(self.fields(flow)['report_auto'], {'on': True, 'notice': False})
-        self.assertFalse(self.fields(self.flow())['report_auto']['notice'])   # seen: not again in this release
         flow.request('AUTOREPORT|0')
         self.assertFalse(self.fields(flow)['report_auto']['on'])
         self.assertFalse(report.load_settings(self.local)['auto'])
-        self.assertFalse(self.fields(self.flow())['report_auto']['on'])
+        self.assertFalse(self.fields(self.flow())['report_auto']['on'])   # after a restart
+        flow.request('AUTOREPORT|1')
+        self.assertTrue(self.fields(self.flow())['report_auto']['on'])
+
+    def test_off_by_default_nothing_is_made_or_sent(self):
+        self.send_on = False
+        flow = self.flow()
+        self.assertEqual(self.fields(flow)['report_auto'], {'on': False, 'notice': False})
+        flow.game_over({'outcome': 'played', 'first_desync': 229}, self.local / 'runs' / '20261202-120000-lobby1')
+        flow.failed(types.SimpleNamespace(cancelled=threading.Event()), ['The master server did not take the game:'])
+        time.sleep(0.3)
+        self.assertEqual((self.master.sent, report.queued(self.local)), ([], []))
+
+    def test_an_updated_players_old_auto_true_is_off_until_turned_on(self):
+        # before 0.26.5.1 the launcher wrote the old default back: 'auto': true is not the player's choice
+        self.send_on = False
+        (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'notice_release': 'old', 'last': None}),
+                                                  encoding='utf-8')
+        flow = self.flow()
+        self.assertFalse(self.fields(flow)['report_auto']['on'])
+        flow.game_over({'outcome': 'played'})
+        time.sleep(0.3)
+        self.assertEqual((self.master.sent, report.queued(self.local)), ([], []))
+        flow.request('AUTOREPORT|1')   # the player's own choice: kept, and the old key is gone from the file
+        stored = json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8'))
+        self.assertNotIn('auto', stored)
+        self.assertIs(stored['send'], True)
+        self.assertTrue(self.fields(self.flow())['report_auto']['on'])
+
+    def test_a_queue_from_before_waits_while_off(self):
+        self.master.up = False
+        old = self.flow()
+        old.game_over({'outcome': 'played'})   # on, the master away: queued
+        self.assertEqual(len(report.queued(self.local)), 1)
+        old.report_settings['auto'] = False   # that launcher is gone (its sender thread stays in this test)
+        report.save_settings(self.local, {'auto': False})   # the update: off
+        self.master.up = True
+        flow = self.flow()
+        flow.auto_wake.set()
+        time.sleep(0.4)
+        self.assertEqual((self.master.sent, len(report.queued(self.local))), ([], 1))   # left on disk, not sent
+        flow.request('AUTOREPORT|1')   # turned on: it goes
+        self.assertTrue(wait_for(lambda: self.master.sent, timeout=15))
 
     def test_a_game_end_is_sent_automatically_with_its_code_shown(self):
         flow = self.flow()
@@ -407,6 +452,16 @@ class DesyncReports(FlowCase):
         self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000})
         time.sleep(0.3)
         self.assertEqual(self.master.sent, [])
+        self.assertIsNone(flow.desync_job)
+
+    def test_off_by_default_a_desync_sends_nothing_and_the_page_asks(self):
+        self.send_on = False
+        flow, backend = self.player(2)
+        flow.client_line(2, SYNC_OUT)
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000})   # no report state: the page asks
+        flow.game_over({'outcome': 'desync', 'first_desync': 5000}, backend.run)
+        time.sleep(0.3)
+        self.assertEqual((self.master.sent, report.queued(backend.local)), ([], []))
         self.assertIsNone(flow.desync_job)
 
     def test_not_after_the_game(self):
