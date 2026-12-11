@@ -575,7 +575,12 @@ class JoinJob(netplay.Job):
             start = (answer or {}).get('start')
             players = netplay.player_rows(answer)
             game['host_slot'] = netplay.host_slot_of(players, game.get('host_slot', 1))
-            if isinstance((answer or {}).get('slot'), int) and 1 <= answer['slot'] <= files.players:
+            stamp = (answer or {}).get('stamp')
+            fresh = not isinstance(stamp, int) or stamp > game.get('took_stamp', -1)   # an answer from after own Take
+            if fresh and isinstance((answer or {}).get('slot'), int) and 1 <= answer['slot'] <= files.players:
+                if answer['slot'] != game['slot']:   # not this player's own Take (that sets it at once): the host's Move
+                    game['slot_note'] = moved_note(answer['slot'])
+                    self.flow.log(f'netplay: the host moved this player to slot {answer["slot"]}')
                 game['slot'] = answer['slot']   # this player's slot (it may have taken another one: SLOT)
             if start:
                 break
@@ -630,6 +635,10 @@ class JoinJob(netplay.Job):
         if isinstance(moved, int):
             game['slot'] = moved
             game['slot_note'] = ''
+            watch = game.get('watch')   # lobby answers from before this take still name the old slot: not the host's Move
+            last = watch.latest() if watch is not None else None
+            if isinstance((last or {}).get('stamp'), int):
+                game['took_stamp'] = last['stamp']
             self.flow.log(f'netplay: this player takes slot {moved}')
 
     def relay_address(self, start, game, hint):
@@ -901,7 +910,10 @@ class JoinJob(netplay.Job):
                 if message.get('removed') is True:
                     raise netplay.JobFailed('The host removed you from this game.')
                 if isinstance(message.get('moved'), int) and 1 <= message['moved'] <= files.players:
+                    asked = game.pop('asked_slot', None) == message['moved'] or game.get('claiming')
                     game['slot'], game['slot_note'] = message['moved'], ''   # SLOT: the host moved this player
+                    if not asked:   # the host's Move (slotui-1), not this player's own Take
+                        game['slot_note'] = moved_note(message['moved'])
                     if game.get('claiming'):
                         game['claiming'], claim = False, []
                     self.flow.log(f'netplay: this player takes slot {game["slot"]}')
@@ -938,6 +950,7 @@ class JoinJob(netplay.Job):
             if command is not None and command.kind == 'SLOT' and choice:
                 try:
                     lobby.send(lines.sock, {'take': command.slot})   # the host answers moved or slot_refused
+                    game['asked_slot'] = command.slot
                 except OSError as error:
                     self.flow.log(f'netplay: the take of slot {command.slot} was not sent: {error}')
             here = len(players) or '?'
@@ -994,6 +1007,11 @@ def byte_progress(job, what, before, total, size):
         job.progress(what, (before + done) / total)
         job.check()
     return report
+
+
+def moved_note(slot):
+    """The joiner's page line after the host's Move (slotui-1): where it sits now."""
+    return f'The host moved you to player {slot}. Take a free slot if that is wrong, or ask the host.'
 
 
 def slot_fields(game, info, choice):

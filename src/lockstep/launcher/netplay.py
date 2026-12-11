@@ -120,6 +120,7 @@ class Request:
     save: str = ''          # CONTINUE: the saved game's save (savedgames.py: 16 hex of its SHA-256)
     starts: tuple = ()      # CONTINUE: ((slot, gamestart), ...) each new player's own start (add-player 3, 9 Dec)
     open_slots: tuple = ()  # CONTINUE: the new players' slots joined while the game runs (drop-in), sorted
+    to: int = 0             # MOVE|<slot>|<to>: the host puts the joiner of slot into slot `to` (swap when taken; slotui-1)
 
     @property
     def joins(self):
@@ -266,6 +267,9 @@ def parse_request(text):
     allow = re.fullmatch(r'ALLOW\|([1-8])', text)   # the host lets a player take another's company (factions, names-1)
     if allow:
         return Request('ALLOW', slot=int(allow.group(1)))
+    move = re.fullmatch(r'MOVE\|([1-8])\|([1-8])', text)   # the host's Move: the joiner of slot 1 into slot 2 (swap; slotui-1)
+    if move:
+        return Request('MOVE', slot=int(move.group(1)), to=int(move.group(2)))
     take = re.fullmatch(r'SLOT\|([1-8])', text)   # a joiner's "Take this slot" before the start (slot select, 9 Dec)
     if take:
         return Request('SLOT', slot=int(take.group(1)))
@@ -346,6 +350,8 @@ def request_text(request):
         return f'KICK|{request.slot}'
     if request.kind == 'SLOT':
         return f'SLOT|{request.slot}'
+    if request.kind == 'MOVE':
+        return f'MOVE|{request.slot}|{request.to}'
     if request.kind == 'NAME':
         return f'NAME|{request.text}'
     if request.kind == 'ALLOW':
@@ -1519,7 +1525,7 @@ class Flow:
         if request.kind == 'CANCEL':
             self.cancel()
             return
-        if request.kind in ('START', 'READY', 'LEAVE', 'KICK', 'SLOT', 'ALLOW'):
+        if request.kind in ('START', 'READY', 'LEAVE', 'KICK', 'SLOT', 'MOVE', 'ALLOW'):
             if job is not None:
                 job.commands.put(request)
             return

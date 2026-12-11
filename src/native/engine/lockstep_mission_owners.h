@@ -904,6 +904,62 @@ static unsigned mpp_show_slot(void) {
     if(k) return k>=2 && k<=PILOT_SLOTS && (mpp_depth || mpp_ai_show_depth[k])?k:0;
     return mpp_depth1 || mpp_ai_show_depth[1]?1u:mpp_shown_depth?mpp_shown_slot:0u;
 }
+/* ---- a fleet ship's calls are the player's who gave it its orders (11 Dec, the 0.26.5.2 hand test) ----
+ * A ship of the company asks or tells "the player" through aiscripts/player.interaction.xml (play_cutscene on the
+ * target monitor: "Awaiting orders." when an order is done, "Last order could not be completed.", found an abandoned
+ * ship ...). Its AI frame is the pilot's: no slot's player, not aboard a slot's seated ship, so mpp_ai_slot_of named
+ * nobody and the face showed on every client. Live (the host's log of the 15:04 game): player 2 started a boarding with
+ * six ships (tick 6446, slot 2) and the host's monitor showed an Argon pilot's "Awaiting orders." at 6574 and 7194;
+ * player 2's five crew exchanges (9153..10343) were followed by a Teladi pilot's "Last order could not be completed."
+ * at 11187, all owner 0. Now the apply of a slot's replayed call that names a ship (the order queue family, the build and
+ * assets batches: boarding attackers, crew exchange, ...) notes that ship as the slot's (mpp_cmd_note, every client at the
+ * same tick: the calls are the simulation's); an AI frame outside every scope whose entity is aboard a noted ship (the
+ * entity or its parents up to MPP_AI_ABOARD_DEPTH) then shows its call on that slot's client (mpp_present_slot, read by
+ * lockstep_md_media.h for where a picture is drawn and lockstep_md_fullscreen.h for who sees a scene). Presentation
+ * only: no scope is entered, the frame runs as before, and the owner the simulation reads (mpp_show_slot: which
+ * pictures end each other, the line's picture, the speaker's note) does not change. That keeps a hot joiner, whose table
+ * starts empty, in step: only what its screen shows can differ. A ship noted again takes the newer slot; the table keeps
+ * the newest MPP_CMD_MAX ships. Status cmd=notes/frames. */
+#define MPP_CMD_MAX 64u
+static struct {uint64_t id;const unsigned char *object;unsigned slot;} mpp_cmd[MPP_CMD_MAX];
+static unsigned mpp_cmd_next;
+static volatile LONG64 mpp_cmd_notes,mpp_cmd_frames;
+static unsigned char *(*mpp_cmd_component_test)(uint64_t);   /* tests: the component of a runtime ID */
+static int (*mpp_cmd_ship_test)(const unsigned char *);      /* tests: the class test */
+#define MPP_CMD_SHIP_CLASS 0x70u   /* the class test X4's order location data makes of a controllable (vtable +0x11e0) */
+static unsigned char *mpp_cmd_component(uint64_t id) {return mpp_cmd_component_test?mpp_cmd_component_test(id):uirep_component(id);}
+static int mpp_cmd_is_ship(const unsigned char *component) {
+    void **vtable=NULL;
+    if(mpp_cmd_ship_test) return mpp_cmd_ship_test(component);
+    if(!component || !read_local(component,&vtable,8) || !vtable) return 0;
+    return ((unsigned char(*)(const void*,int))vtable[0x11e0u/8u])(component,MPP_CMD_SHIP_CLASS)!=0;
+}
+static void mpp_cmd_reset(void) {memset(mpp_cmd,0,sizeof(mpp_cmd));mpp_cmd_next=0;mpp_cmd_notes=mpp_cmd_frames=0;}
+/* Slot `slot`'s replayed call that X4 ran names this component (runtime ID): a ship becomes the slot's to answer. */
+static void mpp_cmd_note(unsigned slot,uint64_t runtime) {
+    if(!mpp_armed || slot<1 || slot>PILOT_SLOTS || !runtime) return;
+    const unsigned char *const object=mpp_cmd_component(runtime);
+    if(!object || !mpp_cmd_is_ship(object)) return;
+    unsigned at=MPP_CMD_MAX;
+    for(unsigned i=0;i<MPP_CMD_MAX;i++) if(mpp_cmd[i].id==runtime) {at=i;break;}
+    if(at==MPP_CMD_MAX) {at=mpp_cmd_next;mpp_cmd_next=(mpp_cmd_next+1u)%MPP_CMD_MAX;}
+    mpp_cmd[at].id=runtime;mpp_cmd[at].object=object;mpp_cmd[at].slot=slot;InterlockedIncrement64(&mpp_cmd_notes);
+}
+static unsigned mpp_cmd_show_depth[PILOT_SLOTS+1];   /* AI frames of ships slot k commands on the stack now (presentation) */
+/* Where what runs now is shown: the owner the simulation reads (mpp_show_slot), else the slot that commands the ship
+ * whose AI frame runs outside every scope; 0 everybody's. */
+static unsigned mpp_present_slot(void) {
+    const unsigned k=mpp_show_slot();
+    if(k || pstk_scope_slot) return k;
+    for(unsigned j=1;j<=PILOT_SLOTS;j++) if(mpp_cmd_show_depth[j]) return j;
+    return 0u;
+}
+/* The slot that commands this object (a noted ship still the same component), 0 none. */
+static unsigned mpp_cmd_slot_of_object(uintptr_t object) {
+    for(unsigned i=0;object && i<MPP_CMD_MAX;i++)
+        if(mpp_cmd[i].id && (uintptr_t)mpp_cmd[i].object==object && mpp_cmd_component(mpp_cmd[i].id)==mpp_cmd[i].object) return mpp_cmd[i].slot;
+    return 0;
+}
 /* gate.mpp_story(k, path): the static cue with this path is slot k's from its next frame on (inside slot k's call scope,
  * one cue per ask). gate.mpp_story(0): the ask is over; 1 when its cue was claimed (or nothing was asked), 0 when no
  * frame of that cue came or the cue was somebody's already. */
@@ -933,10 +989,13 @@ static unsigned mpp_frame_enter(void *cue) {const unsigned a1=mpp_a1_enter(1);re
 #define MPP_FRAME_AI_SHOW 0x10000u   /* an AI frame of a player's own entities: the slot (bits 20..23) shows what it shows
                                      * (0x4000 is MPP_FRAME_TREE, 0x8000 MPP_FRAME_WATCH) */
 #define MPP_FRAME_AI_SHOW_SHIFT 20u
+#define MPP_FRAME_CMD_SHOW 0x10000000u   /* an AI frame of a ship a slot commands: shown to that slot (bits 20..23, mpp_present_slot) */
 static void mpp_ai_show_leave(unsigned code);
+static void mpp_cmd_show_leave(unsigned code);
 static void mpp_frame_leave(unsigned code) {
     if(code&MPP_FRAME_AI_SHOW) mpp_ai_show_leave(code);
-    mpp_frame_leave_owner(code&~(MPP_FRAME_A1|MPP_FRAME_AI_SHOW|(0xfu<<MPP_FRAME_AI_SHOW_SHIFT)));if(code&MPP_FRAME_A1) mpp_a1_leave();
+    if(code&MPP_FRAME_CMD_SHOW) mpp_cmd_show_leave(code);
+    mpp_frame_leave_owner(code&~(MPP_FRAME_A1|MPP_FRAME_AI_SHOW|MPP_FRAME_CMD_SHOW|(0xfu<<MPP_FRAME_AI_SHOW_SHIFT)));if(code&MPP_FRAME_A1) mpp_a1_leave();
 }
 /* Rows of the switches (gate.mpp_notice_rows, after the notices): each switch and each refusal with its reason, the
  * frame's name, the owner and the scope it was heard in (a ring; the oldest are lost past MPP_SWITCH_ROWS between reads). */
@@ -1145,6 +1204,10 @@ static void mpp_ai_show_leave(unsigned code) {
     const unsigned k=(code>>MPP_FRAME_AI_SHOW_SHIFT)&0xfu;
     if(k>=1 && k<=PILOT_SLOTS && mpp_ai_show_depth[k]) --mpp_ai_show_depth[k];
 }
+static void mpp_cmd_show_leave(unsigned code) {
+    const unsigned k=(code>>MPP_FRAME_AI_SHOW_SHIFT)&0xfu;
+    if(k>=1 && k<=PILOT_SLOTS && mpp_cmd_show_depth[k]) --mpp_cmd_show_depth[k];
+}
 /* 1: this AI script context's entity is X4's own player P_1 or a child of it (its ship computer). */
 static int mpp_ai_slot1_of(uintptr_t context) {
     uintptr_t vtable=0,entity=0,parent=0;
@@ -1156,10 +1219,31 @@ static int mpp_ai_slot1_of(uintptr_t context) {
 /* The script RNG's AI scope (lockstep_script_rng.h script_rng_enter); the answer goes back to mpp_frame_leave. */
 static unsigned mpp_ai_frame_enter_slot(uintptr_t context);
 static unsigned mpp_ai_frame_enter(uintptr_t context) {const unsigned a1=mpp_a1_enter(0);return mpp_ai_frame_enter_slot(context)|a1;}
+/* The slot that commands the ship this AI script context's entity is aboard (mpp_cmd_note), 0 none. */
+static unsigned mpp_ai_cmd_of(uintptr_t context) {
+    uintptr_t vtable=0,entity=0;
+    if(!mpp_cmd_notes || !context || !script_rng_read((const void*)context,&vtable,8) || vtable!=(uintptr_t)(X4P(SCRIPT_RNG_AI_VT)) ||
+       !script_rng_read((const void*)(context+MPP_AI_ENTITY),&entity,8) || !entity) return 0;
+    for(unsigned depth=0;entity && depth<=MPP_AI_ABOARD_DEPTH;depth++) {
+        const unsigned k=mpp_cmd_slot_of_object(entity);
+        if(k) return k;
+        uintptr_t up=0;
+        if(!script_rng_read((const void*)(entity+MPP_AI_PARENT),&up,8) || up==entity) break;
+        entity=up;
+    }
+    return 0;
+}
 static unsigned mpp_ai_frame_enter_slot(uintptr_t context) {
     if(!mpp_armed || !mpp_ai_on) return 0;
     const unsigned k=mpp_ai_slot_of(context);
-    if(k<2) return !pstk_scope_slot && mpp_ai_slot1_of(context)?mpp_ai_show_enter(1):0u;   /* slot 1's own: what it shows */
+    if(k<2) {
+        if(pstk_scope_slot) return 0;
+        if(mpp_ai_slot1_of(context)) return mpp_ai_show_enter(1);   /* slot 1's own: what it shows */
+        const unsigned c=pslot_frame_thread()?mpp_ai_cmd_of(context):0u;   /* a ship a slot commands: where it is shown */
+        if(!c) return 0;
+        ++mpp_cmd_show_depth[c];InterlockedIncrement64(&mpp_cmd_frames);
+        return MPP_FRAME_CMD_SHOW|(c<<MPP_FRAME_AI_SHOW_SHIFT);
+    }
     InterlockedIncrement64(&mpp_ai_frames);
     const unsigned scope=pstk_scope_slot;
     if(scope==k) {InterlockedIncrement64(&mpp_ai_inside);return (mpp_faction_enter(k)?MPP_FRAME_FACTION:0u)|mpp_ai_show_enter(k);}
@@ -1491,6 +1575,7 @@ static int mpp_arm(void) {
     memset(mpp_notice_scripts,0,sizeof(mpp_notice_scripts));memset(mpp_notice_not,0,sizeof(mpp_notice_not));
     mpp_ai_frames=mpp_ai_entered=mpp_ai_inside=mpp_ai_conflicts=mpp_ai_refused=mpp_ai_aboard=0;
     mpp_ai_show_frames=mpp_ai_show1_frames=0;memset(mpp_ai_show_depth,0,sizeof(mpp_ai_show_depth));
+    mpp_cmd_reset();memset(mpp_cmd_show_depth,0,sizeof(mpp_cmd_show_depth));
     mpp_once_count=0;mpp_place_slot=0;mpp_place_cue=NULL;mpp_place_frames=mpp_place_claims=mpp_place_released=mpp_place_denials=0;
     mpp_tree_slot=mpp_tree_roots=mpp_tree_top=0;mpp_place1_frames=mpp_tree_watched=mpp_tree_claims=mpp_tree_full=0;mpp_notice_scoped=mpp_notice_param=mpp_notice_deeds1=0;
     memset(mpp_place_scripts_denied,0,sizeof(mpp_place_scripts_denied));memset(mpp_place_scripts_allowed,0,sizeof(mpp_place_scripts_allowed));
@@ -1528,6 +1613,7 @@ static int mpp_status(char *out,size_t cap) {
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," deeds1=%lld",(long long)mpp_notice_deeds1);   /* player 1's own collect notices */
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," expect=%lld/%lld/%lld/%u",(long long)mpp_expect_pushed,
                                          (long long)mpp_expect_claimed,(long long)mpp_expect_dropped,mpp_expect_count);
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," cmd=%lld/%lld",(long long)mpp_cmd_notes,(long long)mpp_cmd_frames);
     return n;
 }
 #include "lockstep_mission_waypoint.h"   /* player.activemissionwaypoint from each player's simulation active mission */

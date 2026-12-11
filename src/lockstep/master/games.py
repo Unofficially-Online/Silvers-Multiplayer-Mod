@@ -384,7 +384,8 @@ def lobby_answer(game, player, pending_joins=None, now=None):
         rows.append(row)
     answer = {'ok': True, 'stamp': game.stamp, 'state': game.state, 'slot': player.slot, 'players': rows,
               'start': game.start, 'host_starts': game.host_starts,
-              'slot_choice': True}   # 9 Dec: POST .../slot moves a joiner to a free slot before the start
+              'slot_choice': True,   # 9 Dec: POST .../slot moves a joiner to a free slot before the start
+              'host_move': True}     # 11 Dec (slotui-1): POST .../move: the host moves or swaps joiners before the start
     if game.slot_names:
         answer['slot_names'] = {str(slot): name for slot, name in sorted(game.slot_names.items())}
     if game.new_slots:

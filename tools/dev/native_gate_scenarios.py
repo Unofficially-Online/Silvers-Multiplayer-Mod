@@ -360,6 +360,106 @@ def _is_ship(element):
     return (element.get('class') or '').startswith('ship_') or element.get('class') == 'spacesuit'
 
 
+class _NotLines(Exception):
+    """A save whose head is not as X4 writes it (snapshot_header then reads it with ElementTree)."""
+
+
+INFO_LINE = re.compile(rb'\n[ \t]*<info>')
+INFO_END = re.compile(rb'\n[ \t]*</info>')
+PLAYER_CLASS = b'class="player"'
+
+
+def _info_of(block):
+    """The savegame's <info> <game> attributes from the save's first block: the first <info> line, directly after the
+    <savegame> line, through its </info> line, read by ElementTree; _NotLines for any other shape."""
+    import native_gate_save_lines as save_lines
+    start = INFO_LINE.search(block)
+    if start is None or not save_lines.shaped(block) or block[:start.start()].strip().split(b'\n')[-1].strip()[:9] != b'<savegame' \
+            or b'<component' in block[:start.start()]:
+        raise _NotLines()
+    end = INFO_END.search(block, start.end())
+    if end is None:
+        raise _NotLines()
+    stop = block.find(b'\n', end.end())
+    info = {}
+    for child in ET.fromstring(block[start.end() - len(b'<info>'):stop if stop >= 0 else len(block)].strip()):
+        if child.tag == 'game':
+            info = {k: child.get(k) for k in ('start', 'seed', 'version', 'build', 'time')}
+    return info
+
+
+def _header_lines(path, ship=None):
+    """snapshot_header on the save's component lines (native_gate_save_lines: 11 Dec, the ElementTree pass took 3.2 s of
+    a 54 MB save's continue): the same answers and refusals, the attributes of a component and its ancestors read only at
+    X4's own player."""
+    import native_gate_save_lines as save_lines
+    info, stack, wanted, first = None, [], None, True
+    ship_id = (ship or '').strip().lower()
+    for block in save_lines.blocks(path):
+        if first:
+            info, first = _info_of(block), False
+        for m in save_lines.LINE.finditer(block):
+            if m.group(1):
+                if not m.group(2) and stack:
+                    stack.pop()
+                continue
+            raw = m.group(2)
+            if PLAYER_CLASS in raw:
+                element = save_lines.attributes(raw)
+                if element.get('class') == 'player':
+                    components = [save_lines.attributes(r) for r in stack] + [element]
+                    found = next((s for s in reversed(components) if _is_ship(s)), None)
+                    sector = next((s for s in reversed(components) if s.get('class') == 'sector'), None)
+                    if found is None:
+                        last = element.get('lastcontrolled') or ''
+                        if not SAVE_ID.fullmatch(last) and ship_id and re.fullmatch(r'[0-9a-f]{1,16}', ship_id):
+                            last = f'[0x{int(ship_id, 16):x}]'   # the sidecar's ship of the slot
+                        room = next((s for s in reversed(components[:-1]) if s.get('class') in WALKABLE), None)
+                        if not SAVE_ID.fullmatch(last) or room is None or not SAVE_ID.fullmatch(room.get('id', '')):
+                            where = room.get('class') if room is not None else components[-2].get('class') if len(components) > 1 else '-'
+                            raise ValueError(f'snapshot player is not inside a ship (on foot under a {where}, '
+                                             f"{'no' if not SAVE_ID.fullmatch(last) else 'a'} last controlled ship)")
+                        wanted = {'id': last, 'room': f'{int(room.get("id")[3:-1], 16):016x}', 'place': room.get('class'),
+                                  'place_macro': room.get('macro')}
+                        player = _last_controlled_lines(path, wanted)
+                    else:
+                        if not SAVE_ID.fullmatch(found.get('id', '')):
+                            raise ValueError('snapshot player is not inside a ship')
+                        player = {'ship': f'{int(found.get("id")[3:-1], 16):016x}', 'macro': found.get('macro'),
+                                  'sector': sector.get('macro') if sector is not None else None}
+                    if not info.get('start'):
+                        raise ValueError('snapshot header or player ship missing')
+                    return {**info, 'player': player}
+            if not m.group(0).rstrip().endswith(b'/>'):
+                stack.append(raw)
+    raise ValueError('snapshot header or player ship missing')
+
+
+def _last_controlled_lines(path, wanted):
+    """_last_controlled on the save's component lines."""
+    import native_gate_save_lines as save_lines
+    stack, key = [], b'id="' + wanted['id'].encode() + b'"'
+    for block in save_lines.blocks(path):
+        for m in save_lines.LINE.finditer(block):
+            if m.group(1):
+                if not m.group(2) and stack:
+                    stack.pop()
+                continue
+            raw = m.group(2)
+            if key in raw:
+                element = save_lines.attributes(raw)
+                if element.get('id') == wanted['id']:
+                    if not _is_ship(element):
+                        raise ValueError(f"snapshot player is on foot and its last controlled object {wanted['id']} is not a ship")
+                    sector = next((s for s in (save_lines.attributes(r) for r in reversed(stack)) if s.get('class') == 'sector'), None)
+                    return {'ship': f'{int(wanted["id"][3:-1], 16):016x}', 'macro': element.get('macro'),
+                            'sector': sector.get('macro') if sector is not None else None, 'aboard': False,
+                            'room': wanted['room'], 'place': wanted.get('place') or 'room', 'place_macro': wanted.get('place_macro')}
+            if not m.group(0).rstrip().endswith(b'/>'):
+                stack.append(raw)
+    raise ValueError(f"snapshot player is on foot and its last controlled ship {wanted['id']} is not in the save")
+
+
 def snapshot_header(path, ship=None):
     """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector.
 
@@ -371,7 +471,18 @@ def snapshot_header(path, ship=None):
     The place it walks may be a station's dock pad as well (WALKABLE: the owner's save of 10 Dec after a view bug, player 1
     walking, movement firstperson, under the 'player' connection of an M dockingbay of a trade station, its corvette out in
     space); 'place' names the class. ship: the slot's ship from the session's sidecar (slots.1.ship, 16 hex digits), taken
-    when the player object names no lastcontrolled ship."""
+    when the player object names no lastcontrolled ship.
+
+    Read on the save's component lines (_header_lines); a save whose head is not as X4 writes it with ElementTree
+    (_header_tree, the reading until 11 Dec)."""
+    try:
+        return _header_lines(path, ship)
+    except _NotLines:
+        return _header_tree(path, ship)
+
+
+def _header_tree(path, ship=None):
+    """snapshot_header with ElementTree."""
     info, player, stack, wanted = {}, None, [], None
     ship_id = (ship or '').strip().lower()
     with gzip.open(path, 'rb') as source:

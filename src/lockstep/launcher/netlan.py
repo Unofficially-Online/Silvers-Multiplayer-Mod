@@ -289,6 +289,33 @@ class GameHost:
         self.tell_here()
         return wanted
 
+    def move(self, slot, to):
+        """The host's Move before the start (slotui-1, 11 Dec): the joiner of `slot` goes to slot `to`; a joiner sitting
+        there goes to `slot` (a swap). Each moved joiner hears {'moved': K} (as after its own take); every page hears the
+        new rows. None when done, else why not (the host's page says it)."""
+        host = getattr(self, 'host_slot', 1)
+        if type(slot) is not int or type(to) is not int or not 1 <= to <= self.clients:
+            return 'not a slot of this game'
+        if host in (slot, to):
+            return "that is the host's slot"
+        player = self.players.get(slot)
+        if player is None:
+            return f'nobody sits in player {slot}'
+        if to == slot:
+            return None
+        other = self.players.pop(to, None)
+        del self.players[slot]
+        self.players[to] = player
+        if other is not None:
+            self.players[slot] = other
+        self.away.pop(to, None)
+        self.log(f'netplay: the host moved player {slot} to slot {to}' + (f' and player {to} to slot {slot}' if other else ''))
+        self.answer(player.lines, {'moved': to})
+        if other is not None:
+            self.answer(other.lines, {'moved': slot})
+        self.tell_here()
+        return None
+
     def kick(self, slot):
         """The host removes the player of `slot` before the start (its page's Remove): told so, its connection closed."""
         player = self.players.pop(slot, None)
@@ -321,7 +348,9 @@ class GameHost:
 
     def tell_here(self):
         """Every player's page says how many are here and who is ready."""
-        here = (len(self.players) + 1, tuple(self.ready_slots()), tuple(sorted(self.players)))
+        # who sits where by name too: a swap (the host's Move) keeps the same slots and ready set
+        here = (len(self.players) + 1, tuple(self.ready_slots()),
+                tuple(sorted((slot, player.name) for slot, player in self.players.items())))
         if here == self.told:
             return
         self.told = here

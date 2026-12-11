@@ -36,7 +36,8 @@
  *            the event at the apply tick (mdv_answer). Slots 2+ stay refused: the conversation that follows the answer
  *            is slot 1's, as every conversation is.
  *   owner    the slot whose own cue's frame makes it (lockstep_mission_owners.h mpp_show_slot) owns it; made in nobody's
- *            frame it is everybody's, as before.
+ *            frame it is nobody's for the simulation, and since 11 Dec shown on one client all the same (mdv_present:
+ *            the commanding slot of a ship's call, the slot whose scope is open, an MD frame outside every scope slot 1).
  *   UI       four Lua functions of the UI answer here first (their entries jump to mdv_lua_* in lockstep_gate.c; the
  *            first instructions run from trampolines on the slots' near page). The monitor script has its own
  *            environment: globals wrapped by the probe never reached it (the first run, 15 Nov).
@@ -126,7 +127,7 @@ typedef struct {mdv_action_fn action;mdv_make_fn make;mdv_start_fn start;mdv_sto
     mdv_target_fn target;int (*now)(double *);mdv_interaction_fn interaction;mdv_raise_fn raise;mdv_add_fn add;} mdv_fns;
 static mdv_fns mdv_fn;                   /* the image's; tests set their own */
 static unsigned char *mdv_base;          /* the image, or a test region */
-typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,seq;unsigned char used,answered;} mdv_t;
+typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,show,seq;unsigned char used,answered;} mdv_t;
 static mdv_t mdv[MDV_MAX];
 static unsigned mdv_seq;                 /* started notifications, in the simulation's order: the same on every client */
 static volatile LONG64 mdv_answers,mdv_answers_gone;
@@ -156,6 +157,32 @@ static const char mdv_target_name[]="ui\\core\\presentations\\monitors\\monitors
  * which the GFX system never renders (mdv_begin). */
 static const char mdv_hidden_name[]="x4lan\\md_media\\hidden-call";
 static unsigned mpp_show_slot(void);     /* lockstep_mission_owners.h */
+static unsigned mpp_present_slot(void);  /* ...where an AI frame of a ship a slot commands is shown */
+static volatile LONG64 mdv_present_scope,mdv_present_world,mdv_present_cmd;
+/* Where a picture of this owner (the simulation's: which pictures end each other, the line's picture) is shown (11 Dec,
+ * the 0.26.5.2 hand test: "it was the Oberth call"). The owner is the slot whose own cue's frame made it, 0 nobody's:
+ * nobody's pictures showed on every client. The Terran start's world story (md.Story_HQ_Discovery, nobody's: the
+ * session's own start story) called the host at the Oberth in Neptune (15:04 game, ticks 4248 and 5743, owner 0) and
+ * at 15:13 put its full-screen scene of the Oberth on every screen (Ch1_Deliver_Item_End), player 2 a cluster away.
+ * Now a picture nobody owns is shown on one client, chosen as X4 chooses "the player":
+ *   - an AI frame of a ship a slot commands (mpp_present_slot: the slot whose replayed call named the ship): that slot;
+ *   - made inside slot k's scope (an event of slot k's that a script nobody owns hears there, a replayed call of slot
+ *     k's): slot k, the player whose deed woke it (X4's player there is P_k);
+ *   - an MD frame outside every scope: slot 1, whose player is X4's player there (a world story's "player" checks,
+ *     its "player.entity" and its calls are player 1's);
+ *   - else (an AI frame of a ship nobody commands, a conversation's picture without an owner): everybody's, as before.
+ * Presentation only, on every client alike: the owner stays what the simulation reads; this only picks the render
+ * target and what the UI's four functions answer here (and lockstep_md_fullscreen.h's owner of a scene). Status
+ * present=scope/world/cmd. */
+static int mdv_md_frame(void) {return script_rng_current && script_rng_current->id.kind==SCRIPT_RNG_MD;}
+static unsigned mdv_present(unsigned owner) {
+    if(owner) return owner;
+    const unsigned cmd=mpp_present_slot(),scope=pstk_scope_slot;
+    if(cmd) {InterlockedIncrement64(&mdv_present_cmd);return cmd;}
+    if(scope>=1 && scope<=PILOT_SLOTS) {InterlockedIncrement64(&mdv_present_scope);return scope;}
+    if(!scope && mdv_md_frame()) {InterlockedIncrement64(&mdv_present_world);return 1u;}
+    return 0u;
+}
 static int mdv_live(void) {return mdv_armed && stats.active && GetCurrentThreadId()==ui_thread;}
 /* The manager's cutscene that is this one (cutscene) or has this ID (id, when cutscene is NULL), from its list +0x30
  * (node[0] next, node[2] the cutscene); NULL: not listed. */
@@ -206,7 +233,7 @@ static void mdv_end_replaced(unsigned char *manager,unsigned char *cutscene,int 
  * of a name without the GFX system's "-rendertarget" suffix, which it never renders (monitors.lua config: "if not named
  * like that, it would not be rendered at all"), so two players' calls at once never draw into one monitor. That needs
  * the gate's ready events (cutscene_ready armed): X4's own wait for a rendered target would differ per client. */
-static void mdv_begin(unsigned char *note,unsigned owner) {
+static void mdv_begin(unsigned char *note,unsigned owner,unsigned show) {
     unsigned char *desc=NULL,*interaction=NULL,*manager=NULL,*running=NULL,*cutscene=NULL;
     int id=0,mode=0,cid=0;float seconds=0;double now=0;uint64_t target=0;unsigned char on=0;mdv_t *e=NULL;
     if(!read_local(note+8,&id,4) || !id || !read_local(note+0x78,&desc,8) || !desc || !read_local(note+0x80,&interaction,8) ||
@@ -230,7 +257,7 @@ static void mdv_begin(unsigned char *note,unsigned owner) {
             if(!ours) mdv_end_replaced(manager,running,rid);
         }
     }
-    const int shown=mdv_shown_here(owner),hidden_target=!shown && cr_armed;
+    const int shown=mdv_shown_here(show),hidden_target=!shown && cr_armed;
     running=NULL;memcpy(manager+0xa8,&running,8);
     {struct {const char *text;size_t length;} name={hidden_target?mdv_hidden_name:mdv_target_name,
                                                      hidden_target?sizeof(mdv_hidden_name)-1:sizeof(mdv_target_name)-1};
@@ -241,7 +268,7 @@ static void mdv_begin(unsigned char *note,unsigned owner) {
     if(!cutscene) {InterlockedIncrement64(&mdv_failed);return;}   /* a key the manager does not know: X4 says so in its log */
     if(hidden_target) InterlockedIncrement64(&mdv_hidden_starts);
     memcpy(&cid,cutscene+8,4);memcpy(desc+0xa0,&cid,4);
-    memset(e,0,sizeof(*e));e->note=note;e->desc=desc;e->id=id;e->cutscene=cid;e->owner=owner;e->seq=++mdv_seq;
+    memset(e,0,sizeof(*e));e->note=note;e->desc=desc;e->id=id;e->cutscene=cid;e->owner=owner;e->show=show;e->seq=++mdv_seq;
     if(seconds>0 && mdv_fn.now && mdv_fn.now(&now)) e->end=now+(double)seconds;
     e->used=1;InterlockedIncrement64(&mdv_started);
 }
@@ -256,9 +283,10 @@ static void mdv_action(void *node,void *exec,void *frame) {
     InterlockedIncrement64(&mdv_actions);
     const int marked=mfs_before();
     original(node,exec,frame);
-    mfs_after(marked,mpp_show_slot());
+    const unsigned owner=mpp_show_slot(),show=mdv_present(owner);
+    mfs_after(marked,show);
     unsigned char *const made=mdv_made;mdv_made=outer;
-    if(made) mdv_begin(made,mpp_show_slot());
+    if(made) mdv_begin(made,owner,show);
 }
 /* A conversation's call of the add (header, talk): X4's add, then its picture starts as an action's does. */
 __attribute__((noinline)) static void mdv_conv_add(void *note,void *person,void *third,uintptr_t fourth,uintptr_t fifth) {
@@ -266,7 +294,8 @@ __attribute__((noinline)) static void mdv_conv_add(void *note,void *person,void 
     if(!mdv_live() || !note) return;
     const unsigned owner=cvo_owner_now();
     InterlockedIncrement64(&mdv_conv_adds);
-    mdv_begin((unsigned char *)note,owner?owner:mpp_show_slot());
+    const unsigned made_by=owner?owner:mpp_show_slot();
+    mdv_begin((unsigned char *)note,made_by,mdv_present(made_by));
 }
 /* The action's call of the Notification's constructor. */
 __attribute__((noinline)) static void *mdv_make(void *self) {
@@ -299,7 +328,7 @@ static int mdv_ui_note(int id,int release) {
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==id) {
         const mdv_t *e=mdv_valid(&mdv[i]);
         if(!e) return 0;
-        const int hidden=e->owner && e->owner!=stats.slot;
+        const int hidden=e->show && e->show!=stats.slot;
         if(release) InterlockedIncrement64(&mdv_ui_releases);else if(hidden) InterlockedIncrement64(&mdv_ui_hidden);
         return 1|(hidden?2:0);
     }
@@ -323,7 +352,7 @@ static unsigned mdv_interaction_seq(int id) {
     return 0;
 }
 /* The interaction ID of the newest live notification that asks something, 0 none; with `here` only one this client's
- * monitor shows (its own slot's or everybody's: the question the person sees), and its owner in *owner (0 everybody's).
+ * monitor shows (where mdv_present put it: the question the person sees), and its owner in *owner (0 nobody's).
  * gate.md_media_question([1]). */
 static int mdv_question_of(int here,unsigned *owner) {
     int best=0;unsigned seq=0,best_owner=0;
@@ -331,7 +360,7 @@ static int mdv_question_of(int here,unsigned *owner) {
     if(!mdv_live()) return 0;
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used) {
         const mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
-        if(id && e->seq>seq && (!here || mdv_shown_here(e->owner))) {seq=e->seq;best=id;best_owner=e->owner;}
+        if(id && e->seq>seq && (!here || mdv_shown_here(e->show))) {seq=e->seq;best=id;best_owner=e->owner;}
     }
     if(owner) *owner=best_owner;
     return best;
@@ -392,6 +421,7 @@ static int mdv_arm(void) {
     memset(mdv,0,sizeof(mdv));mdv_made=NULL;mdv_install_tried=0;mdv_seq=0;mdv_answers=mdv_answers_gone=0;
     mdv_actions=mdv_started=mdv_replaced=mdv_failed=mdv_interactive=mdv_full=mdv_timeouts=mdv_gone=0;
     mdv_ui_starts=mdv_ui_none=mdv_ui_stops=mdv_ui_releases=mdv_ui_hidden=mdv_ui_shown=mdv_hidden_starts=mdv_refills=0;
+    mdv_present_scope=mdv_present_world=mdv_present_cmd=0;
     mdv_armed=1;mdv_why="-";return 1;
 }
 /* One of the UI's four entries: its first six bytes run from the trampoline, the entry jumps to the function here. */
@@ -535,5 +565,7 @@ static int mdv_status(char *out,size_t capacity) {
         (long long)mdv_timeouts,(long long)mdv_gone,(long long)mdv_ui_starts,(long long)mdv_ui_none,(long long)mdv_ui_stops,
         (long long)mdv_ui_releases,(long long)mdv_ui_hidden,(long long)mdv_ui_shown,mdv_why,mdv_conv_installed,(long long)mdv_conv_adds,
         (long long)mdv_hidden_starts,(long long)mdv_refills,mdv_line_on,(long long)mdv_line_swaps,(long long)mdv_line_kept);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," present=%lld/%lld/%lld",(long long)mdv_present_scope,
+                                              (long long)mdv_present_world,(long long)mdv_present_cmd);
     return n>0 && (size_t)n<capacity?n:0;
 }

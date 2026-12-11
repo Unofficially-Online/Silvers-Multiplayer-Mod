@@ -46,6 +46,7 @@ class FakeMaster:
         self.reachable = reachable
         self.older = older   # a master before 7 Dec (no host_slot)
         self.slots = slots   # a master since 9 Dec: names in the lobby, POST .../slot (False: before it)
+        self.host_move = True   # a master since 11 Dec (slotui-1): POST .../move, host_move in the lobby (False: before it)
         self.save_cap = save_cap     # session-save.xml.gz's cap in bytes (None: none in the fake)
         self.says_caps = says_caps   # a master since 11 Dec: the create answer's file_caps (False: before it)
         self.games = {}
@@ -204,6 +205,8 @@ class FakeMaster:
             answer['send_join'] = list(game['send_join'])
         if self.slots:
             answer['slot_choice'] = True
+            if self.host_move:
+                answer['host_move'] = True
             answer['slot'] = game['tickets'].get(ticket, game['players'][0]['slot'])
             if game.get('slot_names'):
                 answer['slot_names'] = dict(game['slot_names'])
@@ -227,6 +230,26 @@ class FakeMaster:
         game['stamp'] += 1
         return {'slot': slot}
 
+    def api_move(self, game_id, secret, slot, to):
+        if not (self.slots and self.host_move):
+            raise MasterError('not_found', 'no such call', 404)
+        game = self.games[game_id]
+        if game['state'] != 'lobby':
+            raise MasterError('started', 'the game has started: the slots are fixed', 409)
+        rows = {row['slot']: row for row in game['players']}
+        if slot not in rows or rows[slot]['host']:
+            raise MasterError('not_found', 'no player in that slot', 404)
+        if to in rows and rows[to]['host']:
+            raise MasterError('host', 'the host plays the slot it hosted as', 409)
+        moved = {slot: to, **({to: slot} if to in rows and to != slot else {})}
+        for ticket, held in list(game['tickets'].items()):
+            if held in moved:
+                game['tickets'][ticket] = moved[held]
+        for row in game['players']:
+            if row['slot'] in moved:
+                row['slot'] = moved[row['slot']]
+        game['stamp'] += 1
+        return {'moved': {str(a): b for a, b in moved.items()}}
     def api_ready(self, game_id, ticket, pings=None, page=False):
         game = self.games[game_id]
         slot = game['tickets'][ticket]

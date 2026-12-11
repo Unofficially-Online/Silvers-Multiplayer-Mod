@@ -141,6 +141,51 @@ class Scan:
         self.line_ending = b'\n'
 
 
+# The lines that do anything while scan is outside the pools, the MD, an operation, an AI script and a mission: the
+# others are passed over at C speed (numbered_lines; 11 Dec: the scan was 11 s of the owner's 54 MB save's continue, most
+# of it the universe's 9 M lines of components that this pass never reads).
+IDLE_STARTS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b|entity id="\[0x|script |mission |offer )')
+# ...and inside an AI script: those, its end and its values
+AI_STARTS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b|entity id="\[0x|script |mission |offer |/script>|value )')
+BLOCK = 16 << 20
+
+
+def numbered_lines(save, skip):
+    """(line number, line with its line end) of every line of a save, as enumerate(file, 1) gives them, but while skip()
+    names a pattern only the lines that begin as it says: the lines between are counted, not made."""
+    import io   # GzipFile's own reads are Python per call: through a C buffer
+    opener = (lambda path: io.BufferedReader(gzip.GzipFile(path, 'rb'), 1 << 20)) if str(save).endswith('.gz') else (lambda path: open(path, 'rb'))
+    n, rest = 0, b''
+    with opener(save) as source:
+        while True:
+            data = source.read(BLOCK)
+            if data:
+                cut = data.rfind(b'\n')
+                if cut < 0:
+                    rest += data
+                    continue
+                block, rest = b'\n' + rest + data[:cut + 1], data[cut + 1:]
+            elif rest:
+                block, rest = b'\n' + rest, b''
+            else:
+                return
+            pos, last = 0, len(block) - 1   # pos: the line end before the next line; none after a line end at `last`
+            while pos < last:
+                starts = skip()
+                if starts is not None:
+                    m = starts.search(block, pos)
+                    if m is None:
+                        n += block.count(b'\n', pos, last)
+                        break
+                    n += block.count(b'\n', pos, m.start())
+                    pos = m.start()
+                end = block.find(b'\n', pos + 1)
+                end = len(block) if end < 0 else end + 1
+                n += 1
+                yield n, block[pos + 1:end]
+                pos = end - 1
+
+
 def scan(save, objects):
     """One streaming pass over a save (X4 writes one element per line). objects: {saved number: (slot, kind)}."""
     s = Scan()
@@ -152,10 +197,15 @@ def scan(save, objects):
     ai_script, ai_entity, ai_rows, ai_target = None, None, [], None
     mission = None
     operation = None                  # the boarding operation whose attackers follow, else None
-    import io   # GzipFile's own readline is Python per line: through a C buffer (a continue's time, 7 Dec)
-    opener = (lambda path, mode: io.BufferedReader(gzip.GzipFile(path, mode), 1 << 20)) if str(save).endswith('.gz') else open
-    with opener(save, 'rb') as source:
-        for n, line in enumerate(source, 1):
+
+    def skip():   # outside the parts whose lines all count only a line that begins one does anything (IDLE_STARTS);
+        # in an AI script those and its own end and values (AI_STARTS)
+        if pool is not None or in_md or operation is not None or mission is not None:
+            return None
+        return IDLE_STARTS if ai_script is None else AI_STARTS
+    import contextlib
+    with contextlib.closing(numbered_lines(save, skip)) as source:
+        for n, line in source:
             text = line.strip()
             if not text:
                 continue

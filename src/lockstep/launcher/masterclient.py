@@ -428,6 +428,12 @@ class MasterClient:
         return self._call('POST', f'/games/{_segment(game_id)}/slot', body={'ticket': ticket, 'slot': int(slot)},
                           auth=ticket)
 
+    def move(self, game_id, secret, slot, to):
+        """{moved}: before the start the host puts the joiner of `slot` into slot `to`, swapping with a joiner there
+        (slotui-1, 11 Dec; a master whose lobby answer says host_move). 409 started / host / taken."""
+        return self._call('POST', f'/games/{_segment(game_id)}/move', body={'secret': secret, 'slot': int(slot),
+                                                                            'to': int(to)}, auth=secret)
+
     def lobby(self, game_id, ticket, since=0, wait=25):
         """The long poll: {stamp, state, players, start}. The server holds it at most 25 s; this waits that long plus
         the normal timeout (wait is the server's hold, not a query field: the API table has none)."""

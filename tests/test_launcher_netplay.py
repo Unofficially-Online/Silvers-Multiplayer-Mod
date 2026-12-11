@@ -50,12 +50,14 @@ class Requests(unittest.TestCase):
         for text in ('HOST|1|4|Friday night', 'HOST|0|2|', 'HOST|0|2|Rivals|x4ep1_gamestart_fight|company=own',
                      'HOST|1|2+1|Team|company=shared', 'JOINCODE|K7QX-3FNA', 'JOINGAME|g1', 'JOINLAN|3', 'JOIN5',
                      'BROWSE', 'JOIN', 'HOST', 'KICK|2', 'KICK|8', 'KICK|1',   # slot 1: a game hosted by its player K
+                     'MOVE|2|3', 'MOVE|8|1',                                   # the host's Move (slotui-1)
                      'CONTINUE|0|0123456789abcdef|Friday', 'CONTINUE|1|0123456789abcdef|Friday|slot=2'):
             self.assertEqual(netplay.request_text(netplay.parse_request(text)), text)
         self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Friday|slot=2').slot, 2)
         self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Friday').slot, 0)
         self.assertEqual(netplay.parse_request('CONTINUE|1|0123456789abcdef|Fri|slot=9').name, 'Frislot=9')   # no slot 9
-        for bad in ('KICK|9', 'KICK|', 'KICK|2|3', 'KICK|0'):   # slots 1..8 (the host's own: its launcher refuses it)
+        self.assertEqual((netplay.parse_request('MOVE|2|3').slot, netplay.parse_request('MOVE|2|3').to), (2, 3))
+        for bad in ('KICK|9', 'KICK|', 'KICK|2|3', 'KICK|0', 'MOVE|2', 'MOVE|2|9', 'MOVE|0|2', 'MOVE|2|3|4'):   # slots 1..8 (the host's own: its launcher refuses it)
             self.assertIsNone(netplay.parse_request(bad), bad)
 
     def test_a_spelled_request_is_the_hex_of_its_utf8(self):
@@ -484,6 +486,55 @@ class SlotSelect(FlowCase):
         self.assertEqual(master.called('create_game')[-1][2].get('new_slots'), (3,))
         self.assertEqual(self.info(host)[3], {'slot': 3, 'last': '', 'new': True})
 
+    def three_from_two(self, master):
+        """The owner's game of 11 Dec: a 2-player save (Ana, Ben) continued by 3: slot 3 is a new player."""
+        host, save_id = self.continuing('ana', fakes.network(master, fakes.FakeNat(reachable=False)), 'Ana', 1, players=2,
+                                        names={'1': 'Ana', '2': 'Ben'})
+        three = fakes.make_session(self.root / 'host-session-3', 3)
+        host.backend.continue_session = lambda saved, progress, cancelled: three
+        host.request(f'CONTINUE|0|{save_id}|')
+        self.wait_phase(host, 'hosting')
+        return host
+
+    def joined(self, master, name, slot):
+        joiner = self.flow(name.lower(), fakes.network(master))
+        joiner.backend.chat_name = lambda: name
+        joiner.request('JOINCODE|k7qx3fna')
+        self.wait_field(joiner, lambda f: f.get('slot') == slot and f.get('slot_choice') is True, 20)
+        return joiner
+
+    def test_the_newcomer_joins_first_and_the_host_swaps_the_two(self):
+        """slotui-1 (11 Dec): the newcomer joining first lands in the new slot 3, the saved player then gets slot 2 by
+        name; the host's Move (MOVE|2|3) swaps them: each joiner's page names its new slot and says the host moved it;
+        the host's log names each slot's seat (no names). Mocked flows, no X4."""
+        master = fakes.FakeMaster()
+        host = self.three_from_two(master)
+        self.wait_field(host, lambda f: f.get('slot_move') is True)   # once the master's lobby answer says host_move
+        zed = self.joined(master, 'Zed', 3)                             # a new player: the new slot, not Ben's
+        ben = self.joined(master, 'Ben', 2)                             # by name: his own
+        self.wait_field(host, lambda f: sorted(row['slot'] for row in f['players']) == [1, 2, 3])
+        self.assertTrue(any("the lobby's slots: 1 host, 2 " in line and "(the save's player of this slot)" in line
+                            and '3 ' in line and '(a new player)' in line for line in host.logs), host.logs[-8:])
+        self.assertFalse(any('Zed' in line or 'Ben' in line for line in host.logs if 'lobby\'s slots' in line))
+        host.request('MOVE|2|3')
+        self.wait_field(zed, lambda f: f.get('slot') == 2 and 'The host moved you to player 2' in (f.get('notice') or {}).get('text', ''))
+        self.wait_field(ben, lambda f: f.get('slot') == 3)
+        self.wait_field(host, lambda f: {row['slot']: row.get('name') for row in f['players']} == {1: 'Ana', 2: 'Zed', 3: 'Ben'})
+        self.assertEqual(master.called('move')[-1][1][2:], (2, 3))
+        self.assertTrue(any('the host moved player 2 to slot 3' in line for line in host.logs), host.logs[-6:])
+        host.request('MOVE|1|2')                                        # the host's own: refused, said on its page
+        self.wait_field(host, lambda f: 'your own player' in (f.get('notice') or {}).get('text', ''))
+
+    def test_an_older_master_has_no_host_move_and_the_page_says_take(self):
+        master = fakes.FakeMaster()
+        master.host_move = False
+        host = self.three_from_two(master)
+        self.assertIs(self.fields(host).get('slot_move'), False)
+        self.joined(master, 'Zed', 3)
+        host.request('MOVE|3|2')
+        self.wait_field(host, lambda f: 'presses Take' in (f.get('notice') or {}).get('text', ''))
+        self.assertFalse(master.called('move'))
+
     def test_a_lan_game_of_eight_a_joiner_takes_slot_8_and_the_host_slot_is_refused(self):
         host = self.flow('host', fakes.network(fakes.FakeMaster(reachable=False)), host_files=self.session_files(8))
         host.backend.chat_name = lambda: 'Ana'
@@ -539,6 +590,25 @@ class LanSlotTake(unittest.TestCase):
         here = [m for m in ben.lines.sent if 'here' in m][-1]
         self.assertTrue(here['slot_choice'])
         self.assertEqual([(row['slot'], row.get('name')) for row in here['players']], [(1, 'Ana'), (3, 'Ben')])
+
+    def test_the_hosts_move_and_swap(self):
+        """slotui-1: the host's Move on a LAN game: to a free slot, or a swap (each joiner hears moved, every page the
+        new rows even though the same slots stay taken); never the host's slot."""
+        host = self.host()
+        ben, cleo = host.players[2], host.players[3]
+        self.assertIsNone(host.move(2, 3))                         # Cleo sits there: the two swap
+        self.assertEqual((host.players[3], host.players[2]), (ben, cleo))
+        self.assertIn({'moved': 3}, ben.lines.sent)
+        self.assertIn({'moved': 2}, cleo.lines.sent)
+        here = [m for m in ben.lines.sent if 'here' in m][-1]
+        self.assertEqual([(row['slot'], row.get('name')) for row in here['players']], [(1, 'Ana'), (2, 'Cleo'), (3, 'Ben')])
+        self.assertEqual(host.move(2, 1), "that is the host's slot")
+        self.assertEqual(host.move(1, 2), "that is the host's slot")
+        self.assertEqual(host.move(2, 4), 'not a slot of this game')
+        del host.players[3]
+        self.assertEqual(host.move(3, 2), 'nobody sits in player 3')
+        self.assertIsNone(host.move(2, 3))                         # to a free slot
+        self.assertEqual(sorted(host.players), [3])
 
 
 class HostOnTheLan(FlowCase):

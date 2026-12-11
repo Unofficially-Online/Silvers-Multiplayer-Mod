@@ -81,6 +81,11 @@ static unsigned char *mdp_menu_cancels(const void *node) {
  * that MD answers with a hint, notifications.xml's docking refusals), else on slot 1's client; it is skipped
  * elsewhere, as an owned frame's help is (the same actions; what they change is the UI's queue). Status help=on:held. */
 #define MDP_HELP_LAST 4u
+/* The screen fade of a frame nobody owns follows the same rule since 11 Dec (the 0.26.5.2 hand test): the Terran start's
+ * world story (md.Story_HQ_Discovery Ch1_Deliver_Item_End: fade_screen, then the full-screen scene of the Oberth at the
+ * gate) is nobody's; its scene went to player 1 alone (lockstep_md_media.h mdv_present), its fade went black on every
+ * client. */
+#define MDP_FADE 9u
 static int mdp_help_on;
 static volatile LONG64 mdp_help_held;
 static unsigned mdp_help_owner(void) {
@@ -98,7 +103,7 @@ static void mdp_run(unsigned i,void *node,void *exec,void *frame) {
         }
     }
     if(mdp_foreign()) {InterlockedIncrement64(&mdp_skips[i]);return;}
-    if(i<=MDP_HELP_LAST && mdp_help_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread && !mpp_show_slot() &&
+    if((i<=MDP_HELP_LAST || i==MDP_FADE) && mdp_help_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread && !mpp_show_slot() &&
        mdp_help_owner()!=stats.slot) {
         InterlockedIncrement64(&mdp_help_held);InterlockedIncrement64(&mdp_skips[i]);return;
     }

@@ -140,13 +140,14 @@ static void spl_owner_leave(void) {
 #define SPL_KIND_READOUT 0u               /* noted at the readout's option check */
 #define SPL_KIND_CUE 1u                   /* noted at a request made in a player's own cue */
 #define SPL_KIND_CONV 2u                  /* noted at the apply of a player's conversation start: the person it talks to */
+#define SPL_KIND_VOICE 3u                 /* noted at a request nobody owns: only where its voice is heard (spl_voice_slot) */
 static const unsigned spl_next_sites[4]={0x562575u,0x5628cbu,0x564108u,0x9f07b4u};
 typedef unsigned char (*spl_option_fn)(void *,const char *,unsigned char);
 typedef void *(*spl_speaker_fn)(void *,void **);
 typedef void (*spl_next_fn)(void *);
 static spl_option_fn spl_option_original;static spl_speaker_fn spl_speaker_original;static spl_next_fn spl_next_original;   /* tests set their own */
 static void *(*spl_player)(void);        /* tests: the player the routine runs for */
-static struct {uint64_t id;unsigned owner,kind;} spl_speakers[SPL_SPEAKERS];
+static struct {uint64_t id;unsigned owner,kind,voice;} spl_speakers[SPL_SPEAKERS];   /* voice: SPL_KIND_VOICE's client (owner 0) */
 static void *spl_request_data;            /* the request to speak X4 runs now (spl_queue, UI thread): its speak data, its player */
 static unsigned spl_request_owner;
 static unsigned spl_speaker_next;
@@ -157,7 +158,7 @@ static unsigned char spl_queue_patched[5];
 static int spl_queue_installed;
 static spl_queue_fn spl_queue_original;   /* tests: in place of the trampoline */
 static unsigned char spl_option_patched[5],spl_next_patched[4][5];
-static volatile LONG64 spl_lines_noted,spl_lines_played,spl_lines_muted,spl_cues_noted,spl_cues_cleared,spl_convs_noted;
+static volatile LONG64 spl_lines_noted,spl_lines_played,spl_lines_muted,spl_cues_noted,spl_cues_cleared,spl_convs_noted,spl_voices_noted;
 static unsigned mpp_show_slot(void);      /* lockstep_mission_owners.h: the player whose own cue's frame runs now */
 /* The player whose input X4's input feedback answers now (lockstep_input_feedback.h, around its worker): its voice line
  * is that player's, as a line of the player's own cue is. 0 outside. */
@@ -331,8 +332,33 @@ static void spl_speaker_note(uint64_t id,unsigned owner,unsigned kind) {
     for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id) {at=i;break;}
     for(unsigned i=0;at==SPL_SPEAKERS && i<SPL_SPEAKERS;i++) if(!spl_speakers[i].id) at=i;
     if(at==SPL_SPEAKERS) {at=spl_speaker_next;spl_speaker_next=(spl_speaker_next+1u)%SPL_SPEAKERS;}
-    spl_speakers[at].id=id;spl_speakers[at].owner=owner;spl_speakers[at].kind=kind;
+    spl_speakers[at].id=id;spl_speakers[at].owner=owner;spl_speakers[at].kind=kind;spl_speakers[at].voice=0;
     InterlockedIncrement64(kind==SPL_KIND_CUE?&spl_cues_noted:kind==SPL_KIND_CONV?&spl_convs_noted:&spl_lines_noted);
+}
+/* Whose ears a line nobody owns is for (11 Dec, the 0.26.5.2 hand test: "dialogue for 1 player is going to 2"). A line
+ * requested in a frame of nobody's cue, outside every scope, took the step's answer: every client heard it while its
+ * player was in player 1's sector (player 2 at the Oberth heard the host's whole HQ discovery dialogue, page 10156/10157,
+ * owner 0, and Boso Ta's mentor lines X4Ep1_Mentor_Subscriptions, page 10201). Now, as for pictures (lockstep_md_media.h
+ * mdv_present): a line of an AI frame of a ship a slot commands is that slot's (mpp_present_slot), a line of an MD frame
+ * outside every scope is player 1's (X4's player there). VOICE ONLY: the speaker is noted with owner 0 and this client
+ * (spl_speakers[].voice), so the request's owner, the line's picture and the cut of another line (the simulation's,
+ * spl_speaker_owner) stay as they were; SpeakNextLine mutes it on every other client and the subtitle goes with the
+ * voice (spl_started_muted). A cue's or a conversation's note is never replaced by it. Status voices=noted. */
+static unsigned mpp_present_slot(void);   /* lockstep_mission_owners.h */
+static unsigned spl_voice_slot(void) {
+    const unsigned cmd=mpp_present_slot();
+    if(cmd) return cmd;
+    return !pstk_scope_slot && script_rng_current && script_rng_current->id.kind==SCRIPT_RNG_MD?1u:0u;
+}
+static void spl_voice_note(uint64_t id,unsigned voice) {
+    unsigned at=SPL_SPEAKERS;
+    if(!id || voice<1 || voice>PILOT_SLOTS) return;
+    for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id) {at=i;break;}
+    if(at<SPL_SPEAKERS && spl_speakers[at].kind!=SPL_KIND_VOICE) return;   /* a cue's, a conversation's, a readout's: theirs */
+    for(unsigned i=0;at==SPL_SPEAKERS && i<SPL_SPEAKERS;i++) if(!spl_speakers[i].id) at=i;
+    if(at==SPL_SPEAKERS) {at=spl_speaker_next;spl_speaker_next=(spl_speaker_next+1u)%SPL_SPEAKERS;}
+    spl_speakers[at].id=id;spl_speakers[at].owner=0;spl_speakers[at].kind=SPL_KIND_VOICE;spl_speakers[at].voice=voice;
+    InterlockedIncrement64(&spl_voices_noted);
 }
 /* A player's conversation (7 Dec, the user's game: player 2's comm got no reply, it went to player 1). The person a player
  * comms answers with lines of the conversation manager and of md/conversations.xml's shared section handler: no cue of
@@ -351,9 +377,19 @@ static void spl_queue_note(void *data) {
     const unsigned owner=spl_request_slot();
     if(owner) {spl_speaker_note(id,owner,SPL_KIND_CUE);return;}
     for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id && spl_speakers[i].kind==SPL_KIND_CUE) {
-        if(read_local((unsigned char*)data+0x10,&state,4) && !state) {memset(&spl_speakers[i],0,sizeof(spl_speakers[i]));InterlockedIncrement64(&spl_cues_cleared);}
+        if(read_local((unsigned char*)data+0x10,&state,4) && !state) {memset(&spl_speakers[i],0,sizeof(spl_speakers[i]));InterlockedIncrement64(&spl_cues_cleared);break;}
         return;
     }
+    const unsigned voice=spl_voice_slot();
+    if(voice) {spl_voice_note(id,voice);return;}
+    for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id && spl_speakers[i].kind==SPL_KIND_VOICE) memset(&spl_speakers[i],0,sizeof(spl_speakers[i]));
+}
+/* The client a noted speaker's lines are heard on: its voice note's, else its owner's; 0 the step's answer. */
+static unsigned spl_speaker_voice(void *data) {
+    uint64_t id=0;
+    if(!data || !read_local((unsigned char*)data+8,&id,8) || !id) return 0;
+    for(unsigned i=0;i<SPL_SPEAKERS;i++) if(spl_speakers[i].id==id) return spl_speakers[i].voice?spl_speakers[i].voice:spl_speakers[i].owner;
+    return 0;
 }
 /* The owner of a speak data's entity, noted before; 0 for every other one. */
 static unsigned spl_speaker_owner(void *data) {
@@ -600,7 +636,7 @@ static void spl_start_answer(unsigned at,void *data) {
 static void spl_next(void *data) {
     const spl_next_fn next=spl_next_original?spl_next_original:(spl_next_fn)(X4P(SPL_NEXT));
     const int here=spl_armed && stats.active && GetCurrentThreadId()==ui_thread;
-    const unsigned owner=here?spl_speaker_owner(data):0;
+    const unsigned owner=here?spl_speaker_voice(data):0;   /* where it is heard (a voice note: no owner of the simulation's) */
     if(!owner) {
         if(!here) {next(data);return;}
         if(spl_lazy) (void)spl_site(spl_muted);   /* the answer of the frame this line starts in */
@@ -753,7 +789,7 @@ static int spl_arm(void) {
     if(speak_mute_site()!=SPEAK_MUTE_ORIGINAL) {spl_stage="site";return 0;}
     spl_frames=spl_toggles=spl_catchup=spl_far=spl_near=spl_unknown=spl_flips=0;spl_muted=spl_site_muted=spl_lazy=0;spl_armed=1;spl_stage="armed";
     spl_owner_depth=0;spl_owner_before=0;spl_owner_frames=spl_owner_played=spl_owner_muted=0;
-    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=spl_convs_noted=0;
+    spl_lines_tried=0;spl_speaker_next=0;memset(spl_speakers,0,sizeof(spl_speakers));spl_cues_noted=spl_cues_cleared=spl_convs_noted=spl_voices_noted=0;
     spl_readout_asked=spl_readout_off_count=0;return 1;
 }
 /* gate.speech_local_frame(): once per step, in the probe's frame. Answers the state (1 muted). */
@@ -791,5 +827,6 @@ static int spl_status(char *out,size_t capacity) {
         spl_first_installed,(long long)spl_first_same_n,(long long)spl_first_other,(long long)spl_first_plain,
         spl_lazy,spl_site_muted,(unsigned long long)spl_flips,(long long)spl_convs_noted,
         !spl_readout_off,(long long)spl_readout_asked,(long long)spl_readout_off_count);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," voices=%lld",(long long)spl_voices_noted);
     return n>0 && (size_t)n<capacity?n:0;
 }

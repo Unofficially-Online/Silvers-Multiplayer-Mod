@@ -564,6 +564,10 @@ class HostJob(netplay.Job):
                 game['start_asked'] = True
             if command is not None and command.kind == 'KICK':
                 self.kick(game, None, command.slot)
+            game['host_move'] = (answer or {}).get('host_move') is True   # a master since 11 Dec (slotui-1)
+            if command is not None and command.kind == 'MOVE':
+                self.move(game, None, command.slot, command.to)
+            self.log_lobby(game, players)
             pending = self.takeovers(game, players, command)
             if pending:   # factions: a company changes hands only by the host's Allow (names-1)
                 game['start_asked'] = False
@@ -580,7 +584,8 @@ class HostJob(netplay.Job):
                       public=game['public'], takeovers=pending or None,
                       host=True, can_start=can, network=game['network'], players=self.named_rows(players),
                       game=game.get('summary'), away=netplay.away_rows(answer) or None,
-                      slot_info=getattr(lobby_host, 'slot_info', None) or None, **open_notice(game))
+                      slot_info=getattr(lobby_host, 'slot_info', None) or None, slot_move=bool(game.get('host_move')),
+                      **host_notice(game))
             self.sleep(LOOP_S)
 
     def start_after_due(self, game):
@@ -685,6 +690,64 @@ class HostJob(netplay.Job):
             except netplay.master_error_types(self.net) as error:
                 self.flow.log(f'netplay: the master did not remove player {slot}: {netplay.error_why(error)}')
 
+    def move(self, game, lan_host, slot, to):
+        """The host's Move on its lobby page (MOVE|slot|to, slotui-1, 11 Dec): before the start the joiner of `slot` goes
+        to slot `to`; a joiner sitting there takes `slot` (a swap). A LAN game's lobby moves them itself (each joiner hears
+        {'moved': K}); a master game asks the master (POST .../move, a master since 11 Dec; an older one answers 404:
+        the page then says the player presses Take on their own page). The page's notice says what happened."""
+        own = self.own_slot()
+        if slot == to:
+            return
+        if own in (slot, to):
+            game['move_note'] = f'Player {own} is your own player: you chose it when you hosted (Play as).'
+            return
+        master = game.get('master')
+        if master is None or not game.get('game_id'):
+            why = lan_host.move(slot, to) if lan_host is not None else 'no lobby'
+            game['move_note'] = '' if why is None else f'Player {slot} was not moved: {why}.'
+            return
+        if not game.get('host_move') or not callable(getattr(master, 'move', None)):   # its lobby answer says host_move
+            self.flow.log(f'netplay: player {slot} not moved to slot {to}: the master server has no host move yet')
+            game['move_note'] = MOVE_OLDER_SERVER.format(slot=slot, to=to)
+            return
+        try:
+            master.move(game['game_id'], game['secret'], slot, to)
+        except netplay.master_error_types(self.net) as error:
+            why = netplay.error_why(error)
+            self.flow.log(f'netplay: the master did not move player {slot} to slot {to}: {why}')
+            game['move_note'] = f'Player {slot} was not moved: {why}'[:netplay.LINE_MAX_CHARS]
+            return
+        game['move_note'] = ''
+        self.flow.log(f'netplay: the host moved player {slot} to slot {to} (master)')
+
+    def log_lobby(self, game, players):
+        """One launcher.log line whenever the lobby's seats change (slotui-1): each slot, ready or not, and whether its
+        player is the save's player of that slot (by name key), another saved player or a new one. No names: a report
+        may leave the chat names out."""
+        from . import savedgames
+        names = {int(k): savedgames.name_key(v) for k, v in ((getattr(self, 'saved', None) or {}).get('names') or {}).items()
+                 if str(k).isdigit() and isinstance(v, str)}
+        parts = []
+        for row in sorted(players, key=lambda row: row.get('slot') or 0):
+            slot = row.get('slot')
+            if row.get('host'):
+                parts.append(f'{slot} host')
+                continue
+            key = savedgames.name_key(row.get('name') or '') if isinstance(row.get('name'), str) else ''
+            whose = ''
+            if names:
+                if key and names.get(slot) == key:
+                    whose = ' (the save\'s player of this slot)'
+                elif key and key in names.values():
+                    whose = ' (the save\'s player ' + str(next(k for k, v in names.items() if v == key)) + ')'
+                else:
+                    whose = ' (not this slot\'s saved player)' if names.get(slot) else ' (a new player)'
+            parts.append(f'{slot} {"ready" if row.get("ready") else "joining"}{whose}')
+        text = ', '.join(parts)
+        if text != game.get('logged_lobby'):
+            game['logged_lobby'] = text
+            self.flow.log(f'netplay: the lobby\'s slots: {text}')
+
     def end_game(self, master, game):
         try:
             master.delete(game['game_id'], game['secret'])
@@ -723,6 +786,9 @@ class HostJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'KICK':
                 self.kick(game, lobby_host, command.slot)
+            if command is not None and command.kind == 'MOVE':
+                self.move(game, lobby_host, command.slot, command.to)
+            self.log_lobby(game, lobby_host.rows())
             pending = self.takeovers(game, lobby_host.rows(), command)
             if pending and command is not None and command.kind == 'START':
                 command = None   # factions: a company changes hands only by the host's Allow (names-1)
@@ -745,7 +811,7 @@ class HostJob(netplay.Job):
                       code=invite, invite=invite, public=public, host=True,
                       can_start=can, network=game['network'], players=lobby_host.rows(), game=game['summary'],
                       away=lobby_host.away_rows() or None, slot_info=getattr(lobby_host, 'slot_info', None) or None,
-                      **open_notice(game))
+                      slot_move=True, **host_notice(game))
             self.sleep(LOOP_S)
         arm_at = self.common_load(lobby_host.all_on_page(), self.config.load_wait)
         addresses = lobby_host.start(arm_at, token)
@@ -920,6 +986,18 @@ def new_players_line(game, missing, now, later):
 def open_notice(game):
     """The page's notice when the new players were asked to join while the game runs and this game cannot (OPEN_NOTES)."""
     return {'notice': {'level': 'warning', 'text': game['open_note']}} if game.get('open_note') else {}
+
+
+def host_notice(game):
+    """The host's lobby notice: why the last Move did not happen (slotui-1), else open_notice's."""
+    if game.get('move_note'):
+        return {'notice': {'level': 'warning', 'text': game['move_note'][:netplay.LINE_MAX_CHARS]}}
+    return open_notice(game)
+
+
+# The host's Move through a master server older than 11 Dec (no POST .../move): the player moves itself with Take.
+MOVE_OLDER_SERVER = ('The server cannot move players yet (needs an update): player {slot} presses Take on the free '
+                     'row of player {to} on their own page.')
 
 
 # Why the new players of a continued game load with everyone although the host asked for them to join while it runs

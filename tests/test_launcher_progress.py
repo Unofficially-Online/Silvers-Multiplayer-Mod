@@ -170,9 +170,16 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(f.tracker.details['loading'], '2')
         c.go(1, f)
         self.assertEqual(f.tracker.details['loading'], '1')
+        said = []
+        f.log = said.append                                            # the load's moments in the launcher's log (11 Dec)
         f.client_line(1, "[Init   ] 0.00 Loading saved game 'save_009', first pass")
-        f.client_line(1, '[X4LAN] NATIVE_GATE NAV_OCTREE_LOOKUP index=0 tick=0 site=75b0db')
+        f.client_line(1, '[X4LAN] NATIVE_GATE NAV_OCTREE_LOOKUP index=0 tick=0 site=75b0db')   # before the second pass
         f.client_line(1, "[Init   ] 3021.03 Loading saved game 'save_009', second pass")
+        f.client_line(1, "[Init   ] 3021.03 Loading saved game 'save_009', second pass")   # said once
+        f.client_line(1, '[X4LAN] NATIVE_GATE ANIM_SERVED_ROW index=8 tick=0 state=fb')
+        f.client_line(1, '[X4LAN] NATIVE_GATE HUD_BOXES tick=1 armed=1')
+        self.assertEqual(said, ["load: X4's first pass of the save begins", "load: X4's second pass of the save begins",
+                                "load: this X4's first game step row (step 0): its load is done"])
         f.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1000')
         self.assertEqual(f.tracker.players[2], 'loading')
         self.assertIn('waiting for Player 2 (Ben)', f.tracker.details['loading'])

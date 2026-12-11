@@ -562,6 +562,46 @@ class SlotSelectTests(MasterCase):
                                    ip=HOST_IP).status, 200)
         self.assertError(self.take(game, joined['ticket'], 2), 409, 'started')
 
+    def move(self, game, slot, to, secret=None):
+        return self.call('POST', f'/api/v1/games/{game["game_id"]}/move',
+                         {'secret': game['secret'] if secret is None else secret, 'slot': slot, 'to': to}, ip=HOST_IP)
+
+    def test_the_host_moves_and_swaps_joiners_before_the_start(self):
+        """slotui-1 (11 Dec): POST .../move with the host's secret: a joiner to a free slot, or two joiners swap; each
+        player's lobby answer names its new slot; the lobby answer says host_move. Never the host's slot, never a
+        drop-in slot, never after the start, never with a ticket."""
+        game = self.continued(players_max=4, open_slots=[4])
+        first = self.join(game).json
+        second = self.join(game, ip=OTHER_IP).json
+        self.assertEqual((first['slot'], second['slot']), (2, 3))
+        self.assertTrue(self.lobby(game, game['host_ticket'], ip=HOST_IP).json['host_move'])
+        stamp = self.lobby(game, game['host_ticket'], ip=HOST_IP).json['stamp']
+        answer = self.move(game, 2, 3)                                    # taken: the two swap
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(answer.json['moved'], {'2': 3, '3': 2})
+        self.assertEqual(self.lobby(game, first['ticket'], ip=PLAYER_IP).json['slot'], 3)
+        self.assertEqual(self.lobby(game, second['ticket'], ip=OTHER_IP).json['slot'], 2)
+        self.assertGreater(self.lobby(game, game['host_ticket'], since=stamp, wait=1, ip=HOST_IP).json['stamp'], stamp)
+        self.assertEqual(self.move(game, 2, 2).json['moved'], {})                     # where it sits: nothing
+        self.assertError(self.move(game, 2, 1), 409, 'host')
+        self.assertError(self.move(game, 1, 2), 409, 'host')
+        self.assertError(self.move(game, 2, 4), 400, 'bad_request')                  # a drop-in slot joins later
+        self.assertError(self.move(game, 2, 9), 400, 'bad_request')
+        self.assertError(self.move(game, 2, 3, secret='f' * 32), 403, 'forbidden')
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': second['ticket']}, ip=OTHER_IP)
+        self.assertError(self.move(game, 2, 3), 404, 'not_found')                    # nobody in slot 2 now
+        self.assertEqual(self.move(game, 3, 2).json['moved'], {'3': 2})                # to a free slot
+        self.assertEqual(self.lobby(game, first['ticket'], ip=PLAYER_IP).json['slot'], 2)
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe(players=4, open_slots=[4]))
+        third = self.join(game, ip='192.0.2.77').json
+        self.assertEqual(third['slot'], 3)
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': first['ticket']}, ip=PLAYER_IP)
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': third['ticket']}, ip='192.0.2.77')
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret']},
+                                   ip=HOST_IP).status, 200)
+        self.assertError(self.move(game, 2, 3), 409, 'started')
+
     def test_bad_names_are_refused_at_create_and_left_out_at_join(self):
         answer = self.call('POST', '/api/v1/games', {'name': 'x', 'public': True, 'release': RELEASE, 'players_max': 2,
                                                      'session_sha256': '0' * 64, 'slot_names': {'3': 'Zed'}}, ip=HOST_IP)

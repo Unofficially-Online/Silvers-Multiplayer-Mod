@@ -38,7 +38,8 @@
  * With this module, on every client, deterministic in what it changes (only this client's cameras, UI and input):
  *   owner    the action hook of lockstep_md_media.h: the cutscenes the action put into the list with +0x4e9 set are
  *            noted with the slot whose own cue's frame made them (mpp_show_slot: slot k's scope with an owned frame, or
- *            a cue of slot 1's own); made in nobody's frame a cutscene is everybody's, as before. At most MFS_MAX at
+ *            a cue of slot 1's own); made in nobody's frame since 11 Dec the slot lockstep_md_media.h mdv_present names
+ *            (the Terran start's world story put its Oberth scene on both screens), everybody's only where it names none. At most MFS_MAX at
  *            once; a full table leaves the next one everybody's (counted).
  *   another  on a client that is not the owner's: the call at 0x10f1974 comes here (slots' near page) and X4's 0x10ea140
  *            does not run for that cutscene: the player's cameras stay on, the HUD, the input context, the keys and the

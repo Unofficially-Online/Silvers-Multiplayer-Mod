@@ -93,6 +93,11 @@ static void test_md_presentation(void) {
      for(unsigned s=1;s<=3;s++) {stats.slot=s;mdp_wrappers[2](NULL,NULL,NULL);}
      assert(test_mdp_ran[2]==1 && mdp_help_held==8);
      stats.slot=8;pstk_scope_slot=8;mdp_wrappers[3](NULL,NULL,NULL);assert(test_mdp_ran[3]==1);   /* slot 8 alike */
+     /* the screen fade too (11 Dec: the world story's fade before its Oberth scene went black on both screens) */
+     pstk_scope_slot=0;for(unsigned s=1;s<=3;s++) {stats.slot=s;mdp_wrappers[MDP_FADE](NULL,NULL,NULL);}
+     assert(test_mdp_ran[MDP_FADE]==1 && mdp_help_held==10);
+     pstk_scope_slot=2;for(unsigned s=1;s<=3;s++) {stats.slot=s;mdp_wrappers[MDP_FADE](NULL,NULL,NULL);}
+     assert(test_mdp_ran[MDP_FADE]==2 && mdp_help_held==12);mdp_help_held=8;pstk_scope_slot=8;
      pstk_scope_slot=2;mpp_depth=1;stats.slot=1;mdp_wrappers[0](NULL,NULL,NULL);assert(test_mdp_ran[0]==1);   /* owned: the owner rule */
      stats.slot=2;mdp_wrappers[0](NULL,NULL,NULL);assert(test_mdp_ran[0]==2);
      mpp_depth=0;pstk_scope_slot=0;assert(mdp_help(0));

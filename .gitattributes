@@ -1,0 +1,2 @@
+# The Mac package's scripts run under macOS's bash: LF in every checkout, also on Windows with core.autocrlf.
+tools/mac/* text eol=lf

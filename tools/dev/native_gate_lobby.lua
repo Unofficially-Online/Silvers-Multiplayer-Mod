@@ -3686,7 +3686,7 @@ function native.slot_owner_text(info)
   end
   -- a new player's place (add-player 3): its start and when it joins
   local start = info.start and lobby.game_start_name(info.start) or nil
-  return 'New player' .. (start and (' · ' .. start) or '') .. (info.open and ' · joins while the game runs' or '')
+  return 'New player' .. (start and (' · ' .. start) or '')   -- one kind of slot (owner, 11 Dec): no 'joins later' wording
 end
 -- The line under this player's own row when its slot was another player's ("This was Ben's player."), else nil.
 function native.was_line(info, name)
@@ -3695,6 +3695,29 @@ function native.was_line(info, name)
   end
   return nil
 end
+
+-- The host's Move (slotui-1, 11 Dec): the choices of a joined player's slot dropdown: every slot of the common load but
+-- the host's own; its own slot says "here", a taken one says it swaps, a free one whose player it was.
+function native.move_choices(slot, max, own, open, info, occupied)
+  local choices = {}
+  for k = 1, max or 0 do
+    if k ~= own and not open[k] then
+      local text2
+      if k == slot then
+        text2 = 'here'
+      elseif occupied[k] then
+        text2 = 'swap with ' .. (occupied[k] ~= '' and occupied[k] or ('player ' .. k))
+      else
+        local owner = native.slot_owner_text(info[k])
+        text2 = owner ~= '' and owner:gsub(' · last played.*$', '') or 'free'
+      end
+      choices[#choices + 1] = {id = tostring(k), text = 'Slot ' .. k, text2 = text2, icon = '', displayremoveoption = false}
+    end
+  end
+  return choices
+end
+native.MOVE_TIP = "Put this player into another slot before the start (a taken slot: the two swap). A saved game's slot "
+  .. 'is that player\'s ship, missions and story.'
 
 local function player_rows(head)
   local state = lobby.state
@@ -3722,6 +3745,12 @@ local function player_rows(head)
   -- a joiner before the start may take a free slot (SLOT|<k>): its host or master says slot_choice
   local choose = not state.host and state.slot_choice == true and state.phase == 'waiting'
   local here = {}
+  local occupied = {}   -- slot -> its player's name ('' unnamed): the host's Move says whom a swap moves
+  for index, player in ipairs(players) do
+    if type(player) == 'table' then
+      occupied[tonumber(player.slot) or index] = type(player.name) == 'string' and field(player.name, MAX_NAME_BYTES) or ''
+    end
+  end
   UI.section(head, 5, 'Players', (#players) .. (max and (' / ' .. whole(max)) or ''), 2, 2)
   for index, player in ipairs(players) do
     if type(player) == 'table' then
@@ -3738,10 +3767,20 @@ local function player_rows(head)
       end
       local name = type(player.name) == 'string' and field(player.name, MAX_NAME_BYTES) or ''
       local owner = native.slot_owner_text(info[slot])
-      UI.text(row, 2, 1, 'Player ' .. slot .. (name ~= '' and (' · ' .. name) or ''), you and 'strong' or 'label',
+      UI.text(row, 2, 1, 'Slot ' .. slot .. (name ~= '' and (' · ' .. name) or ''), you and 'strong' or 'label',
         you and {color = 'text_player_current'} or nil, owner ~= '' and owner or nil)
-      local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or (open[slot] and 'Drop-in' or ''))
-      UI.text(row, 3, 1, role, 'label', {color = 'text_lowlight'})
+      local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or '')
+      if kickable and not open[slot] and state.slot_move ~= nil and (max or 0) > 2 then
+        -- the host's Move (slotui-1): the dropdown names the slots; choosing another sends MOVE|<slot>|<to>
+        UI.dropdown(row, 3, 1, native.move_choices(slot, max, own, open, info, occupied), tostring(slot), function(id)
+          local to = tonumber(id)
+          if to and to ~= slot then
+            request('MOVE|' .. slot .. '|' .. to)
+          end
+        end, true, native.MOVE_TIP)
+      else
+        UI.text(row, 3, 1, role, 'label', {color = 'text_lowlight'})
+      end
       local text, color = step_text(not player.host and player.step or nil, player.ready)
       if kickable then
         UI.text(row, 4, 1, text, 'label', {color = color})
@@ -3768,6 +3807,9 @@ local function player_rows(head)
       elseif was then   -- whose player this slot was (the owner asked for the name of the slot's last player)
         local note = head:addRow(false, {interactive = false})
         UI.text(note, 2, 4, you and was or (owner .. '.'), 'label', {color = you and 'text_warning' or 'text_lowlight'})
+      elseif owner ~= '' and not player.host then   -- slotui-1: what the slot is, always in sight (not only a mouse-over)
+        local note = head:addRow(false, {interactive = false})
+        UI.text(note, 2, 4, 'Slot: ' .. owner .. '.', 'label', {color = 'text_lowlight'})
       end
     end
   end
@@ -3781,14 +3823,15 @@ local function player_rows(head)
     if not here[slot] then
       local takeable = choose and not open[slot]
       local row = head:addRow({id = 'x4lan_lobby_player' .. slot}, takeable and {} or {interactive = false})
-      UI.text(row, 2, 1, 'Player ' .. slot, 'inactive')
+      UI.text(row, 2, 1, 'Slot ' .. slot, 'inactive')
       local owner = native.slot_owner_text(info[slot])
-      UI.text(row, 3, 1, open[slot] and (owner ~= '' and owner or 'Drop-in slot') or owner, 'inactive')
+      local what = owner   -- whose player it was, or New player (one kind of slot: no drop-in wording)
+      UI.text(row, 3, 1, what, 'inactive', nil, what ~= '' and what or nil)   -- the whole text as a mouse-over (narrow)
       if away[slot] then
         local text, color = step_text(away[slot], false)
         UI.text(row, 4, takeable and 1 or 2, text, 'label', {color = color})
       else
-        UI.text(row, 4, takeable and 1 or 2, open[slot] and 'Joins later' or 'Open', 'inactive')
+        UI.text(row, 4, takeable and 1 or 2, 'Free', 'inactive')
       end
       if takeable then   -- first come: the host or master moves this player, every page shows it
         -- factions (names-1): another player's company asks first (its ships, stations and money); the host allows it

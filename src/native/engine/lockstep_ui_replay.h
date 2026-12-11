@@ -1424,6 +1424,7 @@ static uint64_t uirep_queue_call(unsigned hook,uint64_t a[UIREP_ARGS]) {
 }
 /* One queue event of slot `slot` (the probe's frame, every client): 1 = X4 ran it (its answer in what), 0 = nothing ran,
  * the same everywhere (the controllable is gone or a slot ship), -1 = stop (decode, references differ). */
+static void mpp_cmd_note(unsigned slot,uint64_t runtime);   /* lockstep_mission_owners.h: a ship the slot's call names */
 static int uirep_queue_run(unsigned slot,const unsigned char *data,unsigned n,char *what,size_t capacity) {
     const uirep_call_spec *c=n?uirep_queue_spec_of(data[0]):NULL;uint64_t a[UIREP_ARGS]={0},ctl=0;
     static char strings[UIREP_ARGS][UIREP_STRING_MAX+1];
@@ -1447,7 +1448,7 @@ static int uirep_queue_run(unsigned slot,const unsigned char *data,unsigned n,ch
     if(c->returns==UIREP_RET_ORDER) for(unsigned b=0;b<4;b++) predicted|=(uint32_t)data[at+b]<<(8*b);
     const char *name=uirep_hooks[data[0]].name;uint64_t result=0;
     if(!gone && uirep_slot_ship_for(ctl,slot)) {gone=2;}
-    if(!gone) {result=uirep_forward(data[0],a);InterlockedIncrement64(&uirep_q_calls);}
+    if(!gone) {result=uirep_forward(data[0],a);InterlockedIncrement64(&uirep_q_calls);mpp_cmd_note(slot,ctl);}   /* its calls are the slot's */
     else InterlockedIncrement64(&uirep_q_skipped);
     if(c->returns==UIREP_RET_ORDER && predicted) {   /* numbered on every client alike, whether it ran or not */
         uirep_q_alias *al=&uirep_q_aliases[uirep_q_alias_count++%UIREP_Q_ALIASES];

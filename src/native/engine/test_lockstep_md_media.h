@@ -208,11 +208,11 @@ static void test_md_media(void) {
      {mdv_t *q=NULL;unsigned o=9;
       for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==4) q=&mdv[i];
       assert(q && !q->owner && !q->answered && mdv_question_of(1,&o)==0x5001 && o==0 && mdv_question_of(0,&o)==0x5001 && o==0);
-      q->owner=2;
+      q->owner=2;q->show=2;   /* made by and shown to player 2 (mdv_present keeps an owner) */
       assert(mdv_question_of(1,&o)==0 && o==0 && mdv_question_of(0,&o)==0x5001 && o==2);   /* client 1: player 2's call */
       stats.slot=2;assert(mdv_question_of(1,&o)==0x5001 && o==2);stats.slot=1;                /* client 2: its own */
       stats.slot=3;assert(mdv_question_of(1,&o)==0 && mdv_question_of(1,NULL)==0);stats.slot=1;
-      q->owner=0;
+      q->owner=0;q->show=0;
       stats.active=0;assert(mdv_question_of(1,&o)==0 && o==0);stats.active=1;}
      assert(mdv_answer(4)==1 && test_mdv_raised==1 && test_mdv_raised_id==0x5001 && mdv_answers==1);
      /* One press answered twice (X4's key and the chat's): the second answer of the question raises nothing, everywhere. */
@@ -276,6 +276,43 @@ static void test_md_media(void) {
       {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," connected=1"));}
       id=0x4b;test_mdv_remove(test_mdv_notes,&id);(void)mdv_frame();assert(mdv_refills==refills+1);
       memcpy(&running,test_mdv_manager+0xa8,8);assert(!running);}}
+    /* Where a picture nobody owns is shown (11 Dec, the Oberth call of the Terran start's world story on both screens):
+     * an MD frame outside every scope is player 1's (X4's player there), a frame in slot k's scope slot k's (the player
+     * whose deed woke it); an AI frame of a ship nobody commands stays everybody's. The owner the simulation reads stays
+     * 0 (the pictures it ends, the line's picture): only the render target and the UI's answers follow the client. */
+    {   script_rng_frame frame;memset(&frame,0,sizeof(frame));script_rng_frame *const current_was=script_rng_current;
+        const LONG64 scope0=mdv_present_scope,world0=mdv_present_world,cmd0=mdv_present_cmd;
+        frame.id.kind=SCRIPT_RNG_MD;script_rng_current=&frame;
+        stats.slot=2;test_mdv_target_hidden=0;test_mdv_next_scene=4;test_mdv_plant(4,0x4c,0.0f,0);test_mdv_make_next=5;mdv_action(NULL,NULL,NULL);
+        assert(test_mdv_target_hidden && mdv_present_world==world0+1);                     /* client 2: the hidden texture */
+        {unsigned at=MDV_MAX;for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==0x4c) at=i;
+         assert(at<MDV_MAX && !mdv[at].owner && mdv[at].show==1);}
+        assert(mdv_ui_note(0x4c,0)==3);stats.slot=1;assert(mdv_ui_note(0x4c,0)==1 && mdv_ui_cutscene(test_mdv_desc[4])==0x704);
+        {int id=0x4c;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        stats.slot=1;test_mdv_next_scene=4;test_mdv_plant(4,0x4d,0.0f,0);mdv_action(NULL,NULL,NULL);
+        assert(!test_mdv_target_hidden && mdv_ui_note(0x4d,0)==1);                           /* client 1: the monitor's target */
+        {int id=0x4d;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        /* in slot 2's scope, no cue of slot 2's: slot 2's to see (client 1 the hidden texture); the owner stays 0 */
+        pstk_scope_slot=2;test_mdv_next_scene=4;test_mdv_plant(4,0x4e,0.0f,0);mdv_action(NULL,NULL,NULL);pstk_scope_slot=0;
+        assert(test_mdv_target_hidden && mdv_present_scope==scope0+1 && mdv_ui_note(0x4e,0)==3);
+        {unsigned at=MDV_MAX;for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==0x4e) at=i;assert(at<MDV_MAX && !mdv[at].owner && mdv[at].show==2);}
+        stats.slot=2;assert(mdv_ui_note(0x4e,0)==1);stats.slot=1;
+        {int id=0x4e;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        /* an AI frame (a pilot's call) of a ship nobody commands: everybody's, as before */
+        frame.id.kind=SCRIPT_RNG_AI;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);
+        assert(!test_mdv_target_hidden && mdv_ui_note(0x4f,0)==1);stats.slot=2;assert(mdv_ui_note(0x4f,0)==1);stats.slot=1;
+        {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        /* ...of a ship slot 2 commands (mpp_cmd_note): slot 2's to see */
+        mpp_cmd_show_depth[2]=1;test_mdv_next_scene=4;test_mdv_plant(4,0x50,0.0f,0);mdv_action(NULL,NULL,NULL);mpp_cmd_show_depth[2]=0;
+        assert(test_mdv_target_hidden && mdv_present_cmd==cmd0+1 && mdv_ui_note(0x50,0)==3);
+        {int id=0x50;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        /* a cue's own owner decides first (slot 1's cue inside nothing: slot 1, not counted here) */
+        frame.id.kind=SCRIPT_RNG_MD;mpp_depth1=1;test_mdv_next_scene=4;test_mdv_plant(4,0x51,0.0f,0);mdv_action(NULL,NULL,NULL);mpp_depth1=0;
+        assert(mdv_present_world==world0+2 && mdv_ui_note(0x51,0)==1);
+        {int id=0x51;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," present=1/2/1"));}
+        test_mdv_make_next=0;script_rng_current=current_was;
+    }
     /* The end: the table is empty and nothing is answered. */
     mdv_restore();assert(!mdv_armed && !mdv[0].used && !mdv_ui_note(0x41,0) && !strcmp(mdv_why,"-"));
     mdv_pin=mdv_pins;mdv_why="-";memset(&mdv_fn,0,sizeof(mdv_fn));mdv_install_tried=0;memset(mdv_ui_original,0,sizeof(mdv_ui_original));

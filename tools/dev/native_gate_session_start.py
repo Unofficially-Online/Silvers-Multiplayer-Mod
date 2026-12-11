@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_gate_gamestarts as gamestarts   # noqa: E402
 import native_gate_player_identity as identity  # noqa: E402
 import native_gate_plot_copies as plot_copies  # noqa: E402
+import native_gate_save_lines as save_lines   # noqa: E402
 import native_gate_scenarios as scenarios     # noqa: E402
 
 SPEC_FORMAT = 'X4LAN_SESSION_START_SPEC_1'
@@ -853,12 +854,58 @@ def saved_list(path, script, cue, var):
     return ids
 
 
+SAVED_ID = re.compile(r'\[0x[0-9a-f]{1,16}\]')
+PLACE_CLASS = re.compile(rb'(?<![\w:.-])class="(zone|sector)"')
+MACRO = re.compile(rb'(?<![\w:.-])macro="([^"]*)"')
+SAVED_ATTR = re.compile(rb'(?<![\w:.-])id="\[0x([0-9a-f]{1,16})\]"')
+
+
 def components(path, ids):
-    """saved ID -> {class, macro, owner, zone, sector} of the given components (ancestor zone and sector macros)."""
+    """saved ID -> {class, macro, owner, zone, sector} of the given components (ancestor zone and sector macros).
+    One pass over the save's component lines (save_lines: X4 writes one element per line; 11 Dec: the ElementTree pass
+    of before took 11.8 s of a 54 MB save's continue); of the ancestors only the zones and sectors are kept, each with
+    its depth in the component tree."""
+    wanted, out = set(ids), {}
+    depth, places = 0, []   # places: (depth, b'zone' | b'sector', macro bytes) of the open zones and sectors
+    for block in save_lines.blocks(path):
+        if not out and depth == 0 and not places and not save_lines.shaped(block):
+            return _components_tree(path, ids)   # a save not written as X4 writes one (a test's)
+        for m in save_lines.LINE.finditer(block):
+            if m.group(1):
+                if not m.group(2):
+                    depth -= 1
+                    while places and places[-1][0] > depth:
+                        places.pop()
+                continue
+            raw = m.group(2)
+            got = SAVED_ATTR.search(raw)
+            if got is not None and f"{int(got.group(1), 16):016x}" in wanted:
+                a = save_lines.attributes(raw)
+                if SAVED_ID.fullmatch(a.get('id', '')):
+                    saved = f"{int(a['id'][3:-1], 16):016x}"
+                    if saved in out:
+                        raise SessionError(f'component {saved} appears twice in the save')
+                    zone = next((macro for _, c, macro in reversed(places) if c == b'zone'), None)
+                    sector = next((macro for _, c, macro in reversed(places) if c == b'sector'), None)
+                    out[saved] = {'class': a.get('class'), 'macro': a.get('macro'), 'owner': a.get('owner'),
+                                  'zone': save_lines.value(zone), 'sector': save_lines.value(sector)}
+            if m.group(0).rstrip().endswith(b'/>'):
+                continue
+            depth += 1
+            if b'class="zone"' in raw or b'class="sector"' in raw:
+                kind = PLACE_CLASS.search(raw)
+                if kind is not None:
+                    macro = MACRO.search(raw)
+                    places.append((depth, kind.group(1), macro.group(1) if macro else None))
+    return out
+
+
+def _components_tree(path, ids):
+    """components with ElementTree (the reading until 11 Dec): a save of another shape."""
     wanted, out = set(ids), {}
     for nodes in _stream(path):
         e = nodes[-1]
-        if e.tag != 'component' or not re.fullmatch(r'\[0x[0-9a-f]{1,16}\]', e.get('id', '')):
+        if e.tag != 'component' or not SAVED_ID.fullmatch(e.get('id', '')):
             continue
         saved = f"{int(e.get('id')[3:-1], 16):016x}"
         if saved not in wanted:

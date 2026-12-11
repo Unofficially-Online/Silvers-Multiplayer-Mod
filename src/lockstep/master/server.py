@@ -1008,6 +1008,49 @@ class Master:
             self.log(f'master: game {game.game_id}: a player moved from slot {old} to slot {slot}')
         return {'slot': slot}
 
+    def api_move(self, handler, route, query):
+        """POST .../move {secret, slot, to} (slotui-1, 11 Dec): before the start the HOST puts the joiner of `slot` into
+        slot `to` of the common load; when another joiner sits in `to` the two swap. Never the host's slot. Each moved
+        player's next lobby answer names its new slot (`slot`). Answer {'moved': {old: new, ...}}."""
+        body = handler.read_json()
+        slot, to = body.get('slot'), body.get('to')
+        if type(slot) is not int or type(to) is not int or not 1 <= slot <= games.PLAYERS_MAX \
+                or not 1 <= to <= games.PLAYERS_MAX:
+            raise ApiError(400, 'bad_request', 'slot and to are player slots 1..8')
+        with self.lock:
+            game = self.game_or_404(route['game'])
+            if not self.matches(self.credentials(handler, body), game.secret):
+                raise ApiError(403, 'forbidden', 'only the host moves a player')
+            if game.state != 'lobby' or game.starting:
+                raise ApiError(409, 'started', 'the game has started: the slots are fixed')
+            if game.host_slot in (slot, to):
+                raise ApiError(409, 'host', 'the host plays the slot it hosted as')
+            present = game.present_slots
+            if slot not in present or to not in present:
+                raise ApiError(400, 'bad_request', 'both slots must be slots of the common load')
+            player = game.players.get(slot)
+            if player is None or player.host:
+                raise ApiError(404, 'not_found', 'no player in that slot')
+            if to in game.gone_slots:
+                raise ApiError(409, 'taken', f'slot {to} is gone')
+            moved = {}
+            if to != slot:
+                other = game.players.get(to)
+                del game.players[slot]
+                if other is not None:
+                    other.slot = slot
+                    game.players[slot] = other
+                player.slot = to
+                game.players[to] = player
+                moved = {slot: to, **({to: slot} if other is not None else {})}
+                game.away.pop(to, None)
+                if other is None:
+                    game.away.pop(slot, None)
+                game.touch()
+        if moved:
+            self.log(f'master: game {game.game_id}: the host moved ' + ', '.join(f'slot {a} to {b}' for a, b in moved.items()))
+        return {'moved': {str(a): b for a, b in moved.items()}}
+
     def api_kick(self, handler, route, query):
         """The host removes a player (playtest 7 Dec item 17): before the start the slot is free again; after it the
         slot is gone and a relay-mode game's relay drops it at once (its control file). The removed player's polls are
@@ -1335,6 +1378,7 @@ ROUTES = (
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/leave'), 'leave'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/kick'), 'kick'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/slot'), 'slot'),
+    ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/move'), 'move'),
     ('POST', re.compile(r'/api/v1/games/(?P<game>[^/]+)/resync'), 'resync'),
     ('DELETE', re.compile(r'/api/v1/games/(?P<game>[^/]+)'), 'delete'),
     ('POST', re.compile(r'/api/v1/probe'), 'probe'),

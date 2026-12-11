@@ -129,6 +129,12 @@ def tools_refs():
     return native_gate_player_refs
 
 
+def tools_lines():
+    sys.path.insert(0, str(DEV))
+    import native_gate_save_lines
+    return native_gate_save_lines
+
+
 def tools():
     sys.path.insert(0, str(DEV))
     sys.path.insert(0, str(ROOT / 'tools'))
@@ -316,22 +322,23 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     edits = dict(edits or {})
     refs = tools_refs() if edits else None
     found, stack, ships, vessels, homes = [], [], {}, {}, {}
-    with gz_lines(save) as source:
-        for line in source:
-            text = line.strip()
-            m = COMPONENT.match(line)
-            if m:
-                a = _attrs(m.group(1))
-                if a.get('class') == 'player':
-                    found.append((_saved(a.get('id')), 'name' in a))
-                    ships[found[-1][0]] = next((sid for c, sid in reversed(stack) if (c or '').startswith('ship_')), None)
-                    vessels[found[-1][0]] = next(((c, sid) for c, sid in reversed(stack) if _vessel(c)), (None, None))
-                    if vessels[found[-1][0]][0] == SUIT and _saved(a.get('lastcontrolled')):
-                        homes[found[-1][0]] = _saved(a.get('lastcontrolled'))
-                if not text.endswith(b'/>'):
-                    stack.append((a.get('class'), _saved(a.get('id'))))
-            elif text.startswith(b'</component>') and stack:
+    # The first pass needs the component lines only: at C speed (native_gate_save_lines; 11 Dec: a Python loop over all
+    # 9.8 M lines of the owner's 54 MB save before), each one as the copy's loop below reads it (COMPONENT, '/>' at the
+    # line's end, a '</component>' line).
+    for closing, raw, empty in tools_lines().component_lines(save):
+        if closing:
+            if stack:
                 stack.pop()
+            continue
+        a = _attrs(raw)
+        if a.get('class') == 'player':
+            found.append((_saved(a.get('id')), 'name' in a))
+            ships[found[-1][0]] = next((sid for c, sid in reversed(stack) if (c or '').startswith('ship_')), None)
+            vessels[found[-1][0]] = next(((c, sid) for c, sid in reversed(stack) if _vessel(c)), (None, None))
+            if vessels[found[-1][0]][0] == SUIT and _saved(a.get('lastcontrolled')):
+                homes[found[-1][0]] = _saved(a.get('lastcontrolled'))
+        if not empty:
+            stack.append((a.get('class'), _saved(a.get('id'))))
     if not found:
         raise ContinueError(f'{save}: no player object in this save')
     if keep is None:

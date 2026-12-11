@@ -259,6 +259,7 @@ class Tracker:
         self.last_event = self.started   # the last real progress (a step entered, a step's own event): stuck()
         self.floors = {}
         self.caps = {}        # step -> how far time may fill it now (the next real event's place)
+        self.load_marks = set()   # the load's moments said in the launcher's log once each (Feed.load_mark)
         self.details = {}
         self.best = 0.0
         self.state = 'active'
@@ -738,16 +739,28 @@ class Feed:
         if 'Loading saved game' in line:
             with self.lock:
                 if LOAD_FIRST.search(line):
+                    self.load_mark(t, 'first', "X4's first pass of the save begins")
                     t.floor('loading', 0.45, 'X4 is loading the save.', cap=0.72)
                 elif LOAD_SECOND.search(line):
+                    self.load_mark(t, 'second', "X4's second pass of the save begins")
                     t.floor('loading', 0.75, 'X4 is loading the save: the second pass.', cap=0.92)
                 self.write_now()
             return
         if 'tick=' in line and 'NATIVE_GATE' in line:
             found = GATE_TICK.search(line)
             tick = int(found.group(1)) if found else -1
+            if tick >= 0 and 'second' in t.load_marks:
+                self.load_mark(t, 'step', f"this X4's first game step row (step {tick}): its load is done")
             if tick >= IN_GAME_TICK and (t.floors.get('loading', 0.0) >= 0.75 or tick >= LATE_TICK):
                 self.event('in_game')
+
+    def load_mark(self, t, key, words):
+        """One launcher log line per moment of the load (X4's passes, its first step row): the X4 log has no wall clock
+        there (its game time starts again at the load), the launcher's log has (11 Dec: the host's 67 s load could not be
+        split into X4's parse and the gate's load work)."""
+        if key not in t.load_marks:
+            t.load_marks.add(key)
+            self.log(f'load: {words}')
 
     def relay_line(self, line):
         """This PC's relay (the host of a direct or LAN game): who still loads, and the game's first steps."""

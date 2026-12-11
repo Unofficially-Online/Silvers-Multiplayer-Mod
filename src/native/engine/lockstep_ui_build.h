@@ -851,6 +851,7 @@ static void uibuild_done(uint64_t tick,uibuild_rx *x) {
  * the Lua core (*lua, *payload, *length, *scope: run it in the slot's faction scope; it answers with uibuild_lua_done),
  * 0 the batch is done, -1 stop (why). */
 static uint64_t uicons_apply(unsigned slot,uint64_t container,const char **skip,int *ran);   /* lockstep_ui_construct.h */
+static void mpp_cmd_note(unsigned slot,uint64_t runtime);   /* lockstep_mission_owners.h: a ship the slot's call names */
 static int uibuild_step(unsigned slot,uint64_t tick,char *what,size_t capacity,unsigned *lua,const unsigned char **payload,unsigned *length,const char **why,int *scope) {
     uibuild_rx *x=slot>=1 && slot<=PILOT_SLOTS?&uibuild_rx_slot[slot-1]:NULL;
     if(scope) *scope=0;
@@ -936,6 +937,7 @@ static int uibuild_step(unsigned slot,uint64_t tick,char *what,size_t capacity,u
     default:value=1;break;
     }
     x->results[record]=value;x->ran[record]=1;uibuild_fold(x,value,1);InterlockedIncrement64(&uibuild_records_ran);
+    for(unsigned i=0;c->spec[i] && i<UIBUILD_ARGS;i++) if(c->spec[i]=='I' || c->spec[i]=='i') mpp_cmd_note(slot,a[i]);   /* ships it names: the slot's calls */
     char text[48]="";
     if(reason) {size_t k=0;for(;reason[k] && k<sizeof(text)-1;k++) text[k]=(char)(reason[k]==' ' || reason[k]==','?'_':reason[k]);text[k]=0;}
     if(c->ret==UIBUILD_RET_REASON || c->ret==UIBUILD_RET_STRUCT_REASON) snprintf(what,capacity,"%s=%s",c->name,text[0]?text:"ok");

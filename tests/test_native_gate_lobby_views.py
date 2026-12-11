@@ -107,12 +107,12 @@ class Views(unittest.TestCase):
             'idle-saved-games': ['Continue a game', 'X4 game', 'Today 12:08', 'Friday coop', 'Yesterday 22:40', '1 Dec 19:33'],
             'preparing-host': ['Getting ready', 'Make the game', 'Put it online for the others', '35 %'],
             'preparing-join-download': ['Find the game', 'Download the game', 'Prepare the game files', '40 %'],
-            'hosting-direct': ['Join code', 'K7QX-3FNA', 'Players', 'Player 1', 'Host · You', 'Ready', 'Getting ready',
+            'hosting-direct': ['Join code', 'K7QX-3FNA', 'Players', 'Slot 1', 'Host · You', 'Ready', 'Getting ready',
                                'Connection', 'Direct connection', '38 ms'],
             'hosting-lan': ['Invite code', 'On your local network'],
             'hosting-firewall-ready': ['Through the X4 Online server', 'Windows Firewall blocks direct connections.'],
             'joining': ['Find the game'],
-            'waiting': ['Player 2', 'You'],
+            'waiting': ['Slot 2', 'You'],
             'loading': ['Every player is ready', 'Load the game'],
             'error': ['The X4 Online server does not know this game', 'No game has this code. Check it with the host, or ask for a new one.'],
             'nohelper': ['The multiplayer helper is not running.'],
@@ -423,8 +423,8 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(waiting))
         self.clean(g)
         texts = drawn.texts()
-        self.assertIn('Player 1 · Ana', texts)
-        self.assertIn('Player 3 · Dan', texts)
+        self.assertIn('Slot 1 · Ana', texts)
+        self.assertIn('Slot 3 · Dan', texts)
         self.assertIn("This was Cleo's player.", texts)                 # Dan sits in Cleo's slot: his own row says so
         self.assertIn("Ben's player", texts)                            # a free slot: whose player it was
         self.assertIn('New player', texts)
@@ -499,11 +499,57 @@ class Views(unittest.TestCase):
         self.clean(g)
         texts = drawn.texts()
         self.assertIn('New player · Discover', texts)
-        self.assertIn('New player · Terran Cadet · joins while the game runs', texts)
+        self.assertIn('New player · Terran Cadet', texts)   # one kind of slot (11 Dec): no 'joins later' wording
         takes = [c for c in drawn.cells() if c.type == 'button' and str(c.label) == 'Take']
         self.assertEqual(len(takes), 1)   # slot 3 (a new place of the common load); 4 joins while it runs
         drawn.press('Take')
         self.assertEqual(self.requests(g)[-1], 'SLOT|3')
+
+    def test_the_host_moves_or_swaps_joined_players_before_the_start(self):
+        """slotui-1 (11 Dec, the owner hosting a 3-player continue of a 2-player save): the host's page has a slot dropdown
+        on each joined player's row (MOVE|<slot>|<to>): every slot of the common load but the host's own, a taken one
+        swaps; each joined row says what its slot is in sight. No dropdown without slot_move (an older launcher), on a
+        joiner's page, in a 2-player game or for a drop-in slot. Synthetic: the widget fake."""
+        lua, g = self.start()
+        host = dict(preview('waiting'), phase='hosting', host=True, slot=None, slot_move=True,
+                    game={'name': 'Friday coop', 'players_max': 4, 'open': [4]},
+                    players=[{'slot': 1, 'ready': True, 'host': True, 'name': 'PlayerOne'},
+                             {'slot': 2, 'ready': True, 'name': 'PlayerNew'},
+                             {'slot': 3, 'ready': False, 'name': 'PlayerTwo'}],
+                    slot_info=[{'slot': 1, 'last': 'PlayerOne', 'new': False}, {'slot': 2, 'last': 'PlayerTwo', 'new': False},
+                               {'slot': 3, 'last': '', 'new': True, 'start': 'x4ep1_gamestart_terran1'},
+                               {'slot': 4, 'last': '', 'new': True, 'open': True}])
+        drawn = self.show(lua, g, state_of(host))
+        self.clean(g)
+        moves = [c for c in drawn.of_type('dropdown') if fake.lua_list(c.options)
+                 and str(fake.lua_list(c.options)[0].text).startswith('Slot ')]
+        self.assertEqual(len(moves), 2)                                   # PlayerNew (2) and PlayerTwo (3)
+        options = fake.lua_list(moves[0].options)
+        self.assertEqual([str(o.id) for o in options], ['2', '3'])        # not 1 (the host), not 4 (drop-in)
+        self.assertEqual([str(o.text2) for o in options], ['here', 'swap with PlayerTwo'])
+        self.assertEqual(g.props_of(moves[0].properties).startOption, '2')
+        moves[0].handlers.onDropDownConfirmed(None, '2')                  # its own slot: nothing
+        self.assertEqual(self.requests(g), [])
+        moves[0].handlers.onDropDownConfirmed(None, '3')
+        self.assertEqual(self.requests(g)[-1], 'MOVE|2|3')
+        texts = drawn.texts()
+        self.assertTrue(any(t.startswith('Slot: New player') for t in texts), texts)   # PlayerTwo sits in the new slot
+        self.assertTrue(any("PlayerTwo's player" in t for t in texts), texts)          # PlayerNew sits in PlayerTwo's
+        # a free slot is offered with whose player it was
+        free = dict(host, players=host['players'][:2])
+        drawn = self.show(lua, g, state_of(free, 2))
+        moves = [c for c in drawn.of_type('dropdown') if fake.lua_list(c.options)
+                 and str(fake.lua_list(c.options)[0].text).startswith('Slot ')]
+        texts2 = [str(o.text2) for o in fake.lua_list(moves[0].options)]
+        self.assertEqual(texts2[0], 'here')
+        self.assertTrue(texts2[1].startswith('New player'), texts2)
+        self.assertIn('Free', drawn.texts())
+        # none: an older launcher (no slot_move), a joiner's page, 2 players
+        for state in (dict(host, slot_move=None), dict(host, host=False, slot=2, phase='waiting'),
+                      dict(host, game={'name': 'Two', 'players_max': 2}, players=host['players'][:2])):
+            drawn = self.show(lua, g, state_of(state, 3))
+            self.assertFalse([c for c in drawn.of_type('dropdown') if fake.lua_list(c.options)
+                              and str(fake.lua_list(c.options)[0].text).startswith('Slot ')], state)
 
     def test_the_host_removes_a_joined_player_before_the_start(self):
         """Item 17 (7 Dec): the host's Remove beside each joined player; the first press asks, the second sends KICK."""
@@ -542,7 +588,7 @@ class Views(unittest.TestCase):
         self.assertEqual(self.requests(g), ['COPY', 'CANCEL'])
         colours = {c.text: g.props_of(c.properties).color for c in drawn.cells() if c.type == 'text'}
         self.assertEqual((colours['Ready'].name, colours['Getting ready'].name), ('text_positive', 'text_inprogress'))
-        self.assertEqual(colours['Player 1'].name, 'text_player_current')   # you
+        self.assertEqual(colours['Slot 1'].name, 'text_player_current')   # you
         # every player ready: Start
         state = dict(preview('hosting-firewall-ready'), game={'name': 'Friday coop', 'players_max': 4, 'open': [4],
                                                               'start': 'x4ep1_gamestart_fight', 'public': True})
@@ -560,8 +606,8 @@ class Views(unittest.TestCase):
         self.assertEqual(self.requests(g).count('START'), 1)
         self.assertTrue(any('START_AGAIN ignored' in t for t in self.logs(g)))
         texts = drawn.texts()
-        self.assertIn('Open', texts)                    # slot 3 of the common load
-        self.assertIn('Joins later', texts)             # slot 4, a drop-in slot
+        self.assertIn('Free', texts)                    # slot 3 of the common load
+        self.assertNotIn('Joins later', texts)          # slot 4: one kind of slot (owner, 11 Dec)
         self.assertIn('2 / 4', texts)
         self.assertIn('Friday coop · Public · Start: fight', texts)   # no host_starts here: the start's short id
         # X4's refresh keeps the selected row of its table by its id: the page selects it again

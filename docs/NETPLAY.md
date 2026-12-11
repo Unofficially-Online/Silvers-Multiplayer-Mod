@@ -134,6 +134,7 @@ JSON body or in the header `X-X4MP-Auth`.
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
 | `POST /api/v1/games/{id}/slot` | `{ticket, slot}` (9 Dec, slot select) | `{slot}`: before the start a joiner moves to a free slot of the common load; 409 `taken` (first come), `started`, `host` (the host's slot is fixed at create); 400 for a drop-in or unknown slot. An older master answers 404 |
+| `POST /api/v1/games/{id}/move` | `{secret, slot, to}` (11 Dec, slotui-1: the host's Move) | `{moved: {"2": 3, "3": 2}}`: before the start the joiner of `slot` goes to `to`, a joiner there to `slot` (swap); 403 not the host, 409 `host` / `started` / `taken`, 404 nobody in `slot`, 400 a drop-in slot. The lobby answer says `host_move: true` |
 | `POST /api/v1/games/{id}/kick` | `{secret, slot}` (0.26.3: the host removes the player of slot 2..8) | `{}`; the removed player's lobby polls answer 403 `removed`; before the start the slot is free again, after it the slot is gone and a relay-mode game's relay drops it at once (`relays.kick`: its control file) |
 | `POST /api/v1/games/{id}/resync` | `{secret, info?}` (0.26.3: the host restarts the game after a desync; `info` matches `[0-9a-f:,-]{0,120}`) | `{}`; a relay-mode game's relay hears `resync <info>` in its control file (`relays.resync`); 403 for anything but the host's secret |
 | `DELETE /api/v1/games/{id}` | `{secret}` | `{}` |
@@ -1288,6 +1289,27 @@ lobby answer's `slot_names`, `new_slots`, each row's `name`, `slot_choice: true`
 - Mixed versions: an un-redeployed master ignores the names and has no `/slot`: the host still sees its saved names,
   joiners see none and no Take (no `slot_choice`); a SLOT that reaches it anyway says "This server cannot change slots
   yet". An older LAN host sends no `slot_choice` (no Take); an older joiner sends no name and never takes a slot.
+
+### The host's Move and the slot rows (slotui-1, 11 Dec)
+
+The owner hosted a three-player continue of a two-player save and found nothing to press: slot choice was the joiners'
+alone. Since then:
+- **One kind of slot on the page** (the owner: "a player slot is a player slot"): every row reads "Slot K · <who sits
+  there>", then whose player it was ("Ben's player", "New player · <start>"), then Ready / the joiner's step / "Free".
+  No "drop-in", "joins later" or "open" words on the rows. A joined player's row always shows "Slot: <whose>." under it.
+- **Host's Move**: on the host's page each joined player's row has a slot dropdown (every slot but the host's own;
+  "here", "swap with <name>", or whose a free slot is). Choosing another sends `MOVE|<slot>|<to>`: the player goes
+  there, a player already there takes its place (a swap). The moved joiner's page says "The host moved you to player K."
+  - master: `POST /api/v1/games/{id}/move {secret, slot, to}` -> `{moved: {old: new}}`; 403 without the host's secret,
+    409 `host` (the host's slot), `started`, `taken` (a gone slot); 404 nobody in `slot`; 400 for a drop-in slot. The
+    lobby answer says `host_move: true`; the moved players' next answers name their new `slot`.
+  - LAN: `netlan.GameHost.move` (each moved joiner hears `{'moved': K}`; the `here` lines change with the names).
+  - Mixed versions: a master without `host_move` (deployed before this change): the host's page keeps the dropdown and a
+    choice says "The server cannot move players yet (needs an update): player K presses Take on the free row of player
+    L on their own page." (no call is made). An older joiner follows a move through its lobby answer's `slot` as after
+    its own Take.
+- **The host's log** gets one line per change of the seats, without names (a report may leave names out):
+  `netplay: the lobby's slots: 1 host, 2 ready (the save's player of this slot), 3 joining (a new player)`.
 
 ## Names from Steam and the save's slots by player (names-1, 10 Dec)
 
