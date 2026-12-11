@@ -3976,6 +3976,27 @@ int64_t x4npca_const_NPC_NAME_LIMIT(void);
 uint64_t x4npca_layout_nested_action_sample(uint32_t index);
 uint64_t x4npca_layout_npc_action_sample(uint32_t index);
 uint64_t x4npca_layout_npc_name_entry(uint32_t index);
+int64_t x4bc_const_BULLET_CADENCE_SITE(void);
+int64_t x4bc_const_BULLET_CADENCE_BLOCK(void);
+int64_t x4bc_const_BULLET_CADENCE_BLOCK_SIZE(void);
+int64_t x4bc_const_BULLET_CADENCE_ORIGINAL(void);
+int64_t x4bc_const_BULLET_CADENCE_PATCHED(void);
+int64_t x4bc_const_BULLET_CADENCE_CUTSCENE(void);
+int64_t x4bc_const_BULLET_CADENCE_OFF(void);
+int64_t x4bc_const_BULLET_CADENCE_EVERY(void);
+int64_t x4bc_const_BULLET_CADENCE_OBSERVE(void);
+uint64_t x4bc_layout_bullet_cadence_counts(uint32_t index);
+uint64_t x4bc_layout_bullet_cadence_sample(uint32_t index);
+int64_t x4wf_const_WFIRE_DOMAIN(void);
+int64_t x4wf_const_WFIRE_FN(void);
+int64_t x4wf_const_WFIRE_ENTRIES(void);
+int64_t x4wf_const_WFIRE_STOP_REASON(void);
+int64_t x4wf_const_WFIRE_ORDINALS(void);
+int64_t x4wf_const_WFIRE_FRAME_SHOTS(void);
+int64_t x4wf_const_WFIRE_NO_SHOT(void);
+int64_t x4wf_const_WFIRE_LASTSHOT(void);
+uint64_t x4wf_layout_wfire_ordinal_t(uint32_t index);
+uint64_t x4wf_layout_wfire_shot_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -38845,6 +38866,176 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4npca_layout_npc_name_entry(2u) != (uint64_t)(offsetof(npc_name_entry, cue))) {
         printf("rust shells: determinism/scripts/npc/npc_action: npc_name_entry: offsetof(npc_name_entry, cue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_SITE() != X4_RUST_CONST_BITS(BULLET_CADENCE_SITE)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_BLOCK() != X4_RUST_CONST_BITS(BULLET_CADENCE_BLOCK)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_BLOCK_SIZE() != X4_RUST_CONST_BITS(BULLET_CADENCE_BLOCK_SIZE)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_BLOCK_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_ORIGINAL() != X4_RUST_CONST_BITS(BULLET_CADENCE_ORIGINAL)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_ORIGINAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_PATCHED() != X4_RUST_CONST_BITS(BULLET_CADENCE_PATCHED)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_PATCHED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_CUTSCENE() != X4_RUST_CONST_BITS(BULLET_CADENCE_CUTSCENE)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_CUTSCENE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_OFF() != X4_RUST_CONST_BITS(BULLET_CADENCE_OFF)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_EVERY() != X4_RUST_CONST_BITS(BULLET_CADENCE_EVERY)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_EVERY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_const_BULLET_CADENCE_OBSERVE() != X4_RUST_CONST_BITS(BULLET_CADENCE_OBSERVE)) {
+        printf("rust shells: determinism/physics/bullet_cadence: BULLET_CADENCE_OBSERVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_counts(0u) != (uint64_t)(sizeof(bullet_cadence_counts))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_counts: sizeof(bullet_cadence_counts) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_counts(1u) != (uint64_t)(offsetof(bullet_cadence_counts, moves))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_counts: offsetof(bullet_cadence_counts, moves) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_counts(2u) != (uint64_t)(offsetof(bullet_cadence_counts, tested))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_counts: offsetof(bullet_cadence_counts, tested) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_counts(3u) != (uint64_t)(offsetof(bullet_cadence_counts, same_frame))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_counts: offsetof(bullet_cadence_counts, same_frame) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_counts(4u) != (uint64_t)(offsetof(bullet_cadence_counts, later))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_counts: offsetof(bullet_cadence_counts, later) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_sample(0u) != (uint64_t)(sizeof(bullet_cadence_sample))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_sample: sizeof(bullet_cadence_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_sample(1u) != (uint64_t)(offsetof(bullet_cadence_sample, now))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_sample: offsetof(bullet_cadence_sample, now) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_sample(2u) != (uint64_t)(offsetof(bullet_cadence_sample, next))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_sample: offsetof(bullet_cadence_sample, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_sample(3u) != (uint64_t)(offsetof(bullet_cadence_sample, last))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_sample: offsetof(bullet_cadence_sample, last) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4bc_layout_bullet_cadence_sample(4u) != (uint64_t)(offsetof(bullet_cadence_sample, valid))) {
+        printf("rust shells: determinism/physics/bullet_cadence: bullet_cadence_sample: offsetof(bullet_cadence_sample, valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_DOMAIN() != X4_RUST_CONST_BITS(WFIRE_DOMAIN)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_FN() != X4_RUST_CONST_BITS(WFIRE_FN)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_ENTRIES() != X4_RUST_CONST_BITS(WFIRE_ENTRIES)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_STOP_REASON() != X4_RUST_CONST_BITS(WFIRE_STOP_REASON)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_ORDINALS() != X4_RUST_CONST_BITS(WFIRE_ORDINALS)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_ORDINALS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_FRAME_SHOTS() != X4_RUST_CONST_BITS(WFIRE_FRAME_SHOTS)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_FRAME_SHOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_NO_SHOT() != X4_RUST_CONST_BITS(WFIRE_NO_SHOT)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_NO_SHOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_const_WFIRE_LASTSHOT() != X4_RUST_CONST_BITS(WFIRE_LASTSHOT)) {
+        printf("rust shells: determinism/physics/weapon_fire: WFIRE_LASTSHOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_ordinal_t(0u) != (uint64_t)(sizeof(wfire_ordinal_t))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_ordinal_t: sizeof(wfire_ordinal_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_ordinal_t(1u) != (uint64_t)(offsetof(wfire_ordinal_t, key))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_ordinal_t: offsetof(wfire_ordinal_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_ordinal_t(2u) != (uint64_t)(offsetof(wfire_ordinal_t, tick))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_ordinal_t: offsetof(wfire_ordinal_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_ordinal_t(3u) != (uint64_t)(offsetof(wfire_ordinal_t, count))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_ordinal_t: offsetof(wfire_ordinal_t, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_shot_t(0u) != (uint64_t)(sizeof(wfire_shot_t))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_shot_t: sizeof(wfire_shot_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_shot_t(1u) != (uint64_t)(offsetof(wfire_shot_t, key))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_shot_t: offsetof(wfire_shot_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wf_layout_wfire_shot_t(2u) != (uint64_t)(offsetof(wfire_shot_t, shot))) {
+        printf("rust shells: determinism/physics/weapon_fire: wfire_shot_t: offsetof(wfire_shot_t, shot) differs\n");
         abort();
     }
     ++checked;

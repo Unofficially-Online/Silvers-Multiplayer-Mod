@@ -368,6 +368,9 @@ crate::handle!(
     SpatialQuery
 );
 crate::handle!(
+    Bullet
+);
+crate::handle!(
     Scene
 );
 crate::handle!(
@@ -2340,9 +2343,6 @@ crate::handle!(
 );
 crate::handle!(
     BodyState
-);
-crate::handle!(
-    Bullet
 );
 crate::handle!(
     BulletDefaults
@@ -11726,6 +11726,9 @@ pub mod weapon {
             /// unverified: the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674
             pub const MOVE_HEAD: Function =
                 Function::new(0x8132d0, 0x20, c"2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993", c"weapon.move_head");
+            /// unverified: the first 272 bytes of the per-shot function (Weapon and Turret slot 998: the shot's time jitter, spread and effect draws), checked before weapon fire takes both slot-998 entries
+            pub const MAKE_SHOT_HEAD: Function =
+                Function::new(0x8185b0, 0x110, c"3087d540223f57a242f3dc851cac03c5ce61ab5bf52d5d573b8236fdf3484848", c"weapon.make_shot_head");
             /// unverified: U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80
             pub const FIRE_SHOT_LOOP: Function =
                 Function::new(0x818120, 0x80, c"706cfd677a54317fd43fcb37f671702cf418c3842da1b2fa4a998bf12291df0b", c"weapon.fire_shot_loop");
@@ -16381,6 +16384,146 @@ pub mod spatial_query {
         pub const RESULT_TRANSFORM: usize = 0x40;
         /// unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80
         pub const RESULT: usize = 0x38;
+    }
+}
+
+pub mod bullet {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// audited: time of the last hit test
+    pub const LAST_TEST_TIME: usize = 0x268;
+    /// audited: time of the next hit test
+    pub const NEXT_TEST_TIME: usize = 0x270;
+    /// checked: start time (the save writes it with 17 digits)
+    pub const START_TIME: usize = 0x278;
+    /// checked: the bullet's hit count
+    pub const HITS: usize = 0x280;
+    /// audited: the weapon component that fired it
+    pub const SOURCE_WEAPON: usize = 0x2a0;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: U::Bullet::Move (vtable slot 674)
+        pub const MOVE: Function =
+            Function::new(0xd4f090, 0x0, c"", c"bullet.move");
+        /// audited: U::Bullet::UpdateFlight
+        pub const UPDATE_FLIGHT: Function =
+            Function::new(0xd4f240, 0x0, c"", c"bullet.update_flight");
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: U::Bullet vftable
+        pub const VTABLE: Global = Global { rva: 0x2c42ac8 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: position x, y, z
+        pub const POSITION: usize = 0x150;
+        /// unverified: pinned bytes of bullet_move
+        pub const MOVE_SIZE: u32 = 0x1ac;
+        /// unverified: bullet bytes carried (BULLET)
+        pub const SIZE: u32 = 0x330;
+        /// unverified: pinned bytes of bullet_setup
+        pub const SETUP_SIZE: u32 = 0xaa6;
+        /// unverified: vtable +0x1510 = slot 674, U::Bullet Move (comment only)
+        pub const SLOT_MOVE_OFFSET: usize = 0x1510;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its first 0xaa6 bytes on 9.00
+            pub const SETUP: Function =
+                Function::new(0xd50f30, 0xaa6, c"aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2", c"bullet.setup");
+            /// unverified: OnHit(bullet, target, hit pose, normal, now)
+            pub const ON_HIT: Function =
+                Function::new(0xd50500, 0x0, c"", c"bullet.on_hit");
+            /// unverified: GetBulletDefaults(macro)
+            pub const GET_DEFAULTS: Function =
+                Function::new(0xe645b0, 0x0, c"", c"bullet.get_defaults");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 32 bytes of U::Bullet::UpdateFlight, the start of the hit-test path; checked before bullet cadence swaps the scheduling branch
+            pub const UPDATE_FLIGHT_HEAD: Function =
+                Function::new(0xd4f240, 0x20, c"01ffd1932d8f63d8b118c69a668b24e20baf29b691ee3acbf4738ff52d8e29f1", c"bullet.update_flight_head");
+            /// unverified: UpdateFlight's hit-test scheduling block (149 bytes: the flag test, the jne over the camera branch at 0xd50414, the camera distance test, the drawn interval, the last/next test stores), hashed with X4's jne at the site
+            pub const UPDATE_FLIGHT_SCHEDULE_BLOCK: Function =
+                Function::new(0xd503ea, 0x95, c"6ecd9dafff6d0b4d5ac12e34aad61f4b6901ab66b9cc5ebfc1debf5c22f95d99", c"bullet.update_flight_schedule_block");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: original bytes 75 33 (jne +0x33)
+            pub const UPDATE_FLIGHT_CADENCE_BRANCH: Site = Site::new(
+                0x3375,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: patched bytes eb 33 (jmp +0x33)
+            pub const UPDATE_FLIGHT_CADENCE_BRANCH_33EB: Site = Site::new(
+                0x33eb,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x36a
+            pub const EXACT_RECIPROCAL_WINDOW_D4F5AA_SITE: Site = Site::new(
+                0xd4f5aa,
+                &[],
+                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x3bb
+            pub const EXACT_RECIPROCAL_WINDOW_D4F5FB_SITE: Site = Site::new(
+                0xd4f5fb,
+                &[],
+                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the 16-byte block swapped by one CAS (holds the call)
+            pub const UPDATE_FLIGHT_NEAREST_CAST_BLOCK: Site = Site::new(
+                0xd4fc60,
+                &[],
+                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call CastRayClosest in U::Bullet::UpdateFlight (R14 = the bullet)
+            pub const UPDATE_FLIGHT_NEAREST_CAST_CALL: Site = Site::new(
+                0xd4fc61,
+                &[],
+                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
+                0xbc4d0,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: jne in UpdateFlight's hit-test scheduling block (75 33 -> eb 33)
+            pub const UPDATE_FLIGHT_CADENCE_BRANCH_D50414: Site = Site::new(
+                0xd50414,
+                &[],
+                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: U::Bullet vtable slot 674 entry
+            pub const VTABLE_MOVE_SLOT: Site = Site::new(
+                0x2c43fd8,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
     }
 }
 
@@ -42964,137 +43107,6 @@ pub mod body_state {
         pub const NEXT_IDLE_TIME: usize = 0x160;
         /// unverified: the current motion's asset handle
         pub const MOTION_HANDLE: usize = 0x190;
-    }
-}
-
-pub mod bullet {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// audited: time of the last hit test
-    pub const LAST_TEST_TIME: usize = 0x268;
-    /// audited: time of the next hit test
-    pub const NEXT_TEST_TIME: usize = 0x270;
-    /// checked: start time (the save writes it with 17 digits)
-    pub const START_TIME: usize = 0x278;
-    /// checked: the bullet's hit count
-    pub const HITS: usize = 0x280;
-    /// audited: the weapon component that fired it
-    pub const SOURCE_WEAPON: usize = 0x2a0;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: U::Bullet::Move (vtable slot 674)
-        pub const MOVE: Function =
-            Function::new(0xd4f090, 0x0, c"", c"bullet.move");
-        /// audited: U::Bullet::UpdateFlight
-        pub const UPDATE_FLIGHT: Function =
-            Function::new(0xd4f240, 0x0, c"", c"bullet.update_flight");
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: U::Bullet vftable
-        pub const VTABLE: Global = Global { rva: 0x2c42ac8 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: position x, y, z
-        pub const POSITION: usize = 0x150;
-        /// unverified: pinned bytes of bullet_move
-        pub const MOVE_SIZE: u32 = 0x1ac;
-        /// unverified: bullet bytes carried (BULLET)
-        pub const SIZE: u32 = 0x330;
-        /// unverified: pinned bytes of bullet_setup
-        pub const SETUP_SIZE: u32 = 0xaa6;
-        /// unverified: vtable +0x1510 = slot 674, U::Bullet Move (comment only)
-        pub const SLOT_MOVE_OFFSET: usize = 0x1510;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0xaa6 bytes on 9.00
-            pub const SETUP: Function =
-                Function::new(0xd50f30, 0xaa6, c"aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2", c"bullet.setup");
-            /// unverified: OnHit(bullet, target, hit pose, normal, now)
-            pub const ON_HIT: Function =
-                Function::new(0xd50500, 0x0, c"", c"bullet.on_hit");
-            /// unverified: GetBulletDefaults(macro)
-            pub const GET_DEFAULTS: Function =
-                Function::new(0xe645b0, 0x0, c"", c"bullet.get_defaults");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: original bytes 75 33 (jne +0x33)
-            pub const UPDATE_FLIGHT_CADENCE_BRANCH: Site = Site::new(
-                0x3375,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: patched bytes eb 33 (jmp +0x33)
-            pub const UPDATE_FLIGHT_CADENCE_BRANCH_33EB: Site = Site::new(
-                0x33eb,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x36a
-            pub const EXACT_RECIPROCAL_WINDOW_D4F5AA_SITE: Site = Site::new(
-                0xd4f5aa,
-                &[],
-                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x3bb
-            pub const EXACT_RECIPROCAL_WINDOW_D4F5FB_SITE: Site = Site::new(
-                0xd4f5fb,
-                &[],
-                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the 16-byte block swapped by one CAS (holds the call)
-            pub const UPDATE_FLIGHT_NEAREST_CAST_BLOCK: Site = Site::new(
-                0xd4fc60,
-                &[],
-                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call CastRayClosest in U::Bullet::UpdateFlight (R14 = the bullet)
-            pub const UPDATE_FLIGHT_NEAREST_CAST_CALL: Site = Site::new(
-                0xd4fc61,
-                &[],
-                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
-                0xbc4d0,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: jne in UpdateFlight's hit-test scheduling block (75 33 -> eb 33)
-            pub const UPDATE_FLIGHT_CADENCE_BRANCH_D50414: Site = Site::new(
-                0xd50414,
-                &[],
-                Some(&crate::generated::bullet::function::UPDATE_FLIGHT),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: U::Bullet vtable slot 674 entry
-            pub const VTABLE_MOVE_SLOT: Site = Site::new(
-                0x2c43fd8,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
     }
 }
 

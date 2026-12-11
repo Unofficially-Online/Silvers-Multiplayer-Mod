@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/weapon_fire.md */
 
+#ifndef X4MP_RUST_WEAPON_FIRE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_weapon_fire_rng(lua_State *L) {
@@ -21,3 +22,9 @@ static int lua_weapon_fire_rng_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/weapon_fire/rust_check.h"
+#endif
+#else
+#include "determinism/physics/weapon_fire/rust_lua.h"
+#endif

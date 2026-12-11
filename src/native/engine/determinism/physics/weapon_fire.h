@@ -5,6 +5,7 @@
  * is put back. On in every session: native_gate_weapon_fire_rng (needs native_gate_world_identities).
  * A joiner's guns make no shot until its admission. History: docs/native/history/weapon_fire.md */
 
+#ifndef X4MP_RUST_WEAPON_FIRE /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   wfire_arm()                    Lua gate.weapon_fire_rng, UI thread, before the first step
  *   wfire_shot(weapon, ...)        called by X4 through slot 998; keyed in admitted frames, simulation thread
@@ -22,40 +23,20 @@
 
 /* ---- Constants and state ---- */
 
-#define WFIRE_DOMAIN 0x5746495245534854ULL /* "WFIRESHT" */
-#ifndef WFIRE_OWN_PLATFORM
-#define WFIRE_FN 0x8185b0u
-#define WFIRE_ENTRIES 2u
-#endif
-#define WFIRE_STOP_REASON 132u /* 131 is the command order module's */
-#define WFIRE_ORDINALS 4096u
-#ifndef WFIRE_OWN_PLATFORM
-/* U::Weapon, U::Turret slot 998 */
-static const unsigned wfire_entries[WFIRE_ENTRIES] = {0x2b6a1a8u, 0x2b70840u};
-typedef double (*wfire_fn)(void *, void *, void *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
-                           uint64_t, uint64_t, uint64_t);
-#endif
+#include "determinism/physics/weapon_fire/types.h"
 static int wfire_installed, wfire_restored;
 static unsigned wfire_swapped;
 static uint64_t wfire_keyed, wfire_native, wfire_unmapped, wfire_tick = UINT64_MAX, wfire_frame_keyed,
                                                            wfire_table_full;
 static volatile LONG64 wfire_failures;
 static const char *wfire_stage = "idle";
-static struct {
-    uint64_t key, tick, count;
-} wfire_ordinals[WFIRE_ORDINALS];
-/* The frame's first keyed shots in the order they ran (the weapon's portable key, the shot index), for the
- * status: two clients' rows of a tick name the weapon that shot on one of them only. */
-#define WFIRE_FRAME_SHOTS 16u
-static struct {
-    uint64_t key, shot;
-} wfire_frame_shot[WFIRE_FRAME_SHOTS];
+static wfire_ordinal_t wfire_ordinals[WFIRE_ORDINALS];
+/* The frame's first keyed shots (wfire_shot_t). */
+static wfire_shot_t wfire_frame_shot[WFIRE_FRAME_SHOTS];
 /* The join hold (native_gate_join_hold_fire, session/join/join.h): while set, a shot is not made, so a
  * joiner's loading frames fire nothing the session never had. WFIRE_NO_SHOT is X4's own answer for a shot
  * not made. The held shot still writes its time as the weapon's last shot time, else X4's fire loop never
  * ends. Windows only: the Linux weapon's field is not placed yet. */
-#define WFIRE_NO_SHOT (-1.0)
-#define WFIRE_LASTSHOT X4_OFF_WEAPON_LAST_SHOT_TIME
 static volatile LONG wfire_hold;
 static volatile LONG64 wfire_held;
 
@@ -277,3 +258,6 @@ static int wfire_status(char *out, size_t capacity) {
     }
     return status_end(&row);
 }
+#else
+#include "determinism/physics/weapon_fire/rust.h"
+#endif

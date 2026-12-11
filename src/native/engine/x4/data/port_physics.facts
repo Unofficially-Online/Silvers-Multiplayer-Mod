@@ -3,6 +3,7 @@
 
 class weapon
 pin move_head  0x8132d0  len=0x20  in=move  status=proposed  -- the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674
+pin make_shot_head  0x8185b0  len=0x110  in=make_shot  status=proposed  -- the first 272 bytes of the per-shot function (Weapon and Turret slot 998: the shot's time jitter, spread and effect draws), checked before weapon fire takes both slot-998 entries
 
 class destructible
 pin get_shield_percent_head  0x51f5b0  len=0xd2  in=get_shield_percent  status=proposed  -- the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it
@@ -99,3 +100,7 @@ field result_transform  0x40  status=proposed  -- the transform the area body's 
 class sector
 field release_interface  0x38  status=proposed  -- the interface the area body's post source releases through: the last reference (component reference_count 2 -> 3 in reference_state) calls its vtable slot 0 with it
 slot release_last_reference  0x0  status=proposed  -- slot 0 of the release interface's vtable: called with the interface when the last reference of the post source goes
+
+class bullet
+pin update_flight_head  0xd4f240  len=0x20  in=update_flight  status=proposed  -- the first 32 bytes of U::Bullet::UpdateFlight, the start of the hit-test path; checked before bullet cadence swaps the scheduling branch
+pin update_flight_schedule_block  0xd503ea  len=0x95  in=update_flight  status=proposed  -- UpdateFlight's hit-test scheduling block (149 bytes: the flag test, the jne over the camera branch at 0xd50414, the camera distance test, the drawn interval, the last/next test stores), hashed with X4's jne at the site

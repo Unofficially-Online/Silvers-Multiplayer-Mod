@@ -29149,4 +29149,64 @@ X4_API const char *x4npca_c_cue_pin_sha(unsigned index) {
     return ((const npc_cue_pin[]){CUE_PATH_PINS})[index].sha;
 }
 #endif
+
+/* ---- determinism/physics/bullet_cadence ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_BULLET_CADENCE)
+X4_API uint32_t x4bc_c_ui_thread(void);
+X4_API uint32_t x4bc_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4bc_c_bullet_installed(void);
+X4_API int x4bc_c_bullet_installed(void) {
+    return bullet_installed;
+}
+X4_API int x4bc_c_bullet_owned(void);
+X4_API int x4bc_c_bullet_owned(void) {
+    return bullet_owned();
+}
+X4_API int x4bc_c_accept_ui(void);
+X4_API int x4bc_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API int x4bc_c_status_done_c(const char *name, char *out, size_t capacity, int answer);
+X4_API int x4bc_c_status_done_c(const char *name, char *out, size_t capacity, int answer) {
+    (void)name;
+    (void)out;
+    (void)capacity;
+    (void)answer;
+    return srow_done(name, out, capacity, answer);
+}
+#endif
+
+/* ---- determinism/physics/weapon_fire ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_WEAPON_FIRE)
+X4_API int x4wf_c_world_identity_installed(void);
+X4_API int x4wf_c_world_identity_installed(void) {
+    return world_identity_installed;
+}
+X4_API uint64_t x4wf_c_world_identity_key(uint64_t runtime, unsigned *klass);
+X4_API uint64_t x4wf_c_world_identity_key(uint64_t runtime, unsigned *klass) {
+    (void)runtime;
+    (void)klass;
+    return world_identity_key(runtime, klass);
+}
+X4_API unsigned x4wf_c_world_key_none(void);
+X4_API unsigned x4wf_c_world_key_none(void) {
+    return WORLD_KEY_NONE;
+}
+X4_API unsigned char *x4wf_c_hook_code_c(void);
+X4_API unsigned char *x4wf_c_hook_code_c(void) {
+    return (void *)wfire_shot;
+}
+X4_API int x4wf_c_status_done_c(const char *name, char *out, size_t capacity, int answer);
+X4_API int x4wf_c_status_done_c(const char *name, char *out, size_t capacity, int answer) {
+    (void)name;
+    (void)out;
+    (void)capacity;
+    (void)answer;
+    return srow_done(name, out, capacity, answer);
+}
+#endif
 #endif

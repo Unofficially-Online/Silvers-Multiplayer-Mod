@@ -131,6 +131,7 @@ typedef struct { uintptr_t raw; } x4_jolt_contact_constraint_manager; /*  */
 typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_npc; /*  */
 typedef struct { uintptr_t raw; } x4_spatial_query; /*  */
+typedef struct { uintptr_t raw; } x4_bullet; /*  */
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_signal_leak; /*  */
@@ -789,7 +790,6 @@ typedef struct { uintptr_t raw; } x4_body_class; /*  */
 typedef struct { uintptr_t raw; } x4_body_lock_interface; /*  */
 typedef struct { uintptr_t raw; } x4_body_record; /*  */
 typedef struct { uintptr_t raw; } x4_body_state; /*  */
-typedef struct { uintptr_t raw; } x4_bullet; /*  */
 typedef struct { uintptr_t raw; } x4_bullet_defaults; /*  */
 typedef struct { uintptr_t raw; } x4_collision_file; /*  */
 typedef struct { uintptr_t raw; } x4_collision_file_cache_node; /*  */
@@ -5078,6 +5078,9 @@ static const x4_function x4_pin_weapon_aim_indicator_wanted_whole = {0x81bb50u, 
 /* unverified: the first 32 bytes of U::Weapon::Move, checked before the gate takes Move's vtable slot 674 */
 #define X4_RVA_WEAPON_MOVE_HEAD 0x8132d0u
 static const x4_function x4_pin_weapon_move_head = {0x8132d0u, 0x20u, "2f3c1a7982a384fd4036b3bbd5051f9bee25ce0946e9211136c7ddbfb1217993", "weapon.move_head"};
+/* unverified: the first 272 bytes of the per-shot function (Weapon and Turret slot 998: the shot's time jitter, spread and effect draws), checked before weapon fire takes both slot-998 entries */
+#define X4_RVA_WEAPON_MAKE_SHOT_HEAD 0x8185b0u
+static const x4_function x4_pin_weapon_make_shot_head = {0x8185b0u, 0x110u, "3087d540223f57a242f3dc851cac03c5ce61ab5bf52d5d573b8236fdf3484848", "weapon.make_shot_head"};
 #define X4_RVA_WEAPON_GET_DAMAGE 0xf1140u /* unverified: pin of per-weapon damage */
 static const x4_function x4_fn_weapon_get_damage = {0xf1140u, 0x27cu, "ea0a487acb82d1ab9aed20b77ccd6255442bf75364d1ef1a34ebfa56ea712af8", "weapon.get_damage"};
 /* unverified: U::Weapon::Fire's slot-998 call block (+0x400), pin 0x80 */
@@ -7330,6 +7333,37 @@ static const x4_function x4_fn_npc_greeting_test = {0x6c5690u, 0x0u, "", "npc.gr
 #define X4_OFF_SPATIAL_QUERY_RESULT_TRANSFORM 0x40u
 /* unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80 */
 #define X4_OFF_SPATIAL_QUERY_RESULT 0x38u
+
+/* ---- bullet ---- */
+
+/* unverified: the first 32 bytes of U::Bullet::UpdateFlight, the start of the hit-test path; checked before bullet cadence swaps the scheduling branch */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_HEAD 0xd4f240u
+static const x4_function x4_pin_bullet_update_flight_head = {0xd4f240u, 0x20u, "01ffd1932d8f63d8b118c69a668b24e20baf29b691ee3acbf4738ff52d8e29f1", "bullet.update_flight_head"};
+/* unverified: UpdateFlight's hit-test scheduling block (149 bytes: the flag test, the jne over the camera branch at 0xd50414, the camera distance test, the drawn interval, the last/next test stores), hashed with X4's jne at the site */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_SCHEDULE_BLOCK 0xd503eau
+static const x4_function x4_pin_bullet_update_flight_schedule_block = {0xd503eau, 0x95u, "6ecd9dafff6d0b4d5ac12e34aad61f4b6901ab66b9cc5ebfc1debf5c22f95d99", "bullet.update_flight_schedule_block"};
+#define X4_RVA_BULLET_SETUP 0xd50f30u /* unverified: SHA-256 pin of its first 0xaa6 bytes on 9.00 */
+static const x4_function x4_fn_bullet_setup = {0xd50f30u, 0xaa6u, "aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2", "bullet.setup"};
+#define X4_RVA_BULLET_MOVE 0xd4f090u /* audited: U::Bullet::Move (vtable slot 674) */
+static const x4_function x4_fn_bullet_move = {0xd4f090u, 0x0u, "", "bullet.move"};
+#define X4_RVA_BULLET_UPDATE_FLIGHT 0xd4f240u /* audited: U::Bullet::UpdateFlight */
+static const x4_function x4_fn_bullet_update_flight = {0xd4f240u, 0x0u, "", "bullet.update_flight"};
+#define X4_RVA_BULLET_ON_HIT 0xd50500u /* unverified: OnHit(bullet, target, hit pose, normal, now) */
+static const x4_function x4_fn_bullet_on_hit = {0xd50500u, 0x0u, "", "bullet.on_hit"};
+#define X4_RVA_BULLET_GET_DEFAULTS 0xe645b0u /* unverified: GetBulletDefaults(macro) */
+static const x4_function x4_fn_bullet_get_defaults = {0xe645b0u, 0x0u, "", "bullet.get_defaults"};
+#define X4_OFF_BULLET_POSITION 0x150u /* unverified: position x, y, z */
+#define X4_BULLET_MOVE_SIZE 0x1acu /* unverified: pinned bytes of bullet_move */
+#define X4_OFF_BULLET_LAST_TEST_TIME 0x268u /* audited: time of the last hit test */
+#define X4_OFF_BULLET_NEXT_TEST_TIME 0x270u /* audited: time of the next hit test */
+#define X4_OFF_BULLET_START_TIME 0x278u /* checked: start time (the save writes it with 17 digits) */
+#define X4_OFF_BULLET_HITS 0x280u /* checked: the bullet's hit count */
+#define X4_OFF_BULLET_SOURCE_WEAPON 0x2a0u /* audited: the weapon component that fired it */
+#define X4_BULLET_SIZE 0x330u /* unverified: bullet bytes carried (BULLET) */
+#define X4_BULLET_SETUP_SIZE 0xaa6u /* unverified: pinned bytes of bullet_setup */
+/* unverified: vtable +0x1510 = slot 674, U::Bullet Move (comment only) */
+#define X4_OFF_BULLET_SLOT_MOVE_OFFSET 0x1510u
+#define X4_RVA_BULLET_VTABLE 0x2c42ac8u /* audited: U::Bullet vftable */
 
 /* ---- scene ---- */
 
@@ -14344,31 +14378,6 @@ static const x4_function x4_fn_body_lock_interface_read = {0xb6950u, 0x92u, "e44
 /* unverified: the body state's next idle animation time (comment only) */
 #define X4_OFF_BODY_STATE_NEXT_IDLE_TIME 0x160u
 #define X4_OFF_BODY_STATE_MOTION_HANDLE 0x190u /* unverified: the current motion's asset handle */
-
-/* ---- bullet ---- */
-
-#define X4_RVA_BULLET_SETUP 0xd50f30u /* unverified: SHA-256 pin of its first 0xaa6 bytes on 9.00 */
-static const x4_function x4_fn_bullet_setup = {0xd50f30u, 0xaa6u, "aea405f11901e0a3de8ff4a80837708e1a829cd2480296ca363243ecf469cec2", "bullet.setup"};
-#define X4_RVA_BULLET_MOVE 0xd4f090u /* audited: U::Bullet::Move (vtable slot 674) */
-static const x4_function x4_fn_bullet_move = {0xd4f090u, 0x0u, "", "bullet.move"};
-#define X4_RVA_BULLET_UPDATE_FLIGHT 0xd4f240u /* audited: U::Bullet::UpdateFlight */
-static const x4_function x4_fn_bullet_update_flight = {0xd4f240u, 0x0u, "", "bullet.update_flight"};
-#define X4_RVA_BULLET_ON_HIT 0xd50500u /* unverified: OnHit(bullet, target, hit pose, normal, now) */
-static const x4_function x4_fn_bullet_on_hit = {0xd50500u, 0x0u, "", "bullet.on_hit"};
-#define X4_RVA_BULLET_GET_DEFAULTS 0xe645b0u /* unverified: GetBulletDefaults(macro) */
-static const x4_function x4_fn_bullet_get_defaults = {0xe645b0u, 0x0u, "", "bullet.get_defaults"};
-#define X4_OFF_BULLET_POSITION 0x150u /* unverified: position x, y, z */
-#define X4_BULLET_MOVE_SIZE 0x1acu /* unverified: pinned bytes of bullet_move */
-#define X4_OFF_BULLET_LAST_TEST_TIME 0x268u /* audited: time of the last hit test */
-#define X4_OFF_BULLET_NEXT_TEST_TIME 0x270u /* audited: time of the next hit test */
-#define X4_OFF_BULLET_START_TIME 0x278u /* checked: start time (the save writes it with 17 digits) */
-#define X4_OFF_BULLET_HITS 0x280u /* checked: the bullet's hit count */
-#define X4_OFF_BULLET_SOURCE_WEAPON 0x2a0u /* audited: the weapon component that fired it */
-#define X4_BULLET_SIZE 0x330u /* unverified: bullet bytes carried (BULLET) */
-#define X4_BULLET_SETUP_SIZE 0xaa6u /* unverified: pinned bytes of bullet_setup */
-/* unverified: vtable +0x1510 = slot 674, U::Bullet Move (comment only) */
-#define X4_OFF_BULLET_SLOT_MOVE_OFFSET 0x1510u
-#define X4_RVA_BULLET_VTABLE 0x2c42ac8u /* audited: U::Bullet vftable */
 
 /* ---- bullet_defaults ---- */
 
@@ -23230,6 +23239,65 @@ static inline int x4_spatial_query_is_handle(x4_spatial_query handle) {
 #define x4_spatial_query_read_result_transform_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPATIAL_QUERY_RESULT_TRANSFORM, (out), (size))
 #define x4_spatial_query_read_result(handle, out, size) ((void)sizeof(x4_spatial_query_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPATIAL_QUERY_RESULT), (out), (size)))
 #define x4_spatial_query_read_result_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPATIAL_QUERY_RESULT, (out), (size))
+
+/* ---- bullet: sites, tables and accessors ---- */
+
+#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH 0x3375u /* unverified: original bytes 75 33 (jne +0x33) */
+static const x4_site x4_site_bullet_update_flight_cadence_branch = {0x3375u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: patched bytes eb 33 (jmp +0x33) */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH_33EB 0x33ebu
+static const x4_site x4_site_bullet_update_flight_cadence_branch_33eb = {0x33ebu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x36a */
+#define X4_RVA_BULLET_EXACT_RECIPROCAL_WINDOW_D4F5AA_SITE 0xd4f5aau
+static const x4_site x4_site_bullet_exact_reciprocal_window_d4f5aa_site = {0xd4f5aau, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x3bb */
+#define X4_RVA_BULLET_EXACT_RECIPROCAL_WINDOW_D4F5FB_SITE 0xd4f5fbu
+static const x4_site x4_site_bullet_exact_reciprocal_window_d4f5fb_site = {0xd4f5fbu, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the 16-byte block swapped by one CAS (holds the call) */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_NEAREST_CAST_BLOCK 0xd4fc60u
+static const x4_site x4_site_bullet_update_flight_nearest_cast_block = {0xd4fc60u, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: call CastRayClosest in U::Bullet::UpdateFlight (R14 = the bullet) */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_NEAREST_CAST_CALL 0xd4fc61u
+static const x4_site x4_site_bullet_update_flight_nearest_cast_call = {0xd4fc61u, 0u, NULL, &x4_fn_bullet_update_flight, 0xbc4d0u, X4_SITE_CALL, 0x00};
+/* unverified: jne in UpdateFlight's hit-test scheduling block (75 33 -> eb 33) */
+#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH_D50414 0xd50414u
+static const x4_site x4_site_bullet_update_flight_cadence_branch_d50414 = {0xd50414u, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
+#define X4_RVA_BULLET_VTABLE_MOVE_SLOT 0x2c43fd8u /* unverified: U::Bullet vtable slot 674 entry */
+static const x4_site x4_site_bullet_vtable_move_slot = {0x2c43fd8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_bullet x4_bullet_none(void) {
+    x4_bullet none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_bullet x4_bullet_from_raw(uintptr_t raw) {
+    x4_bullet handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_bullet x4_bullet_from_pointer(const void *pointer) {
+    x4_bullet handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_bullet_pointer(x4_bullet bullet) {
+    return (void *)bullet.raw;
+}
+static inline int x4_bullet_is_handle(x4_bullet handle) {
+    return handle.raw != 0;
+}
+#define x4_bullet_read_position(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_POSITION), (out), (size)))
+#define x4_bullet_read_position_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_POSITION, (out), (size))
+#define x4_bullet_read_last_test_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_LAST_TEST_TIME), (out), (size)))
+#define x4_bullet_read_last_test_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_LAST_TEST_TIME, (out), (size))
+#define x4_bullet_read_next_test_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_NEXT_TEST_TIME), (out), (size)))
+#define x4_bullet_read_next_test_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_NEXT_TEST_TIME, (out), (size))
+#define x4_bullet_read_start_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_START_TIME), (out), (size)))
+#define x4_bullet_read_start_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_START_TIME, (out), (size))
+#define x4_bullet_read_hits(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_HITS), (out), (size)))
+#define x4_bullet_read_hits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_HITS, (out), (size))
+#define x4_bullet_read_source_weapon(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_SOURCE_WEAPON), (out), (size)))
+#define x4_bullet_read_source_weapon_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_SOURCE_WEAPON, (out), (size))
+#define x4_bullet_read_slot_move_offset(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_SLOT_MOVE_OFFSET), (out), (size)))
+#define x4_bullet_read_slot_move_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_SLOT_MOVE_OFFSET, (out), (size))
 
 /* ---- scene: sites, tables and accessors ---- */
 
@@ -43673,65 +43741,6 @@ static inline int x4_body_state_is_handle(x4_body_state handle) {
 #define x4_body_state_read_next_idle_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BODY_STATE_NEXT_IDLE_TIME, (out), (size))
 #define x4_body_state_read_motion_handle(handle, out, size) ((void)sizeof(x4_body_state_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BODY_STATE_MOTION_HANDLE), (out), (size)))
 #define x4_body_state_read_motion_handle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BODY_STATE_MOTION_HANDLE, (out), (size))
-
-/* ---- bullet: sites, tables and accessors ---- */
-
-#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH 0x3375u /* unverified: original bytes 75 33 (jne +0x33) */
-static const x4_site x4_site_bullet_update_flight_cadence_branch = {0x3375u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: patched bytes eb 33 (jmp +0x33) */
-#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH_33EB 0x33ebu
-static const x4_site x4_site_bullet_update_flight_cadence_branch_33eb = {0x33ebu, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x36a */
-#define X4_RVA_BULLET_EXACT_RECIPROCAL_WINDOW_D4F5AA_SITE 0xd4f5aau
-static const x4_site x4_site_bullet_exact_reciprocal_window_d4f5aa_site = {0xd4f5aau, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Bullet::UpdateFlight +0x3bb */
-#define X4_RVA_BULLET_EXACT_RECIPROCAL_WINDOW_D4F5FB_SITE 0xd4f5fbu
-static const x4_site x4_site_bullet_exact_reciprocal_window_d4f5fb_site = {0xd4f5fbu, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: the 16-byte block swapped by one CAS (holds the call) */
-#define X4_RVA_BULLET_UPDATE_FLIGHT_NEAREST_CAST_BLOCK 0xd4fc60u
-static const x4_site x4_site_bullet_update_flight_nearest_cast_block = {0xd4fc60u, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: call CastRayClosest in U::Bullet::UpdateFlight (R14 = the bullet) */
-#define X4_RVA_BULLET_UPDATE_FLIGHT_NEAREST_CAST_CALL 0xd4fc61u
-static const x4_site x4_site_bullet_update_flight_nearest_cast_call = {0xd4fc61u, 0u, NULL, &x4_fn_bullet_update_flight, 0xbc4d0u, X4_SITE_CALL, 0x00};
-/* unverified: jne in UpdateFlight's hit-test scheduling block (75 33 -> eb 33) */
-#define X4_RVA_BULLET_UPDATE_FLIGHT_CADENCE_BRANCH_D50414 0xd50414u
-static const x4_site x4_site_bullet_update_flight_cadence_branch_d50414 = {0xd50414u, 0u, NULL, &x4_fn_bullet_update_flight, 0x0u, X4_SITE_OTHER, 0x00};
-#define X4_RVA_BULLET_VTABLE_MOVE_SLOT 0x2c43fd8u /* unverified: U::Bullet vtable slot 674 entry */
-static const x4_site x4_site_bullet_vtable_move_slot = {0x2c43fd8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_bullet x4_bullet_none(void) {
-    x4_bullet none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_bullet x4_bullet_from_raw(uintptr_t raw) {
-    x4_bullet handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_bullet x4_bullet_from_pointer(const void *pointer) {
-    x4_bullet handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_bullet_pointer(x4_bullet bullet) {
-    return (void *)bullet.raw;
-}
-static inline int x4_bullet_is_handle(x4_bullet handle) {
-    return handle.raw != 0;
-}
-#define x4_bullet_read_position(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_POSITION), (out), (size)))
-#define x4_bullet_read_position_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_POSITION, (out), (size))
-#define x4_bullet_read_last_test_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_LAST_TEST_TIME), (out), (size)))
-#define x4_bullet_read_last_test_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_LAST_TEST_TIME, (out), (size))
-#define x4_bullet_read_next_test_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_NEXT_TEST_TIME), (out), (size)))
-#define x4_bullet_read_next_test_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_NEXT_TEST_TIME, (out), (size))
-#define x4_bullet_read_start_time(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_START_TIME), (out), (size)))
-#define x4_bullet_read_start_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_START_TIME, (out), (size))
-#define x4_bullet_read_hits(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_HITS), (out), (size)))
-#define x4_bullet_read_hits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_HITS, (out), (size))
-#define x4_bullet_read_source_weapon(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_SOURCE_WEAPON), (out), (size)))
-#define x4_bullet_read_source_weapon_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_SOURCE_WEAPON, (out), (size))
-#define x4_bullet_read_slot_move_offset(handle, out, size) ((void)sizeof(x4_bullet_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_BULLET_SLOT_MOVE_OFFSET), (out), (size)))
-#define x4_bullet_read_slot_move_offset_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_BULLET_SLOT_MOVE_OFFSET, (out), (size))
 
 /* ---- bullet_defaults: sites, tables and accessors ---- */
 

@@ -212,3 +212,5 @@ determinism/physics/physics_calls c
 determinism/scripts/world_wait c
 determinism/scripts/npc/nested_action c
 determinism/scripts/npc/npc_action c
+determinism/physics/bullet_cadence c
+determinism/physics/weapon_fire c

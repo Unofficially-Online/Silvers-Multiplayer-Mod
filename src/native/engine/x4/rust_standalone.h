@@ -950,6 +950,36 @@ void x4await_c_world_wait_thunk_matches_c(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_BULLET_CADENCE
+void x4bc_c_accept_ui(void);
+void x4bc_c_accept_ui(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_BULLET_CADENCE
+void x4bc_c_bullet_installed(void);
+void x4bc_c_bullet_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_BULLET_CADENCE
+void x4bc_c_bullet_owned(void);
+void x4bc_c_bullet_owned(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_BULLET_CADENCE
+void x4bc_c_status_done_c(void);
+void x4bc_c_status_done_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_BULLET_CADENCE
+void x4bc_c_ui_thread(void);
+void x4bc_c_ui_thread(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_BOOT_HOLD
 void x4bh_c_accept_ui(void);
 void x4bh_c_accept_ui(void) {
@@ -34419,6 +34449,36 @@ void x4wcg_c_window_k(void) {
 #ifndef X4_RUST_OWN_IMPORTS_WIRE_CRYPTO_GATE
 void x4wcg_c_wire_version(void);
 void x4wcg_c_wire_version(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WEAPON_FIRE
+void x4wf_c_hook_code_c(void);
+void x4wf_c_hook_code_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WEAPON_FIRE
+void x4wf_c_status_done_c(void);
+void x4wf_c_status_done_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WEAPON_FIRE
+void x4wf_c_world_identity_installed(void);
+void x4wf_c_world_identity_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WEAPON_FIRE
+void x4wf_c_world_identity_key(void);
+void x4wf_c_world_identity_key(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WEAPON_FIRE
+void x4wf_c_world_key_none(void);
+void x4wf_c_world_key_none(void) {
     __builtin_trap();
 }
 #endif

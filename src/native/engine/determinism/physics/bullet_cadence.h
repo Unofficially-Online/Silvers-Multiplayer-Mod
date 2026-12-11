@@ -5,6 +5,7 @@
  * On in every session: native_gate_bullet_cadence = 'every' (needs native_gate_bullet_rng).
  * History: docs/native/history/bullet_cadence.md */
 
+#ifndef X4MP_RUST_BULLET_CADENCE /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   bullet_cadence_arm(mode)              Lua gate.bullet_cadence, UI thread, before the first
  *                                         admitted frame; needs bullet.h installed and owned
@@ -22,21 +23,7 @@
 
 /* ---- The site and its pins ---- */
 
-#define BULLET_CADENCE_SITE 0xd50414u
-#define BULLET_CADENCE_BLOCK 0xd503eau
-#define BULLET_CADENCE_BLOCK_SIZE 0x95u
-#define BULLET_CADENCE_ORIGINAL 0x3375u /* jne rel8 +0x33 (little endian 75 33) */
-#define BULLET_CADENCE_PATCHED 0x33ebu  /* jmp rel8 +0x33 (eb 33) */
-#define BULLET_CADENCE_BLOCK_SHA "6ecd9dafff6d0b4d5ac12e34aad61f4b6901ab66b9cc5ebfc1debf5c22f95d99"
-#define BULLET_CADENCE_CUTSCENE 0x3d19900u /* cutscene manager; +0xb0 camera (preferred by 0x3e40a0) */
-enum {
-    BULLET_CADENCE_OFF,
-    BULLET_CADENCE_EVERY,
-    BULLET_CADENCE_OBSERVE
-};
-typedef struct {
-    uint64_t moves, tested, same_frame, later;
-} bullet_cadence_counts;
+#include "determinism/physics/bullet_cadence/types.h"
 static int bullet_cadence_mode, bullet_cadence_installed, bullet_cadence_restored, bullet_cadence_patched;
 static volatile LONG bullet_cadence_active;
 /* [0] fixture guns, [1] other bullets */
@@ -319,3 +306,6 @@ static int bullet_cadence_status(char *out, size_t capacity) {
     status_i64(&row, "failures", bullet_cadence_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/physics/bullet_cadence/rust.h"
+#endif
