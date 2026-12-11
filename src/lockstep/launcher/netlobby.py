@@ -64,10 +64,14 @@ PAGE_WAIT_MARGIN_S = 5    # the page then hears 'session' and runs the session's
 # probe there loads the next copy, which loads at the round's own common second (x4lan-arm-again.txt). Anything not
 # certain (no copy left, too little free memory, X4 not at its start menu in time, a take refused, any error) falls back
 # to the restart of before, said on the player's page and in the launcher's log. X4MP_INPLACE=0: always the restart.
+# 0.26.5.3: a kept X4's page requests count from its start menu on (request_start: never the ended game's LEAVE), and a
+# kept X4's round whose host or join ends without a start, or brings none in time, falls back too (InPlaceGuard).
 INPLACE_SWITCH = 'X4MP_INPLACE'
 INPLACE_COPIES = 8            # the probe's native_gate_again allows 1..8
 INPLACE_FREE_GIB = 3          # each game kept in an X4 holds about 1.2 GB more (10 Dec: 9.5, 10.9, 12.0 GB)
 INPLACE_MENU_WAIT_S = 120     # from the menu word to X4's start menu
+INPLACE_ROUND_WAIT_S = 900    # a kept X4's round: its start within this, else the restart of before (InPlaceGuard)
+INPLACE_GONE_S = 3            # a kept X4's round without a live host or join job this long: the restart of before
 AGAIN_FAR = 4000000000        # the files' second field (gate.arm_early's 'arm second' of these files)
 MENU_NOW_FILE, ARM_AGAIN_FILE = 'x4lan-menu-now.txt', 'x4lan-arm-again.txt'
 HANDED = [None]               # the LobbyGame kept for the next round (hand_over -> run_rounds)
@@ -122,12 +126,19 @@ def log_size(path):
 
 def log_has(path, text, start=0):
     """True when the log at `path` has `text` after byte `start`."""
+    return log_find(path, text, start) is not None
+
+
+def log_find(path, text, start=0):
+    """The byte offset just after the first `text` in the log at `path` after byte `start`, or None."""
     try:
         with open(path, 'rb') as f:
             f.seek(start)
-            return text.encode() in f.read()
+            data = f.read()
     except OSError:
-        return False
+        return None
+    at = data.find(text.encode())
+    return None if at < 0 else start + at + len(text.encode())
 
 
 @dataclass(frozen=True)
@@ -283,6 +294,7 @@ class LobbyGame:
         self.played = 0            # the sessions this X4 process played (one gate DLL or copy each)
         self.again = False         # kept from the last round (hand_over): its next session takes the next DLL copy
         self.log_from = None       # (generation, byte offset): this X4's log is read from there (a kept X4)
+        self.requests_from = None  # (generation, byte offset): the page's requests count from there (a kept X4: its menu)
 
     def leave_out(self, form):
         """The installed DLCs X4 leaves out for this form: the ones its save was made without (game.leave_out_for). A save
@@ -450,6 +462,7 @@ class LobbyGame:
                 self.stop_process(f'it starts again with {what}')
                 self.started_at = time.time()
                 self.played, self.again, self.log_from = 0, False, None   # a new X4 process: its own DLL first
+                self.requests_from = None
                 self.proc = self.launch(form)
                 self.record['pids'].append(self.proc.pid)
                 self.save_record()
@@ -1004,6 +1017,7 @@ class Pump:
         self.kit = kit if kit is not None and kit.kind == 'release' else None
         self.busy = netprep.BusyMark(self.kit) if self.kit is not None else None
         self.stopped = threading.Event()
+        self.left = False   # the page asked LEAVE or CANCEL in this round (wait_for_start: no in-place fallback then)
         self.thread = threading.Thread(target=self.run, name='netplay-pump', daemon=True)
 
     def start(self):
@@ -1044,12 +1058,14 @@ class Pump:
             if self.game.generation != generation and target is not None and self.game.generation > 0:
                 generation = self.game.generation
                 reader = lobby.Request(self.game.log_path, started_after=getattr(self.game, 'started_at', None))
-                kept = getattr(self.game, 'log_from', None)
-                if kept and kept[0] == generation:   # an X4 kept from the last round: its earlier requests are done
-                    reader.offset, reader.checked = kept[1], True
+                kept = request_start(self.game)
+                if kept is not None:   # an X4 kept from the last round: its earlier requests are done
+                    reader.offset, reader.checked = kept, True
                 written = None
             text = reader.poll() if reader is not None else None
             if text:
+                if text.split('|', 1)[0].strip().upper() in ('LEAVE', 'CANCEL'):
+                    self.left = True   # the player's own leave: a kept X4's round that ends so is not a stuck one
                 self.log(f'lobby: the page asks {text[:80]}')
                 progress.request(text)
                 self.flow.request(text)
@@ -1247,7 +1263,7 @@ def run_once(o, log=print, kept=None):
         steam.fix(o.state / 'steam-fix.json')
     try:
         pump.start()
-        result, start = wait_for_start(o, flow, lobby_game, backend, log)
+        result, start = wait_for_start(o, flow, lobby_game, backend, log, pump=pump)
         if start is not None and start.late:
             result = late_join(o, flow, lobby_game, start, log)
         elif start is not None:
@@ -1279,11 +1295,15 @@ def run_log(run_dir, printer):
     return log
 
 
-def wait_for_start(o, flow, lobby_game, backend, log):
+def wait_for_start(o, flow, lobby_game, backend, log, pump=None):
     """The menu: X4 started (unless the first request hosts: its job starts X4 with the session), the requests, until
-    a session starts or X4 is closed. (result, SessionStart or None)."""
+    a session starts or X4 is closed. (result, SessionStart or None). A round in an X4 kept from the last one (resync in
+    place) whose host or join ends without a start, or brings none within INPLACE_ROUND_WAIT_S, falls back once to the
+    restart of before (InPlaceGuard): never a player left at 'Joining the game'."""
     first = o.request or auto_request(o.auto)
     first_request = netplay.parse_request(first) if first else None
+    kept = first and getattr(lobby_game, 'again', False) is True   # an X4 kept from the last round (hand_over)
+    guard = InPlaceGuard(flow, lobby_game, first, log, pump) if kept else None
     # A first host, continue or join (the Steam helper's hand-over, x4ls host, x4ls join, the round after a restart after
     # a desync: rejoin.py) starts no X4 of its own here: its job
     # starts X4 with the session, so the player's one restart goes straight into the game. (A first join used to start
@@ -1305,10 +1325,83 @@ def wait_for_start(o, flow, lobby_game, backend, log):
             return {'outcome': 'closed', 'ended': 'X4 was closed in the menu'}, None
         if getattr(backend, 'single', False):   # Single-player (helper.pyw --steam-play starts X4 for it)
             return {'outcome': 'closed', 'ended': 'single-player'}, None
+        if guard is not None:
+            guard.check(backend)
         if not lobby_game.started_once and not lobby_game.busy and flow.state.phase in ('idle', 'error'):
             lobby_game.start(backend.default_form())   # the first host failed before X4 was started: show why
         if o.lobby_timeout and time.time() - started > o.lobby_timeout:
             return {'outcome': 'failed', 'ended': f'no game within {o.lobby_timeout} s'}, None
+
+
+class InPlaceGuard:
+    """A round in an X4 kept from the last round (hand_over): when its host or join job ends without a start (and the
+    player did not ask LEAVE or CANCEL), or no start comes within INPLACE_ROUND_WAIT_S, the round falls back once to the
+    restart of before: said on the page and in the log, the job cancelled, the kept X4 closed, the round's first request
+    asked again (its job starts a new X4 with the session, as in 0.26.5.1). Live 11 Dec (0.26.5.2): a joiner's round
+    whose join had ended stood at 'Joining the game' with X4 at its start menu until the player closed it."""
+
+    def __init__(self, flow, lobby_game, first, log, pump=None, wait_s=None, gone_s=None):
+        self.flow, self.game, self.first, self.log, self.pump = flow, lobby_game, first, log, pump
+        self.began = time.time()
+        self.wait_s = INPLACE_ROUND_WAIT_S if wait_s is None else wait_s
+        self.gone_s = INPLACE_GONE_S if gone_s is None else gone_s
+        self.gone_since = None
+        self.fell_back = False
+        self.page_shown = False
+
+    def job_alive(self):
+        job = getattr(self.flow, 'job', None)
+        try:
+            return job is not None and bool(job.alive())
+        except Exception:   # noqa: BLE001 - a job that cannot say counts as gone
+            return False
+
+    def check(self, backend=None):
+        if self.fell_back:
+            # the restarted round's job failed before its X4 started: the page shows why (as a first host's failure does)
+            if (not self.page_shown and backend is not None and getattr(self.game, 'proc', None) is None
+                    and not self.job_alive() and self.flow.state.phase in ('idle', 'error')):
+                self.page_shown = True
+                self.game.start(backend.default_form())
+            return
+        if self.pump is not None and getattr(self.pump, 'left', False):
+            return   # the player left on the page: the page stays, as in any round
+        now = time.time()
+        if self.job_alive():
+            self.gone_since = None
+        elif self.gone_since is None:
+            self.gone_since = now
+        if self.gone_since is not None and now - self.gone_since >= self.gone_s:
+            self.fall_back(f'its {"host" if self.first.upper().startswith(("HOST", "CONTINUE")) else "join"} ended '
+                           f'without a start (phase {self.flow.state.phase})')
+        elif now - self.began >= self.wait_s:
+            self.fall_back(f'no start within {self.wait_s:.0f} s')
+
+    def fall_back(self, why):
+        self.fell_back = True
+        self.log(f'{netkit.RESTART_MARK}: resync in place: this round {why}: X4 closes and comes back by itself with the '
+                 'continued game')
+        try:
+            text = f'X4 closes this time and comes back by itself with the continued game ({why}).'
+            self.flow.state.stick(resync={'phase': 'restarting', 'text': text[:netplay.LINE_MAX_CHARS], 'running': True,
+                                          'news': text[:netplay.LINE_MAX_CHARS]})
+        except Exception as error:   # noqa: BLE001 - the words are never worth more than the restart
+            self.log(f'resync in place: the page was not told: {type(error).__name__}: {error}')
+        job = getattr(self.flow, 'job', None)
+        if job is not None:
+            try:
+                job.cancel()
+            except Exception as error:   # noqa: BLE001
+                self.log(f'resync in place: the job was not cancelled: {type(error).__name__}: {error}')
+        with self.game.lock:   # X4 closed (its log kept); the request's job starts a new one with the session
+            self.game.busy = True
+            try:
+                self.game.stop_process('the resync in place falls back to the restart')
+            finally:
+                self.game.busy = False
+            self.game.again, self.game.log_from, self.game.requests_from = False, None, None
+        progress.request(self.first)
+        self.flow.request(self.first)
 
 
 def start_relay(o, start, run_dir, record, save_record, log):
@@ -1353,6 +1446,20 @@ def log_start(lobby_game):
     """Where this lane's X4 log is read from: 0, or for an X4 kept from the last round the end of that round's rows."""
     kept = getattr(lobby_game, 'log_from', None)
     return kept[1] if kept and kept[0] == getattr(lobby_game, 'generation', None) else 0
+
+
+def request_start(lobby_game):
+    """Where the page's requests of a kept X4 count from (Pump), or None (an X4 of this round: lobby.Request's own rule).
+    After X4's 'Entering startmenu' of the menu step, never before: the ended game's page writes its LEAVE when the game
+    ends (native_gate_probe.lua mp_menu_end), and that row can come after the launcher's menu word (live 11 Dec, 0.26.5.2:
+    a joiner's round ended for the resync a moment before its X4 ended the game; the next round read that LEAVE as the
+    player's and left the continued game it had just joined)."""
+    generation = getattr(lobby_game, 'generation', None)
+    for name in ('requests_from', 'log_from'):
+        kept = getattr(lobby_game, name, None)
+        if kept and kept[0] == generation:
+            return kept[1]
+    return None
 
 
 def page_ran(log_path, limit=64 << 20, start=0):
@@ -1575,7 +1682,10 @@ def to_start_menu(o, lobby_game, log, wait_s=None, poll_s=0.5):
     log(f'resync in place: X4 pid {lobby_game.proc.pid} leaves the game for its start menu and stays open')
     end = time.time() + wait_s
     try:
-        while not log_has(path, 'Entering startmenu', start):
+        while True:
+            menu = log_find(path, 'Entering startmenu', start)
+            if menu is not None:
+                break
             if lobby_game.proc.poll() is not None:
                 return 'X4 exited on its way to the start menu'
             if time.time() > end:
@@ -1585,6 +1695,7 @@ def to_start_menu(o, lobby_game, log, wait_s=None, poll_s=0.5):
         (folder / MENU_NOW_FILE).unlink(missing_ok=True)
     lobby_game.again = True
     lobby_game.log_from = (lobby_game.generation, start)
+    lobby_game.requests_from = (lobby_game.generation, menu)   # the ended game's LEAVE is before it (request_start)
     log(f'resync in place: X4 pid {lobby_game.proc.pid} is at its start menu: the next round takes the continued game '
         'in place')
     return None

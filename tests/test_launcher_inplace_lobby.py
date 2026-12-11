@@ -203,6 +203,162 @@ class InPlace(unittest.TestCase):
             netlobby.run_rounds(object(), self.log)
         self.assertEqual(killed, [self.game.proc.pid])
 
+    # 0.26.5.3: live 11 Dec (0.26.5.2) a joiner's THIRD round (its second in place) read the ended round's LEAVE
+
+    def end_round(self, leave_after_menu_word=True):
+        """A round of the kept X4 ends for a resync: its page writes LEAVE when its game ends (mp_menu_end), which can be
+        after the launcher's menu word (the launcher's round had ended first), then the probe leaves for the start menu."""
+        def later():
+            for _ in range(200):
+                if (self.game.profile / netlobby.MENU_NOW_FILE).exists():
+                    with open(self.game.log_path, 'a', encoding='utf-8') as f:
+                        if leave_after_menu_word:
+                            f.write('[=ERROR=] 9.1 [X4LAN] SESSION_ENDED slot=2 cause=relay\n')
+                            f.write('[=ERROR=] 9.1 [X4LAN] LOBBY REQUEST LEAVE\n')
+                        f.write('[=ERROR=] 9.9 [X4LAN] NATIVE_GATE AGAIN menu_now cause=resync\nEntering startmenu\n')
+                        f.write('[=ERROR=] 1.0 [X4LAN] LOBBY READY\n')
+                    return
+                time.sleep(0.01)
+        thread = threading.Thread(target=later)
+        thread.start()
+        self.assertIsNone(netlobby.to_start_menu(Options(), self.game, self.log, wait_s=5, poll_s=0.01))
+        thread.join()
+
+    def pump_requests(self, page_rows=()):
+        """What the next round's Pump hands to the flow from the kept X4's log (page_rows: the player's own clicks)."""
+        flow = mock.Mock()
+        flow.state.view.return_value = (1, 'joining', [], {})
+        flow.state.text.return_value = 'return {}\n'
+        self.game.started_at = None
+        pump = netlobby.Pump(self.game, flow, None, self.log)
+        with mock.patch.object(netlobby, 'PUMP_S', 0.01), mock.patch.object(netlobby.progress, 'request'), \
+                mock.patch.object(netlobby.progress, 'phase'):
+            pump.start()
+            time.sleep(0.15)
+            with open(self.game.log_path, 'a', encoding='utf-8') as f:
+                for row in page_rows:
+                    f.write(f'[=ERROR=] 2.0 [X4LAN] LOBBY REQUEST {row}\n')
+            time.sleep(0.15)
+            pump.stop()
+        return [call.args[0] for call in flow.request.call_args_list], pump
+
+    def test_the_ended_rounds_leave_never_reaches_the_next_round_three_rounds(self):
+        netlobby.make_copies(self.game.target, self.log)
+        for round_ in (2, 3, 4):   # rounds 2, 3 and 4 in the X4 of round 1
+            self.end_round()
+            asked, pump = self.pump_requests()
+            self.assertEqual(asked, [], f'round {round_}')
+            self.assertFalse(pump.left)
+            self.assertIsNotNone(netlobby.page_ran(self.game.log_path, start=netlobby.log_start(self.game)))
+            netlobby.inplace_prepare(self.game, mock.Mock(arm_at=1800000000 + round_), True, self.log)
+            self.assertEqual(self.game.played, round_ - 1)
+        self.end_round(leave_after_menu_word=False)
+        asked, pump = self.pump_requests(page_rows=('LEAVE',))   # the player's own Leave at the start menu counts
+        self.assertEqual(asked, ['LEAVE'])
+        self.assertTrue(pump.left)
+
+    def test_a_fresh_x4s_requests_follow_lobby_requests_own_rule(self):
+        self.assertIsNone(netlobby.request_start(self.game))
+        self.game.requests_from = (0, 99)   # another generation's: not this X4's
+        self.assertIsNone(netlobby.request_start(self.game))
+
+
+class Flow:
+    """netplay.Flow's surface for wait_for_start: a join job that ends (a LEAVE took it) or brings a start."""
+
+    def __init__(self, job_ends=True):
+        self.requests, self.job_ends, self.start = [], job_ends, None
+        self.state = mock.Mock(phase='joining')
+        self.job = None
+
+    def request(self, text):
+        self.requests.append(text)
+        job = mock.Mock()
+        if len(self.requests) == 1 and self.job_ends:
+            job.alive.return_value = False   # the join left (live: the ended round's LEAVE), phase idle
+            self.state.phase = 'idle'
+        elif len(self.requests) == 1:
+            job.alive.return_value = True    # a join that never brings its start
+        else:
+            job.alive.return_value = True
+            self.start = mock.Mock(late=False)
+        self.job = job
+
+    def take_start(self):
+        start, self.start = self.start, None
+        return start
+
+
+class KeptGame(Game):
+    def __init__(self, root):
+        super().__init__(root)
+        self.again, self.busy, self.started_once, self.stopped = True, False, True, []
+
+    def exited(self):
+        return False
+
+    def stop_process(self, why=''):
+        self.stopped.append(why)
+        self.proc = None
+
+    def start(self, form):
+        raise AssertionError('the page is not started while the restarted join runs')
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.game = KeptGame(self.tmp.name)
+        self.lines = []
+        self.o = mock.Mock(request='JOINCODE|10.0.0.1:47311', auto='', page_first=False, lobby_timeout=0)
+
+    def wait(self, flow, pump=None, **guard):
+        done = {}
+        cls = netlobby.InPlaceGuard
+        with mock.patch.object(netlobby, 'PUMP_S', 0.01), mock.patch.object(netlobby.progress, 'request'), \
+                mock.patch.object(netlobby, 'InPlaceGuard',
+                                  lambda *a, **k: cls(*a, **{**k, 'gone_s': guard.get('gone_s', 0.05),
+                                                              'wait_s': guard.get('wait_s', 60)})):
+            thread = threading.Thread(target=lambda: done.update(r=netlobby.wait_for_start(
+                self.o, flow, self.game, mock.Mock(single=False), self.lines.append, pump=pump)), daemon=True)
+            thread.start()
+            thread.join(guard.get('join_s', 3))
+        return done.get('r')
+
+    def test_a_kept_x4s_join_that_ended_without_a_start_falls_back_to_the_restart(self):
+        flow = Flow(job_ends=True)
+        result = self.wait(flow)
+        self.assertIsNotNone(result, 'wait_for_start stood still: the player would stay at Joining the game')
+        self.assertIsNotNone(result[1])
+        self.assertEqual(flow.requests, [self.o.request, self.o.request])   # asked again: its job starts a new X4
+        self.assertEqual(len(self.game.stopped), 1)
+        self.assertIsNone(self.game.proc)
+        self.assertFalse(self.game.again)
+        self.assertTrue(any(netkit.RESTART_MARK in line and 'resync in place' in line for line in self.lines))
+        self.assertIn('closes this time', flow.state.stick.call_args.kwargs['resync']['text'])
+
+    def test_no_start_in_time_falls_back_too(self):
+        flow = Flow(job_ends=False)
+        result = self.wait(flow, wait_s=0.2)
+        self.assertIsNotNone(result)
+        self.assertEqual(len(flow.requests), 2)
+        self.assertTrue(any('no start within' in line for line in self.lines))
+
+    def test_the_players_own_leave_keeps_the_page(self):
+        flow = Flow(job_ends=True)
+        self.o.lobby_timeout = 0.4   # ends the wait of this test (the page stays for the player)
+        self.assertIsNone(self.wait(flow, pump=mock.Mock(left=True))[1])
+        self.assertEqual(flow.requests, [self.o.request])
+        self.assertEqual(self.game.stopped, [])
+
+    def test_a_fresh_x4s_round_has_no_guard(self):
+        self.game.again = False
+        flow = Flow(job_ends=True)
+        self.o.lobby_timeout = 0.4
+        self.assertIsNone(self.wait(flow)[1])
+        self.assertEqual(flow.requests, [self.o.request])
+
 
 if __name__ == '__main__':
     unittest.main()
