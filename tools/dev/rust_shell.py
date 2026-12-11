@@ -607,6 +607,71 @@ STANDALONE_FORWARDS = {
         'int x4c_code_protect(void *address, unsigned long long size, unsigned long protect, unsigned long *old)',
         'VirtualProtect(address, size, protect, old)'),
 }
+# The bridge's SEH shells (rust_bridge.h's x4c_try, x4c_try_finally, x4c_try_finally_flow: plain C over
+# function pointers, no gate state), the same C in plain types: x4::guard's catch / finally / finally_flow work
+# in such a program (creation_trace_forward's test). MS builtins only (-fms-extensions), no windows.h.
+STANDALONE_BODIES = {
+    'x4c_try': '''/* rust_bridge.h's x4c_guard and its filter in plain types: EXCEPTION_EXECUTE_HANDLER 1,
+ * EXCEPTION_CONTINUE_SEARCH 0; the address is the record's ExceptionAddress (EXCEPTION_RECORD + 16). */
+typedef struct {
+    int kind;
+    unsigned code;
+    long (*custom)(void *info, void *context);
+    void *custom_context;
+    unsigned caught_code;
+    void *caught_address;
+} x4c_standalone_guard;
+static long x4c_standalone_filter(void *info, unsigned code, x4c_standalone_guard *guard) {
+    long verdict;
+    switch (guard->kind) {
+        case 0:
+            verdict = code == 0xc0000005u;
+            break;
+        case 1:
+            verdict = code == 0xc0000005u || code == 0x80000001u;
+            break;
+        case 2:
+            verdict = 1;
+            break;
+        case 3:
+            verdict = code == guard->code;
+            break;
+        default:
+            verdict = guard->custom ? guard->custom(info, guard->custom_context) : 0;
+            break;
+    }
+    if (verdict == 1) {
+        guard->caught_code = code;
+        guard->caught_address = (*(void ***)info)[2];
+    }
+    return verdict;
+}
+int x4c_try(x4c_standalone_guard *guard, void (*body)(void *), void *context);
+int x4c_try(x4c_standalone_guard *guard, void (*body)(void *), void *context) {
+    __try {
+        body(context);
+    } __except (x4c_standalone_filter(_exception_info(), (unsigned)_exception_code(), guard)) {
+        return 0;
+    }
+    return 1;
+}''',
+    'x4c_try_finally': '''void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context);
+void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context);
+    }
+}''',
+    'x4c_try_finally_flow': '''void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context);
+void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context, _abnormal_termination() ? 1 : 0);
+    }
+}''',
+}
 
 
 def standalone(apis):
@@ -628,6 +693,9 @@ def standalone(apis):
             lines.append(f'{signature} {{')
             lines.append(f'    return {call};')
             lines.append('}')
+            continue
+        if name in STANDALONE_BODIES:
+            lines.append(STANDALONE_BODIES[name])
             continue
         if name in STANDALONE_ANSWERS:
             kind, value = STANDALONE_ANSWERS[name]

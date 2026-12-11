@@ -268,6 +268,17 @@ class SectionTests(WrapTests):
         trap = 'void mx_c_begin(void);\nvoid mx_c_begin(void) {\n    __builtin_trap();\n}\n'
         self.assertEqual(rust_shell.own_imports_guarded(trap, [api]), f'#ifndef X4_RUST_OWN_IMPORTS_H\n{trap}#endif\n')
 
+    def test_standalone_seh_shells(self):
+        # core R20: x4::guard's three C shells are real in a program without core/gate.c (no trap, no windows.h)
+        text = (ROOT / 'src/native/engine/x4/rust_standalone.h').read_text(encoding='utf-8')
+        for name in ('x4c_try', 'x4c_try_finally', 'x4c_try_finally_flow'):
+            self.assertIn(name, rust_shell.STANDALONE_BODIES)
+            self.assertNotIn(f'void {name}(void) {{\n    __builtin_trap();', text)
+        self.assertIn('} __except (x4c_standalone_filter(_exception_info(), (unsigned)_exception_code(), guard)) {',
+                      text)
+        self.assertIn('cleanup(context, _abnormal_termination() ? 1 : 0);', text)
+        self.assertNotIn('EXCEPTION_POINTERS', ''.join(rust_shell.STANDALONE_BODIES.values()))
+
     def test_raw_identifiers_are_c_names(self):
         api = self.api()
         rust_shell.parse_entry(api, 'layouts', 'type gpost_item_t = Item { r#type: class_rva, slot: slot }',

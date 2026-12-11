@@ -598,6 +598,55 @@ static void test_costs(void) {
     }
 }
 
+#ifdef X4MP_RUST_WIRE_CRYPTO
+/* ---- x4::guard in a program without core/gate.c: rust_standalone.h's SEH shells (core batch R20) ---- */
+
+uint64_t x4_test_catch(int kind, unsigned code, uintptr_t address, unsigned raise_code);
+int x4_test_finally(unsigned raise_code, int *cleaned);
+int x4_test_finally_flow(unsigned raise_code, int leave, int *abnormal);
+
+/* What the C __try around a Rust guard sees: 0 when the guard answered, else the exception it passed on. */
+static unsigned test_sa_outer(int kind, unsigned code, uintptr_t address, unsigned raise_code,
+                              uint64_t *value) {
+    __try {
+        *value = x4_test_catch(kind, code, address, raise_code);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return (unsigned)GetExceptionCode();
+    }
+    return 0;
+}
+static void test_standalone_guards(void) {
+    const unsigned ours = 0xe0424242u, av = EXCEPTION_ACCESS_VIOLATION; /* a raised code of ours; a fault */
+    const uint64_t caught = 0xdead000000000000ull; /* x4_test_catch's mark of a caught code */
+    uint64_t v = 0;
+    for (int kind = 0; kind <= 4; kind++) {
+        assert(test_sa_outer(kind, ours, 0, 0, &v) == 0 && v == 7);
+    }
+    for (int kind = 0; kind <= 4; kind++) {
+        v = 1;
+        unsigned passed = test_sa_outer(kind, ours, 16, 0, &v);
+        assert(kind == 3 ? passed == av && v == 1 : passed == 0 && v == (caught | av));
+    }
+    assert(test_sa_outer(3, ours, 0, ours, &v) == 0 && v == (caught | ours));
+    v = 1;
+    assert(test_sa_outer(0, 0, 0, ours, &v) == ours && v == 1);
+    int cleaned = 0, abnormal = -1, unwound = 0;
+    assert(x4_test_finally(0, &cleaned) == 5 && cleaned == 1);
+    assert(x4_test_finally_flow(0, 0, &abnormal) == 5 && abnormal == 0);
+    abnormal = -1;
+    assert(x4_test_finally_flow(0, 1, &abnormal) == 3 && abnormal == 1);
+    abnormal = -1;
+    __try {
+        x4_test_finally_flow(ours, 0, &abnormal);
+    } __except (GetExceptionCode() == ours ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        unwound = 1;
+    }
+    assert(unwound && abnormal == 1);
+    printf("standalone guard: x4::guard::catch (five filters), finally and finally_flow (end, leave, unwind) "
+           "through rust_standalone.h's SEH shells as through the bridge's PASS\n");
+}
+#endif
+
 int main(void) {
     assert(wc_selftest() == 0);
     test_layouts();
@@ -607,6 +656,9 @@ int main(void) {
     test_records();
     test_peer();
     test_costs();
+#ifdef X4MP_RUST_WIRE_CRYPTO
+    test_standalone_guards();
+#endif
     printf("wire crypto tests passed\n");
     return 0;
 }

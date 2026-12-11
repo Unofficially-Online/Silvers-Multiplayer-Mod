@@ -1259,17 +1259,65 @@ void x4c_tls_index(void);
 void x4c_tls_index(void) {
     __builtin_trap();
 }
-void x4c_try(void);
-void x4c_try(void) {
-    __builtin_trap();
+/* rust_bridge.h's x4c_guard and its filter in plain types: EXCEPTION_EXECUTE_HANDLER 1,
+ * EXCEPTION_CONTINUE_SEARCH 0; the address is the record's ExceptionAddress (EXCEPTION_RECORD + 16). */
+typedef struct {
+    int kind;
+    unsigned code;
+    long (*custom)(void *info, void *context);
+    void *custom_context;
+    unsigned caught_code;
+    void *caught_address;
+} x4c_standalone_guard;
+static long x4c_standalone_filter(void *info, unsigned code, x4c_standalone_guard *guard) {
+    long verdict;
+    switch (guard->kind) {
+        case 0:
+            verdict = code == 0xc0000005u;
+            break;
+        case 1:
+            verdict = code == 0xc0000005u || code == 0x80000001u;
+            break;
+        case 2:
+            verdict = 1;
+            break;
+        case 3:
+            verdict = code == guard->code;
+            break;
+        default:
+            verdict = guard->custom ? guard->custom(info, guard->custom_context) : 0;
+            break;
+    }
+    if (verdict == 1) {
+        guard->caught_code = code;
+        guard->caught_address = (*(void ***)info)[2];
+    }
+    return verdict;
 }
-void x4c_try_finally(void);
-void x4c_try_finally(void) {
-    __builtin_trap();
+int x4c_try(x4c_standalone_guard *guard, void (*body)(void *), void *context);
+int x4c_try(x4c_standalone_guard *guard, void (*body)(void *), void *context) {
+    __try {
+        body(context);
+    } __except (x4c_standalone_filter(_exception_info(), (unsigned)_exception_code(), guard)) {
+        return 0;
+    }
+    return 1;
 }
-void x4c_try_finally_flow(void);
-void x4c_try_finally_flow(void) {
-    __builtin_trap();
+void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context);
+void x4c_try_finally(void (*body)(void *), void (*cleanup)(void *), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context);
+    }
+}
+void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context);
+void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), void *context) {
+    __try {
+        body(context);
+    } __finally {
+        cleanup(context, _abnormal_termination() ? 1 : 0);
+    }
 }
 void x4c_unwind_capture(void);
 void x4c_unwind_capture(void) {
