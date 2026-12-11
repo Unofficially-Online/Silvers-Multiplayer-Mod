@@ -6,9 +6,8 @@
  * kept from the replay itself, so the same on every client. A dropped slot's first silent tick replays them
  * released, then X4's STOP action (the occupied ship's engine target to 0): its ship comes to rest under
  * flight assist. */
-#define PSTK_ACTION_STOP 0x7bu
-static uint32_t pstk_held_states[PILOT_SLOTS][PSTK_COUNT(pstk_replay_states)],
-        pstk_held_ranges[PILOT_SLOTS][PSTK_COUNT(pstk_replay_ranges)];
+static uint32_t pstk_held_states[PILOT_SLOTS][PSTK_REPLAY_STATES],
+        pstk_held_ranges[PILOT_SLOTS][PSTK_REPLAY_RANGES];
 static volatile LONG64 pstk_releases, pstk_released_events;
 static void pstk_hold(unsigned slot, const pstk_event *x) {
     if (slot < 1 || slot > PILOT_SLOTS) {

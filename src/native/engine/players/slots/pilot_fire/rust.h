@@ -161,5 +161,4 @@ static inline int pfire_status(char *out, size_t capacity) {
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
-#include "players/slots/pilot_fire/c_kept_write.h"
 #include "players/slots/pilot_fire/c_kept_pins.h"

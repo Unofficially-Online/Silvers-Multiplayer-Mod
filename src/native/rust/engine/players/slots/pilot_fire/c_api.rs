@@ -1,9 +1,9 @@
 //! What the C unit sees of pilot fire (tools/dev/rust_shell.py): the state under its C names (pilot_aim,
 //! pilot_attack, pilot_death, pilot_join_modules, pilot_aim_present, hit_native, the gate and the tests read it);
 //! the step, the receipt, the rows, arming, the stop and the lookups under their C names; the X4 calls (start
-//! and stop shooting, the magazine refill, <shoot_at>); the kept C part's trigger write and pins, and the
-//! neighbours' C it reads (pilot_inputs' slots and window, pilot_stock, pilot_native, ui_replay, hybrid,
-//! pilot_aim, pilot_attack, scan_long, world_identity, the gate's counters).
+//! and stop shooting, the magazine refill, <shoot_at>); the kept C part's pins, and the neighbours' C it reads
+//! (pilot_inputs' slots and window, pilot_stock, pilot_native, ui_replay, hybrid, pilot_aim, pilot_attack,
+//! scan_long, world_identity, the gate's counters).
 use core::ffi::{c_char, c_int, c_uint, c_void};
 
 use x4::c::*;
@@ -77,11 +77,6 @@ pub fn shoot_at(launcher: Address, target: Address) {
         0.0,
         0,
     );
-}
-
-/// One byte written into X4's memory (the kept C part's WriteProcessMemory); false when it failed.
-pub fn write_byte(address: Address, value: u8) -> bool {
-    is(write_byte_c(address, value))
 }
 
 /// The frame's game time into `now` (pfire_now: pilot_native's reader or the tests'); false when unreadable.
@@ -293,7 +288,6 @@ x4::c_api! {
         fn pins_c() -> c_int = "pfire_pins()";
         fn attack_arm_c() -> c_int = "patk_arm()";
         fn attack_status_c(out: *mut c_char, capacity: usize) -> c_int = "patk_status(out, capacity)";
-        fn write_byte_c(address: Address, value: u8) -> c_int = "pfire_write_byte(address, value)";
         fn now_into_c(now: &mut f64) -> c_int = "pfire_now(now)";
         fn slot_count() -> c_uint = "pilot_slot_count";
         fn pilot_start() -> u64 = "pilot_start";
@@ -357,7 +351,6 @@ x4::c_api! {
                                           under: under };
     }
     c_includes {
-        "players/slots/pilot_fire/c_kept_write.h";
         "players/slots/pilot_fire/c_kept_pins.h";
     }
     opaque {

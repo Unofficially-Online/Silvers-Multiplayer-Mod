@@ -29,9 +29,6 @@ static int pstk_settings_objects(unsigned char *base, unsigned char **input, uns
 /* The session's value of each option, held: one turned over in X4's options menu is put back as soon as X4's
  * UI has run (pres_ui_move) and before every step's receipt and replay. Not held: the response curve's
  * points. */
-enum {
-    PSTK_HELD = PSTK_COUNT(pstk_options) + PSTK_COUNT(pstk_input_fields) + PSTK_COUNT(pstk_config_fields)
-};
 static const char *const pstk_held_names[] = {
         "Auto roll",           "Stop ship in menus", "Aim assist",          "Aim assist",
         "Aim assist",          "Aim assist",         "Aim assist",          "Aim assist",
@@ -40,6 +37,9 @@ static const char *const pstk_held_names[] = {
         "Yaw into roll",       "Yaw into roll",      "Yaw into roll",       "Yaw into roll",
         "Control settings",    "Control settings",   "Control settings",    "Control settings",
         "Control settings",    "Control settings",   "Aim assist",          "Aim assist"};
+_Static_assert(PSTK_COUNT(pstk_options) + PSTK_COUNT(pstk_input_fields) + PSTK_COUNT(pstk_config_fields) ==
+                       PSTK_HELD,
+               "PSTK_HELD: a held setting per option, input field and configuration field");
 _Static_assert(sizeof(pstk_held_names) / sizeof(*pstk_held_names) == PSTK_HELD, "a name per held setting");
 static unsigned char pstk_held_values[PSTK_HELD][8];
 static int pstk_held_set;

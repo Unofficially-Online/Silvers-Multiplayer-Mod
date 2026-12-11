@@ -8,8 +8,6 @@ static int hyb_slot_private(unsigned slot);
  * |S<k>:events:hash:flight per stock slot 2..N ('h' for the flight of a slot whose ship is its sector's,
  * native_gate_hybrid), then the other modules' parts. Never reorder: the receipt is compared byte for
  * byte. */
-/* every slot with every part armed: about 400 bytes with eight slots */
-#define PSTK_FRAME_TEXT 1024u
 static int pstk_frame_text(char *out, size_t capacity) {
     int n = snprintf(out, capacity, "PSTOCK_1:%llu:%u:%016llx:%u:%016llx",
                      (unsigned long long)pstk_frame_tick, pstk_frame_events,

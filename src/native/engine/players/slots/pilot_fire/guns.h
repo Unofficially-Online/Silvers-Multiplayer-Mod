@@ -11,7 +11,11 @@ static void *pfire_find(uint64_t runtime) {
                    ? ((pilot_find_fn)(X4P(0xced70)))(map, runtime, 4)
                    : NULL;
 }
-#include "players/slots/pilot_fire/c_kept_write.h"
+/* One byte written into X4's memory with WriteProcessMemory (a controller's trigger). */
+static int pfire_write_byte(unsigned char *at, unsigned char value) {
+    SIZE_T done = 0;
+    return WriteProcessMemory(GetCurrentProcess(), at, &value, 1, &done) && done == 1;
+}
 static int pfire_is(const unsigned char *object, unsigned vtable_rva) {
     uintptr_t vtable = 0;
     return object && read_local(object, &vtable, 8) && vtable == (uintptr_t)(X4P(vtable_rva));

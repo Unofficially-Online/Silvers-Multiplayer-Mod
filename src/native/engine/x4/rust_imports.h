@@ -23669,12 +23669,6 @@ X4_API int x4pfire_c_attack_status_c(char *out, size_t capacity) {
     (void)capacity;
     return patk_status(out, capacity);
 }
-X4_API int x4pfire_c_write_byte_c(unsigned char *address, uint8_t value);
-X4_API int x4pfire_c_write_byte_c(unsigned char *address, uint8_t value) {
-    (void)address;
-    (void)value;
-    return pfire_write_byte(address, value);
-}
 X4_API int x4pfire_c_now_into_c(double *now);
 X4_API int x4pfire_c_now_into_c(double *now) {
     (void)now;
@@ -25607,5 +25601,108 @@ X4_API int x4npcs_c_deadline_patch(int observers) {
 X4_API int x4npcs_c_accept_ui_c(void);
 X4_API int x4npcs_c_accept_ui_c(void) {
     return accept_ui();
+}
+
+/* ---- players/input/pilot_stock ---- */
+
+X4_API int x4pstk_c_fire_armed_c(void);
+X4_API int x4pstk_c_fire_armed_c(void) {
+    return pfire_armed != 0;
+}
+X4_API uint8_t x4pstk_c_fire_buttons(void);
+X4_API uint8_t x4pstk_c_fire_buttons(void) {
+    return pnat_fire_buttons();
+}
+X4_API uint64_t x4pstk_c_issued_tick(void);
+X4_API uint64_t x4pstk_c_issued_tick(void) {
+    return (uint64_t)stats.issued;
+}
+X4_API int x4pstk_c_fire2_scripted_c(void);
+X4_API int x4pstk_c_fire2_scripted_c(void) {
+    return pstk_fire2_scripted != 0;
+}
+X4_API unsigned x4pstk_c_delay_c(void);
+X4_API unsigned x4pstk_c_delay_c(void) {
+    return pilot_delay;
+}
+X4_API int x4pstk_c_slot_dropped_c(unsigned slot, uint64_t tick);
+X4_API int x4pstk_c_slot_dropped_c(unsigned slot, uint64_t tick) {
+    (void)slot;
+    (void)tick;
+    return pilot_slot_dropped(slot, tick);
+}
+X4_API uint64_t x4pstk_c_drop_from_c(unsigned i);
+X4_API uint64_t x4pstk_c_drop_from_c(unsigned i) {
+    (void)i;
+    return pilot_drop_from[i];
+}
+X4_API int x4pstk_c_slot_absent_c(unsigned slot);
+X4_API int x4pstk_c_slot_absent_c(unsigned slot) {
+    (void)slot;
+    return pilot_slot_absent(slot);
+}
+X4_API uint64_t x4pstk_c_until_c(unsigned i);
+X4_API uint64_t x4pstk_c_until_c(unsigned i) {
+    (void)i;
+    return pilot_until[i];
+}
+X4_API uint64_t x4pstk_c_from_c(unsigned i);
+X4_API uint64_t x4pstk_c_from_c(unsigned i) {
+    (void)i;
+    return pilot_from[i];
+}
+X4_API int x4pstk_c_pilot_early_c(void);
+X4_API int x4pstk_c_pilot_early_c(void) {
+    return pilot_early != 0;
+}
+X4_API int x4pstk_c_foot_armed_c(void);
+X4_API int x4pstk_c_foot_armed_c(void) {
+    return pfoot_armed != 0;
+}
+X4_API int x4pstk_c_foot_slots_armed_c(void);
+X4_API int x4pstk_c_foot_slots_armed_c(void) {
+    return pfslot_armed != 0;
+}
+X4_API unsigned x4pstk_c_foot_id(unsigned kind, int id);
+X4_API unsigned x4pstk_c_foot_id(unsigned kind, int id) {
+    (void)kind;
+    (void)id;
+    return pfoot_id(kind, id);
+}
+X4_API int x4pstk_c_mfs_key_replayed_c(unsigned kind, int id);
+X4_API int x4pstk_c_mfs_key_replayed_c(unsigned kind, int id) {
+    (void)kind;
+    (void)id;
+    return mfs_key_replayed(kind, id);
+}
+X4_API int x4pstk_c_pcov_key_replayed_c(unsigned kind, int id);
+X4_API int x4pstk_c_pcov_key_replayed_c(unsigned kind, int id) {
+    (void)kind;
+    (void)id;
+    return pcov_key_replayed(kind, id);
+}
+X4_API unsigned x4pstk_c_families(void);
+X4_API unsigned x4pstk_c_families(void) {
+    return uirep_families;
+}
+X4_API int x4pstk_c_scan_mode_armed_c(void);
+X4_API int x4pstk_c_scan_mode_armed_c(void) {
+    return scm_armed != 0;
+}
+X4_API int x4pstk_c_scan_on_c(void);
+X4_API int x4pstk_c_scan_on_c(void) {
+    return scm_scan_on != 0;
+}
+X4_API int x4pstk_c_seta_armed_c(void);
+X4_API int x4pstk_c_seta_armed_c(void) {
+    return seta_armed != 0;
+}
+X4_API int x4pstk_c_scan_long_armed_c(void);
+X4_API int x4pstk_c_scan_long_armed_c(void) {
+    return scl_armed != 0;
+}
+X4_API int x4pstk_c_aim_armed_c(void);
+X4_API int x4pstk_c_aim_armed_c(void) {
+    return paim_armed != 0;
 }
 #endif

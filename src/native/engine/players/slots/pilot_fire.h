@@ -42,7 +42,6 @@
  *   pilot_fire/types.h     X4's code and data, the pins, the gun and slot records, the neighbours' functions
  *   pilot_fire/c_shared.h  the frame's game time reader (C in both builds)
  *   pilot_fire/guns.h      X4 lookups, which guns, the lease, who changed a leased gun
- *   pilot_fire/c_kept_write.h   a trigger byte's write (kept C: WriteProcessMemory)
  *   pilot_fire/missiles.h  the missile launchers at the slot's soft target
  *   pilot_fire/step.h      the trigger a slot wants, and the step at path_release
  *   pilot_fire/receipt.h   the PFIRE_1 receipt and the guns' text

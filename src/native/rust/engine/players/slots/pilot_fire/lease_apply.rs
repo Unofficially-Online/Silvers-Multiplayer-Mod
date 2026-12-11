@@ -3,7 +3,7 @@
 use x4::Address;
 use x4::data::{defensible, mindless_shoot_controller, weapon};
 
-use super::c_api::{self, write_byte};
+use super::c_api;
 use super::guns_read::{collect, look};
 use super::object_find::{find, is_class};
 use super::state::STATE;
@@ -24,9 +24,9 @@ pub fn is_mindless(controller: Address) -> bool {
     is_class(controller, mindless_shoot_controller::global::VTABLE.rva)
 }
 
-/// The controller's trigger byte set to `value` (the kept C write); false when the write failed.
+/// The controller's trigger byte set to `value` (C's WriteProcessMemory); false when the write failed.
 pub fn trigger_write(controller: Address, value: u8) -> bool {
-    write_byte(controller.offset(mindless_shoot_controller::TRIGGER), value)
+    controller.offset(mindless_shoot_controller::TRIGGER).write(value)
 }
 
 /// One gun's controller becomes our Mindless with its trigger clear; false: not X4's answer (pfire_take).

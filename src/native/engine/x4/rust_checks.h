@@ -3619,6 +3619,55 @@ uint64_t x4npcs_layout_npc_finish_sample(uint32_t index);
 uint64_t x4npcs_layout_npc_ready_sample(uint32_t index);
 uint64_t x4npcs_layout_npc_deadline_sample(uint32_t index);
 uint64_t x4npcs_layout_speech_time_row_t(uint32_t index);
+int64_t x4pstk_const_PILOT_SLOTS(void);
+int64_t x4pstk_const_PSTK_REPLAY_STATES(void);
+int64_t x4pstk_const_PSTK_REPLAY_RANGES(void);
+int64_t x4pstk_const_PSTK_VERSION(void);
+int64_t x4pstk_const_PSTK_HEAD(void);
+int64_t x4pstk_const_PSTK_EVENT(void);
+int64_t x4pstk_const_PSTK_EVENTS_MAX(void);
+int64_t x4pstk_const_PSTK_BYTES_MAX(void);
+int64_t x4pstk_const_PSTK_FLAG_ACTIVE(void);
+int64_t x4pstk_const_PSTK_FLAG_CURSOR(void);
+int64_t x4pstk_const_PSTK_FLAG_AIM(void);
+int64_t x4pstk_const_PSTK_FLAG_VIEW(void);
+int64_t x4pstk_const_PSTK_FLAG_FIRE(void);
+int64_t x4pstk_const_PSTK_FLAG_FIRE2(void);
+int64_t x4pstk_const_PSTK_FLAG_PICK(void);
+int64_t x4pstk_const_PSTK_FLAG_HITCH(void);
+int64_t x4pstk_const_PSTK_FLAGS_KNOWN(void);
+int64_t x4pstk_const_PSTK_PICK(void);
+int64_t x4pstk_const_PSTK_PICK_EVENTS_MAX(void);
+int64_t x4pstk_const_PSTK_DOMAIN(void);
+int64_t x4pstk_const_PSTK_ACTION_STOP(void);
+int64_t x4pstk_const_PSTK_HITCH_MS(void);
+int64_t x4pstk_const_PSTK_LOCAL_KEYS(void);
+int64_t x4pstk_const_PSTK_ACTION(void);
+int64_t x4pstk_const_PSTK_STATE(void);
+int64_t x4pstk_const_PSTK_RANGE(void);
+int64_t x4pstk_const_PSTK_SPACE(void);
+int64_t x4pstk_const_PSTK_LOCAL(void);
+int64_t x4pstk_const_PSTK_REPLAY(void);
+int64_t x4pstk_const_PSTK_REFUSE(void);
+int64_t x4pstk_const_PAIM_STEER_MANUAL(void);
+int64_t x4pstk_const_PAIM_STEER_ASSIST(void);
+int64_t x4pstk_const_PFOOT_WALK_ID(void);
+int64_t x4pstk_const_PFOOT_SPLIT_ID(void);
+int64_t x4pstk_const_PFOOT_REFUSE_ID(void);
+int64_t x4pstk_const_PFOOT_GET_UP(void);
+int64_t x4pstk_const_PFOOT_SEAT_CLICK(void);
+int64_t x4pstk_const_PFOOT_CONTEXT(void);
+int64_t x4pstk_const_UIREP_FAMILY_TARGET(void);
+int64_t x4pstk_const_UIREP_FAMILY_DOCK(void);
+int64_t x4pstk_const_UIREP_FAMILY_WEAPONS(void);
+int64_t x4pstk_const_UIREP_FAMILY_AUTOPILOT(void);
+int64_t x4pstk_const_UIREP_FAMILY_TRAVEL(void);
+int64_t x4pstk_const_UIREP_FAMILY_MISSILES(void);
+int64_t x4pstk_const_UIREP_FAMILY_FLIGHT(void);
+uint64_t x4pstk_layout_pstk_event(uint32_t index);
+uint64_t x4pstk_layout_pstk_local_key(uint32_t index);
+uint64_t x4pstk_layout_pstk_pick_state(uint32_t index);
+uint64_t x4pstk_layout_pstk_record(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -35423,6 +35472,391 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4npcs_layout_speech_time_row_t(9u) != (uint64_t)(offsetof(speech_time_row_t, early))) {
         printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, early) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
+        printf("rust shells: players/input/pilot_stock: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_REPLAY_STATES() != X4_RUST_CONST_BITS(PSTK_REPLAY_STATES)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_REPLAY_STATES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_REPLAY_RANGES() != X4_RUST_CONST_BITS(PSTK_REPLAY_RANGES)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_REPLAY_RANGES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_VERSION() != X4_RUST_CONST_BITS(PSTK_VERSION)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_VERSION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_HEAD() != X4_RUST_CONST_BITS(PSTK_HEAD)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_HEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_EVENT() != X4_RUST_CONST_BITS(PSTK_EVENT)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_EVENT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_EVENTS_MAX() != X4_RUST_CONST_BITS(PSTK_EVENTS_MAX)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_EVENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_BYTES_MAX() != X4_RUST_CONST_BITS(PSTK_BYTES_MAX)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_BYTES_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_ACTIVE() != X4_RUST_CONST_BITS(PSTK_FLAG_ACTIVE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_CURSOR() != X4_RUST_CONST_BITS(PSTK_FLAG_CURSOR)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_CURSOR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_AIM() != X4_RUST_CONST_BITS(PSTK_FLAG_AIM)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_AIM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_VIEW() != X4_RUST_CONST_BITS(PSTK_FLAG_VIEW)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_VIEW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_FIRE() != X4_RUST_CONST_BITS(PSTK_FLAG_FIRE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_FIRE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_FIRE2() != X4_RUST_CONST_BITS(PSTK_FLAG_FIRE2)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_FIRE2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_PICK() != X4_RUST_CONST_BITS(PSTK_FLAG_PICK)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_PICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAG_HITCH() != X4_RUST_CONST_BITS(PSTK_FLAG_HITCH)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAG_HITCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_FLAGS_KNOWN() != X4_RUST_CONST_BITS(PSTK_FLAGS_KNOWN)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_FLAGS_KNOWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_PICK() != X4_RUST_CONST_BITS(PSTK_PICK)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_PICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_PICK_EVENTS_MAX() != X4_RUST_CONST_BITS(PSTK_PICK_EVENTS_MAX)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_PICK_EVENTS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_DOMAIN() != X4_RUST_CONST_BITS(PSTK_DOMAIN)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_ACTION_STOP() != X4_RUST_CONST_BITS(PSTK_ACTION_STOP)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_ACTION_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_HITCH_MS() != X4_RUST_CONST_BITS(PSTK_HITCH_MS)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_HITCH_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_LOCAL_KEYS() != X4_RUST_CONST_BITS(PSTK_LOCAL_KEYS)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_LOCAL_KEYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_ACTION() != X4_RUST_CONST_BITS(PSTK_ACTION)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_ACTION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_STATE() != X4_RUST_CONST_BITS(PSTK_STATE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_STATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_RANGE() != X4_RUST_CONST_BITS(PSTK_RANGE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_RANGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_SPACE() != X4_RUST_CONST_BITS(PSTK_SPACE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_SPACE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_LOCAL() != X4_RUST_CONST_BITS(PSTK_LOCAL)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_LOCAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_REPLAY() != X4_RUST_CONST_BITS(PSTK_REPLAY)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_REPLAY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PSTK_REFUSE() != X4_RUST_CONST_BITS(PSTK_REFUSE)) {
+        printf("rust shells: players/input/pilot_stock: PSTK_REFUSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PAIM_STEER_MANUAL() != X4_RUST_CONST_BITS(PAIM_STEER_MANUAL)) {
+        printf("rust shells: players/input/pilot_stock: PAIM_STEER_MANUAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PAIM_STEER_ASSIST() != X4_RUST_CONST_BITS(PAIM_STEER_ASSIST)) {
+        printf("rust shells: players/input/pilot_stock: PAIM_STEER_ASSIST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_WALK_ID() != X4_RUST_CONST_BITS(PFOOT_WALK_ID)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_WALK_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_SPLIT_ID() != X4_RUST_CONST_BITS(PFOOT_SPLIT_ID)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_SPLIT_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_REFUSE_ID() != X4_RUST_CONST_BITS(PFOOT_REFUSE_ID)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_REFUSE_ID differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_GET_UP() != X4_RUST_CONST_BITS(PFOOT_GET_UP)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_GET_UP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_SEAT_CLICK() != X4_RUST_CONST_BITS(PFOOT_SEAT_CLICK)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_SEAT_CLICK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_PFOOT_CONTEXT() != X4_RUST_CONST_BITS(PFOOT_CONTEXT)) {
+        printf("rust shells: players/input/pilot_stock: PFOOT_CONTEXT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_TARGET() != X4_RUST_CONST_BITS(UIREP_FAMILY_TARGET)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_DOCK() != X4_RUST_CONST_BITS(UIREP_FAMILY_DOCK)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_DOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_WEAPONS() != X4_RUST_CONST_BITS(UIREP_FAMILY_WEAPONS)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_WEAPONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_AUTOPILOT() != X4_RUST_CONST_BITS(UIREP_FAMILY_AUTOPILOT)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_AUTOPILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_TRAVEL() != X4_RUST_CONST_BITS(UIREP_FAMILY_TRAVEL)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_TRAVEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_MISSILES() != X4_RUST_CONST_BITS(UIREP_FAMILY_MISSILES)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_MISSILES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_const_UIREP_FAMILY_FLIGHT() != X4_RUST_CONST_BITS(UIREP_FAMILY_FLIGHT)) {
+        printf("rust shells: players/input/pilot_stock: UIREP_FAMILY_FLIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_event(0u) != (uint64_t)(sizeof(pstk_event))) {
+        printf("rust shells: players/input/pilot_stock: pstk_event: sizeof(pstk_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_event(1u) != (uint64_t)(offsetof(pstk_event, kind))) {
+        printf("rust shells: players/input/pilot_stock: pstk_event: offsetof(pstk_event, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_event(2u) != (uint64_t)(offsetof(pstk_event, id))) {
+        printf("rust shells: players/input/pilot_stock: pstk_event: offsetof(pstk_event, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_event(3u) != (uint64_t)(offsetof(pstk_event, value))) {
+        printf("rust shells: players/input/pilot_stock: pstk_event: offsetof(pstk_event, value) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local_key(0u) != (uint64_t)(sizeof(pstk_local_key))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local_key: sizeof(pstk_local_key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local_key(1u) != (uint64_t)(offsetof(pstk_local_key, tick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local_key: offsetof(pstk_local_key, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local_key(2u) != (uint64_t)(offsetof(pstk_local_key, id))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local_key: offsetof(pstk_local_key, id) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local_key(3u) != (uint64_t)(offsetof(pstk_local_key, kind))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local_key: offsetof(pstk_local_key, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local_key(4u) != (uint64_t)(offsetof(pstk_local_key, scripted))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local_key: offsetof(pstk_local_key, scripted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(0u) != (uint64_t)(sizeof(pstk_pick_state))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: sizeof(pstk_pick_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(1u) != (uint64_t)(offsetof(pstk_pick_state, tick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: offsetof(pstk_pick_state, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(2u) != (uint64_t)(offsetof(pstk_pick_state, pick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: offsetof(pstk_pick_state, pick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(3u) != (uint64_t)(offsetof(pstk_pick_state, point))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: offsetof(pstk_pick_state, point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(4u) != (uint64_t)(offsetof(pstk_pick_state, vector))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: offsetof(pstk_pick_state, vector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_pick_state(5u) != (uint64_t)(offsetof(pstk_pick_state, distance))) {
+        printf("rust shells: players/input/pilot_stock: pstk_pick_state: offsetof(pstk_pick_state, distance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(0u) != (uint64_t)(sizeof(pstk_record))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: sizeof(pstk_record) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(1u) != (uint64_t)(offsetof(pstk_record, flags))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(2u) != (uint64_t)(offsetof(pstk_record, capture16))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, capture16) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(3u) != (uint64_t)(offsetof(pstk_record, cursor))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, cursor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(4u) != (uint64_t)(offsetof(pstk_record, aim))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, aim) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(5u) != (uint64_t)(offsetof(pstk_record, steer))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, steer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(6u) != (uint64_t)(offsetof(pstk_record, view))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, view) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(7u) != (uint64_t)(offsetof(pstk_record, fov))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, fov) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(8u) != (uint64_t)(offsetof(pstk_record, target))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, target) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(9u) != (uint64_t)(offsetof(pstk_record, count))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(10u) != (uint64_t)(offsetof(pstk_record, events))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, events) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(11u) != (uint64_t)(offsetof(pstk_record, pick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, pick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(12u) != (uint64_t)(offsetof(pstk_record, pick_point))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, pick_point) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(13u) != (uint64_t)(offsetof(pstk_record, pick_vector))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, pick_vector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(14u) != (uint64_t)(offsetof(pstk_record, pick_distance))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, pick_distance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(15u) != (uint64_t)(offsetof(pstk_record, has_ledger))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, has_ledger) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_record(16u) != (uint64_t)(offsetof(pstk_record, ledger))) {
+        printf("rust shells: players/input/pilot_stock: pstk_record: offsetof(pstk_record, ledger) differs\n");
         abort();
     }
     ++checked;

@@ -5100,7 +5100,7 @@ static int lua_observer_status(lua_State *L) {
 #include "players/slots/pilot_join/pilot_join_lua.h"
 #include "players/input/lua/pilot_device_lua.h"
 #include "players/input/pilot_native/pilot_native_lua.h"
-#include "players/input/pilot_stock/pilot_stock_lua.h"
+#include "players/input/pilot_stock/c_kept_lua.h"
 #include "players/slots/pilot_present/pilot_present_lua.h"
 #include "presentation/ui/lua/ship_open_lua.h"
 #include "players/slots/pilot_death/pilot_death_lua.h"

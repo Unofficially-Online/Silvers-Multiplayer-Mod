@@ -57,11 +57,7 @@ static int pstk_inject(unsigned kind, unsigned id, uint32_t value) {
  * presentation id of this client, as if its own key had dispatched it. Queued in the probe's frame (X4's
  * handlers must not run inside a Lua call); the next pass runs it on the frame thread through a real key's
  * local path. */
-#define PSTK_LOCAL_QUEUE 8u
-static struct {
-    unsigned kind, id;
-    uint32_t value;
-} pstk_local_queue[PSTK_LOCAL_QUEUE];
+static pstk_local_queued_key pstk_local_queue[PSTK_LOCAL_QUEUE];
 static unsigned pstk_local_queued;
 static int pstk_local_press(unsigned kind, unsigned id, uint32_t value) {
     if (!pnat_is_live() || GetCurrentThreadId() != ui_thread || kind > PSTK_RANGE || id >= 512 ||

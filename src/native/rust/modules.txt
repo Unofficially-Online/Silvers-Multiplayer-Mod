@@ -186,3 +186,4 @@ determinism/scripts/md/script_rng_md c
 determinism/scripts/md/script_rng_hooks c
 diagnostics/mem_count c
 determinism/scripts/npc/npc_speak c
+players/input/pilot_stock c

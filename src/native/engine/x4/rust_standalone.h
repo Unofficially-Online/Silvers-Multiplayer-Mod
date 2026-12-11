@@ -11000,10 +11000,6 @@ void x4pfire_c_world_identity_installed_c(void);
 void x4pfire_c_world_identity_installed_c(void) {
     __builtin_trap();
 }
-void x4pfire_c_write_byte_c(void);
-void x4pfire_c_write_byte_c(void) {
-    __builtin_trap();
-}
 void x4pfoot_c_accept_ui(void);
 void x4pfoot_c_accept_ui(void) {
     __builtin_trap();
@@ -15226,6 +15222,94 @@ void x4pstart_c_up_id(void) {
 }
 void x4pstart_c_watch_start(void);
 void x4pstart_c_watch_start(void) {
+    __builtin_trap();
+}
+void x4pstk_c_aim_armed_c(void);
+void x4pstk_c_aim_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_delay_c(void);
+void x4pstk_c_delay_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_drop_from_c(void);
+void x4pstk_c_drop_from_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_families(void);
+void x4pstk_c_families(void) {
+    __builtin_trap();
+}
+void x4pstk_c_fire2_scripted_c(void);
+void x4pstk_c_fire2_scripted_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_fire_armed_c(void);
+void x4pstk_c_fire_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_fire_buttons(void);
+void x4pstk_c_fire_buttons(void) {
+    __builtin_trap();
+}
+void x4pstk_c_foot_armed_c(void);
+void x4pstk_c_foot_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_foot_id(void);
+void x4pstk_c_foot_id(void) {
+    __builtin_trap();
+}
+void x4pstk_c_foot_slots_armed_c(void);
+void x4pstk_c_foot_slots_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_from_c(void);
+void x4pstk_c_from_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_issued_tick(void);
+void x4pstk_c_issued_tick(void) {
+    __builtin_trap();
+}
+void x4pstk_c_mfs_key_replayed_c(void);
+void x4pstk_c_mfs_key_replayed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_pcov_key_replayed_c(void);
+void x4pstk_c_pcov_key_replayed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_pilot_early_c(void);
+void x4pstk_c_pilot_early_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_scan_long_armed_c(void);
+void x4pstk_c_scan_long_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_scan_mode_armed_c(void);
+void x4pstk_c_scan_mode_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_scan_on_c(void);
+void x4pstk_c_scan_on_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_seta_armed_c(void);
+void x4pstk_c_seta_armed_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_slot_absent_c(void);
+void x4pstk_c_slot_absent_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_slot_dropped_c(void);
+void x4pstk_c_slot_dropped_c(void) {
+    __builtin_trap();
+}
+void x4pstk_c_until_c(void);
+void x4pstk_c_until_c(void) {
     __builtin_trap();
 }
 void x4ptele_c_accept_ui(void);

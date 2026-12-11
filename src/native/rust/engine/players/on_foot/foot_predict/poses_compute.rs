@@ -59,11 +59,7 @@ pub fn turn(v: &[f64; 3], axis: &[f64; 3], angle: f64) -> [f64; 3] {
     let s = sin(angle);
     let d = dot(axis, v);
     let k = cross(axis, v);
-    let mut t = [0.0; 3];
-    for i in 0..3 {
-        t[i] = v[i] * c + k[i] * s + axis[i] * d * (1.0 - c);
-    }
-    t
+    core::array::from_fn(|i| v[i] * c + k[i] * s + axis[i] * d * (1.0 - c))
 }
 
 /// Every row of the pose's rotation turned about the unit axis by angle.
@@ -105,14 +101,8 @@ pub fn pitch(x: &Pose, u: &[f64; 3]) -> f64 {
 
 /// The yaw of b against a about u (the right axes in the floor's plane).
 pub fn yaw(a: &Pose, b: &Pose, u: &[f64; 3]) -> f64 {
-    let mut ra = [0.0; 3];
-    let mut rb = [0.0; 3];
-    let a0 = row_of(&a.r, 0);
-    let b0 = row_of(&b.r, 0);
-    for i in 0..3 {
-        ra[i] = a.r[i] - dot(&a0, u) * u[i];
-        rb[i] = b.r[i] - dot(&b0, u) * u[i];
-    }
+    let ra = flat(&row_of(&a.r, 0), u);
+    let rb = flat(&row_of(&b.r, 0), u);
     let c = cross(&ra, &rb);
     atan2(dot(u, &c), dot(&ra, &rb))
 }
@@ -129,12 +119,8 @@ pub fn pitch_by(x: &mut Pose, u: &[f64; 3], d: f64) {
 
 /// The heading in the floor's plane: forward h and right rt (rt left as is when h is too short).
 pub fn axes(x: &Pose, u: &[f64; 3], h: &mut [f64; 3], rt: &mut [f64; 3]) -> bool {
-    let forward = row_of(&x.r, 2);
-    let right = row_of(&x.r, 0);
-    for i in 0..3 {
-        h[i] = x.r[6 + i] - dot(&forward, u) * u[i];
-        rt[i] = x.r[i] - dot(&right, u) * u[i];
-    }
+    *h = flat(&row_of(&x.r, 2), u);
+    *rt = flat(&row_of(&x.r, 0), u);
     unit(h) && unit(rt)
 }
 

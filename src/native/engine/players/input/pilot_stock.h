@@ -5,6 +5,7 @@
  * Limits: ids that act on one client only are refused; control options are held at the session's values.
  * History: docs/native/history/pilot_stock.md */
 
+#ifndef X4MP_RUST_PILOT_STOCK /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Capture: on the owner's client X4's dispatchers hand each control id to pstk_dispatch, which records an
  * id of the replay set as (kind, id, value) instead of running it; presentation ids (camera, map) run here.
@@ -38,36 +39,57 @@
  *   native_gate_pilot_capture          diagnostic: a PILOT_STOCK_CAPTURE row per captured record (off)
  * Stop: PSTK_STOP_REASON; the why is the window's stage ("stock_missing", "stock_foreign_handler", ...). */
 
-/* Parts, in include order; each needs only the ones above it (pilot_stock_view.h, pilot_foot.h between).
- *   pilot_stock/shared.h        the record's format, X4's aim site, types, state, forward declarations
- *   pilot_stock/trigger_pick.h  the triggers and the camera pick a record carries, the stall mark
- *   pilot_stock/verdict.h       which ids ride the record, run locally or are refused; X4's allowed handlers
- *   pilot_stock/held.h          each slot's held inputs, released with a stop when the slot drops
- *   pilot_stock/record.h        the record's codec and the capture's event list
- *   pilot_stock/aim_sample.h    slot 1's aim of a frame in its ship's frame
- *   pilot_stock/capture.h       this tick's record on the capturing client; staging every slot's record
- *   pilot_stock/settings.h      the control options: in the receipt, held at the session's values
- *   pilot_stock/dispatch.h      this client's dispatch: handler walks, focus rule, local keys, pad axis
- *   pilot_stock/space.h         the SPACE edge on this client and its replay, the menu hold
- *   pilot_stock/cursor_aim.h    cursor steering and the guns' aim inside X4's calls
- *   pilot_stock/scripted.h      scripted input for runs without people
- *   pilot_stock/replay.h        the replay of every slot's record of a tick
- *   pilot_stock/status.h        the receipt part and the status row */
+/* Parts, in include order; each needs only the ones above it. c_shared.h and c_kept_*.h stay C in both builds
+ * (the parts not ported yet; the Rust build's shell includes them in this order).
+ *   pilot_stock/types.h                the record's format, X4's aim site, the numbers, kinds and types
+ *   pilot_stock/c_shared.h             the state the parts share, forward declarations
+ *   pilot_stock/trigger_pick.h         the triggers and the camera pick a record carries
+ *   pilot_stock/stall.h                the stall mark
+ *   pilot_stock/c_kept_neighbours.h    pilot_stock_view.h and pilot_foot.h, which the parts below read
+ *   pilot_stock/c_kept_verdict.h       the id lists, the names of other modules the verdict reads
+ *   pilot_stock/verdict.h              which ids ride the record, run locally or are refused
+ *   pilot_stock/c_kept_handlers.h      X4's handlers a replayed id may reach
+ *   pilot_stock/held.h                 each slot's held inputs, released with a stop when the slot drops
+ *   pilot_stock/record.h               the record's codec, its FNV-1a 64
+ *   pilot_stock/c_kept_record_event.h  the capture's event list
+ *   pilot_stock/c_kept_aim_sample.h    slot 1's aim of a frame in its ship's frame
+ *   pilot_stock/c_kept_capture.h       this tick's record on the capturing client; every slot's record staged
+ *   pilot_stock/c_kept_settings.h      the control options: in the receipt, held at the session's values
+ *   pilot_stock/c_kept_dispatch.h      this client's dispatch: X4's handlers of an id (walks)
+ *   pilot_stock/focus_keys.h           the focus rule, the local keys
+ *   pilot_stock/c_kept_dispatch_run.h  the local run, mouselook while walking, the pad axis, the dispatch
+ *   pilot_stock/c_kept_space.h         the SPACE edge on this client and its replay, the menu hold
+ *   pilot_stock/c_kept_cursor_aim.h    cursor steering and the guns' aim inside X4's calls
+ *   pilot_stock/c_kept_scripted.h      scripted input for runs without people
+ *   pilot_stock/c_kept_replay.h        the replay of every slot's record of a tick
+ *   pilot_stock/c_kept_status.h        the receipt part and the status row
+ * Lua methods: pilot_stock/c_kept_lua.h (core/gate.c's method list; C in both builds). */
 
-#include "players/input/input_times.h" /* where an input's time goes (INPUT_TIMES) */
-#include "players/input/pilot_stock/shared.h"
+#include "players/input/pilot_stock/types.h"
+#include "players/input/pilot_stock/c_shared.h"
 #include "players/input/pilot_stock/trigger_pick.h"
-#include "players/input/pilot_stock_view.h"
-#include "players/on_foot/pilot_foot.h" /* slot 1 on foot: its ids and the FIRST_PERSON edge */
+#include "players/input/pilot_stock/stall.h"
+#include "players/input/pilot_stock/c_kept_neighbours.h"
+#include "players/input/pilot_stock/c_kept_verdict.h"
 #include "players/input/pilot_stock/verdict.h"
+#include "players/input/pilot_stock/c_kept_handlers.h"
 #include "players/input/pilot_stock/held.h"
 #include "players/input/pilot_stock/record.h"
-#include "players/input/pilot_stock/aim_sample.h"
-#include "players/input/pilot_stock/capture.h"
-#include "players/input/pilot_stock/settings.h"
-#include "players/input/pilot_stock/dispatch.h"
-#include "players/input/pilot_stock/space.h"
-#include "players/input/pilot_stock/cursor_aim.h"
-#include "players/input/pilot_stock/scripted.h"
-#include "players/input/pilot_stock/replay.h"
-#include "players/input/pilot_stock/status.h"
+#include "players/input/pilot_stock/c_kept_record_event.h"
+#include "players/input/pilot_stock/c_kept_aim_sample.h"
+#include "players/input/pilot_stock/c_kept_capture.h"
+#include "players/input/pilot_stock/c_kept_settings.h"
+#include "players/input/pilot_stock/c_kept_dispatch.h"
+#include "players/input/pilot_stock/focus_keys.h"
+#include "players/input/pilot_stock/c_kept_dispatch_run.h"
+#include "players/input/pilot_stock/c_kept_space.h"
+#include "players/input/pilot_stock/c_kept_cursor_aim.h"
+#include "players/input/pilot_stock/c_kept_scripted.h"
+#include "players/input/pilot_stock/c_kept_replay.h"
+#include "players/input/pilot_stock/c_kept_status.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/input/pilot_stock/rust_check.h"
+#endif
+#else
+#include "players/input/pilot_stock/rust.h"
+#endif

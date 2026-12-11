@@ -22,10 +22,10 @@
     "functions_over_60_lines": 1239,
     "files_over_25_per_folder": 115,
     "top_comments_over_10_lines": 68,
-    "void_pointers_outside_x4": 18987,
+    "void_pointers_outside_x4": 18977,
     "pointer_casts_outside_x4": 14350,
     "read_local_outside_x4": 3494,
     "image_pointers_outside_x4": 10770,
-    "loose_globals": 14086
+    "loose_globals": 14085
   }
 }

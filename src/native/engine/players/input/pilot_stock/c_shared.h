@@ -1,0 +1,60 @@
+/* Pilot stock, part: the state the parts share, and declarations of other modules' names. */
+
+/* ---- State ---- */
+
+static pstk_fns pstk_fn;
+static int pstk_capturing; /* this client records its own slot's input */
+static unsigned pstk_slot; /* 1: the slot flown through the canonical player */
+static unsigned pstk_capture_slot; /* the slot this client records (1 in slot-1 mode) */
+static unsigned pstk_slot_mask; /* bit s-1: slot s is flown through the stock path */
+static unsigned pstk_scope_slot; /* 2..N inside a slot scope (players/slots/pilot_slots.h), else 0 */
+/* 1 while the gate's frame replays this step's records (players/input/pilot_native.h) */
+static volatile LONG pstk_replay_phase;
+static pstk_record pstk_build; /* the tick being captured */
+static float pstk_cursor_live[3];
+static int pstk_cursor_live_set, pstk_local_active = -1;
+static float pstk_cursor_script[3];
+static int pstk_cursor_scripted; /* test only: the next record's mouse steering (gate.pilot_stock_cursor) */
+static pstk_staged pstk_ring[PILOT_SLOTS][PSTK_RING];
+/* Slots 2..N: this tick's record, replayed in the slot's scope after the canonical update. */
+static pstk_slot_frame pstk_slot_frames[PILOT_SLOTS];
+static pstk_local pstk_locals[PSTK_RING];
+static float pstk_cursor_replay[3];
+static uint64_t pstk_cursor_tick, pstk_capture_start, pstk_first_apply, pstk_frame_tick, pstk_frame_hash,
+        pstk_settings;
+static unsigned pstk_frame_events, pstk_flight, pstk_flight_known;
+/* Counters of the status row; the *_unfocused ones are the focus rule's drops. */
+static volatile LONG64 pstk_recorded, pstk_dropped, pstk_replayed, pstk_records, pstk_staged_count,
+        pstk_space_local, pstk_space_replayed, pstk_cursor_calls, pstk_injected, pstk_overflows,
+        pstk_max_events, pstk_unfocused, pstk_cursor_unfocused, pstk_aim_unfocused, pstk_local_unfocused;
+/* The trigger of the record applied at each slot's last tick (native_gate_pilot_fire). */
+static uint64_t pstk_fire_tick[PILOT_SLOTS];
+/* Each slot's camera pick of the replayed tick (PSTK_FLAG_PICK, pilot_bomb): tick, portable ID (0 none). */
+#ifndef X4MP_RUST_PILOT_STOCK /* Rust: state.rs */
+static pstk_pick_state pstk_picks[PILOT_SLOTS];
+#endif
+static unsigned char pstk_fire_on[PILOT_SLOTS], pstk_fire2_on[PILOT_SLOTS];
+/* gate.ui_replay_missile_hold: a scripted secondary trigger for runs without people */
+static int pstk_fire2_scripted;
+/* Aim: the replayed sample of this tick, the vtable slot's state, counters. */
+static float pstk_aim_replay[3];
+static unsigned char pstk_aim_steer_replay;
+static int pstk_aim_valid_replay, pstk_aim_installed;
+static uint64_t pstk_aim_tick;
+static volatile LONG pstk_aim_on;
+static volatile LONG64 pstk_aim_calls, pstk_aim_replaced, pstk_aim_neutral, pstk_aim_samples,
+        pstk_aim_sample_failures, pstk_aim_foreign, pstk_aim_scoped;
+
+/* ---- Declared here, defined in parts and modules included later ---- */
+
+/* SETA for every player armed (session/seta.h); its only declaration, C in both builds: ui_replay and
+ * session/seta.h read it; the Rust part reads it through its import. */
+static int seta_armed;
+static int pfire_armed; /* players/slots/pilot_fire.h */
+static int pbomb_installed; /* players/slots/pilot_bomb.h: the bomb launchers by each slot's record */
+static int pbomb_capture_pick(pstk_record *r);
+static volatile LONG64 pbomb_pick_crowded;
+static int pstk_focused(void);
+static int pstk_aim_take(float aim[3], unsigned char *steer); /* the focus rule's aim */
+static int paim_armed, paim_script_fire; /* the second: a scripted primary trigger for runs without people */
+static int paim_take(unsigned slot, float aim[3], unsigned char *steer);

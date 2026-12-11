@@ -1,0 +1,329 @@
+//! What the C unit sees of pilot stock while its codec and its verdict are Rust (tools/dev/rust_shell.py):
+//! pstk_encode, pstk_decode, pstk_fnv, pstk_listed, pstk_verdict, pstk_verdict_slot and pstk_slot_record_ok,
+//! the held inputs, the pick, the stall mark, the focus rule and the local keys under their C names (their state
+//! too); the neighbours' C they read (the issued tick, pilot_early, pilot_foot and the foot slots, the UI replay's
+//! families, scan mode, SETA, the long-range scan, the cutscene's and the cover's keys, pilot_aim). The rest of the state,
+//! the other parts and the Lua methods stay C in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
+use core::ffi::{c_char, c_int, c_uint};
+
+use x4::c::*;
+
+use super::focus_check::{engages, focused, is_fire};
+use super::held_release::{hold, release_due, release_record};
+use super::keys_note::{local_keys_text, local_note};
+use super::pick_replay::{fire2_held, pick_replay};
+use super::record_encode::{decode, encode, encoded_length, fnv, head_ok};
+use super::stall_mark::hitch_mark;
+use super::state::STATE;
+use super::types::{
+    ACTION_STOP, BYTES_MAX, DOMAIN, EVENT, EVENTS_MAX, Event, FLAG_ACTIVE, FLAG_AIM, FLAG_CURSOR, FLAG_FIRE,
+    FLAG_FIRE2, FLAG_HITCH, FLAG_PICK, FLAG_VIEW, FLAGS_KNOWN, HEAD, HITCH_MS, KIND_ACTION, KIND_RANGE,
+    KIND_SPACE, KIND_STATE, LOCAL, LOCAL_KEYS, LocalKey, PICK, PICK_EVENTS_MAX, PickState, REFUSE, REPLAY,
+    REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT, Record, STEER_ASSIST, STEER_MANUAL, VERSION,
+};
+use super::verdict_decide::{listed, slot_record_ok, verdict, verdict_slot};
+
+/// pilot_inputs' PILOT_SLOTS: player slots 1..N.
+pub const PILOT_SLOTS: usize = 8;
+/// The held states' table width, C's name (PSTK_REPLAY_STATES).
+pub const PSTK_REPLAY_STATES: usize = REPLAY_STATE_COUNT;
+/// The held ranges' table width, C's name (PSTK_REPLAY_RANGES).
+pub const PSTK_REPLAY_RANGES: usize = REPLAY_RANGE_COUNT;
+/// The local keys' ring length, C's name (PSTK_LOCAL_KEYS).
+pub const PSTK_LOCAL_KEYS: usize = LOCAL_KEYS;
+/// pilot_foot's id class: a walking id that rides the record (PFOOT_WALK_ID).
+pub const FOOT_WALK_ID: c_uint = 1;
+/// pilot_foot's id class: mouselook, split at the local dispatch (PFOOT_SPLIT_ID).
+pub const FOOT_SPLIT_ID: c_uint = 2;
+/// pilot_foot's id class: refused everywhere (PFOOT_REFUSE_ID).
+pub const FOOT_REFUSE_ID: c_uint = 3;
+/// X4's GET_UP action (PFOOT_GET_UP).
+pub const FOOT_GET_UP: u32 = 0x115;
+/// GET_UP's value low byte for a slot 2..N's click on its own seat (PFOOT_SEAT_CLICK).
+pub const FOOT_SEAT_CLICK: u32 = 1;
+/// X4's FIRST_PERSON input context, a SPACE event's id on foot (PFOOT_CONTEXT).
+pub const FOOT_CONTEXT: u32 = 0xd;
+/// The UI replay's soft target family (UIREP_FAMILY_TARGET).
+pub const FAMILY_TARGET: c_uint = 2;
+/// The UI replay's dock family (UIREP_FAMILY_DOCK).
+pub const FAMILY_DOCK: c_uint = 16;
+/// The UI replay's weapon family (UIREP_FAMILY_WEAPONS).
+pub const FAMILY_WEAPONS: c_uint = 32;
+/// The UI replay's autopilot family (UIREP_FAMILY_AUTOPILOT).
+pub const FAMILY_AUTOPILOT: c_uint = 8;
+/// The UI replay's travel family (UIREP_FAMILY_TRAVEL).
+pub const FAMILY_TRAVEL: c_uint = 1;
+/// The UI replay's missile family (UIREP_FAMILY_MISSILES).
+pub const FAMILY_MISSILES: c_uint = 64;
+/// The UI replay's flight family (UIREP_FAMILY_FLIGHT).
+pub const FAMILY_FLIGHT: c_uint = 512;
+
+/// pilot_early is armed: a record may end with its ledger.
+pub fn pilot_early() -> bool {
+    pilot_early_c() != 0
+}
+
+/// Slot 1 on foot is armed (pilot_foot).
+pub fn foot_armed() -> bool {
+    foot_armed_c() != 0
+}
+
+/// Slots 2..N on foot are armed (pilot_foot_slots).
+pub fn foot_slots_armed() -> bool {
+    foot_slots_armed_c() != 0
+}
+
+/// The cutscene's keys ride the record (md_fullscreen).
+pub fn mfs_key_replayed(kind: c_uint, id: c_int) -> bool {
+    mfs_key_replayed_c(kind, id) != 0
+}
+
+/// The cover and stance keys ride the record (cover_slots).
+pub fn pcov_key_replayed(kind: c_uint, id: c_int) -> bool {
+    pcov_key_replayed_c(kind, id) != 0
+}
+
+/// The scan mode is armed (scan_mode).
+pub fn scan_mode_armed() -> bool {
+    scan_mode_armed_c() != 0
+}
+
+/// The gate steps X4's per-frame scan progress (scan_mode).
+pub fn scan_on() -> bool {
+    scan_on_c() != 0
+}
+
+/// SETA for every slot is armed (session/seta).
+pub fn seta_armed() -> bool {
+    seta_armed_c() != 0
+}
+
+/// The long-range scan for every slot is armed (scan_long).
+pub fn scan_long_armed() -> bool {
+    scan_long_armed_c() != 0
+}
+
+/// Slots 2..N aim with pilot_aim.
+pub fn aim_armed() -> bool {
+    aim_armed_c() != 0
+}
+
+/// pilot_inputs' input delay in ticks.
+pub fn delay() -> u32 {
+    delay_c()
+}
+
+/// Player slot `slot` dropped at proposal tick `tick` (pilot_inputs' presence).
+pub fn slot_dropped(slot: u32, tick: u64) -> bool {
+    slot_dropped_c(slot, tick) != 0
+}
+
+/// The first proposal tick of the slot in table row `row` without its own row (pilot_drop_from).
+pub fn drop_from(row: usize) -> u64 {
+    drop_from_c(c_uint::try_from(row).expect("row"))
+}
+
+/// Player slot `slot` is absent (pilot_inputs' presence).
+pub fn slot_absent(slot: u32) -> bool {
+    slot_absent_c(slot) != 0
+}
+
+/// The last tick of the slot in table row `row` (pilot_until).
+pub fn until(row: usize) -> u64 {
+    until_c(c_uint::try_from(row).expect("row"))
+}
+
+/// The first tick of the slot in table row `row` (pilot_from).
+pub fn from(row: usize) -> u64 {
+    from_c(c_uint::try_from(row).expect("row"))
+}
+
+/// Pilot fire is armed.
+pub fn fire_armed() -> bool {
+    fire_armed_c() != 0
+}
+
+/// The UI replay's scripted secondary trigger for runs without people.
+pub fn fire2_scripted() -> bool {
+    fire2_scripted_c() != 0
+}
+
+/// pstk_release_record for C: C writes the record first (a NULL faults).
+fn release_record_c(slot: c_uint, r: *mut Record) -> c_uint {
+    assert!(!r.is_null(), "pstk_release_record: r");
+    release_record(slot, &mut slice_mut(r, 1)[0])
+}
+
+/// pstk_local_keys_text for C: `capacity` bytes at `out` (C writes nothing at a capacity of 0).
+fn local_keys_text_c(out: *mut c_char, capacity: usize) {
+    assert!(!out.is_null() || capacity == 0, "pstk_local_keys_text: out");
+    local_keys_text(slice_mut(out.cast::<u8>(), capacity));
+}
+
+/// pstk_encode for C: the record C points at into `out` (C writes no more than the record's length).
+fn encode_c(r: *const Record, out: *mut u8) -> c_uint {
+    let r = refer(r).expect("pstk_encode: r");
+    let n = encode(r, slice_mut(out, encoded_length(r)));
+    c_uint::try_from(n).expect("pstk_encode: length")
+}
+
+/// pstk_decode for C: `length` bytes at `input` into the record C points at. C reads `input` only from a length
+/// of the head on (a NULL there faults) and writes the record only past the head's checks (a NULL there faults).
+fn decode_c(input: *const u8, length: c_uint, r: *mut Record) -> c_int {
+    let length = usize::try_from(length).expect("pstk_decode: length");
+    assert!(!input.is_null() || length < HEAD, "pstk_decode: input");
+    let input = slice(input, length);
+    if r.is_null() {
+        assert!(!head_ok(input), "pstk_decode: r");
+        return 0;
+    }
+    flag(decode(input, &mut slice_mut(r, 1)[0]))
+}
+
+/// pstk_fnv for C: `n` bytes at `b` (C reads them: a NULL with bytes faults).
+fn fnv_c(b: *const u8, n: usize, h: u64) -> u64 {
+    assert!(!b.is_null() || n == 0, "pstk_fnv: b");
+    fnv(slice(b, n), h)
+}
+
+/// pstk_listed for C: a C id list by pointer and count (a NULL list with a count faults, as C's first read).
+fn listed_c(list: *const u16, count: c_uint, id: c_int) -> c_int {
+    assert!(!list.is_null() || count == 0, "pstk_listed: list");
+    flag(listed(slice(list, usize::try_from(count).expect("pstk_listed: count")), id))
+}
+
+x4::c_api! {
+    module "players/input/pilot_stock" prefix x4pstk;
+    state {
+        pstk_held_states: [[u32; PSTK_REPLAY_STATES]; PILOT_SLOTS] = STATE.held_states;
+        pstk_held_ranges: [[u32; PSTK_REPLAY_RANGES]; PILOT_SLOTS] = STATE.held_ranges;
+        pstk_picks: [PickState; PILOT_SLOTS] = STATE.picks;
+        pstk_releases: Volatile<i64> = STATE.releases;
+        pstk_released_events: Volatile<i64> = STATE.released_events;
+        pstk_capture_ms: u64 = STATE.capture_ms;
+        pstk_hold_ms: u64 = STATE.hold_ms;
+        pstk_hitches: Volatile<i64> = STATE.hitches;
+        pstk_focus_forced: c_int = STATE.focus_forced;
+        pstk_local_keys: [LocalKey; PSTK_LOCAL_KEYS] = STATE.local_keys;
+        pstk_local_key_count: u64 = STATE.local_key_count;
+        pstk_local_ranges: Volatile<i64> = STATE.local_ranges;
+        pstk_local_pressed: Volatile<i64> = STATE.local_pressed;
+    }
+    functions {
+        fn pstk_hitch_mark(now: u64) -> u8 = hitch_mark(now);
+        fn pstk_focused() -> c_int = flag(focused());
+        fn pstk_is_fire(kind: c_uint, id: c_int) -> c_int = flag(is_fire(kind, id));
+        fn pstk_engages(kind: c_uint, value: u32) -> c_int = flag(engages(kind, value));
+        fn pstk_local_note(kind: c_uint, id: c_int, scripted: c_int) = local_note(kind, id, scripted != 0);
+        fn pstk_local_keys_text(out: *mut c_char, capacity: usize) = local_keys_text_c(out, capacity);
+        fn pstk_hold(slot: c_uint, x: *const Event) = hold(slot, refer(x).expect("pstk_hold: x"));
+        fn pstk_release_record(slot: c_uint, r: *mut Record) -> c_uint = release_record_c(slot, r);
+        fn pstk_pick_replay(slot: c_uint, tick: u64, r: *const Record) = pick_replay(slot, tick, refer(r));
+        fn pstk_fire2_held() -> c_int = flag(fire2_held());
+        fn pstk_release_due(slot: c_uint, tick: u64) -> c_int = flag(release_due(slot, tick));
+        fn pstk_encode(r: *const Record, out: *mut u8) -> c_uint = encode_c(r, out);
+        fn pstk_decode(input: *const u8, length: c_uint, r: *mut Record) -> c_int = decode_c(input, length, r);
+        fn pstk_fnv(b: *const u8, n: usize, h: u64) -> u64 = fnv_c(b, n, h);
+        fn pstk_listed(list: *const u16, count: c_uint, id: c_int) -> c_int = listed_c(list, count, id);
+        fn pstk_verdict(kind: c_uint, id: c_int) -> c_uint = verdict(kind, id);
+        fn pstk_verdict_slot(kind: c_uint, id: c_int, slot: c_uint) -> c_uint = verdict_slot(kind, id, slot);
+        fn pstk_slot_record_ok(r: *const Record, slot: c_uint) -> c_int =
+            flag(slot_record_ok(refer(r).expect("pstk_slot_record_ok: r"), slot));
+    }
+    imports {
+        fn fire_armed_c() -> c_int = "pfire_armed != 0";
+        fn fire_buttons() -> u8 = "pnat_fire_buttons()";
+        fn issued_tick() -> u64 = "(uint64_t)stats.issued";
+        fn fire2_scripted_c() -> c_int = "pstk_fire2_scripted != 0";
+        fn delay_c() -> c_uint = "pilot_delay";
+        fn slot_dropped_c(slot: c_uint, tick: u64) -> c_int = "pilot_slot_dropped(slot, tick)";
+        fn drop_from_c(i: c_uint) -> u64 = "pilot_drop_from[i]";
+        fn slot_absent_c(slot: c_uint) -> c_int = "pilot_slot_absent(slot)";
+        fn until_c(i: c_uint) -> u64 = "pilot_until[i]";
+        fn from_c(i: c_uint) -> u64 = "pilot_from[i]";
+        fn pilot_early_c() -> c_int = "pilot_early != 0";
+        fn foot_armed_c() -> c_int = "pfoot_armed != 0";
+        fn foot_slots_armed_c() -> c_int = "pfslot_armed != 0";
+        fn foot_id(kind: c_uint, id: c_int) -> c_uint = "pfoot_id(kind, id)";
+        fn mfs_key_replayed_c(kind: c_uint, id: c_int) -> c_int = "mfs_key_replayed(kind, id)";
+        fn pcov_key_replayed_c(kind: c_uint, id: c_int) -> c_int = "pcov_key_replayed(kind, id)";
+        fn families() -> c_uint = "uirep_families";
+        fn scan_mode_armed_c() -> c_int = "scm_armed != 0";
+        fn scan_on_c() -> c_int = "scm_scan_on != 0";
+        fn seta_armed_c() -> c_int = "seta_armed != 0";
+        fn scan_long_armed_c() -> c_int = "scl_armed != 0";
+        fn aim_armed_c() -> c_int = "paim_armed != 0";
+    }
+    constants {
+        PILOT_SLOTS = PILOT_SLOTS;
+        PSTK_REPLAY_STATES = REPLAY_STATE_COUNT;
+        PSTK_REPLAY_RANGES = REPLAY_RANGE_COUNT;
+        PSTK_VERSION = VERSION;
+        PSTK_HEAD = HEAD;
+        PSTK_EVENT = EVENT;
+        PSTK_EVENTS_MAX = EVENTS_MAX;
+        PSTK_BYTES_MAX = BYTES_MAX;
+        PSTK_FLAG_ACTIVE = FLAG_ACTIVE;
+        PSTK_FLAG_CURSOR = FLAG_CURSOR;
+        PSTK_FLAG_AIM = FLAG_AIM;
+        PSTK_FLAG_VIEW = FLAG_VIEW;
+        PSTK_FLAG_FIRE = FLAG_FIRE;
+        PSTK_FLAG_FIRE2 = FLAG_FIRE2;
+        PSTK_FLAG_PICK = FLAG_PICK;
+        PSTK_FLAG_HITCH = FLAG_HITCH;
+        PSTK_FLAGS_KNOWN = FLAGS_KNOWN;
+        PSTK_PICK = PICK;
+        PSTK_PICK_EVENTS_MAX = PICK_EVENTS_MAX;
+        PSTK_DOMAIN = DOMAIN;
+        PSTK_ACTION_STOP = ACTION_STOP;
+        PSTK_HITCH_MS = HITCH_MS;
+        PSTK_LOCAL_KEYS = LOCAL_KEYS;
+        PSTK_ACTION = KIND_ACTION;
+        PSTK_STATE = KIND_STATE;
+        PSTK_RANGE = KIND_RANGE;
+        PSTK_SPACE = KIND_SPACE;
+        PSTK_LOCAL = LOCAL;
+        PSTK_REPLAY = REPLAY;
+        PSTK_REFUSE = REFUSE;
+        PAIM_STEER_MANUAL = STEER_MANUAL;
+        PAIM_STEER_ASSIST = STEER_ASSIST;
+        PFOOT_WALK_ID = FOOT_WALK_ID;
+        PFOOT_SPLIT_ID = FOOT_SPLIT_ID;
+        PFOOT_REFUSE_ID = FOOT_REFUSE_ID;
+        PFOOT_GET_UP = FOOT_GET_UP;
+        PFOOT_SEAT_CLICK = FOOT_SEAT_CLICK;
+        PFOOT_CONTEXT = FOOT_CONTEXT;
+        UIREP_FAMILY_TARGET = FAMILY_TARGET;
+        UIREP_FAMILY_DOCK = FAMILY_DOCK;
+        UIREP_FAMILY_WEAPONS = FAMILY_WEAPONS;
+        UIREP_FAMILY_AUTOPILOT = FAMILY_AUTOPILOT;
+        UIREP_FAMILY_TRAVEL = FAMILY_TRAVEL;
+        UIREP_FAMILY_MISSILES = FAMILY_MISSILES;
+        UIREP_FAMILY_FLIGHT = FAMILY_FLIGHT;
+    }
+    layouts {
+        type pstk_event = Event { kind: kind, id: id, value: value };
+        type pstk_local_key = LocalKey { tick: tick, id: id, kind: kind, scripted: scripted };
+        type pstk_pick_state = PickState { tick: tick, pick: pick, point: point, vector: vector, distance: distance };
+        type pstk_record = Record { flags: flags, capture16: capture16, cursor: cursor, aim: aim, steer: steer,
+                                    view: view, fov: fov, target: target, count: count, events: events, pick: pick,
+                                    pick_point: pick_point, pick_vector: pick_vector,
+                                    pick_distance: pick_distance, has_ledger: has_ledger, ledger: ledger };
+    }
+    c_includes {
+        "players/input/pilot_stock/c_kept_neighbours.h";
+        "players/input/pilot_stock/c_kept_verdict.h";
+        "players/input/pilot_stock/c_kept_handlers.h";
+        "players/input/pilot_stock/c_kept_record_event.h";
+        "players/input/pilot_stock/c_kept_aim_sample.h";
+        "players/input/pilot_stock/c_kept_capture.h";
+        "players/input/pilot_stock/c_kept_settings.h";
+        "players/input/pilot_stock/c_kept_dispatch.h";
+        "players/input/pilot_stock/c_kept_dispatch_run.h";
+        "players/input/pilot_stock/c_kept_space.h";
+        "players/input/pilot_stock/c_kept_cursor_aim.h";
+        "players/input/pilot_stock/c_kept_scripted.h";
+        "players/input/pilot_stock/c_kept_replay.h";
+        "players/input/pilot_stock/c_kept_status.h";
+    }
+}
