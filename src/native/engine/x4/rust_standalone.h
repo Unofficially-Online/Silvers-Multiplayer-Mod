@@ -29694,6 +29694,108 @@ void x4txf_c_ui_thread(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_create_head_byte(void);
+void x4tzl_c_create_head_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_create_hook_c(void);
+void x4tzl_c_create_hook_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_find_slot_byte(void);
+void x4tzl_c_find_slot_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_find_stamp_load_byte(void);
+void x4tzl_c_find_stamp_load_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_frames_of_c(void);
+void x4tzl_c_frames_of_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_guidance_local_on_c(void);
+void x4tzl_c_guidance_local_on_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_guidance_route_return_c(void);
+void x4tzl_c_guidance_route_return_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_presentation_open_c(void);
+void x4tzl_c_presentation_open_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_replay_dispatch_depth_c(void);
+void x4tzl_c_replay_dispatch_depth_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_runtime_ids_local_on_c(void);
+void x4tzl_c_runtime_ids_local_on_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_runtime_ids_scope_thread_c(void);
+void x4tzl_c_runtime_ids_scope_thread_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_runtime_ids_sealed_c(void);
+void x4tzl_c_runtime_ids_sealed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_stamp_head_byte(void);
+void x4tzl_c_stamp_head_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_stamp_hook_c(void);
+void x4tzl_c_stamp_hook_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_stamp_stub_head_byte(void);
+void x4tzl_c_stamp_stub_head_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_ui_route_c(void);
+void x4tzl_c_ui_route_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL
+void x4tzl_c_ui_thread_c(void);
+void x4tzl_c_ui_thread_c(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_UI_BUILD
 void x4ubld_c_accept_ui(void);
 void x4ubld_c_accept_ui(void) {

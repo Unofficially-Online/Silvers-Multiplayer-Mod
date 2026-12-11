@@ -1063,6 +1063,9 @@ gravidar.mapped_bounds_write_selector	0x2f4b99c	0x0	-	0x2f4b99c	-
 gravidar.mapped_bounds_read_selector	0x38f5260	0x0	-	0x38f5260	-
 gravidar.instance	0x6cf1650	0x0	-	0x6cf1650	-
 sector.move_vtable_entry	0x2b1ff58	0x0	-	0x2b1ee18	-
+sector.create_temp_zone_post_now_head	0x787660	0x70	33e567ec0ed1b7f86f9de65358454bd98ce855a3dac07e5de1f3dbe682f30f10	0x787780	e52a7218b4d7569447d40ba12f2900f80585be39abed91c9fe108ca3d1a97cb1
+sector.find_zone_at_whole	0x7858e0	0x1eb	53cc4c1a65844791e9e04f9fa0f71514601ed48f308fb97d3053141753de17d6	0x785a00	13cf98a9a19f3509325ea330ddfc02c6fa5e1a3b4d31483e41e69fb89230d315
+sector.find_or_create_zone_at_whole	0x785ad0	0xb6	56214456479bfed5ae7e728d8ad1857fc4ecf0c614c6b63e89b080f3d15aed1f	0x785bf0	d2e1a10ed52963d125fb9efd69ed4f6d2875bece52690815852647e42294ec0f
 sector.compute_attention	0x78d6a0	0x92	9819542918daad8a1c37ac3a4ce2c817c3ee7d7c6db7ea4e131cbc6c240ab3de	0x78d7c0	c522ef3f3d73f621e30135c0e91caefe584d89529f1445ca8860d259ba354a03
 sector.destructor_invalidate_block	0x784681	0x15	d213929185816c35b694d54780fee56eae32f7b2a7c8a8dddcaa6dacd7ab5de4	0x7847a1	d213929185816c35b694d54780fee56eae32f7b2a7c8a8dddcaa6dacd7ab5de4
 sector.spatial_query_job_body	0x77e200	0x0	-	0x77e320	-
@@ -1595,6 +1598,12 @@ navigation_agent.update_leader_travel_read_word	0xe918d0	0x0	-	0xe919f0	-
 navigation_agent.fn_e93fd0_call_agent_space	0xe94842	0x0	-	0xe94962	-
 navigation_agent.wingman_target_call	0xe9a713	0x0	-	0xe9a833	-
 navigation_agent.update_flight_call_solve	0xec92c0	0x0	-	0xec93e0	-
+export.get_zone_at_whole	0x1afb70	0x197	a6a6801cf6c2b20b290f8d043c9339ad5dfaf55d11647b59672cbb2ee2efda51	0x1afba0	186bb9a767854d95001c27ef188152c8e88e2c8f18f3188ebbd5990d46154f97
+export.get_zone_at	0x1afb70	0x0	-	0x1afba0	-
+zone_registry.touch_whole	0x8439d0	0xe5	beb9456dc0f87efc8dab9374bb0001f5e64ec121b20d15c39b472f2cbddef950	0x843af0	8b9e05ab6f5819a40597ded003f995a8b8ac9b2090836cfcb973f55657e256d4
+zone_registry.touch	0x8439d0	0x0	-	0x843af0	-
+zone_registry.touch_8439d0	0x8439d0	0x0	-	0x843af0	-
+mission_objective.route_find_or_create_call_window	0x1149597	0x2d	0e203a11072b971ab3e45ea16b9e6408bea51db87ebc87b40f65a13b085ba6b6	0x11496b7	0e203a11072b971ab3e45ea16b9e6408bea51db87ebc87b40f65a13b085ba6b6
 script_value_table.clear	0xcbdc30	0x0	-	0xcbdd50	-
 script_value_table.clear_entry_site	0xcbdc30	0x0	-	0xcbdd50	-
 script_value_table.instance	0x31be0c0	0x0	-	0x31be0c0	-
@@ -3738,7 +3747,6 @@ evasive_random_steering_behaviour.vtable	0x2c4d1c8	0x0	-	0x2c4e2c0	-
 evasive_simple_steering_behaviour.vtable	0x2c4d288	0x0	-	0x2c4e380	-
 evasive_spiral_steering_behaviour.vtable	0x2c4d048	0x0	-	0x2c4e140	-
 explosive.vtable	0x2ad0ff8	0x0	-	0x2ad1228	-
-export.get_zone_at	0x1afb70	0x0	-	0x1afba0	-
 external_target_view_activated_event.vtable	0x2baf3e8	0x0	-	0x2baf588	-
 external_view_activated_event.vtable	0x2baf420	0x0	-	0x2baf4e0	-
 fade_screen_action.execute	0xc32f10	0x0	-	0xc33030	-
@@ -5240,5 +5248,3 @@ space_suit.spacesuit_vtable	0x2b789b0	0x0	-	0x2b78b70	-
 universe_frame_update.save_call_site	0x9fe7a7	0x28	9c2e21b664b8abe8790d57211e7c3be0229791a1e22846e179731353d90c5d9b	0x9fe8c7	cf13edb3bd69fb5c567cb75d612f8fa972beeef326d86d445e48e46f451ecc1f
 universe_frame_update.process_due_events_call_site	0x9fdf86	0x0	-	0x9fe0a6	-
 universe_macro_map_behavior.exact_reciprocal_window_dfb6af_site	0xdfb6af	0x0	-	0xdfb7cf	-
-zone_registry.touch	0x8439d0	0x0	-	0x843af0	-
-zone_registry.touch_8439d0	0x8439d0	0x0	-	0x843af0	-

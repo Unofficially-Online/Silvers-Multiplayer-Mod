@@ -302,6 +302,15 @@ crate::handle!(
     NavigationAgent
 );
 crate::handle!(
+    Export
+);
+crate::handle!(
+    ZoneRegistry
+);
+crate::handle!(
+    MissionObjective
+);
+crate::handle!(
     ScriptValueTable
 );
 crate::handle!(
@@ -780,9 +789,6 @@ crate::handle!(
 );
 crate::handle!(
     MissionManager
-);
-crate::handle!(
-    MissionObjective
 );
 crate::handle!(
     MissionObjectiveHintUpdateEvent
@@ -1482,9 +1488,6 @@ crate::handle!(
 );
 crate::handle!(
     Explosive
-);
-crate::handle!(
-    Export
 );
 crate::handle!(
     ExternalTargetViewActivatedEvent
@@ -3093,9 +3096,6 @@ crate::handle!(
 );
 crate::handle!(
     ZoneReferenceNode
-);
-crate::handle!(
-    ZoneRegistry
 );
 crate::handle!(
     ZoneReservation
@@ -10951,6 +10951,15 @@ pub mod sector {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 0x70 bytes of the temp-zone creation that posts at once (its entry becomes a jump; ends before the solver init site)
+            pub const CREATE_TEMP_ZONE_POST_NOW_HEAD: Function =
+                Function::new(0x787660, 0x70, c"33e567ec0ed1b7f86f9de65358454bd98ce855a3dac07e5de1f3dbe682f30f10", c"sector.create_temp_zone_post_now_head");
+            /// unverified: FindZoneAt whole: its slot in rdi and its call of the zone stamp
+            pub const FIND_ZONE_AT_WHOLE: Function =
+                Function::new(0x7858e0, 0x1eb, c"53cc4c1a65844791e9e04f9fa0f71514601ed48f308fb97d3053141753de17d6", c"sector.find_zone_at_whole");
+            /// unverified: the find-or-create whole: its calls of FindZoneAt and CreateTempZone
+            pub const FIND_OR_CREATE_ZONE_AT_WHOLE: Function =
+                Function::new(0x785ad0, 0xb6, c"56214456479bfed5ae7e728d8ad1857fc4ecf0c614c6b63e89b080f3d15aed1f", c"sector.find_or_create_zone_at_whole");
             /// unverified: the 0x15 code bytes around the invalidation call 0x784691
             pub const DESTRUCTOR_INVALIDATE_BLOCK: Function =
                 Function::new(0x784681, 0x15, c"d213929185816c35b694d54780fee56eae32f7b2a7c8a8dddcaa6dacd7ab5de4", c"sector.destructor_invalidate_block");
@@ -14770,6 +14779,86 @@ pub mod navigation_agent {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: return address of the FloatState call in the Agent constructor
             pub const CONSTRUCT_RANDOM_RETURN: u32 = 0xe85531;
+        }
+    }
+}
+
+pub mod export {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: GetZoneAt's call of FindZoneAt returns here
+        pub const GET_ZONE_AT_RETURN_FIND: u32 = 0x1afc1d;
+        /// unverified: GetZoneAt's call of CreateTempZone returns here
+        pub const GET_ZONE_AT_RETURN_CREATE: u32 = 0x1afc77;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the GetZoneAt export (map and interact menu plotCourse), pinned 0x197
+            pub const GET_ZONE_AT: Function =
+                Function::new(0x1afb70, 0x0, c"", c"export.get_zone_at");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the GetZoneAt export whole: its calls of FindZoneAt and CreateTempZone
+            pub const GET_ZONE_AT_WHOLE: Function =
+                Function::new(0x1afb70, 0x197, c"a6a6801cf6c2b20b290f8d043c9339ad5dfaf55d11647b59672cbb2ee2efda51", c"export.get_zone_at_whole");
+        }
+    }
+}
+
+pub mod zone_registry {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: stamps a zone's use with the thread's game time (comment)
+        pub const TOUCH: Function =
+            Function::new(0x8439d0, 0x0, c"", c"zone_registry.touch");
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the zone reference stamp whole (its entry becomes a jump)
+            pub const TOUCH_WHOLE: Function =
+                Function::new(0x8439d0, 0xe5, c"beb9456dc0f87efc8dab9374bb0001f5e64ec121b20d15c39b472f2cbddef950", c"zone_registry.touch_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the zone reference table's stamp (a zone's use, time = now): first 5 bytes become a jump (pinned 0xe5)
+            pub const TOUCH_8439D0: Site = Site::new(
+                0x8439d0,
+                &[],
+                Some(&crate::generated::zone_registry::function::TOUCH),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod mission_objective {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: that call's chunk (create=1, no flag pointer), pinned 0x2d
+        pub const ROUTE_FIND_OR_CREATE_CHUNK: u32 = 0x1149597;
+        /// unverified: the objective route's call of the find-or-create returns here
+        pub const ROUTE_RETURN_FIND_OR_CREATE: u32 = 0x11495c1;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the objective route's chunk around its call of the find-or-create (create=1, no flag pointer, the zone used at once)
+            pub const ROUTE_FIND_OR_CREATE_CALL_WINDOW: Function =
+                Function::new(0x1149597, 0x2d, c"0e203a11072b971ab3e45ea16b9e6408bea51db87ebc87b40f65a13b085ba6b6", c"mission_objective.route_find_or_create_call_window");
         }
     }
 }
@@ -22276,20 +22365,6 @@ pub mod mission_manager {
             /// unverified: comment only: the manager's guidance timer (timer at manager +0x30, 150 ticks)
             pub const GUIDANCE_TIMER: u32 = 0x113fb10;
         }
-    }
-}
-
-pub mod mission_objective {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: that call's chunk (create=1, no flag pointer), pinned 0x2d
-        pub const ROUTE_FIND_OR_CREATE_CHUNK: u32 = 0x1149597;
-        /// unverified: the objective route's call of the find-or-create returns here
-        pub const ROUTE_RETURN_FIND_OR_CREATE: u32 = 0x11495c1;
     }
 }
 
@@ -35533,26 +35608,6 @@ pub mod explosive {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
         /// checked: vtable of U::Explosive
         pub const VTABLE: Global = Global { rva: 0x2ad0ff8 };
-    }
-}
-
-pub mod export {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: GetZoneAt's call of FindZoneAt returns here
-        pub const GET_ZONE_AT_RETURN_FIND: u32 = 0x1afc1d;
-        /// unverified: GetZoneAt's call of CreateTempZone returns here
-        pub const GET_ZONE_AT_RETURN_CREATE: u32 = 0x1afc77;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the GetZoneAt export (map and interact menu plotCourse), pinned 0x197
-            pub const GET_ZONE_AT: Function =
-                Function::new(0x1afb70, 0x0, c"", c"export.get_zone_at");
-        }
     }
 }
 
@@ -51840,34 +51895,6 @@ pub mod zone_reference_node {
         use super::*;
         /// unverified: key +0x20, count +0x28, time +0x30
         pub const COUNT: usize = 0x28;
-    }
-}
-
-pub mod zone_registry {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: stamps a zone's use with the thread's game time (comment)
-        pub const TOUCH: Function =
-            Function::new(0x8439d0, 0x0, c"", c"zone_registry.touch");
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the zone reference table's stamp (a zone's use, time = now): first 5 bytes become a jump (pinned 0xe5)
-            pub const TOUCH_8439D0: Site = Site::new(
-                0x8439d0,
-                &[],
-                Some(&crate::generated::zone_registry::function::TOUCH),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
     }
 }
 

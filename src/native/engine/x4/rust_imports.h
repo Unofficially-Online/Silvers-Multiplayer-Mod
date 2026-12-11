@@ -29209,4 +29209,85 @@ X4_API int x4wf_c_status_done_c(const char *name, char *out, size_t capacity, in
     return srow_done(name, out, capacity, answer);
 }
 #endif
+
+/* ---- determinism/navigation/tempzone_local ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_TEMPZONE_LOCAL)
+X4_API uint8_t x4tzl_c_create_head_byte(unsigned i);
+X4_API uint8_t x4tzl_c_create_head_byte(unsigned i) {
+    (void)i;
+    return tzl_create_head[i];
+}
+X4_API uint8_t x4tzl_c_stamp_head_byte(unsigned i);
+X4_API uint8_t x4tzl_c_stamp_head_byte(unsigned i) {
+    (void)i;
+    return tzl_stamp_head[i];
+}
+X4_API uint8_t x4tzl_c_stamp_stub_head_byte(unsigned i);
+X4_API uint8_t x4tzl_c_stamp_stub_head_byte(unsigned i) {
+    (void)i;
+    return tzl_stamp_stub_head[i];
+}
+X4_API uint8_t x4tzl_c_find_slot_byte(unsigned i);
+X4_API uint8_t x4tzl_c_find_slot_byte(unsigned i) {
+    (void)i;
+    return tzl_find_slot[i];
+}
+X4_API uint8_t x4tzl_c_find_stamp_load_byte(unsigned i);
+X4_API uint8_t x4tzl_c_find_stamp_load_byte(unsigned i) {
+    (void)i;
+    return tzl_find_stamp_load[i];
+}
+X4_API unsigned char *x4tzl_c_create_hook_c(void);
+X4_API unsigned char *x4tzl_c_create_hook_c(void) {
+    return (unsigned char *)(void *)tzl_create_hook;
+}
+X4_API unsigned char *x4tzl_c_stamp_hook_c(void);
+X4_API unsigned char *x4tzl_c_stamp_hook_c(void) {
+    return (unsigned char *)(void *)tzl_stamp_hook;
+}
+X4_API long x4tzl_c_runtime_ids_local_on_c(void);
+X4_API long x4tzl_c_runtime_ids_local_on_c(void) {
+    return InterlockedCompareExchange(&rid_local_on, 0, 0);
+}
+X4_API int x4tzl_c_runtime_ids_sealed_c(void);
+X4_API int x4tzl_c_runtime_ids_sealed_c(void) {
+    return (rid_sealed != 0);
+}
+X4_API unsigned x4tzl_c_frames_of_c(uint32_t (*frames)[62]);
+X4_API unsigned x4tzl_c_frames_of_c(uint32_t (*frames)[62]) {
+    (void)frames;
+    return ({ _Static_assert(RID_STACK == 62u, "RID_STACK"); rid_frames_of(NULL, *frames); });
+}
+X4_API unsigned long x4tzl_c_ui_thread_c(void);
+X4_API unsigned long x4tzl_c_ui_thread_c(void) {
+    return ui_thread;
+}
+X4_API long x4tzl_c_presentation_open_c(void);
+X4_API long x4tzl_c_presentation_open_c(void) {
+    return InterlockedCompareExchange(&pres_open, 0, 0);
+}
+X4_API long x4tzl_c_replay_dispatch_depth_c(void);
+X4_API long x4tzl_c_replay_dispatch_depth_c(void) {
+    return InterlockedCompareExchange(&uirep_dispatch_depth, 0, 0);
+}
+X4_API unsigned long x4tzl_c_runtime_ids_scope_thread_c(void);
+X4_API unsigned long x4tzl_c_runtime_ids_scope_thread_c(void) {
+    return (unsigned long)rid_scope_thread;
+}
+X4_API int x4tzl_c_ui_route_c(const uint32_t *frames, unsigned count);
+X4_API int x4tzl_c_ui_route_c(const uint32_t *frames, unsigned count) {
+    (void)frames;
+    (void)count;
+    return (rid_site_route(frames, count, InterlockedCompareExchange(&rid_probe_frame, 0, 0) != 0) == RID_ROUTE_UI);
+}
+X4_API long x4tzl_c_guidance_local_on_c(void);
+X4_API long x4tzl_c_guidance_local_on_c(void) {
+    return InterlockedCompareExchange(&glocal_on, 0, 0);
+}
+X4_API unsigned x4tzl_c_guidance_route_return_c(void);
+X4_API unsigned x4tzl_c_guidance_route_return_c(void) {
+    return GLOCAL_ROUTE_RET;
+}
+#endif
 #endif

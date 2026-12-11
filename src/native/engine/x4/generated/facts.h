@@ -109,6 +109,9 @@ typedef struct { uintptr_t raw; } x4_engine; /*  */
 typedef struct { uintptr_t raw; } x4_missile_launcher; /*  */
 typedef struct { uintptr_t raw; } x4_animation; /*  */
 typedef struct { uintptr_t raw; } x4_navigation_agent; /*  */
+typedef struct { uintptr_t raw; } x4_export; /*  */
+typedef struct { uintptr_t raw; } x4_zone_registry; /*  */
+typedef struct { uintptr_t raw; } x4_mission_objective; /*  */
 typedef struct { uintptr_t raw; } x4_script_value_table; /*  */
 typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
 typedef struct { uintptr_t raw; } x4_component_handle; /*  */
@@ -269,7 +272,6 @@ typedef struct { uintptr_t raw; } x4_inventory_wares_removed_event; /*  */
 typedef struct { uintptr_t raw; } x4_mission; /*  */
 typedef struct { uintptr_t raw; } x4_mission_entry; /*  */
 typedef struct { uintptr_t raw; } x4_mission_manager; /*  */
-typedef struct { uintptr_t raw; } x4_mission_objective; /*  */
 typedef struct { uintptr_t raw; } x4_mission_objective_hint_update_event; /*  */
 typedef struct { uintptr_t raw; } x4_mission_objective_scanner; /*  */
 typedef struct { uintptr_t raw; } x4_mission_offer; /*  */
@@ -503,7 +505,6 @@ typedef struct { uintptr_t raw; } x4_evasive_random_steering_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_evasive_simple_steering_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_evasive_spiral_steering_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_explosive; /*  */
-typedef struct { uintptr_t raw; } x4_export; /*  */
 typedef struct { uintptr_t raw; } x4_external_target_view_activated_event; /*  */
 typedef struct { uintptr_t raw; } x4_external_view_activated_event; /*  */
 typedef struct { uintptr_t raw; } x4_fade_screen_action; /*  */
@@ -1040,7 +1041,6 @@ typedef struct { uintptr_t raw; } x4_space_suit; /*  */
 typedef struct { uintptr_t raw; } x4_universe_frame_update; /*  */
 typedef struct { uintptr_t raw; } x4_universe_macro_map_behavior; /*  */
 typedef struct { uintptr_t raw; } x4_zone_reference_node; /*  */
-typedef struct { uintptr_t raw; } x4_zone_registry; /*  */
 typedef struct { uintptr_t raw; } x4_zone_reservation; /*  */
 typedef struct { uintptr_t raw; } x4_zone_traffic_container; /*  */
 
@@ -4742,6 +4742,15 @@ static const x4_function x4_fn_gravidar_mapped_bounds_map_insert = {0x10beb90u, 
 /* ---- sector ---- */
 
 #define X4_CLASS_SECTOR 0x58
+/* unverified: the first 0x70 bytes of the temp-zone creation that posts at once (its entry becomes a jump; ends before the solver init site) */
+#define X4_RVA_SECTOR_CREATE_TEMP_ZONE_POST_NOW_HEAD 0x787660u
+static const x4_function x4_pin_sector_create_temp_zone_post_now_head = {0x787660u, 0x70u, "33e567ec0ed1b7f86f9de65358454bd98ce855a3dac07e5de1f3dbe682f30f10", "sector.create_temp_zone_post_now_head"};
+/* unverified: FindZoneAt whole: its slot in rdi and its call of the zone stamp */
+#define X4_RVA_SECTOR_FIND_ZONE_AT_WHOLE 0x7858e0u
+static const x4_function x4_pin_sector_find_zone_at_whole = {0x7858e0u, 0x1ebu, "53cc4c1a65844791e9e04f9fa0f71514601ed48f308fb97d3053141753de17d6", "sector.find_zone_at_whole"};
+/* unverified: the find-or-create whole: its calls of FindZoneAt and CreateTempZone */
+#define X4_RVA_SECTOR_FIND_OR_CREATE_ZONE_AT_WHOLE 0x785ad0u
+static const x4_function x4_pin_sector_find_or_create_zone_at_whole = {0x785ad0u, 0xb6u, "56214456479bfed5ae7e728d8ad1857fc4ecf0c614c6b63e89b080f3d15aed1f", "sector.find_or_create_zone_at_whole"};
 /* unverified: the interface the area body's post source releases through: the last reference (component reference_count 2 -> 3 in reference_state) calls its vtable slot 0 with it */
 #define X4_OFF_SECTOR_RELEASE_INTERFACE 0x38u
 /* unverified: slot 0 of the release interface's vtable: called with the interface when the last reference of the post source goes */
@@ -6676,6 +6685,38 @@ static const x4_function x4_fn_navigation_agent_live_velocity = {0xeadc70u, 0x0u
 #define X4_NAVIGATION_AGENT_WINGMAN_TARGET_SETUP 0xe9a707u /* unverified: argument setup (0x11 pinned) */
 /* unverified: return address after the flight update's solver call (0xec7200 + 0x20c5) */
 #define X4_NAVIGATION_AGENT_UPDATE_FLIGHT_RETURN_SOLVE 0xec92c5u
+
+/* ---- export ---- */
+
+/* unverified: the GetZoneAt export whole: its calls of FindZoneAt and CreateTempZone */
+#define X4_RVA_EXPORT_GET_ZONE_AT_WHOLE 0x1afb70u
+static const x4_function x4_pin_export_get_zone_at_whole = {0x1afb70u, 0x197u, "a6a6801cf6c2b20b290f8d043c9339ad5dfaf55d11647b59672cbb2ee2efda51", "export.get_zone_at_whole"};
+/* unverified: the GetZoneAt export (map and interact menu plotCourse), pinned 0x197 */
+#define X4_RVA_EXPORT_GET_ZONE_AT 0x1afb70u
+static const x4_function x4_fn_export_get_zone_at = {0x1afb70u, 0x0u, "", "export.get_zone_at"};
+/* unverified: GetZoneAt's call of FindZoneAt returns here */
+#define X4_EXPORT_GET_ZONE_AT_RETURN_FIND 0x1afc1du
+/* unverified: GetZoneAt's call of CreateTempZone returns here */
+#define X4_EXPORT_GET_ZONE_AT_RETURN_CREATE 0x1afc77u
+
+/* ---- zone_registry ---- */
+
+/* unverified: the zone reference stamp whole (its entry becomes a jump) */
+#define X4_RVA_ZONE_REGISTRY_TOUCH_WHOLE 0x8439d0u
+static const x4_function x4_pin_zone_registry_touch_whole = {0x8439d0u, 0xe5u, "beb9456dc0f87efc8dab9374bb0001f5e64ec121b20d15c39b472f2cbddef950", "zone_registry.touch_whole"};
+/* checked: stamps a zone's use with the thread's game time (comment) */
+#define X4_RVA_ZONE_REGISTRY_TOUCH 0x8439d0u
+static const x4_function x4_fn_zone_registry_touch = {0x8439d0u, 0x0u, "", "zone_registry.touch"};
+
+/* ---- mission_objective ---- */
+
+/* unverified: the objective route's chunk around its call of the find-or-create (create=1, no flag pointer, the zone used at once) */
+#define X4_RVA_MISSION_OBJECTIVE_ROUTE_FIND_OR_CREATE_CALL_WINDOW 0x1149597u
+static const x4_function x4_pin_mission_objective_route_find_or_create_call_window = {0x1149597u, 0x2du, "0e203a11072b971ab3e45ea16b9e6408bea51db87ebc87b40f65a13b085ba6b6", "mission_objective.route_find_or_create_call_window"};
+/* unverified: that call's chunk (create=1, no flag pointer), pinned 0x2d */
+#define X4_MISSION_OBJECTIVE_ROUTE_FIND_OR_CREATE_CHUNK 0x1149597u
+/* unverified: the objective route's call of the find-or-create returns here */
+#define X4_MISSION_OBJECTIVE_ROUTE_RETURN_FIND_OR_CREATE 0x11495c1u
 
 /* ---- script_value_table ---- */
 
@@ -9622,13 +9663,6 @@ static const x4_function x4_fn_mission_manager_set_active_mission = {0x113b920u,
 /* checked: pointer to X4::GameClient's mission manager (0x3d0 bytes, ctor 0x1137710) */
 #define X4_RVA_MISSION_MANAGER_INSTANCE 0x6cf1658u
 
-/* ---- mission_objective ---- */
-
-/* unverified: that call's chunk (create=1, no flag pointer), pinned 0x2d */
-#define X4_MISSION_OBJECTIVE_ROUTE_FIND_OR_CREATE_CHUNK 0x1149597u
-/* unverified: the objective route's call of the find-or-create returns here */
-#define X4_MISSION_OBJECTIVE_ROUTE_RETURN_FIND_OR_CREATE 0x11495c1u
-
 /* ---- mission_objective_hint_update_event ---- */
 
 /* unverified: HUDEV_HINT_TYPE: slot 1 of the event's vtable */
@@ -11808,16 +11842,6 @@ static const x4_function x4_pin_episode_module_start_load_call_word = {0xab1a80u
 /* ---- explosive ---- */
 
 #define X4_RVA_EXPLOSIVE_VTABLE 0x2ad0ff8u /* checked: vtable of U::Explosive */
-
-/* ---- export ---- */
-
-/* unverified: the GetZoneAt export (map and interact menu plotCourse), pinned 0x197 */
-#define X4_RVA_EXPORT_GET_ZONE_AT 0x1afb70u
-static const x4_function x4_fn_export_get_zone_at = {0x1afb70u, 0x0u, "", "export.get_zone_at"};
-/* unverified: GetZoneAt's call of FindZoneAt returns here */
-#define X4_EXPORT_GET_ZONE_AT_RETURN_FIND 0x1afc1du
-/* unverified: GetZoneAt's call of CreateTempZone returns here */
-#define X4_EXPORT_GET_ZONE_AT_RETURN_CREATE 0x1afc77u
 
 /* ---- external_target_view_activated_event ---- */
 
@@ -17849,12 +17873,6 @@ static const x4_function x4_pin_universe_frame_update_save_call_site = {0x9fe7a7
 
 #define X4_OFF_ZONE_REFERENCE_NODE_COUNT 0x28u /* unverified: key +0x20, count +0x28, time +0x30 */
 
-/* ---- zone_registry ---- */
-
-/* checked: stamps a zone's use with the thread's game time (comment) */
-#define X4_RVA_ZONE_REGISTRY_TOUCH 0x8439d0u
-static const x4_function x4_fn_zone_registry_touch = {0x8439d0u, 0x0u, "", "zone_registry.touch"};
-
 /* ---- zone_reservation ---- */
 
 #define X4_OFF_ZONE_RESERVATION_OWNER 0x20u /* unverified: owner's runtime ID; index +0x28 */
@@ -22356,6 +22374,78 @@ static inline int x4_navigation_agent_is_handle(x4_navigation_agent handle) {
 #define x4_navigation_agent_read_motion_solver_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER, (out), (size))
 #define x4_navigation_agent_read_padding(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PADDING), (out), (size)))
 #define x4_navigation_agent_read_padding_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PADDING, (out), (size))
+
+/* ---- export: sites, tables and accessors ---- */
+
+static inline x4_export x4_export_none(void) {
+    x4_export none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_export x4_export_from_raw(uintptr_t raw) {
+    x4_export handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_export x4_export_from_pointer(const void *pointer) {
+    x4_export handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_export_pointer(x4_export export) {
+    return (void *)export.raw;
+}
+static inline int x4_export_is_handle(x4_export handle) {
+    return handle.raw != 0;
+}
+
+/* ---- zone_registry: sites, tables and accessors ---- */
+
+/* unverified: the zone reference table's stamp (a zone's use, time = now): first 5 bytes become a jump (pinned 0xe5) */
+#define X4_RVA_ZONE_REGISTRY_TOUCH_8439D0 0x8439d0u
+static const x4_site x4_site_zone_registry_touch_8439d0 = {0x8439d0u, 0u, NULL, &x4_fn_zone_registry_touch, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_zone_registry x4_zone_registry_none(void) {
+    x4_zone_registry none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_zone_registry x4_zone_registry_from_raw(uintptr_t raw) {
+    x4_zone_registry handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_zone_registry x4_zone_registry_from_pointer(const void *pointer) {
+    x4_zone_registry handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_zone_registry_pointer(x4_zone_registry zone_registry) {
+    return (void *)zone_registry.raw;
+}
+static inline int x4_zone_registry_is_handle(x4_zone_registry handle) {
+    return handle.raw != 0;
+}
+
+/* ---- mission_objective: sites, tables and accessors ---- */
+
+static inline x4_mission_objective x4_mission_objective_none(void) {
+    x4_mission_objective none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_mission_objective x4_mission_objective_from_raw(uintptr_t raw) {
+    x4_mission_objective handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_mission_objective x4_mission_objective_from_pointer(const void *pointer) {
+    x4_mission_objective handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_mission_objective_pointer(x4_mission_objective mission_objective) {
+    return (void *)mission_objective.raw;
+}
+static inline int x4_mission_objective_is_handle(x4_mission_objective handle) {
+    return handle.raw != 0;
+}
 
 /* ---- script_value_table: sites, tables and accessors ---- */
 
@@ -27378,29 +27468,6 @@ static inline int x4_mission_manager_is_handle(x4_mission_manager handle) {
 #define x4_mission_manager_read_active_index_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MISSION_MANAGER_ACTIVE_INDEX, (out), (size))
 #define x4_mission_manager_read_guidance_timer_flag(handle, out, size) ((void)sizeof(x4_mission_manager_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_MISSION_MANAGER_GUIDANCE_TIMER_FLAG), (out), (size)))
 #define x4_mission_manager_read_guidance_timer_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_MISSION_MANAGER_GUIDANCE_TIMER_FLAG, (out), (size))
-
-/* ---- mission_objective: sites, tables and accessors ---- */
-
-static inline x4_mission_objective x4_mission_objective_none(void) {
-    x4_mission_objective none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_mission_objective x4_mission_objective_from_raw(uintptr_t raw) {
-    x4_mission_objective handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_mission_objective x4_mission_objective_from_pointer(const void *pointer) {
-    x4_mission_objective handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_mission_objective_pointer(x4_mission_objective mission_objective) {
-    return (void *)mission_objective.raw;
-}
-static inline int x4_mission_objective_is_handle(x4_mission_objective handle) {
-    return handle.raw != 0;
-}
 
 /* ---- mission_objective_hint_update_event: sites, tables and accessors ---- */
 
@@ -36006,29 +36073,6 @@ static inline void *x4_explosive_pointer(x4_explosive explosive) {
     return (void *)explosive.raw;
 }
 static inline int x4_explosive_is_handle(x4_explosive handle) {
-    return handle.raw != 0;
-}
-
-/* ---- export: sites, tables and accessors ---- */
-
-static inline x4_export x4_export_none(void) {
-    x4_export none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_export x4_export_from_raw(uintptr_t raw) {
-    x4_export handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_export x4_export_from_pointer(const void *pointer) {
-    x4_export handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_export_pointer(x4_export export) {
-    return (void *)export.raw;
-}
-static inline int x4_export_is_handle(x4_export handle) {
     return handle.raw != 0;
 }
 
@@ -51050,32 +51094,6 @@ static inline int x4_zone_reference_node_is_handle(x4_zone_reference_node handle
 }
 #define x4_zone_reference_node_read_count(handle, out, size) ((void)sizeof(x4_zone_reference_node_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_ZONE_REFERENCE_NODE_COUNT), (out), (size)))
 #define x4_zone_reference_node_read_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_ZONE_REFERENCE_NODE_COUNT, (out), (size))
-
-/* ---- zone_registry: sites, tables and accessors ---- */
-
-/* unverified: the zone reference table's stamp (a zone's use, time = now): first 5 bytes become a jump (pinned 0xe5) */
-#define X4_RVA_ZONE_REGISTRY_TOUCH_8439D0 0x8439d0u
-static const x4_site x4_site_zone_registry_touch_8439d0 = {0x8439d0u, 0u, NULL, &x4_fn_zone_registry_touch, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_zone_registry x4_zone_registry_none(void) {
-    x4_zone_registry none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_zone_registry x4_zone_registry_from_raw(uintptr_t raw) {
-    x4_zone_registry handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_zone_registry x4_zone_registry_from_pointer(const void *pointer) {
-    x4_zone_registry handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_zone_registry_pointer(x4_zone_registry zone_registry) {
-    return (void *)zone_registry.raw;
-}
-static inline int x4_zone_registry_is_handle(x4_zone_registry handle) {
-    return handle.raw != 0;
-}
 
 /* ---- zone_reservation: sites, tables and accessors ---- */
 

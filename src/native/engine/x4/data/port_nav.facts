@@ -7,3 +7,17 @@ pin update_batch_call_agent_window  0xeaed50  len=0x30  in=update_batch  status=
 
 class navigation_agent
 pin update_head  0xe8f250  len=0x20  in=update  status=proposed  -- the first 32 bytes of the Agent update the agent module's thunk calls
+
+class sector
+pin create_temp_zone_post_now_head  0x787660  len=0x70  status=proposed  -- the first 0x70 bytes of the temp-zone creation that posts at once (its entry becomes a jump; ends before the solver init site)
+pin find_zone_at_whole  0x7858e0  len=0x1eb  in=find_zone_at  status=proposed  -- FindZoneAt whole: its slot in rdi and its call of the zone stamp
+pin find_or_create_zone_at_whole  0x785ad0  len=0xb6  in=find_or_create_zone_at  status=proposed  -- the find-or-create whole: its calls of FindZoneAt and CreateTempZone
+
+class export
+pin get_zone_at_whole  0x1afb70  len=0x197  in=get_zone_at  status=proposed  -- the GetZoneAt export whole: its calls of FindZoneAt and CreateTempZone
+
+class zone_registry
+pin touch_whole  0x8439d0  len=0xe5  in=touch  status=proposed  -- the zone reference stamp whole (its entry becomes a jump)
+
+class mission_objective
+pin route_find_or_create_call_window  0x1149597  len=0x2d  status=proposed  -- the objective route's chunk around its call of the find-or-create (create=1, no flag pointer, the zone used at once)

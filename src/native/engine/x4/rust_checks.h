@@ -3997,6 +3997,46 @@ int64_t x4wf_const_WFIRE_NO_SHOT(void);
 int64_t x4wf_const_WFIRE_LASTSHOT(void);
 uint64_t x4wf_layout_wfire_ordinal_t(uint32_t index);
 uint64_t x4wf_layout_wfire_shot_t(uint32_t index);
+int64_t x4tzl_const_TZL_CREATE(void);
+int64_t x4tzl_const_TZL_CREATE_PIN(void);
+int64_t x4tzl_const_TZL_ZONE_AT(void);
+int64_t x4tzl_const_TZL_ZONE_AT_SIZE(void);
+int64_t x4tzl_const_TZL_ZONE_AT_RET(void);
+int64_t x4tzl_const_TZL_ZONE_AT_FIND_RET(void);
+int64_t x4tzl_const_TZL_FIND(void);
+int64_t x4tzl_const_TZL_FIND_SLOT(void);
+int64_t x4tzl_const_TZL_FIND_STAMP_CALL(void);
+int64_t x4tzl_const_TZL_FIND_SIZE(void);
+int64_t x4tzl_const_TZL_FIND_STAMP_RET(void);
+int64_t x4tzl_const_TZL_STAMP(void);
+int64_t x4tzl_const_TZL_STAMP_SIZE(void);
+int64_t x4tzl_const_TZL_MAP_RET(void);
+int64_t x4tzl_const_TZL_ROUTE_RET(void);
+int64_t x4tzl_const_TZL_PLOT_RET(void);
+int64_t x4tzl_const_TZL_FINDMAKE(void);
+int64_t x4tzl_const_TZL_FINDMAKE_SIZE(void);
+int64_t x4tzl_const_TZL_FINDMAKE_RET(void);
+int64_t x4tzl_const_TZL_FINDMAKE_FIND_RET(void);
+int64_t x4tzl_const_TZL_OBJECTIVE_RET(void);
+int64_t x4tzl_const_TZL_OBJECTIVE_PIN(void);
+int64_t x4tzl_const_TZL_OBJECTIVE_PIN_SIZE(void);
+int64_t x4tzl_const_TZL_PAGE(void);
+int64_t x4tzl_const_TZL_CREATE_STUB(void);
+int64_t x4tzl_const_TZL_CREATE_TRAMPOLINE(void);
+int64_t x4tzl_const_TZL_STAMP_STUB(void);
+int64_t x4tzl_const_TZL_STAMP_TRAMPOLINE(void);
+int64_t x4tzl_const_TZL_SITE_ZONE_AT(void);
+int64_t x4tzl_const_TZL_SITE_MAP(void);
+int64_t x4tzl_const_TZL_SITE_ROUTE(void);
+int64_t x4tzl_const_TZL_SITE_PLOT(void);
+int64_t x4tzl_const_TZL_SITE_OTHER(void);
+int64_t x4tzl_const_TZL_SITE_OBJECTIVE(void);
+int64_t x4tzl_const_TZL_SITE_FINDMAKE(void);
+int64_t x4tzl_const_TZL_SITES(void);
+int64_t x4tzl_const_TZL_FINDER_OTHER(void);
+int64_t x4tzl_const_TZL_FINDER_ZONE_AT(void);
+int64_t x4tzl_const_TZL_FINDER_FINDMAKE(void);
+int64_t x4tzl_const_TZL_FINDERS(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -39036,6 +39076,206 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4wf_layout_wfire_shot_t(2u) != (uint64_t)(offsetof(wfire_shot_t, shot))) {
         printf("rust shells: determinism/physics/weapon_fire: wfire_shot_t: offsetof(wfire_shot_t, shot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_CREATE() != X4_RUST_CONST_BITS(TZL_CREATE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_CREATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_CREATE_PIN() != X4_RUST_CONST_BITS(TZL_CREATE_PIN)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_CREATE_PIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_ZONE_AT() != X4_RUST_CONST_BITS(TZL_ZONE_AT)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_ZONE_AT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_ZONE_AT_SIZE() != X4_RUST_CONST_BITS(TZL_ZONE_AT_SIZE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_ZONE_AT_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_ZONE_AT_RET() != X4_RUST_CONST_BITS(TZL_ZONE_AT_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_ZONE_AT_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_ZONE_AT_FIND_RET() != X4_RUST_CONST_BITS(TZL_ZONE_AT_FIND_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_ZONE_AT_FIND_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FIND() != X4_RUST_CONST_BITS(TZL_FIND)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FIND differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FIND_SLOT() != X4_RUST_CONST_BITS(TZL_FIND_SLOT)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FIND_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FIND_STAMP_CALL() != X4_RUST_CONST_BITS(TZL_FIND_STAMP_CALL)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FIND_STAMP_CALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FIND_SIZE() != X4_RUST_CONST_BITS(TZL_FIND_SIZE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FIND_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FIND_STAMP_RET() != X4_RUST_CONST_BITS(TZL_FIND_STAMP_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FIND_STAMP_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_STAMP() != X4_RUST_CONST_BITS(TZL_STAMP)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_STAMP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_STAMP_SIZE() != X4_RUST_CONST_BITS(TZL_STAMP_SIZE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_STAMP_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_MAP_RET() != X4_RUST_CONST_BITS(TZL_MAP_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_MAP_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_ROUTE_RET() != X4_RUST_CONST_BITS(TZL_ROUTE_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_ROUTE_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_PLOT_RET() != X4_RUST_CONST_BITS(TZL_PLOT_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_PLOT_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDMAKE() != X4_RUST_CONST_BITS(TZL_FINDMAKE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDMAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDMAKE_SIZE() != X4_RUST_CONST_BITS(TZL_FINDMAKE_SIZE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDMAKE_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDMAKE_RET() != X4_RUST_CONST_BITS(TZL_FINDMAKE_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDMAKE_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDMAKE_FIND_RET() != X4_RUST_CONST_BITS(TZL_FINDMAKE_FIND_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDMAKE_FIND_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_OBJECTIVE_RET() != X4_RUST_CONST_BITS(TZL_OBJECTIVE_RET)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_OBJECTIVE_RET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_OBJECTIVE_PIN() != X4_RUST_CONST_BITS(TZL_OBJECTIVE_PIN)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_OBJECTIVE_PIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_OBJECTIVE_PIN_SIZE() != X4_RUST_CONST_BITS(TZL_OBJECTIVE_PIN_SIZE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_OBJECTIVE_PIN_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_PAGE() != X4_RUST_CONST_BITS(TZL_PAGE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_CREATE_STUB() != X4_RUST_CONST_BITS(TZL_CREATE_STUB)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_CREATE_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_CREATE_TRAMPOLINE() != X4_RUST_CONST_BITS(TZL_CREATE_TRAMPOLINE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_CREATE_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_STAMP_STUB() != X4_RUST_CONST_BITS(TZL_STAMP_STUB)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_STAMP_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_STAMP_TRAMPOLINE() != X4_RUST_CONST_BITS(TZL_STAMP_TRAMPOLINE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_STAMP_TRAMPOLINE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_ZONE_AT() != X4_RUST_CONST_BITS(TZL_SITE_ZONE_AT)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_ZONE_AT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_MAP() != X4_RUST_CONST_BITS(TZL_SITE_MAP)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_MAP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_ROUTE() != X4_RUST_CONST_BITS(TZL_SITE_ROUTE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_ROUTE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_PLOT() != X4_RUST_CONST_BITS(TZL_SITE_PLOT)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_PLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_OTHER() != X4_RUST_CONST_BITS(TZL_SITE_OTHER)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_OBJECTIVE() != X4_RUST_CONST_BITS(TZL_SITE_OBJECTIVE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_OBJECTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITE_FINDMAKE() != X4_RUST_CONST_BITS(TZL_SITE_FINDMAKE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITE_FINDMAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_SITES() != X4_RUST_CONST_BITS(TZL_SITES)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDER_OTHER() != X4_RUST_CONST_BITS(TZL_FINDER_OTHER)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDER_OTHER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDER_ZONE_AT() != X4_RUST_CONST_BITS(TZL_FINDER_ZONE_AT)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDER_ZONE_AT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDER_FINDMAKE() != X4_RUST_CONST_BITS(TZL_FINDER_FINDMAKE)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDER_FINDMAKE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4tzl_const_TZL_FINDERS() != X4_RUST_CONST_BITS(TZL_FINDERS)) {
+        printf("rust shells: determinism/navigation/tempzone_local: TZL_FINDERS differs from C's\n");
         abort();
     }
     ++checked;

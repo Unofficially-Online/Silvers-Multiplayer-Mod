@@ -4,6 +4,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/tempzone_local.md */
 
+#ifndef X4MP_RUST_TEMPZONE_LOCAL /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.tempzone_local(1): after runtime_ids_local, before the load; 1 armed. */
@@ -34,3 +35,9 @@ static int lua_tempzone_local_course(lua_State *L) {
     p_lua_pushnumber(L, (double)(uint64_t)InterlockedCompareExchange64(&tzl_course_sector, 0, 0));
     return 2;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/tempzone_local/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/tempzone_local/rust_lua.h"
+#endif
