@@ -9,15 +9,12 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 #include "determinism/navigation/path_budget/types.h"
+#include "determinism/navigation/path_budget/c_shared.h"
 
 /* ---- State: the Rust fields under the C names ---- */
 
-unsigned *x4pbud_state_pbud_n(void);
-#define pbud_n (*x4pbud_state_pbud_n())
 unsigned *x4pbud_state_pbud_busy(void);
 #define pbud_busy (*x4pbud_state_pbud_busy())
-int *x4pbud_state_pbud_installed(void);
-#define pbud_installed (*x4pbud_state_pbud_installed())
 int *x4pbud_state_pbud_restored(void);
 #define pbud_restored (*x4pbud_state_pbud_restored())
 volatile long *x4pbud_state_pbud_any(void);

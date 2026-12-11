@@ -26,14 +26,15 @@
  * Status: installed, n, restored, stage, busy (tries while a thread was inside the block), failures. */
 
 #include "determinism/navigation/path_budget/types.h"
+#include "determinism/navigation/path_budget/c_shared.h"
 
 /* ---- State ---- */
 
 /* X4's block and ours (UI thread at arm). */
 static unsigned char pbud_original[PBUD_SIZE], pbud_ours[PBUD_SIZE];
-/* Set on the UI thread at arm and restore. */
-static unsigned pbud_n, pbud_busy;
-static int pbud_installed, pbud_restored;
+/* Set on the UI thread at arm and restore (pbud_n and pbud_installed: c_shared.h). */
+static unsigned pbud_busy;
+static int pbud_restored;
 /* The original-byte view is on (read by any thread); failures (interlocked); the last step of arming. */
 static volatile LONG pbud_any;
 static volatile LONG64 pbud_failures;

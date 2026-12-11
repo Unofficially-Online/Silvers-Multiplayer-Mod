@@ -1,5 +1,6 @@
 //! What path budget keeps. Armed and restored on the UI thread, checked on the gate thread; `any`, `original` and
-//! `ours` are read by the gate's patch view on any thread; the tests set the counters and the stage.
+//! `ours` are read by the gate's patch view on any thread; the tests set the counters and the stage. The armed N
+//! and the installed flag stay C's (path_budget/c_shared.h: path_parallel reads them by name): c_api.rs.
 use x4::{AtomicI32, AtomicI64, CText, Cell, Flag};
 
 use super::types::SIZE;
@@ -11,12 +12,8 @@ pub struct State {
     pub original: Cell<[u8; SIZE]>,
     /// Our block for the armed N (UI thread at arming).
     pub ours: Cell<[u8; SIZE]>,
-    /// Full agent updates per batch and pass, set when armed.
-    pub n: Cell<u32>,
     /// Switch tries that found a thread inside the block.
     pub busy: Cell<u32>,
-    /// The block holds ours.
-    pub installed: Flag,
     /// The last restore put X4's block back.
     pub restored: Flag,
     /// The block may hold our bytes: the gate's patch view is on (Interlocked).
@@ -31,9 +28,7 @@ pub struct State {
 pub static STATE: State = State {
     original: Cell::new([0; SIZE]),
     ours: Cell::new([0; SIZE]),
-    n: Cell::new(0),
     busy: Cell::new(0),
-    installed: Flag::new(false),
     restored: Flag::new(false),
     any: AtomicI32::new(0),
     failures: AtomicI64::new(0),

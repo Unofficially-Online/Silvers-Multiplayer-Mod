@@ -28612,6 +28612,24 @@ X4_API int x4pbud_c_accept_ui(void);
 X4_API int x4pbud_c_accept_ui(void) {
     return accept_ui();
 }
+X4_API unsigned x4pbud_c_n_c(void);
+X4_API unsigned x4pbud_c_n_c(void) {
+    return pbud_n;
+}
+X4_API unsigned x4pbud_c_set_n_c(unsigned n);
+X4_API unsigned x4pbud_c_set_n_c(unsigned n) {
+    (void)n;
+    return (pbud_n = n);
+}
+X4_API int x4pbud_c_installed_c(void);
+X4_API int x4pbud_c_installed_c(void) {
+    return pbud_installed;
+}
+X4_API int x4pbud_c_set_installed_c(int on);
+X4_API int x4pbud_c_set_installed_c(int on) {
+    (void)on;
+    return (pbud_installed = on);
+}
 X4_API int x4pbud_c_freeze_c(void);
 X4_API int x4pbud_c_freeze_c(void) {
     return pmath_freeze();

@@ -3,11 +3,12 @@ use x4::{CText, Ordering};
 
 use super::block_verify::owned;
 use super::block_write::switch;
+use super::c_api;
 use super::state::STATE;
 
 /// X4's block back; a block someone else changed is left as it is.
 pub fn restore() {
-    if !STATE.installed.is_set() {
+    if !c_api::installed() {
         return;
     }
     if !owned() {
@@ -20,7 +21,7 @@ pub fn restore() {
         return;
     }
     STATE.any.store(0, Ordering::SeqCst);
-    STATE.installed.set(false);
+    c_api::set_installed(false);
     STATE.restored.set(true);
     STATE.stage.set(CText::of(c"restored"));
 }

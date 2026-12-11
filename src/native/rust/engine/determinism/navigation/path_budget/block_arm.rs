@@ -30,8 +30,8 @@ fn state_allows() -> bool {
 /// The block to ours for `n` full updates per batch and pass; true armed (an armed module answers whether the gate
 /// is active and `n` is the armed one).
 pub fn arm(n: u32) -> bool {
-    if STATE.installed.is_set() {
-        return c_api::stats_active() != 0 && n == STATE.n.get();
+    if c_api::installed() {
+        return c_api::stats_active() != 0 && n == c_api::n();
     }
     if n == 0 || n > MAX || !state_allows() {
         return refuse(c"state");
@@ -48,10 +48,10 @@ pub fn arm(n: u32) -> bool {
         STATE.any.store(0, Ordering::SeqCst);
         return refuse(c"busy");
     }
-    STATE.n.set(n);
+    c_api::set_n(n);
     STATE.failures.store(0, Ordering::SeqCst);
     STATE.restored.set(false);
-    STATE.installed.set(true);
+    c_api::set_installed(true);
     STATE.stage.set(CText::of(c"armed"));
     true
 }

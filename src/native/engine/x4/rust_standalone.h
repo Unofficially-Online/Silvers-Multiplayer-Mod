@@ -15644,6 +15644,18 @@ void x4pbud_c_frozen_thread_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_installed_c(void);
+void x4pbud_c_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_n_c(void);
+void x4pbud_c_n_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
 void x4pbud_c_path_installed(void);
 void x4pbud_c_path_installed(void) {
     __builtin_trap();
@@ -15652,6 +15664,18 @@ void x4pbud_c_path_installed(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
 void x4pbud_c_path_options(void);
 void x4pbud_c_path_options(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_set_installed_c(void);
+void x4pbud_c_set_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PATH_BUDGET
+void x4pbud_c_set_n_c(void);
+void x4pbud_c_set_n_c(void) {
     __builtin_trap();
 }
 #endif
