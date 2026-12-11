@@ -4,6 +4,7 @@
  * Limits: Windows gate only; refused with peer links or wire crypto, as the relay refuses them.
  * History: docs/native/history/tick_rate.md */
 
+#ifndef X4MP_RUST_TICK_RATE /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (Lua methods; the probe on the UI thread).
  *   gate.tick_dynamic(min, max)          before gate.start or gate.boot; after a UI reload the same only
  *   gate.tick_test_load(ms, from, to)    test only (native_gate_tick_test_load), before the start
@@ -47,3 +48,9 @@ static int lua_tick_now(lua_State *L) {
     p_lua_pushnumber(L, (double)trate_units);
     return 4;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/tick_rate/rust_check.h"
+#endif
+#else
+#include "core/tick_rate/rust_lua.h"
+#endif

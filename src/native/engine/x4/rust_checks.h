@@ -3923,6 +3923,13 @@ int64_t x4radar_const_RADAR_EVENT_LIMIT(void);
 uint64_t x4radar_layout_radar_event(uint32_t index);
 uint64_t x4radar_layout_registry_origin_scope(uint32_t index);
 int64_t x4gturn_const_GTURN_SHIFT(void);
+int64_t x4trate_const_TRATE_STOP_REASON(void);
+int64_t x4trate_const_TRATE_RING(void);
+int64_t x4trate_const_TRATE_LEAD(void);
+int64_t x4trate_const_TRATE_LOAD_US(void);
+int64_t x4trate_const_TRATE_STALL_US(void);
+int64_t x4trate_const_TRATE_TEST_MS_MAX(void);
+uint64_t x4trate_layout_trate_entry(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -38062,6 +38069,56 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4gturn_const_GTURN_SHIFT() != X4_RUST_CONST_BITS(GTURN_SHIFT)) {
         printf("rust shells: determinism/scripts/radar/gravidar_turn: GTURN_SHIFT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_STOP_REASON() != X4_RUST_CONST_BITS(TRATE_STOP_REASON)) {
+        printf("rust shells: core/tick_rate: TRATE_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_RING() != X4_RUST_CONST_BITS(TRATE_RING)) {
+        printf("rust shells: core/tick_rate: TRATE_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_LEAD() != X4_RUST_CONST_BITS(TRATE_LEAD)) {
+        printf("rust shells: core/tick_rate: TRATE_LEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_LOAD_US() != X4_RUST_CONST_BITS(TRATE_LOAD_US)) {
+        printf("rust shells: core/tick_rate: TRATE_LOAD_US differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_STALL_US() != X4_RUST_CONST_BITS(TRATE_STALL_US)) {
+        printf("rust shells: core/tick_rate: TRATE_STALL_US differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_const_TRATE_TEST_MS_MAX() != X4_RUST_CONST_BITS(TRATE_TEST_MS_MAX)) {
+        printf("rust shells: core/tick_rate: TRATE_TEST_MS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_layout_trate_entry(0u) != (uint64_t)(sizeof(trate_entry))) {
+        printf("rust shells: core/tick_rate: trate_entry: sizeof(trate_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_layout_trate_entry(1u) != (uint64_t)(offsetof(trate_entry, epoch))) {
+        printf("rust shells: core/tick_rate: trate_entry: offsetof(trate_entry, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_layout_trate_entry(2u) != (uint64_t)(offsetof(trate_entry, start))) {
+        printf("rust shells: core/tick_rate: trate_entry: offsetof(trate_entry, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4trate_layout_trate_entry(3u) != (uint64_t)(offsetof(trate_entry, hz))) {
+        printf("rust shells: core/tick_rate: trate_entry: offsetof(trate_entry, hz) differs\n");
         abort();
     }
     ++checked;

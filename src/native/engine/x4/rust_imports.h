@@ -28552,4 +28552,71 @@ X4_API void x4gturn_c_schedule_turn_clear(void) {
     (void)(ai_sched_turn = NULL);
 }
 #endif
+
+/* ---- core/tick_rate ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_TICK_RATE)
+X4_API unsigned x4trate_c_tick_hz(void);
+X4_API unsigned x4trate_c_tick_hz(void) {
+    return gate_tick_hz;
+}
+X4_API void x4trate_c_set_tick_hz(unsigned hz);
+X4_API void x4trate_c_set_tick_hz(unsigned hz) {
+    (void)hz;
+    (void)(gate_tick_hz = hz);
+}
+X4_API unsigned x4trate_c_tick_base(void);
+X4_API unsigned x4trate_c_tick_base(void) {
+    return gate_tick_base;
+}
+X4_API int x4trate_c_tick_hz_valid_c(unsigned hz);
+X4_API int x4trate_c_tick_hz_valid_c(unsigned hz) {
+    (void)hz;
+    return gate_tick_hz_valid(hz);
+}
+X4_API double x4trate_c_tick_dt(void);
+X4_API double x4trate_c_tick_dt(void) {
+    return gate_tick_dt();
+}
+X4_API int64_t x4trate_c_pace_origin(void);
+X4_API int64_t x4trate_c_pace_origin(void) {
+    return gate_pace.origin;
+}
+X4_API uint64_t x4trate_c_pace_count(void);
+X4_API uint64_t x4trate_c_pace_count(void) {
+    return gate_pace.count;
+}
+X4_API void x4trate_c_set_pace_origin(int64_t origin);
+X4_API void x4trate_c_set_pace_origin(int64_t origin) {
+    (void)origin;
+    (void)(gate_pace.origin = origin);
+}
+X4_API void x4trate_c_set_pace_count(uint64_t count);
+X4_API void x4trate_c_set_pace_count(uint64_t count) {
+    (void)count;
+    (void)(gate_pace.count = count);
+}
+X4_API void x4trate_c_rate_switched(unsigned from, unsigned to);
+X4_API void x4trate_c_rate_switched(unsigned from, unsigned to) {
+    (void)from;
+    (void)to;
+    TRATE_SWITCHED(from, to);
+}
+X4_API int x4trate_c_started_c(void);
+X4_API int x4trate_c_started_c(void) {
+    return used;
+}
+X4_API int x4trate_c_peer_on_c(void);
+X4_API int x4trate_c_peer_on_c(void) {
+    return peer_on();
+}
+X4_API int x4trate_c_wire_sealed_c(void);
+X4_API int x4trate_c_wire_sealed_c(void) {
+    return wcg.armed;
+}
+X4_API int (*x4trate_c_dt_writer(void))(unsigned);
+X4_API int (*x4trate_c_dt_writer(void))(unsigned) {
+    return trate_dt_write;
+}
+#endif
 #endif

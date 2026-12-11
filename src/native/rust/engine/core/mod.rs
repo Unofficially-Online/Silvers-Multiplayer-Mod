@@ -5,3 +5,4 @@
 pub mod net;
 
 // Modules (one line each, sorted).
+pub mod tick_rate;

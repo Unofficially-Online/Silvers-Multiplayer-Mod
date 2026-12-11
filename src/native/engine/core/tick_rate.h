@@ -5,6 +5,7 @@
  * Limits: Windows gate only; not with peer links or wire crypto; any entry error stops the session (232).
  * History: docs/native/history/tick_rate.md */
 
+#ifndef X4MP_RUST_TICK_RATE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Every permit carries the newest entry the relay held when it issued the permit, frozen with it: a field
  * ~E.N.H after the window (protocol 4) or after the mask (protocol 5); none before the first entry.
@@ -37,16 +38,7 @@
 
 /* ---- Constants and state (the main thread; armed, min and max by the UI thread before the start) ---- */
 
-#define TRATE_STOP_REASON 232u
-#define TRATE_RING 8u /* entries kept to check older permits' copies */
-#define TRATE_LEAD 20u /* relay: N at least this far past the newest permit (> GATE_FORWARD_MAX) */
-#define TRATE_LOAD_US 500000u /* a load report twice a second */
-#define TRATE_STALL_US 1000000u /* a step period over this is a stall, not load */
-#define TRATE_TEST_MS_MAX 200u
-typedef struct {
-    uint64_t epoch, start;
-    unsigned hz;
-} trate_entry;
+#include "core/tick_rate/types.h"
 static int trate_armed; /* gate.tick_dynamic(min, max) */
 static unsigned trate_min, trate_max;
 static trate_entry trate_ring[TRATE_RING];
@@ -374,4 +366,7 @@ static __attribute__((unused)) int trate_status(char *out, size_t capacity) {
             (unsigned long long)trate_test_steps, trate_why);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#endif
+#else
+#include "core/tick_rate/rust.h"
 #endif

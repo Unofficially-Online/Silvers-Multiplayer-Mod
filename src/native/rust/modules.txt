@@ -204,3 +204,4 @@ determinism/flight/near_solver c
 determinism/navigation/path_budget c
 determinism/scripts/radar/radar c
 determinism/scripts/radar/gravidar_turn c
+core/tick_rate c

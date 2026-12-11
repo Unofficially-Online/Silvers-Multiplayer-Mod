@@ -28849,6 +28849,90 @@ void x4td_c_seed_c(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_dt_writer(void);
+void x4trate_c_dt_writer(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_pace_count(void);
+void x4trate_c_pace_count(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_pace_origin(void);
+void x4trate_c_pace_origin(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_peer_on_c(void);
+void x4trate_c_peer_on_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_rate_switched(void);
+void x4trate_c_rate_switched(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_set_pace_count(void);
+void x4trate_c_set_pace_count(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_set_pace_origin(void);
+void x4trate_c_set_pace_origin(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_set_tick_hz(void);
+void x4trate_c_set_tick_hz(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_started_c(void);
+void x4trate_c_started_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_tick_base(void);
+void x4trate_c_tick_base(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_tick_dt(void);
+void x4trate_c_tick_dt(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_tick_hz(void);
+void x4trate_c_tick_hz(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_tick_hz_valid_c(void);
+void x4trate_c_tick_hz_valid_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_TICK_RATE
+void x4trate_c_wire_sealed_c(void);
+void x4trate_c_wire_sealed_c(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_TRAFFIC_SIGNAL
 void x4tsig_c_accept_ui_c(void);
 void x4tsig_c_accept_ui_c(void) {
