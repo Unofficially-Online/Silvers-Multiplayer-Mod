@@ -14,6 +14,26 @@ sys.path.insert(0, str(ROOT / 'src'))
 from lockstep.launcher import netkit, netlobby  # noqa: E402
 
 
+# 0.26.5.4: the change in place is off unless X4MP_INPLACE=1; these tests are of the path with the switch on.
+_SWITCH = mock.patch.dict('os.environ', {'X4MP_INPLACE': '1'})
+
+
+def setUpModule():
+    _SWITCH.start()
+
+
+def tearDownModule():
+    _SWITCH.stop()
+
+
+class DefaultOff(unittest.TestCase):
+    def test_without_the_switch_a_resync_restarts_x4(self):
+        self.assertFalse(netlobby.inplace_on({}))
+        self.assertFalse(netlobby.inplace_on({'X4MP_INPLACE': '0'}))
+        self.assertTrue(netlobby.inplace_on({'X4MP_INPLACE': '1'}))
+        self.assertIn('native_gate_again = 8', netlobby.inplace_lines(0))   # the same config lines either way
+
+
 class Proc:
     def __init__(self, pid=4242, code=None):
         self.pid, self.code = pid, code

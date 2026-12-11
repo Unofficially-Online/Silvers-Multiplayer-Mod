@@ -54,7 +54,7 @@ LATE_OFFER_WAIT_S = 780   # a drop-in joiner: the files go from the saver's PC t
 PAGE_ROWS = (b'[X4LAN] LOBBY READY', b'[X4LAN] LOBBY SESSION_FILES')
 PAGE_WAIT_MARGIN_S = 5    # the page then hears 'session' and runs the session's files before the load second
 
-# The resync / restart IN PLACE (0.26.5.2, on by default; the owner's rule of 9 Dec: X4 does not close for a resync).
+# The resync / restart IN PLACE (0.26.5.2 and 0.26.5.3: on by default; 0.26.5.4: OFF unless X4MP_INPLACE=1: inplace_on).
 # A gate DLL plays one session per X4 process, so every session of the release names INPLACE_COPIES byte copies of it
 # (native/x4lan_gate_64_<n>.dll, n = 2..INPLACE_COPIES+1, made by this launcher beside the extension's DLL) and the
 # kit's three switches (native_gate_again, its evict and release of the first session's players: the 10 Dec in-place
@@ -63,7 +63,7 @@ PAGE_WAIT_MARGIN_S = 5    # the page then hears 'session' and runs the session's
 # start menu as Exit to main menu does, the next round takes the continued session in place (LobbyGame.take) and the
 # probe there loads the next copy, which loads at the round's own common second (x4lan-arm-again.txt). Anything not
 # certain (no copy left, too little free memory, X4 not at its start menu in time, a take refused, any error) falls back
-# to the restart of before, said on the player's page and in the launcher's log. X4MP_INPLACE=0: always the restart.
+# to the restart of before, said on the player's page and in the launcher's log. Without X4MP_INPLACE=1: the restart.
 # 0.26.5.3: a kept X4's page requests count from its start menu on (request_start: never the ended game's LEAVE), and a
 # kept X4's round whose host or join ends without a start, or brings none in time, falls back too (InPlaceGuard).
 INPLACE_SWITCH = 'X4MP_INPLACE'
@@ -80,7 +80,10 @@ INPLACE_PAGE_STATE = ("return {phase = 'starting', lines = {'Resync: the continu
 
 
 def inplace_on(environ=None):
-    return str((os.environ if environ is None else environ).get(INPLACE_SWITCH, '1')).strip() != '0'
+    # 0.26.5.4: OFF unless X4MP_INPLACE=1 (in a three-player game of 0.26.5.3 both joiners' kept X4 crashed while
+    # writing a save a minute after a resync in place; until that is fixed a resync closes X4 and brings it back, as
+    # 0.26.5.1 did). The session's config lines stay the same on every PC either way (inplace_lines).
+    return str((os.environ if environ is None else environ).get(INPLACE_SWITCH, '0')).strip() == '1'
 
 
 def inplace_lines(left):
@@ -1632,6 +1635,8 @@ def hand_over(o, flow, lobby_game, result, log):
         if not isinstance(result, dict) or not isinstance(result.get('rejoin'), dict):
             return False
         if not rejoin.next_round(result, result.get('rejoin_info')):
+            return False
+        if not inplace_on():   # the default: the restart of 0.26.5.1, with its own words (no 'this time')
             return False
         why = inplace_refusal(lobby_game)
         if why is None:
