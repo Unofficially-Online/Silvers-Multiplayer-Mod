@@ -5,6 +5,7 @@
  * Limits: a window resize or UI scale change shows only after the session.
  * History: docs/native/history/ui_reload_hold.md */
 
+#ifndef X4MP_RUST_UI_RELOAD_HOLD /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   uirh_arm()                ui_guard_lua gate.ui_reload_hold: after gate.pilot_stock, before the first tick
  *   uirh_pass(tick)           pilot_native: every live pass of the pilot window; 0 fails it with uirh_why
@@ -16,14 +17,7 @@
 
 /* ---- X4 code: the frame update's test of the reload flag ---- */
 
-#define UIRH_PIN 0x9fe750u
-#define UIRH_PIN_SIZE 0x40u
-#define UIRH_PIN_SHA "61bf9d8cdac18431880d89e6c9e1328dad2b8090ac047ac1a9b01ae2339517be"
-#define UIRH_JUMP 0x9fe761u
-#define UIRH_FLAG 0x3d19908u
-/* 74 0e | e8 d8 34 0b 00 | c6: je 9fe771; call ab1c40; mov byte ... */
-#define UIRH_ORIGINAL 0xc6000b34d8e80e74ULL
-#define UIRH_PATCHED 0xc6000b34d8e80eebULL /* eb 0e: jmp 9fe771 */
+#include "players/ui_reload_hold/types.h"
 
 /* ---- State ---- */
 
@@ -115,3 +109,9 @@ static int uirh_status(char *out, size_t capacity) {
                      (unsigned long long)uirh_first_tick, (unsigned long long)uirh_passes);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/ui_reload_hold/rust_check.h"
+#endif
+#else
+#include "players/ui_reload_hold/rust.h"
+#endif

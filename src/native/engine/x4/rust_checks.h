@@ -3945,6 +3945,12 @@ int64_t x4trate_const_TRATE_LOAD_US(void);
 int64_t x4trate_const_TRATE_STALL_US(void);
 int64_t x4trate_const_TRATE_TEST_MS_MAX(void);
 uint64_t x4trate_layout_trate_entry(uint32_t index);
+int64_t x4uirh_const_UIRH_PIN(void);
+int64_t x4uirh_const_UIRH_PIN_SIZE(void);
+int64_t x4uirh_const_UIRH_JUMP(void);
+int64_t x4uirh_const_UIRH_FLAG(void);
+int64_t x4uirh_const_UIRH_ORIGINAL(void);
+int64_t x4uirh_const_UIRH_PATCHED(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -38209,6 +38215,36 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4trate_layout_trate_entry(3u) != (uint64_t)(offsetof(trate_entry, hz))) {
         printf("rust shells: core/tick_rate: trate_entry: offsetof(trate_entry, hz) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_PIN() != X4_RUST_CONST_BITS(UIRH_PIN)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_PIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_PIN_SIZE() != X4_RUST_CONST_BITS(UIRH_PIN_SIZE)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_PIN_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_JUMP() != X4_RUST_CONST_BITS(UIRH_JUMP)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_JUMP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_FLAG() != X4_RUST_CONST_BITS(UIRH_FLAG)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_FLAG differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_ORIGINAL() != X4_RUST_CONST_BITS(UIRH_ORIGINAL)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_ORIGINAL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirh_const_UIRH_PATCHED() != X4_RUST_CONST_BITS(UIRH_PATCHED)) {
+        printf("rust shells: players/ui_reload_hold: UIRH_PATCHED differs from C's\n");
         abort();
     }
     ++checked;

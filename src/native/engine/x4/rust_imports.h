@@ -28814,4 +28814,17 @@ X4_API int (*x4trate_c_dt_writer(void))(unsigned) {
     return trate_dt_write;
 }
 #endif
+
+/* ---- players/ui_reload_hold ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_UI_RELOAD_HOLD)
+X4_API uint64_t x4uirh_c_stats_issued(void);
+X4_API uint64_t x4uirh_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API int x4uirh_c_native_stock(void);
+X4_API int x4uirh_c_native_stock(void) {
+    return pnat_armed && pnat_mode == PNAT_MODE_STOCK;
+}
+#endif
 #endif

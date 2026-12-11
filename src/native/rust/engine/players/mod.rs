@@ -12,3 +12,4 @@ pub mod slots;
 
 // Modules (one line each, sorted).
 pub mod player_colours;
+pub mod ui_reload_hold;

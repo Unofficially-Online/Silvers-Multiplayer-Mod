@@ -32725,6 +32725,18 @@ void x4uirep_c_x4_ui_move(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_UI_RELOAD_HOLD
+void x4uirh_c_native_stock(void);
+void x4uirh_c_native_stock(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_UI_RELOAD_HOLD
+void x4uirh_c_stats_issued(void);
+void x4uirh_c_stats_issued(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_UI_TRADE
 void x4uitrade_c_accept_ui(void);
 void x4uitrade_c_accept_ui(void) {
