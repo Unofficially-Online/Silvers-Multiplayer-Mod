@@ -207,3 +207,4 @@ determinism/scripts/radar/radar c
 determinism/scripts/radar/gravidar_turn c
 core/tick_rate c
 players/ui_reload_hold c
+determinism/physics/physics_calls c

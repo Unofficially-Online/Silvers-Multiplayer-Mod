@@ -28827,4 +28827,76 @@ X4_API int x4uirh_c_native_stock(void) {
     return pnat_armed && pnat_mode == PNAT_MODE_STOCK;
 }
 #endif
+
+/* ---- determinism/physics/physics_calls ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_PHYSICS_CALLS)
+X4_API unsigned x4phyc_c_stats_active(void);
+X4_API unsigned x4phyc_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint32_t x4phyc_c_ui_thread(void);
+X4_API uint32_t x4phyc_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4phyc_c_accept_ui(void);
+X4_API int x4phyc_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API void x4phyc_c_set_pin_failed_rva(unsigned rva);
+X4_API void x4phyc_c_set_pin_failed_rva(unsigned rva) {
+    (void)rva;
+    (void)(pin_failed_rva = rva);
+}
+X4_API unsigned x4phyc_c_site_rva_c(unsigned i);
+X4_API unsigned x4phyc_c_site_rva_c(unsigned i) {
+    (void)i;
+    return phyc_sites[i].rva;
+}
+X4_API unsigned char *x4phyc_c_want_c(unsigned i);
+X4_API unsigned char *x4phyc_c_want_c(unsigned i) {
+    (void)i;
+    return phyc_want(i);
+}
+X4_API int x4phyc_c_site_ok_c(unsigned i, unsigned char *want);
+X4_API int x4phyc_c_site_ok_c(unsigned i, unsigned char *want) {
+    (void)i;
+    (void)want;
+    return phyc_site_ok(i, want);
+}
+X4_API int x4phyc_c_page_write_c(unsigned char *set_event);
+X4_API int x4phyc_c_page_write_c(unsigned char *set_event) {
+    (void)set_event;
+    return phyc_page_write(set_event);
+}
+X4_API void x4phyc_c_slot_point(unsigned i);
+X4_API void x4phyc_c_slot_point(unsigned i) {
+    (void)i;
+    (void)(phyc_live->slot[i] = phyc_page + 0x40u * i);
+}
+X4_API unsigned char *x4phyc_c_slot_c(unsigned i);
+X4_API unsigned char *x4phyc_c_slot_c(unsigned i) {
+    (void)i;
+    return (unsigned char *)&phyc_live->slot[i];
+}
+X4_API int x4phyc_c_switch_c(unsigned i, const uint8_t (*from)[6], const uint8_t (*to)[6]);
+X4_API int x4phyc_c_switch_c(unsigned i, const uint8_t (*from)[6], const uint8_t (*to)[6]) {
+    (void)i;
+    (void)from;
+    (void)to;
+    return phyc_switch(i, *from, *to);
+}
+X4_API uint64_t x4phyc_c_yields(void);
+X4_API uint64_t x4phyc_c_yields(void) {
+    return phyc_live ? (uint64_t)phyc_live->yields : 0ull;
+}
+X4_API uint64_t x4phyc_c_spared(void);
+X4_API uint64_t x4phyc_c_spared(void) {
+    return phyc_live ? (uint64_t)phyc_live->spared : 0ull;
+}
+X4_API uint64_t x4phyc_c_signalled(void);
+X4_API uint64_t x4phyc_c_signalled(void) {
+    return phyc_live ? (uint64_t)phyc_live->signalled : 0ull;
+}
+#endif
 #endif

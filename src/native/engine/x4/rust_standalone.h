@@ -18883,6 +18883,90 @@ void x4phelm_c_ui_thread(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_accept_ui(void);
+void x4phyc_c_accept_ui(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_page_write_c(void);
+void x4phyc_c_page_write_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_set_pin_failed_rva(void);
+void x4phyc_c_set_pin_failed_rva(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_signalled(void);
+void x4phyc_c_signalled(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_site_ok_c(void);
+void x4phyc_c_site_ok_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_site_rva_c(void);
+void x4phyc_c_site_rva_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_slot_c(void);
+void x4phyc_c_slot_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_slot_point(void);
+void x4phyc_c_slot_point(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_spared(void);
+void x4phyc_c_spared(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_stats_active(void);
+void x4phyc_c_stats_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_switch_c(void);
+void x4phyc_c_switch_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_ui_thread(void);
+void x4phyc_c_ui_thread(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_want_c(void);
+void x4phyc_c_want_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PHYSICS_CALLS
+void x4phyc_c_yields(void);
+void x4phyc_c_yields(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_HUD_ZONE
 void x4phz_c_accept_ui(void);
 void x4phz_c_accept_ui(void) {

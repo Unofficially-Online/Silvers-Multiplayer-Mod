@@ -6,6 +6,7 @@
  * Limits: a site someone else changes is left alone and counted; nothing stops.
  * History: docs/native/history/physics_calls.md */
 
+#ifndef X4MP_RUST_PHYSICS_CALLS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each call's displacement is pointed at a slot near the image that holds the stub's address. The sites
  * are checked first (the code in front, the import), switched with every other thread suspended and none
@@ -24,32 +25,15 @@
 
 /* ---- Sites and state ---- */
 
-#define PHYC_SITES 2u
-#define PHYC_PAGE 0x1000u /* the stubs; behind it, on a page of its own, the slots and the counters */
-static const struct {
-    unsigned rva, before;
-    unsigned char bytes[25];
-} phyc_sites[PHYC_SITES] = {
-        {0xc5eb1u,
-         12,
-         {0x90, 0x40, 0x84, 0xf6, 0x0f, 0x85, 0xb5, 0x00, 0x00, 0x00, 0x33,
-          0xc9}}, /* nop; test sil,sil; jne out; xor ecx,ecx */
-        {0xb9136u, 25, {0xf0, 0x0f, 0xc1, 0x8f, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x74, 0x24, 0x20,
-                        0x83, 0xf9, 0x01, 0x75, 0x0d, 0x48, 0x8b, 0x8f, 0xc0, 0x00, 0x00, 0x00}}};
-typedef struct {
-    void *slot[PHYC_SITES];
-    void *set_event;
-    volatile uint64_t yields, spared, signalled;
-} phyc_data;
-static unsigned char *phyc_page;
-static phyc_data *phyc_live;
+#include "determinism/physics/physics_calls/types.h"
+#include "determinism/physics/physics_calls/c_shared.h"
 static unsigned char phyc_original[PHYC_SITES][6], phyc_patched[PHYC_SITES][6];
 static volatile LONG phyc_any;
 static int phyc_installed, phyc_restored, phyc_intact;
 static unsigned phyc_busy;
 static uint64_t phyc_failures;
 static const char *phyc_stage = "idle";
-static void *phyc_import_test[PHYC_SITES]; /* tests only: what X4's imports hold */
+#include "determinism/physics/physics_calls/c_shared_test.h"
 
 /* ---- The pin view: X4's own bytes for other modules ---- */
 
@@ -85,116 +69,7 @@ static void phyc_unpatch_copy(const void *source, void *copy, size_t bytes) {
     }
 }
 
-/* ---- The stubs and their pages ---- */
-
-static unsigned char *phyc_put32(unsigned char *p, const void *target) {
-    const int32_t d = (int32_t)((const unsigned char *)target - (p + 4));
-    memcpy(p, &d, 4);
-    return p + 4;
-}
-/* The two stubs use no stack. The signal stub leaves SetEvent out while the section is free: a writer owns
- * the section before it reads the count and waits, so a free section means nobody waits. */
-static void phyc_write_stubs(unsigned char *page) {
-    memset(page, 0xcc, 0x80);
-    unsigned char *p = page; /* inc [yields]; pause; ret */
-    *p++ = 0x48;
-    *p++ = 0xff;
-    *p++ = 0x05;
-    p = phyc_put32(p, (const void *)&phyc_live->yields);
-    *p++ = 0xf3;
-    *p++ = 0x90;
-    *p++ = 0xc3;
-    /* cmp dword [rdi+0xa0],-1; jne set; inc [spared]; mov eax,1; ret; set: inc [signalled]; jmp [SetEvent] */
-    p = page + 0x40;
-    *p++ = 0x83;
-    *p++ = 0xbf;
-    *p++ = 0xa0;
-    *p++ = 0;
-    *p++ = 0;
-    *p++ = 0;
-    *p++ = 0xff;
-    *p++ = 0x75;
-    *p++ = 13;
-    *p++ = 0x48;
-    *p++ = 0xff;
-    *p++ = 0x05;
-    p = phyc_put32(p, (const void *)&phyc_live->spared);
-    *p++ = 0xb8;
-    *p++ = 1;
-    *p++ = 0;
-    *p++ = 0;
-    *p++ = 0;
-    *p++ = 0xc3;
-    *p++ = 0x48;
-    *p++ = 0xff;
-    *p++ = 0x05;
-    p = phyc_put32(p, (const void *)&phyc_live->signalled);
-    *p++ = 0xff;
-    *p++ = 0x25;
-    p = phyc_put32(p, (const void *)&phyc_live->set_event);
-}
-/* Two pages within a 32-bit displacement of both sites: the stubs, then the slots and the counters. */
-static unsigned char *phyc_alloc(void) {
-    const uintptr_t base = (uintptr_t)(X4P(phyc_sites[0].rva)) & ~(uintptr_t)65535;
-    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
-        for (int sign = -1; sign <= 1; sign += 2) {
-            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? base - distance : base + distance),
-                                            2 * PHYC_PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-            if (!p) {
-                continue;
-            }
-            int reachable = 1;
-            for (unsigned i = 0; i < PHYC_SITES; i++) {
-                const intptr_t d = (intptr_t)p - (intptr_t)(X4P(phyc_sites[i].rva));
-                if (d <= INT32_MIN + 0x10000 || d >= INT32_MAX - 0x10000) {
-                    reachable = 0;
-                }
-            }
-            if (reachable) {
-                return p;
-            }
-            VirtualFree(p, 0, MEM_RELEASE);
-        }
-    }
-    return NULL;
-}
-
-/* ---- Switching a site, with the other threads suspended ---- */
-
-/* Six bytes from `from` to `to`, only while no other thread stands inside them. */
-static int phyc_switch(unsigned i, const unsigned char *from, const unsigned char *to) {
-    unsigned char *at = X4P(phyc_sites[i].rva);
-    for (unsigned attempt = 0; attempt < 200; attempt++) {
-        if (!pmath_freeze()) {
-            return 0;
-        }
-        int clear = 1;
-        for (unsigned t = 0; t < pmath_frozen_count; t++) {
-            CONTEXT c;
-            memset(&c, 0, sizeof(c));
-            c.ContextFlags = CONTEXT_CONTROL;
-            if (!GetThreadContext(pmath_frozen[t], &c) ||
-                (c.Rip > (uintptr_t)at && c.Rip < (uintptr_t)at + 6)) {
-                clear = 0;
-            }
-        }
-        if (!clear) {
-            pmath_thaw();
-            ++phyc_busy;
-            Sleep(1);
-            continue;
-        }
-        DWORD old, ignored;
-        int ok = 0;
-        if (!memcmp(at, from, 6) && VirtualProtect(at, 6, PAGE_EXECUTE_READWRITE, &old)) {
-            memcpy(at, to, 6);
-            ok = VirtualProtect(at, 6, old, &ignored) && FlushInstructionCache(GetCurrentProcess(), at, 6);
-        }
-        pmath_thaw();
-        return ok;
-    }
-    return 0;
-}
+#include "determinism/physics/physics_calls/c_kept.h"
 
 /* ---- Arm, check, restore ---- */
 
@@ -237,18 +112,7 @@ static void phyc_restore(void) {
     phyc_restored = 1;
     phyc_stage = "restored";
 }
-/* The code in front of the call is X4's, and the call's import holds `want` (Sleep or SetEvent). */
-static int phyc_site_ok(unsigned i, void *want) {
-    const unsigned char *at = X4P(phyc_sites[i].rva);
-    int32_t d;
-    void *held = NULL;
-    if (memcmp(at - phyc_sites[i].before, phyc_sites[i].bytes, phyc_sites[i].before) || at[0] != 0xff ||
-        at[1] != 0x15) {
-        return 0;
-    }
-    memcpy(&d, at + 2, 4);
-    return read_local(at + 6 + d, &held, 8) && held && held == want;
-}
+#include "determinism/physics/physics_calls/c_kept_site.h"
 static int phyc_arm(void) {
     if (phyc_installed) {
         return 1;
@@ -257,9 +121,7 @@ static int phyc_arm(void) {
         phyc_stage = "state";
         return 0;
     }
-    const HMODULE k = GetModuleHandleW(L"kernel32.dll");
-    void *want[PHYC_SITES] = {(void *)(uintptr_t)GetProcAddress(k, "Sleep"),
-                              (void *)(uintptr_t)GetProcAddress(k, "SetEvent")};
+    PHYC_WANTS(want)
     for (unsigned i = 0; i < PHYC_SITES; i++) {
         if (phyc_import_test[i]) {
             want[i] = phyc_import_test[i];
@@ -270,24 +132,7 @@ static int phyc_arm(void) {
             return 0;
         }
     }
-    if (!phyc_page && !(phyc_page = phyc_alloc())) {
-        phyc_stage = "page";
-        return 0;
-    }
-    DWORD old;
-    phyc_live = (phyc_data *)(phyc_page + PHYC_PAGE);
-    if (!VirtualProtect(phyc_page, PHYC_PAGE, PAGE_READWRITE, &old)) {
-        phyc_stage = "page";
-        return 0;
-    }
-    memset(phyc_live, 0, sizeof(*phyc_live));
-    phyc_live->set_event = want[1];
-    phyc_write_stubs(phyc_page);
-    if (!VirtualProtect(phyc_page, PHYC_PAGE, PAGE_EXECUTE_READ, &old)) {
-        phyc_stage = "page";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), phyc_page, PHYC_PAGE);
+    PHYC_PAGE_WRITE(want[1], phyc_stage = "page";)
     for (unsigned i = 0; i < PHYC_SITES; i++) {
         unsigned char *at = X4P(phyc_sites[i].rva);
         phyc_live->slot[i] = phyc_page + 0x40u * i;
@@ -335,3 +180,6 @@ static int phyc_status(char *out, size_t capacity) {
     status_int(&row, "restored", phyc_restored);
     return status_end(&row);
 }
+#else
+#include "determinism/physics/physics_calls/rust.h"
+#endif

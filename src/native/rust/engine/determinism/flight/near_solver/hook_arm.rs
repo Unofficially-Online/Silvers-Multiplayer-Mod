@@ -73,7 +73,7 @@ pub fn arm(count: u32) -> bool {
     let Some(page) = STATE.page.get() else {
         return refuse(c"page");
     };
-    if !page.write_executable(|stub| stub.fill_int3(0, STUB_FILL) && stub.jump(0, hook)) {
+    if !page.write(|stub| stub.fill_int3(0, STUB_FILL) && stub.jump(0, hook)) {
         return refuse(c"page");
     }
     let th = &STATE.thread;

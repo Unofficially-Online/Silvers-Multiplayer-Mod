@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/physics_calls.md */
 
+#ifndef X4MP_RUST_PHYSICS_CALLS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* native_gate_physics_calls; 1 armed. */
@@ -21,3 +22,9 @@ static int lua_physics_calls_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/physics/physics_calls/rust_check.h"
+#endif
+#else
+#include "determinism/physics/physics_calls/rust_lua.h"
+#endif

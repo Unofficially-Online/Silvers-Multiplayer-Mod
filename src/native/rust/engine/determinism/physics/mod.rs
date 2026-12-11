@@ -7,5 +7,6 @@ pub mod body_pose;
 pub mod contact_orient;
 pub mod hit_claims;
 pub mod island_order;
+pub mod physics_calls;
 pub mod shape_order;
 pub mod shield_state;
