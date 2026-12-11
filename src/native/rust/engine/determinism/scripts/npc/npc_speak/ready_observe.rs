@@ -11,7 +11,9 @@ use super::speakers_find::speaker_find;
 use super::state::STATE;
 use super::types::{READY_LIMIT, ReadySample, SpeakState};
 
-/// The length `actual` stored for the line of `object` (C's npc_ready_observe).
+/// The length `actual` stored for the line of `object` (C's npc_ready_observe). Inlined into the stub's export: a
+/// debug build would make that a bare jump here, with no unwind entry beginning at the call's target as C's has.
+#[inline(always)]
 pub fn ready_observe(object: Opaque, actual: f64) {
     if c_api::stats_active() == 0 || c_api::boot_phase() != 3 {
         return;
