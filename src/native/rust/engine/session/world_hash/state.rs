@@ -154,8 +154,8 @@ pub struct Sha {
     pub algorithm: Cell<Option<Sha256Algorithm>>,
     /// The per-row hash (world_sha_row).
     pub row: Cell<Option<Sha256Hash>>,
-    /// One root per domain (world_sha_roots; C sees the first as world_sha_root0 and the four as an array).
-    pub roots: [Cell<Option<Sha256Hash>>; DOMAINS],
+    /// One root per domain (world_sha_roots, C's array of four handles).
+    pub roots: Cell<[Option<Sha256Hash>; DOMAINS]>,
     /// The nav-only hash (world_sha_nav).
     pub nav: Cell<Option<Sha256Hash>>,
 }
@@ -351,7 +351,7 @@ pub static STATE: State = State {
     sha: Sha {
         algorithm: Cell::new(None),
         row: Cell::new(None),
-        roots: [const { Cell::new(None) }; DOMAINS],
+        roots: Cell::new([None; DOMAINS]),
         nav: Cell::new(None),
     },
     statics: Statics {

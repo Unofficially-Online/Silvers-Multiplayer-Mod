@@ -145,8 +145,8 @@ impl Part {
 
     /// The aggregates into the roots; false when a root fails.
     fn roots_feed(&mut self) -> bool {
-        for (root, aggregate) in STATE.sha.roots.iter().zip(&self.aggregate) {
-            let Some(root) = root.get() else {
+        for (root, aggregate) in STATE.sha.roots.get().into_iter().zip(&self.aggregate) {
+            let Some(root) = root else {
                 return false;
             };
             if !root.update(&aggregate[..self.used]) {
@@ -165,7 +165,7 @@ pub fn discard() {
         return;
     }
     let mut scratch = [0u8; 32];
-    for root in STATE.sha.roots.iter().filter_map(|root| root.get()) {
+    for root in STATE.sha.roots.get().into_iter().flatten() {
         root.finish(&mut scratch);
     }
     STATE.capture.is_open.set(0);
@@ -277,9 +277,9 @@ pub fn close(tick: u64) -> bool {
         return false;
     }
     let mut roots = [[0u8; 65]; DOMAINS];
-    for (root, text) in STATE.sha.roots.iter().zip(roots.iter_mut()) {
+    for (root, text) in STATE.sha.roots.get().into_iter().zip(roots.iter_mut()) {
         let mut raw = [0u8; 32];
-        if !root.get().is_some_and(|root| root.finish(&mut raw)) {
+        if !root.is_some_and(|root| root.finish(&mut raw)) {
             return false;
         }
         *text = hex_text(&raw);

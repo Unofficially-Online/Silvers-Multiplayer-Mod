@@ -57,7 +57,7 @@ static int world_capture_shield_time(void) {
     return tls && tls[0] && read_local((unsigned char *)tls[0] + 0x300, &shield_canonical_now, 8) &&
            isfinite(shield_canonical_now);
 }
-/* In session/world_hash/roots.h (kept C): the root hashes of a capture. */
+/* In session/world_hash/roots.h: the root hashes of a capture. */
 static void world_capture_discard(void);
 static int world_capture_run(uint64_t tick, unsigned end);
 static int world_capture_close(uint64_t tick);

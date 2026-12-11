@@ -1,7 +1,6 @@
 //! The world census (C: session/world_hash.h): every saved and created object's state hashed into four roots
 //! (topology, health, motion, timing) that every client's report carries, so a split in the simulated world
-//! stops the session. Read-only. All of it is Rust; c_kept.h holds one line: the roots array's C name over the
-//! Rust state (the core has no array of SHA handles for C yet).
+//! stops the session. Read-only. All of it is Rust.
 //! On in every session (native_gate_world_hash_stride 1800, schema 'WORLD_IMPORTED_2', spread 900, record 8).
 //! History: docs/native/history/world_hash.md
 mod banks_read;

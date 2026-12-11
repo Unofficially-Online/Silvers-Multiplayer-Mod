@@ -113,8 +113,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(world_sha_algorithm), voi
 _Static_assert(_Generic(&(world_sha_algorithm), void *volatile *: 1, default: 0) == 0, "c_api.rs state world_sha_algorithm: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_sha_row), void *), "c_api.rs state world_sha_row: not the C type");
 _Static_assert(_Generic(&(world_sha_row), void *volatile *: 1, default: 0) == 0, "c_api.rs state world_sha_row: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(world_sha_root0), void *), "c_api.rs state world_sha_root0: not the C type");
-_Static_assert(_Generic(&(world_sha_root0), void *volatile *: 1, default: 0) == 0, "c_api.rs state world_sha_root0: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(world_sha_roots), void *[WORLD_HASH_DOMAINS]), "c_api.rs state world_sha_roots: not the C type");
+_Static_assert(_Generic(&(world_sha_roots), void *volatile (*)[WORLD_HASH_DOMAINS]: 1, default: 0) == 0, "c_api.rs state world_sha_roots: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_static_nticks), unsigned), "c_api.rs state world_static_nticks: not the C type");
 _Static_assert(_Generic(&(world_static_nticks), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state world_static_nticks: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_static_sink), void (*)(const char *, int)), "c_api.rs state world_static_sink: not the C type");

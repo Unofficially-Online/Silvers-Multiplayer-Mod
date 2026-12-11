@@ -28020,4 +28020,41 @@ X4_API void x4istep_c_fault_unwind(unsigned actor, uint64_t pc) {
     interrupt_fault(IFAULT_STEP_UNWIND, actor, pc, 0, interrupt_current ? interrupt_current->script : NULL);
 }
 #endif
+
+/* ---- diagnostics/crash_note ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_CRASH_NOTE)
+X4_API int x4cnote_c_gate_active_c(void);
+X4_API int x4cnote_c_gate_active_c(void) {
+    return (int)InterlockedCompareExchange((volatile LONG *)&stats.active, 0, 0);
+}
+X4_API uint32_t x4cnote_c_main_thread_c(void);
+X4_API uint32_t x4cnote_c_main_thread_c(void) {
+    return main_thread;
+}
+X4_API int x4cnote_c_world_going_c(void);
+X4_API int x4cnote_c_world_going_c(void) {
+    return mt_world_going();
+}
+X4_API const char *x4cnote_c_pilot_stage_c(void);
+X4_API const char *x4cnote_c_pilot_stage_c(void) {
+    return pilot_stage;
+}
+X4_API void x4cnote_c_pgone_install_c(void);
+X4_API void x4cnote_c_pgone_install_c(void) {
+    pgone_install();
+}
+X4_API LPTOP_LEVEL_EXCEPTION_FILTER x4cnote_c_filter_handler_c(void);
+X4_API LPTOP_LEVEL_EXCEPTION_FILTER x4cnote_c_filter_handler_c(void) {
+    return crash_note_filter;
+}
+X4_API LPTOP_LEVEL_EXCEPTION_FILTER x4cnote_c_first_chance_handler_c(void);
+X4_API LPTOP_LEVEL_EXCEPTION_FILTER x4cnote_c_first_chance_handler_c(void) {
+    return crash_note_first_chance;
+}
+X4_API size_t x4cnote_c_first_chance_address_c(void);
+X4_API size_t x4cnote_c_first_chance_address_c(void) {
+    return (uintptr_t)crash_note_first_chance;
+}
+#endif
 #endif

@@ -124,8 +124,8 @@ void **x4whash_state_world_sha_algorithm(void);
 #define world_sha_algorithm (*x4whash_state_world_sha_algorithm())
 void **x4whash_state_world_sha_row(void);
 #define world_sha_row (*x4whash_state_world_sha_row())
-void **x4whash_state_world_sha_root0(void);
-#define world_sha_root0 (*x4whash_state_world_sha_root0())
+void *(*x4whash_state_world_sha_roots(void))[WORLD_HASH_DOMAINS];
+#define world_sha_roots (*x4whash_state_world_sha_roots())
 unsigned *x4whash_state_world_static_nticks(void);
 #define world_static_nticks (*x4whash_state_world_static_nticks())
 void (*(*x4whash_state_world_static_sink(void)))(const char *, int);
@@ -323,7 +323,3 @@ int x4whash_world_controller_row(unsigned index, uint64_t tick, char *out, size_
 static inline int world_controller_row(unsigned index, uint64_t tick, char *out, size_t size) {
     return x4whash_world_controller_row(index, tick, out, size);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "session/world_hash/c_kept.h"

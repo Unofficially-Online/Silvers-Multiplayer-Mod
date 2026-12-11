@@ -7,5 +7,6 @@ pub mod traces;
 pub mod watches;
 
 // Modules (one line each, sorted).
+pub mod crash_note;
 pub mod mem_count;
 pub mod status_row;

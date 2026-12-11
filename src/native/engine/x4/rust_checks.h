@@ -3886,6 +3886,16 @@ uint64_t x4irq_layout_registry_origin_scope(uint32_t index);
 int64_t x4istep_const_INTERRUPT_STEP_LIMIT(void);
 int64_t x4istep_const_INTERRUPT_STEP_ENTRY(void);
 uint64_t x4istep_layout_interrupt_step_sample(uint32_t index);
+int64_t x4cnote_const_CRASH_NOTE_CHAIN(void);
+int64_t x4cnote_const_CRASH_NOTE_FIRST(void);
+int64_t x4cnote_const_CRASH_NOTE_GATE(void);
+int64_t x4cnote_const_CRASH_NOTE_AFTER(void);
+int64_t x4cnote_const_MAX_PATH(void);
+int64_t x4cnote_const_VPL_IMAGE_SPAN(void);
+int64_t x4cnote_const_EXCEPTION_ACCESS_VIOLATION(void);
+int64_t x4cnote_const_EXCEPTION_GUARD_PAGE(void);
+int64_t x4cnote_const_EXCEPTION_CONTINUE_SEARCH(void);
+uint64_t x4cnote_layout_EXCEPTION_POINTERS(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37745,6 +37755,66 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4istep_layout_interrupt_step_sample(15u) != (uint64_t)(offsetof(interrupt_step_sample, flags_after))) {
         printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, flags_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_CRASH_NOTE_CHAIN() != X4_RUST_CONST_BITS(CRASH_NOTE_CHAIN)) {
+        printf("rust shells: diagnostics/crash_note: CRASH_NOTE_CHAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_CRASH_NOTE_FIRST() != X4_RUST_CONST_BITS(CRASH_NOTE_FIRST)) {
+        printf("rust shells: diagnostics/crash_note: CRASH_NOTE_FIRST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_CRASH_NOTE_GATE() != X4_RUST_CONST_BITS(CRASH_NOTE_GATE)) {
+        printf("rust shells: diagnostics/crash_note: CRASH_NOTE_GATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_CRASH_NOTE_AFTER() != X4_RUST_CONST_BITS(CRASH_NOTE_AFTER)) {
+        printf("rust shells: diagnostics/crash_note: CRASH_NOTE_AFTER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_MAX_PATH() != X4_RUST_CONST_BITS(MAX_PATH)) {
+        printf("rust shells: diagnostics/crash_note: MAX_PATH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_VPL_IMAGE_SPAN() != X4_RUST_CONST_BITS(VPL_IMAGE_SPAN)) {
+        printf("rust shells: diagnostics/crash_note: VPL_IMAGE_SPAN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_EXCEPTION_ACCESS_VIOLATION() != X4_RUST_CONST_BITS(EXCEPTION_ACCESS_VIOLATION)) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_ACCESS_VIOLATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_EXCEPTION_GUARD_PAGE() != X4_RUST_CONST_BITS(EXCEPTION_GUARD_PAGE)) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_GUARD_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_const_EXCEPTION_CONTINUE_SEARCH() != X4_RUST_CONST_BITS(EXCEPTION_CONTINUE_SEARCH)) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_CONTINUE_SEARCH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_layout_EXCEPTION_POINTERS(0u) != (uint64_t)(sizeof(EXCEPTION_POINTERS))) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_POINTERS: sizeof(EXCEPTION_POINTERS) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_layout_EXCEPTION_POINTERS(1u) != (uint64_t)(offsetof(EXCEPTION_POINTERS, ExceptionRecord))) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_POINTERS: offsetof(EXCEPTION_POINTERS, ExceptionRecord) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cnote_layout_EXCEPTION_POINTERS(2u) != (uint64_t)(offsetof(EXCEPTION_POINTERS, ContextRecord))) {
+        printf("rust shells: diagnostics/crash_note: EXCEPTION_POINTERS: offsetof(EXCEPTION_POINTERS, ContextRecord) differs\n");
         abort();
     }
     ++checked;

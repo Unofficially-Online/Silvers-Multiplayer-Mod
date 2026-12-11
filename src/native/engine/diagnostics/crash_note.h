@@ -6,6 +6,7 @@
  * Limits: first-chance lines have budgets (4 in X4, 4 outside it, 2 in the gate, 12 after a teardown).
  * History: docs/native/history/crash_note.md */
 
+#ifndef X4MP_RUST_CRASH_NOTE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Nothing here runs unless the process is already ending or an exception is being dispatched.
  * It uses no heap: each line is built in a static buffer. The note file is opened per write and appended to.
@@ -29,14 +30,12 @@
 
 /* ---- Paths, budgets and state ---- */
 
-#define CRASH_NOTE_CHAIN 16u
+#include "diagnostics/crash_note/types.h"
 static WCHAR crash_note_path[2][MAX_PATH]; /* the note file and the debug log (UI thread, at arm) */
 static LPTOP_LEVEL_EXCEPTION_FILTER crash_note_previous; /* X4's filter, run after ours */
 static volatile LONG crash_note_armed, crash_note_entered;
 static char crash_note_line[2048], crash_note_first_line[2048];
-#define CRASH_NOTE_FIRST 4u
 static volatile LONG crash_note_first_count, crash_note_outside_count, crash_note_gate_count;
-#define CRASH_NOTE_GATE 2u
 static PVOID crash_note_vectored;
 /* The thread whose access violations its own __try handles: they write no line (the step watch's stack walk).
  * They would use up the outside budget kept for a real crash. 0: none. */
@@ -45,7 +44,6 @@ static volatile LONG crash_note_quiet;
 /* ---- Teardown ---- */
 
 static int mt_world_going(void);
-#define CRASH_NOTE_AFTER 12u
 /* Seen a session world's teardown (kept once seen); the first-chance lines after it. */
 static volatile LONG crash_note_teardown, crash_note_after_count;
 /* The gate stopped because X4 ends the game (session/leave.h): the teardown that follows is the session's. */
@@ -321,3 +319,6 @@ static int crash_note_arm(const char *note, const char *log) {
     }
     return 1;
 }
+#else
+#include "diagnostics/crash_note/rust.h"
+#endif

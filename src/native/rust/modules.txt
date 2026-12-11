@@ -199,3 +199,4 @@ determinism/threads/area_jobs c
 determinism/creation/world_identity c
 determinism/scripts/interrupt c
 determinism/scripts/interrupt_step c
+diagnostics/crash_note c

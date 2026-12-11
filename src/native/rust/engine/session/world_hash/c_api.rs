@@ -1,6 +1,5 @@
-//! What the C unit sees of the world census while C code still reads it (tools/dev/rust_shell.py), and the
-//! kept C part's tables, SHA-256 streams, record files and WORLD_STATIC rows (session/world_hash/c_kept.h),
-//! the neighbours and the census reader, all by their C names.
+//! What the C unit sees of the world census while C code still reads it (tools/dev/rust_shell.py): its tables,
+//! SHA-256 streams, record files and WORLD_STATIC rows, the neighbours and the census reader, all by their C names.
 use x4::c::*;
 use x4::crt::CBlock;
 use x4::data::{dock_movement_controller, universe, universe_id_map, zone};
@@ -20,6 +19,9 @@ use super::{
     nav_hash_compute, nav_pins_verify, objects_find, objects_read, records_write, rows_write, statics_write,
     tables_open, watches_set,
 };
+
+/// C's WORLD_HASH_DOMAINS (the roots array's length below is C's name).
+const WORLD_HASH_DOMAINS: usize = DOMAINS;
 
 /// A guarded read as the census reader (C: int (*)(const void *, void *, size_t)).
 pub type ReaderFn = Option<extern "C" fn(*const void, *mut void, usize) -> c_int>;
@@ -517,7 +519,7 @@ x4::c_api! {
         world_hash_state: [c_char; 384] = STATE.tables.state_text;
         world_sha_algorithm: *mut void = STATE.sha.algorithm;
         world_sha_row: *mut void = STATE.sha.row;
-        world_sha_root0: *mut void = STATE.sha.roots[0];
+        world_sha_roots: [*mut void; WORLD_HASH_DOMAINS] = STATE.sha.roots;
         world_static_nticks: c_uint = STATE.statics.tick_count;
         world_static_sink: Option<extern "C" fn(*const c_char, c_int)> = STATE.statics.sink;
         world_static_buffer: Option<CBlock<c_char>> = STATE.statics.buffer;
@@ -692,9 +694,6 @@ x4::c_api! {
         type world_nav_pin = Pin { rva: rva, length: length, sha: sha };
         type world_record_job_t = Job { buffer: buffer, head: head, length: length, rows: rows, full: full,
             path: path, kpath: kpath, ok: ok };
-    }
-    c_includes {
-        "session/world_hash/c_kept.h";
     }
 }
 

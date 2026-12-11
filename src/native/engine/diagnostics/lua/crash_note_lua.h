@@ -3,6 +3,7 @@
  * Turn on: native_gate_crash_note (on in every session).
  * History: docs/native/history/crash_note.md */
 
+#ifndef X4MP_RUST_CRASH_NOTE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.crash_note(note path, debug log path or nil): an unhandled exception writes one CRASH line there
@@ -18,3 +19,9 @@ static int lua_crash_note(lua_State *L) {
     p_lua_pushnumber(L, armed);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/crash_note/rust_check.h"
+#endif
+#else
+#include "diagnostics/crash_note/rust_lua.h"
+#endif

@@ -1,6 +1,5 @@
-/* World census part, kept C: the item tables, the SHA-256 handles, the reader, the summary texts and the
- * navigation pins, with the neighbours' calls they need. Included by session/world_hash.h and (Rust build)
- * session/world_hash/c_kept.h. */
+/* World census part: the item tables, the SHA-256 handles, the reader, the summary texts and the navigation
+ * pins, with the neighbours' calls they need. Included by session/world_hash.h only. */
 
 /* Optional created identities (determinism/creation/world_created.h, default off): their
  * rows follow every saved row (high bit set) and references resolve to them. */
@@ -20,8 +19,6 @@ static world_hash_item *world_hash_items, *world_hash_created;
 static unsigned *world_hash_changed;
 static BCRYPT_ALG_HANDLE world_sha_algorithm;
 static BCRYPT_HASH_HANDLE world_sha_row, world_sha_roots[WORLD_HASH_DOMAINS];
-/* the Rust state's name for the first root (c_kept.h; type checks) */
-#define world_sha_root0 (world_sha_roots[0])
 static char world_hash_summary[768], world_hash_state[384];
 
 static int world_nav_live_prefixes(void);

@@ -9,7 +9,7 @@ use super::c_api::{
 };
 use super::rows_compare::compare;
 use super::state::{STATE, stage};
-use super::types::{CREATED_MAX, Item};
+use super::types::{CREATED_MAX, DOMAINS, Item};
 
 /// The pinned bytes of X4's object find, which the census calls for every row.
 const FIND_SHA: &core::ffi::CStr = c"de126e38d2532250fc386f851f355cdb4812bf6b4507ace0549728e27505f268";
@@ -155,11 +155,11 @@ fn sha_open() -> bool {
         return false;
     };
     STATE.sha.row.set(Some(row));
-    for slot in &STATE.sha.roots {
+    for slot in 0..DOMAINS {
         let Some(root) = algorithm.create_hash() else {
             return false;
         };
-        slot.set(Some(root));
+        STATE.sha.roots.set_at(slot, Some(root));
     }
     true
 }

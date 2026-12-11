@@ -1,5 +1,5 @@
-/* World census part, kept C: a capture's rows hashed into the four roots, and the roots' end. Included by
- * session/world_hash.h and (Rust build) session/world_hash/c_kept.h. */
+/* World census part: a capture's rows hashed into the four roots, and the roots' end. Included by
+ * session/world_hash.h only. */
 
 /* Discards an open capture: its roots start empty again. The items keep the hashes of the parts already read,
  * which only the next capture's changed= count sees. */

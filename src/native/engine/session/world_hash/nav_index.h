@@ -1,5 +1,5 @@
-/* World census part, kept C: the navigation index buffers and the item lookup. Included by
- * session/world_hash.h and (Rust build) session/world_hash/c_kept.h. */
+/* World census part: the navigation index buffers and the item lookup. Included by session/world_hash.h
+ * only. */
 
 /* Nav-only hash (diagnostic, native_gate_world_nav_stride = N; schema 2 only): every N ticks the navigation
  * parts the last capture read are read again with the same checks and encoding and hashed per item: saved
