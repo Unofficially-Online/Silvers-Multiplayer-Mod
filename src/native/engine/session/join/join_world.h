@@ -5,6 +5,7 @@
  *   play session with joinable slots. Limits: a strict joiner takes package version 13 only.
  * History: docs/native/history/join_world.md */
 
+#ifndef X4MP_RUST_JOIN_WORLD /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each section is one kind of lost state: a capture on the saver, a write on the joiner.
  * Records are sorted by portable ID and hold no pointer and no runtime ID.
@@ -71,7 +72,8 @@
  * Always on: BUPD, LDC and the version 3 to 12 sections. Diagnostic without a switch, at every admission:
  * the BULLET pairing, JOIN_EVQT_DIFF and the created-identity rows. */
 
-/* Parts, in include order (each needs only the ones above it); folder session/join/join_world/.
+/* Parts, in include order (each needs only the ones above it); folder session/join/join_world/, the
+ * includes in session/join/join_world_parts.h.
  * The sections of versions 2 to 13:
  *   health.h             the object lookup, the offsets of versions 2 and 3, HEALTH, POSE, SHIELD
  *   navigation.h         NAV, NAVT, KEYS (version 3); PATH's offsets and shape check (version 4)
@@ -121,51 +123,13 @@
  *   admit/anit.h                ANIT and the JOIN_EVQT_DIFF rows
  *   admit/views.h               VIEWF's keep set, VIEWK, KEEP STAMPS, the BULLET rows
  *   admit/world.h               join_admit_world: every section in a fixed order, strict refusals */
+#else
+#include "session/join/join_world/rust.h"
+#endif
+#include "session/join/join_world_parts.h"
+#ifndef X4MP_RUST_JOIN_WORLD
 
-#include "session/join/join_world/health.h"
-#include "session/join/join_world/navigation.h"
-#include "session/join/join_world/flight_1.h"
-#include "session/join/join_world/flight_2.h"
-#include "session/join/join_world/steering.h"
-#include "session/join/join_world/agent.h"
-#include "session/join/join_world/pathing.h"
-#include "session/join/join_world/solver.h"
-#include "session/join/join_world/radar.h"
-#include "session/join/join_world/poses.h"
-#include "session/join/join_world/radar_units.h"
-#include "session/join/join_world/events.h"
-#include "session/join/join_world/radar_views.h"
-#include "session/join/join_world/keep_stamps_hook.h"
-#include "session/join/join_world/lookups.h"
-#include "session/join/join_watch.h"
-#include "session/join/join_world/capture/views_weapons.h"
-#include "session/join/join_world/capture/animation.h"
-#include "session/join/join_world/capture/objects_1.h"
-#include "session/join/join_world/capture/objects_2.h"
-#include "session/join/join_world/capture/zone_tables.h"
-#include "session/join/join_world/capture/listeners_1.h"
-#include "session/join/join_world/capture/listeners_2.h"
-#include "session/join/join_world/capture/economy.h"
-#include "session/join/join_world/capture/containers_1.h"
-#include "session/join/join_world/capture/deferred_events.h"
-#include "session/join/join_world/capture/containers_2.h"
-#include "session/join/join_world/capture/ship_state.h"
-#include "session/join/join_world/capture/views_grav.h"
-#include "session/join/join_world/capture/flight_models.h"
-#include "session/join/join_world/capture/bodies_agents.h"
-#include "session/join/join_world/capture/walk.h"
-#include "session/join/join_world/capture/pool.h"
-
-#include "session/join/join_world/admit/hwcf.h"
-#include "session/join/join_world/admit/nav.h"
-#include "session/join/join_world/admit/attention.h"
-#include "session/join/join_world/admit/created.h"
-#include "session/join/join_world/admit/path.h"
-#include "session/join/join_world/admit/flight.h"
-#include "session/join/join_world/admit/route.h"
-#include "session/join/join_world/admit/steer.h"
-#include "session/join/join_world/admit/grav.h"
-#include "session/join/join_world/admit/splm.h"
-#include "session/join/join_world/admit/anit.h"
-#include "session/join/join_world/admit/views.h"
-#include "session/join/join_world/admit/world.h"
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "session/join/join_world/rust_check.h"
+#endif
+#endif

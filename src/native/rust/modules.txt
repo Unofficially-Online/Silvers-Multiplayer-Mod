@@ -215,3 +215,4 @@ determinism/scripts/npc/npc_action c
 determinism/physics/bullet_cadence c
 determinism/physics/weapon_fire c
 determinism/navigation/tempzone_local c
+session/join/join_world c

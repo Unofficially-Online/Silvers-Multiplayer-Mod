@@ -29290,4 +29290,65 @@ X4_API unsigned x4tzl_c_guidance_route_return_c(void) {
     return GLOCAL_ROUTE_RET;
 }
 #endif
+
+/* ---- session/join/join_world ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_JOIN_WORLD)
+X4_API const join_steer_range *x4jwd_c_steer_ranges_c(void);
+X4_API const join_steer_range *x4jwd_c_steer_ranges_c(void) {
+    return join_steer_ranges;
+}
+X4_API const join_steer_class *x4jwd_c_steer_classes_c(void);
+X4_API const join_steer_class *x4jwd_c_steer_classes_c(void) {
+    return join_steer_classes;
+}
+X4_API unsigned x4jwd_c_jcw_count_c(void);
+X4_API unsigned x4jwd_c_jcw_count_c(void) {
+    return jcw_n;
+}
+X4_API uint64_t x4jwd_c_jcw_us_c(unsigned i);
+X4_API uint64_t x4jwd_c_jcw_us_c(unsigned i) {
+    (void)i;
+    return jcw_us[i];
+}
+X4_API const char *x4jwd_c_jcw_name_c(unsigned i);
+X4_API const char *x4jwd_c_jcw_name_c(unsigned i) {
+    (void)i;
+    return jcw_name[i];
+}
+X4_API uint64_t x4jwd_c_nav_field_c(unsigned f);
+X4_API uint64_t x4jwd_c_nav_field_c(unsigned f) {
+    (void)f;
+    return join_rx.nav_field[f];
+}
+X4_API uint64_t x4jwd_c_agent_field_c(unsigned i);
+X4_API uint64_t x4jwd_c_agent_field_c(unsigned i) {
+    (void)i;
+    return join_rx.agent_field[i];
+}
+X4_API const char *x4jwd_c_agent_field_name_c(unsigned i);
+X4_API const char *x4jwd_c_agent_field_name_c(unsigned i) {
+    (void)i;
+    return join_agent_field_names[i];
+}
+X4_API unsigned x4jwd_c_attn_high_count_c(void);
+X4_API unsigned x4jwd_c_attn_high_count_c(void) {
+    return join_attn_high_n;
+}
+X4_API uint64_t x4jwd_c_attn_high_portable_c(unsigned i);
+X4_API uint64_t x4jwd_c_attn_high_portable_c(unsigned i) {
+    (void)i;
+    return join_attn_high_ids[i].portable;
+}
+X4_API uint32_t x4jwd_c_attn_high_from_c(unsigned i);
+X4_API uint32_t x4jwd_c_attn_high_from_c(unsigned i) {
+    (void)i;
+    return join_attn_high_ids[i].from;
+}
+X4_API uint32_t x4jwd_c_attn_high_to_c(unsigned i);
+X4_API uint32_t x4jwd_c_attn_high_to_c(unsigned i) {
+    (void)i;
+    return join_attn_high_ids[i].to;
+}
+#endif
 #endif

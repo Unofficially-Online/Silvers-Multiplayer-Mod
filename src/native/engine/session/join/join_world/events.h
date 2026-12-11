@@ -85,6 +85,7 @@ static void join_capture_jobe(join_tables *t) {
     t->njobe = 1;
 }
 /* At most one, known flags, a printable cursor shorter than the field, zero behind it. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
     if (n > 1u) {
         return 0;
@@ -102,6 +103,7 @@ static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- EVQ: the census of pending events ---- */
 
@@ -257,6 +259,7 @@ static void join_evqt_remove_native(void *source, int type, double before) {
 }
 static void (*join_evqt_post)(void *, void *, double, char) = join_evqt_post_native; /* tests replace them */
 static void (*join_evqt_remove)(void *, int, double) = join_evqt_remove_native;
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_evqt_cmp(const void *a, const void *b) {
     const join_evqt_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -273,6 +276,7 @@ static int join_evqt_cmp(const void *a, const void *b) {
     }
     return x->index < y->index ? -1 : x->index > y->index;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* ANIT: a fence or cockpit animation state entered with a listener waiting gives the listener a pending
  * AnimationTickedEvent, whose handler asks for the owner's nav mesh rebuild. A load makes neither. Beside
  * each tick's EVQT record the capture writes a PAYLOAD record naming its listener: class, type 19, the
@@ -405,6 +409,7 @@ static void join_capture_evqt(join_tables *t) {
 }
 /* Sorted by (portable, class, time, place), known flags, a portable source exactly without UNMAPPED, PAYLOAD
  * never UNMAPPED. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_evqt_shape(const join_evqt_rec *v, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         if ((v[i].flags & ~(JOIN_EVQT_UNMAPPED | JOIN_EVQT_RUNTIME | JOIN_EVQT_PAYLOAD)) ||
@@ -416,3 +421,4 @@ static int join_evqt_shape(const join_evqt_rec *v, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */

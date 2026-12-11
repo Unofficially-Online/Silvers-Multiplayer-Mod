@@ -67,6 +67,7 @@ static int join_hwcf_cmp(const void *a, const void *b) {
 }
 /* The package's shape: by highway, each once, count records (at most JOIN_HWCF_MAX) indexed from 0 with the
  * same count; a highway with none is one record. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_hwcf_shape(const join_hwcf_rec *r, uint32_t n) {
     for (uint32_t i = 0; i < n;) {
         const uint32_t span = r[i].count ? r[i].count : 1u;
@@ -84,6 +85,7 @@ static int join_hwcf_shape(const join_hwcf_rec *r, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* A highway's list: its points' fractions in order, each a Junction of the image's vtable that names this
  * highway. 0: not so. */
 static int join_hwcf_read(const unsigned char *highway, uint32_t frac[JOIN_HWCF_MAX], unsigned *n) {

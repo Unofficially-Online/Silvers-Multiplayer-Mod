@@ -35,6 +35,7 @@ enum {
 };
 static const char *const join_navf_names[JOIN_NAVF_COUNT] = {
         "cursor", "refresh", "params", "probe", "vectors", "refs", "mode", "eta", "layer", "pending"};
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
 static void join_nav_fields_text(char *out, size_t cap) {
     size_t used = 0;
     out[0] = 0;
@@ -47,6 +48,7 @@ static void join_nav_fields_text(char *out, size_t cap) {
         used += (size_t)n;
     }
 }
+#endif
 /* The joiner's runtime ID of a portable reference: 0 for none, *ok 0 when it has no object for it. */
 static uint64_t join_nav_runtime(const join_tables *mine, uint64_t portable, int *ok) {
     if (!portable) {

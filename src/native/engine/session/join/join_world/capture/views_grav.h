@@ -84,6 +84,7 @@ static void join_capture_viewf(join_tables *t) {
 
 /* By (component, view) each once, view 0 or 1, known flags, UNREAD without children; VIEWKC exactly each
  * record's children in order, a child 0 exactly under UNMAPPED. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_viewk_shape(const join_viewk_rec *k, uint32_t nk, const join_viewkc_rec *c, uint32_t nc) {
     uint32_t j = 0;
     for (uint32_t i = 0; i < nk; i++) {
@@ -109,6 +110,7 @@ static int join_viewk_shape(const join_viewk_rec *k, uint32_t nk, const join_vie
     }
     return j == nc;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The EVQ census and the GRAV capture ---- */
 
@@ -266,6 +268,7 @@ sorted:
  * each unit's counted contacts in (list, index) order, a contact 0 only with its flag; GRAVS by kind then
  * index (sources counted from 0), known flags, SEEN and a value only on sectors, portable 0 only with its
  * flag. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_grav_shape(const join_grav_rec *g, uint32_t ng, const join_gravc_rec *c, uint32_t nc,
                            const join_gravs_rec *s, uint32_t ns) {
     uint32_t at = 0;
@@ -323,3 +326,4 @@ static int join_grav_shape(const join_grav_rec *g, uint32_t ng, const join_gravc
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */

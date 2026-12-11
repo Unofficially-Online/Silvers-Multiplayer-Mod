@@ -57,6 +57,7 @@ static int join_solver_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_solver_rec *)a)->portable, y = ((const join_solver_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_bullet_cmp(const void *a, const void *b) {
     const join_bullet_rec *x = a, *y = b;
     if (x->zone != y->zone) {
@@ -64,8 +65,10 @@ static int join_bullet_cmp(const void *a, const void *b) {
     }
     return x->position < y->position ? -1 : x->position > y->position;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* SOLVER by portable ID; known flags, its pointer list in offset order with each value in range, the rest of
  * the list 0. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_solver_shape(const join_solver_rec *s, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_solver_rec *r = &s[i];
@@ -94,8 +97,10 @@ static int join_solver_shape(const join_solver_rec *s, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* BULLET by (zone, position), index counting each zone's bullets; known flags; a shooter only without its
  * bit; a macro name of printable characters, 0 behind it, none with its bit. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_bullet_shape(const join_bullet_rec *s, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_bullet_rec *r = &s[i];
@@ -124,6 +129,7 @@ static int join_bullet_shape(const join_bullet_rec *s, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* Version 12: a solver qword that is an address of the session's own memory means nothing in another process.
  * The saver marks it JOIN_SOLVER_HEAP and the joiner keeps its own value there. A qword that only looks like
  * an address is not mapped and rides as it is. */

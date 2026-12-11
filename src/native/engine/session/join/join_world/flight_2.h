@@ -34,6 +34,7 @@ static uint16_t join_route_count(const join_route_rec *h, unsigned list) {
 }
 /* ROUTE: one head per AGENT record, in its order, each followed by exactly its points (none for a head
  * flagged other); unused fields 0, a reference without a portable ID 0. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_route_shape(const join_agent_rec *a, uint32_t na, const join_route_rec *r, uint32_t nr) {
     static const unsigned char zero[JOIN_ROUTE_DATA];
     uint32_t j = 0;
@@ -83,6 +84,7 @@ static int join_route_shape(const join_agent_rec *a, uint32_t na, const join_rou
     }
     return j == nr;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_route_cmp(const void *a, const void *b) {
     const join_route_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -289,6 +291,7 @@ static void join_param_pack(const unsigned char *slot, uint64_t id, unsigned cha
 }
 /* PARAM: exactly one record per AGENT record, in its order; reserved, unused flags and each block's pad 0, an
  * unmapped ID 0. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_param_shape(const join_agent_rec *a, uint32_t na, const join_param_rec *p, uint32_t np) {
     if (np != na) {
         return 0;
@@ -309,6 +312,7 @@ static int join_param_shape(const join_agent_rec *a, uint32_t na, const join_par
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_param_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_param_rec *)a)->portable, y = ((const join_param_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -338,6 +342,7 @@ static int join_dock_kind(uint32_t kind) {
 }
 /* DOCK records of a dock or undock controller; unused fields 0 (an undock controller's second option and
  * vectors 8..13). */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_dock_shape(const join_dock_rec *d, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         if (!d[i].portable || !join_dock_kind(d[i].kind) || d[i].flags || d[i].reserved ||
@@ -357,6 +362,7 @@ static int join_dock_shape(const join_dock_rec *d, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* A vector's place in a dock controller: 0..3 at +0x20, the rest from +0x80 (a dock controller's 12 and 13
  * at +0x100). */
 static unsigned join_dock_at(unsigned k) {

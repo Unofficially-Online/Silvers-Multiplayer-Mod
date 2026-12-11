@@ -186,6 +186,7 @@ static int join_attn_cmp(const void *a, const void *b) {
 /* The structure of a PATH section: the two vector records, each one's batches, each batch's members, the new
  * agents. Positions run on; a member has a portable ID exactly when its local flag is clear; a cursor lies
  * inside a non-empty batch, or on the sentinel (index 0) of an empty one. 0: not a PATH section. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_path_shape(const join_path_rec *r, uint32_t n) {
     uint32_t i = 0, batches[2];
     for (unsigned v = 0; v < 2; v++, i++) {
@@ -227,3 +228,4 @@ static int join_path_shape(const join_path_rec *r, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */

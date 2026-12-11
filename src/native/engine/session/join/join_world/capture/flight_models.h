@@ -215,6 +215,7 @@ static int join_splmseg_cmp(const void *a, const void *b) {
  * entries[1] entries per model; SPLMSEG exactly each spline's segments (part list*2) and ceil(pairs/20) pair
  * records (part list*2+1), in (part, index) order, the BezierSpline vtable 0 in each segment, a pair record's
  * unused tail 0. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_splm_shape(const join_splm_rec *m, uint32_t nm, const join_splme_rec *e, uint32_t ne,
                            const join_spline_rec *g, uint32_t ng) {
     uint32_t ei = 0, gi = 0;
@@ -295,6 +296,7 @@ static int join_splm_shape(const join_splm_rec *m, uint32_t nm, const join_splme
     }
     return ei == ne && gi == ng;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- FLIGHT: a navigation controller's flight model and its Agent ---- */
 

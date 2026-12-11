@@ -140,6 +140,7 @@ static uint32_t join_gravn_cap;
 static int join_gravn_extra_on;
 static uint64_t join_gravn_kept;
 #define JOIN_GRAVN_EXTRA_MAX 16u
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravn_cmp(const void *a, const void *b) {
     const join_gravn_rec *x = a, *y = b;
     if (x->sector != y->sector) {
@@ -150,6 +151,7 @@ static int join_gravn_cmp(const void *a, const void *b) {
     }
     return x->neighbour < y->neighbour ? -1 : x->neighbour > y->neighbour;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* A sector entry's group vector: begin and count. 0: implausible. */
 static int join_gravn_groups(uintptr_t entry, unsigned char **sector, uintptr_t *begin, uint64_t *n) {
     uintptr_t g[2];
@@ -247,6 +249,7 @@ static void join_capture_gravn(join_tables *t, unsigned char *w) {
 }
 /* Sorted strictly by (sector, zone, neighbour), a sector and a zone, NONE alone for its zone with neighbour
  * 0, else a neighbour. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravn_shape(const join_gravn_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravn_rec *r = &g[i];
@@ -265,6 +268,7 @@ static int join_gravn_shape(const join_gravn_rec *g, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVQ: the worker's private command list at T (version 12) ---- */
 
@@ -339,6 +343,7 @@ static void join_capture_gravq(join_tables *t, unsigned char *w) {
     join_gravq_cs(w + AI_SCHED_W_READY_LOCK, 0);
 }
 /* By index from 0, known flags, a source without a portable ID only with UNMAPPED. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravq_shape(const join_gravq_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravq_rec *r = &g[i];
@@ -348,3 +353,4 @@ static int join_gravq_shape(const join_gravq_rec *g, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */

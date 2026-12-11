@@ -11184,6 +11184,78 @@ void x4jsr_c_restore_c(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_agent_field_c(void);
+void x4jwd_c_agent_field_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_agent_field_name_c(void);
+void x4jwd_c_agent_field_name_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_attn_high_count_c(void);
+void x4jwd_c_attn_high_count_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_attn_high_from_c(void);
+void x4jwd_c_attn_high_from_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_attn_high_portable_c(void);
+void x4jwd_c_attn_high_portable_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_attn_high_to_c(void);
+void x4jwd_c_attn_high_to_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_jcw_count_c(void);
+void x4jwd_c_jcw_count_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_jcw_name_c(void);
+void x4jwd_c_jcw_name_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_jcw_us_c(void);
+void x4jwd_c_jcw_us_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_nav_field_c(void);
+void x4jwd_c_nav_field_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_steer_classes_c(void);
+void x4jwd_c_steer_classes_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_JOIN_WORLD
+void x4jwd_c_steer_ranges_c(void);
+void x4jwd_c_steer_ranges_c(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_LOOKAHEAD
 void x4la_c_blob_proposal_c(void);
 void x4la_c_blob_proposal_c(void) {

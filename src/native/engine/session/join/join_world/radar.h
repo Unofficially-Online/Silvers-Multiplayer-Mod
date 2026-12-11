@@ -115,6 +115,7 @@ static int join_ptr_cmp(const void *a, const void *b) {
     uintptr_t x = (uintptr_t)*(unsigned char *const *)a, y = (uintptr_t)*(unsigned char *const *)b;
     return x < y ? -1 : x > y;
 }
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravp_cmp(const void *a, const void *b) {
     const join_gravp_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -122,6 +123,7 @@ static int join_gravp_cmp(const void *a, const void *b) {
     }
     return x->rel < y->rel ? -1 : x->rel > y->rel;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static uint32_t join_view_index(void) {
     uint32_t v = 0;
     return join_read(X4P(JOIN_VIEW_INDEX), &v, 4) && v < 2u ? v : 0u;

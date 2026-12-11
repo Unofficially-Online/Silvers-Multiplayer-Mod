@@ -29,6 +29,7 @@ static void join_attn_note(uint64_t portable, uint32_t from, uint32_t to) {
         ++join_attn_high_n;
     }
 }
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
 static void join_attn_high_text(char *out, size_t cap) {
     size_t at = 0;
     if (!join_attn_high_n) {
@@ -42,6 +43,7 @@ static void join_attn_high_text(char *out, size_t cap) {
                                join_attn_high_ids[i].to);
     }
 }
+#endif
 
 /* ---- ATTN set: the native change at the admission ---- */
 

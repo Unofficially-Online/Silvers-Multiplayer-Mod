@@ -25,6 +25,7 @@ static void jcw_mark(const char *name) {
     jcw_last = now;
 }
 #define JCW_MARK(n) jcw_mark(#n)
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
 static void jcw_text(char *out, size_t cap) {
     unsigned used[JCW_MAX] = {0};
     size_t at = 0;
@@ -51,6 +52,7 @@ static void jcw_text(char *out, size_t cap) {
         snprintf(out, cap, "-");
     }
 }
+#endif
 
 /* ---- The object walk ---- */
 

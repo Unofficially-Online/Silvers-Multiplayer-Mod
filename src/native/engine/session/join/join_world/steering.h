@@ -61,7 +61,8 @@ static const join_steer_class join_steer_classes[] = {
         /* MiningBehaviour (0x60 bytes): a drawn sign */
         {0x2c4e6c0u, 3, {{0x10, 2, 0}, {0x18, 8, 0}, {0x20, 0x40, 1}}}};
 #define JOIN_STEER_NCLASSES ((unsigned)(sizeof(join_steer_classes) / sizeof(*join_steer_classes)))
-static unsigned join_steer_bytes(const join_steer_range *r, unsigned n) {
+/* unused in a test program with join world in Rust (the shape check reads it there) */
+static __attribute__((unused)) unsigned join_steer_bytes(const join_steer_range *r, unsigned n) {
     unsigned b = 0;
     for (unsigned i = 0; i < n; i++) {
         b += r[i].vectors ? r[i].len / 16u * 12u : r[i].len;
@@ -114,7 +115,8 @@ static int join_steer_write(unsigned char *at, const join_steer_range *r, unsign
     }
     return changed;
 }
-static int join_steer_zero(const unsigned char *p, size_t n) {
+/* unused in a test program with join world in Rust (the shape check reads it there) */
+static __attribute__((unused)) int join_steer_zero(const unsigned char *p, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (p[i]) {
             return 0;
@@ -143,6 +145,7 @@ static int join_steer_packed_at(unsigned at) {
     return -1;
 }
 /* A STEERPT point record as ROUTE's points are (join_route_shape), list 2. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_steer_point_shape(const join_route_rec *p, uint64_t portable, uint32_t index) {
     static const unsigned char zero[0x40];
     if (p->portable != portable || p->kind != JOIN_ROUTE_POINT || p->list != JOIN_STEER_LIST ||
@@ -158,9 +161,11 @@ static int join_steer_point_shape(const join_route_rec *p, uint64_t portable, ui
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* STEER: exactly one record per FLIGHT record of a steering model, in its order; unused bytes 0; a
  * behaviour's state only as its class carries it; an ID beside its unmapped bit refused. STEERPT: exactly the
  * points each names (none when flagged). */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_steer_shape(const join_flight_rec *f, uint32_t nf, const join_steer_rec *s, uint32_t ns,
                             const join_route_rec *p, uint32_t np) {
     const unsigned model = join_steer_bytes(join_steer_ranges, JOIN_STEER_NRANGES);
@@ -211,6 +216,7 @@ static int join_steer_shape(const join_flight_rec *f, uint32_t nf, const join_st
     }
     return k == ns && j == np;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_steer_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_steer_rec *)a)->portable, y = ((const join_steer_rec *)b)->portable;
     return x < y ? -1 : x > y;

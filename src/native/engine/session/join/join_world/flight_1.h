@@ -25,6 +25,7 @@ static const struct {
 } join_flight_ranges[] = {{0x20, 0x40}, {0x68, 0x78}, {0xe8, 4}, {0x120, 0xc}, {0x130, 4}};
 _Static_assert(0x40 + 0x78 + 4 + 0xc + 4 == JOIN_FLIGHT_STATE, "FLIGHT state ranges");
 /* The records a FLIGHT section names in SPLINE, in order; 0 when they differ in any way. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_flight_shape(const join_flight_rec *f, uint32_t nf, const join_spline_rec *sp, uint32_t ns) {
     static const unsigned char zero[JOIN_FLIGHT_STATE];
     uint32_t j = 0;
@@ -72,6 +73,7 @@ static int join_flight_shape(const join_flight_rec *f, uint32_t nf, const join_s
     }
     return j == ns;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 /* A vector {begin, end, capacity} of elements: *n its length, *capacity its room. 0 when malformed. */
 static int join_flight_vector(const unsigned char *at, unsigned element, uintptr_t v[3], uint64_t *n,
                               uint64_t *capacity) {
@@ -186,6 +188,7 @@ static int join_agent_read(const unsigned char *agent, join_agent_rec *r) {
 }
 /* AGENT: exactly one record per FLIGHT record, in its order; reserved and unused flag bytes 0, formation 0
  * or 1. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_agent_shape(const join_flight_rec *f, uint32_t nf, const join_agent_rec *a, uint32_t na) {
     if (na != nf) {
         return 0;
@@ -198,6 +201,7 @@ static int join_agent_shape(const join_flight_rec *f, uint32_t nf, const join_ag
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_agent_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_agent_rec *)a)->portable, y = ((const join_agent_rec *)b)->portable;
     return x < y ? -1 : x > y;

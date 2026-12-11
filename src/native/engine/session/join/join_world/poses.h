@@ -490,6 +490,7 @@ static void join_gravp_restore(void) {
 /* ---- GRAVP's shape check ---- */
 
 /* GRAVP by (portable, rel), each once; rel 0 or 1, known flags, no bytes without a pose. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravp_shape(const join_gravp_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravp_rec *r = &g[i];
@@ -507,3 +508,4 @@ static int join_gravp_shape(const join_gravp_rec *g, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */

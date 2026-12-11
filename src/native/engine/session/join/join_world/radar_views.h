@@ -14,6 +14,7 @@ static int join_is_ship_vt(uintptr_t vt) {
     }
     return 0;
 }
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravd_cmp(const void *a, const void *b) {
     const join_gravd_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -21,6 +22,7 @@ static int join_gravd_cmp(const void *a, const void *b) {
     }
     return x->rel < y->rel ? -1 : x->rel > y->rel;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
 static void join_capture_gravd(join_tables *t) {
     const uint32_t cur = join_view_index();
     uint32_t cap = 0;
@@ -325,6 +327,7 @@ static void join_admit_viewl(const join_tables *s, const join_tables *mine) {
 /* ---- GRAVD's shape check ---- */
 
 /* By (ship, view) each once, view 0 or 1, known flags, a parent exactly without NONE or UNMAPPED. */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravd_shape(const join_gravd_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravd_rec *r = &g[i];
@@ -335,3 +338,4 @@ static int join_gravd_shape(const join_gravd_rec *g, uint32_t n) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
