@@ -2,6 +2,7 @@
  * and interrupt_clear() empties them (UI thread).
  * Module: determinism/scripts/interrupt.h. */
 
+#ifndef X4MP_RUST_INTERRUPT /* the C Lua methods; Rust: rust_lua.h */
 static int lua_interrupt(lua_State *L) {
     double ordinal = p_lua_tonumber(L, 1);
     if (GetCurrentThreadId() != ui_thread || !isfinite(ordinal) || ordinal < 0 || floor(ordinal) != ordinal) {
@@ -59,3 +60,9 @@ static int lua_interrupt_clear(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/interrupt/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/interrupt/rust_lua.h"
+#endif

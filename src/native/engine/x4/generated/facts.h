@@ -2082,6 +2082,9 @@ static const x4_function x4_fn_script_event_handler_on_object_signalled = {0xcb7
 /* audited: raises one order parameter's event (keyword 0x504) and runs its handlers; pinned whole (0x2e6 bytes) */
 #define X4_RVA_AI_SCRIPT_CONTEXT_RAISE_ORDER_PARAM_EVENT 0x10661b0u
 static const x4_function x4_fn_ai_script_context_raise_order_param_event = {0x10661b0u, 0x2e6u, "eff3e06f02e6ccad956ee15fef010d3715582fa91cb765850e0fb8dba6fc5f53", "ai_script_context.raise_order_param_event"};
+/* unverified: the whole of AIScriptContext::HandleScriptEvent (343 bytes: event delivery to the script's handlers), hashed before the vtable entry naming it is swapped for the interrupt event observer */
+#define X4_RVA_AI_SCRIPT_CONTEXT_HANDLE_SCRIPT_EVENT_WHOLE 0x1066750u
+static const x4_function x4_pin_ai_script_context_handle_script_event_whole = {0x1066750u, 0x157u, "0dd52bfd8ecef79bdc5743c2532d96f815451265c26e26ff209deac51eb5291a", "ai_script_context.handle_script_event_whole"};
 /* unverified: pin of AIScriptContext's constructor start */
 #define X4_RVA_AI_SCRIPT_CONTEXT_CONSTRUCT_6A 0x10631b0u
 static const x4_function x4_fn_ai_script_context_construct_6a = {0x10631b0u, 0x6au, "d5af58d3afae5dab7a78dd9a9b978b83fb8ee8816ecc793d0c531bcfc59440c4", "ai_script_context.construct_6a"};
@@ -2182,6 +2185,12 @@ static const x4_function x4_fn_script_action_get_safe_pos_evaluate = {0xc72380u,
 /* evidenced: runs a range of an ExecState's program (interrupt handlers); pinned whole (0x2e7 bytes; the gate's entry patch word is put back to X4's bytes before hashing) */
 #define X4_RVA_EXEC_STATE_RUN_RANGE 0xb58ce0u
 static const x4_function x4_fn_exec_state_run_range = {0xb58ce0u, 0x2e7u, "4ceef100cc2a6436c60f61363cfd00b94fb43caf4d9285a95bff8b6aa3147cd3", "exec_state.run_range"};
+/* unverified: ExecState's run-range function from its entry (741 bytes, the interrupt handler loop), hashed before its entry word is sent to the interrupt observer's thunk */
+#define X4_RVA_EXEC_STATE_RUN_RANGE_HEAD 0xb58ce0u
+static const x4_function x4_pin_exec_state_run_range_head = {0xb58ce0u, 0x2e5u, "748506325f4a887950dcd5993f0464dc5383e51862e1795af859ed6a73c25848", "exec_state.run_range_head"};
+/* unverified: the whole of the ExecState step function (164 bytes: one script instruction), hashed before its entry is sent to the interrupt step observer's thunk */
+#define X4_RVA_EXEC_STATE_STEP_WHOLE 0xb58b00u
+static const x4_function x4_pin_exec_state_step_whole = {0xb58b00u, 0xa4u, "9e6d5b305b24883bac346b7663422c1e3401a889f54230b3ae37bc4f5da83106", "exec_state.step_whole"};
 /* audited: pin of ExecState_Run with the original bytes of the two patched words put back (NPC_EXEC_ENTRY, NESTED_ACTION_WORD) */
 #define X4_RVA_EXEC_STATE_RUN 0xb58bb0u
 static const x4_function x4_fn_exec_state_run = {0xb58bb0u, 0x12fu, "7509510d2582f326fb87c58a23b715d1f7499577bf681c67377347314e3aa759", "exec_state.run"};

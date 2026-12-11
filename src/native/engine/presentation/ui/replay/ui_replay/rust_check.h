@@ -207,6 +207,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_queue_run), int (un
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_activity_valid), int (unsigned slot, int activity, int stop)), "c_api.rs function uirep_activity_valid: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_act_note), void (char kind, unsigned op, int activity)), "c_api.rs function uirep_act_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_act_text), int (char *out, size_t capacity)), "c_api.rs function uirep_act_text: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uirep_route_unwind), unsigned (CONTEXT *c, const uint8_t *base, uint32_t *frames, unsigned capacity)), "c_api.rs function uirep_route_unwind: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_menu_hold_travel), int (unsigned k)), "c_api.rs function uirep_menu_hold_travel: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_set_activity), void (pslot_slot *s, int activity)), "c_api.rs function uirep_set_activity: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirep_adapter_start), void (pslot_slot *s, int activity)), "c_api.rs function uirep_adapter_start: not the C prototype");

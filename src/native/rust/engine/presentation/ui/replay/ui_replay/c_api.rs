@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use x4::c::*;
+use x4::guard::FrameWalk;
 use x4::hook::Code;
 use x4::{Address, CText, Ordering, Row, data};
 
@@ -16,8 +17,8 @@ use super::types::*;
 use super::{
     activities_adapt, activities_capture, calls_capture, components_describe, events_push, frames_run,
     hooks_install, natives_apply, passes_run, pins_verify, queue_capture, queue_run, receipts_write,
-    refs_encode, refusals_note, replays_arm, sections_stage, sections_take, sections_verify, ships_check,
-    status_write, targets_stub,
+    refs_encode, refusals_note, replays_arm, routes_walk, sections_stage, sections_take, sections_verify,
+    ships_check, status_write, targets_stub,
 };
 
 /// X4's GetNumOrders(controllable) (C's uirep_num_orders_override in the tests).
@@ -479,6 +480,17 @@ fn act_text_c(out: *mut c_char, capacity: usize) -> c_int {
     activities_capture::act_text(&mut row, capacity)
 }
 
+/// The tests' entry of the route walk: C's CONTEXT by pointer, the frames into C's array (uirep_route_unwind).
+/// The walk goes on a copy of the CONTEXT: C unwound the caller's in place (no caller reads it after).
+fn route_unwind_c(context: *mut CpuContext, base: *const u8, frames: *mut u32, capacity: c_uint) -> c_uint {
+    if capacity == 0 {
+        return 0; // C reads the CONTEXT only inside its loop
+    }
+    assert!(!frames.is_null(), "uirep_route_unwind frames");
+    let walk = FrameWalk::from_c(address_of(context)).expect("uirep_route_unwind context");
+    routes_walk::unwind(walk, address_of(base), slice_mut(frames, capacity as usize)) as c_uint
+}
+
 /// Site `i`'s stride into C's buffer of a stride's bytes (uirep_write_site, the tests); its length.
 fn write_site_c(i: c_uint, p: *mut u8) -> c_uint {
     let (bytes, n) = hooks_install::site_bytes(i);
@@ -768,6 +780,8 @@ x4::c_api! {
             flag(activities_capture::activity_valid(slot, activity, stop != 0));
         fn uirep_act_note(kind: c_char, op: c_uint, activity: c_int) = activities_capture::act_note(kind, op, activity);
         fn uirep_act_text(out: *mut c_char, capacity: usize) -> c_int = act_text_c(out, capacity);
+        fn uirep_route_unwind(c: *mut CpuContext, base: *const u8, frames: *mut u32, capacity: c_uint) -> c_uint =
+            route_unwind_c(c, base, frames, capacity);
         fn uirep_menu_hold_travel(k: c_uint) -> c_int = activities_adapt::menu_hold_travel(k);
         fn uirep_set_activity(s: *mut PslotSlot, activity: c_int) =
             activities_adapt::set_activity(slot_index(s), activity);
@@ -1080,5 +1094,6 @@ x4::c_api! {
     }
     opaque {
         type pslot_slot = PslotSlot;
+        type CONTEXT = CpuContext;
     }
 }

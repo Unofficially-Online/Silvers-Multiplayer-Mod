@@ -4,7 +4,7 @@
 //! admission fill and reset the key caches.
 use core::sync::atomic::AtomicI32;
 
-use x4::c::c_int;
+use x4::c::{c_int, c_uint};
 use x4::thread::Handle;
 use x4::{Address, Cell};
 
@@ -105,6 +105,15 @@ pub struct State {
     pub write_us: Cell<u64>,
     /// Of it, the raw save's gzip in microseconds (status gzip_ms=).
     pub gzip_us: Cell<u64>,
+    /// Tests: their own 11 bytes in place of X4's deflate level site, written without a protection change (C's
+    /// psave_level_test); NULL: X4's code.
+    pub level_test: Cell<Address>,
+    /// gate.join_save_level: the join save's deflate level 1-9; 0: X4's own (C's join_save_level).
+    pub save_level: Cell<c_int>,
+    /// Join saves made at their level (C's join_level_saves).
+    pub level_saves: Cell<c_uint>,
+    /// Join saves at X4's own level because the site did not hold the expected bytes (C's join_level_missing).
+    pub level_missing: Cell<c_uint>,
 }
 
 /// The one state.
@@ -151,4 +160,8 @@ pub static STATE: State = State {
     writer_thread: Cell::new(None),
     write_us: Cell::new(0),
     gzip_us: Cell::new(0),
+    level_test: Cell::new(Address::NULL),
+    save_level: Cell::new(0),
+    level_saves: Cell::new(0),
+    level_missing: Cell::new(0),
 };

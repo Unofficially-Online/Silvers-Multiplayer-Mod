@@ -196,3 +196,6 @@ determinism/attention/region_camera c
 determinism/physics/body_pose c
 determinism/random/death c
 determinism/threads/area_jobs c
+determinism/creation/world_identity c
+determinism/scripts/interrupt c
+determinism/scripts/interrupt_step c

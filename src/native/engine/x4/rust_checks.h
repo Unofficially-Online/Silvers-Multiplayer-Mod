@@ -3864,6 +3864,28 @@ int64_t x4areaj_const_AREAJ_FAILED(void);
 int64_t x4areaj_const_AREAJ_QUEUE(void);
 int64_t x4areaj_const_AREAJ_POST(void);
 uint64_t x4areaj_layout_areaj_job(uint32_t index);
+int64_t x4wid_const_WORLD_IDENTITY_ENTRY(void);
+int64_t x4wid_const_WORLD_IDENTITY_CAPACITY(void);
+int64_t x4wid_const_WORLD_IDENTITY_PROBES(void);
+int64_t x4wid_const_WORLD_ID_CACHE_SLABS(void);
+int64_t x4wid_const_WORLD_ID_CACHE_ENTRIES(void);
+int64_t x4wid_const_WORLD_KEY_SAVED(void);
+int64_t x4wid_const_WORLD_KEY_CREATED(void);
+int64_t x4wid_const_WORLD_KEY_NONE(void);
+uint64_t x4wid_layout_world_identity_entry(uint32_t index);
+uint64_t x4wid_layout_world_id_cache_slab(uint32_t index);
+int64_t x4irq_const_INTERRUPT_LIMIT(void);
+int64_t x4irq_const_ACTOR_CAPACITY(void);
+int64_t x4irq_const_SCRIPT_RNG_FRAME_BYTES(void);
+int64_t x4irq_const_INTERRUPT_ENTRY(void);
+int64_t x4irq_const_INTERRUPT_EVENT_ENTRY(void);
+int64_t x4irq_const_INTERRUPT_EVENT_HANDLER(void);
+uint64_t x4irq_layout_interrupt_sample(uint32_t index);
+uint64_t x4irq_layout_npc_pilot_scope(uint32_t index);
+uint64_t x4irq_layout_registry_origin_scope(uint32_t index);
+int64_t x4istep_const_INTERRUPT_STEP_LIMIT(void);
+int64_t x4istep_const_INTERRUPT_STEP_ENTRY(void);
+uint64_t x4istep_layout_interrupt_step_sample(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37393,6 +37415,336 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4areaj_layout_areaj_job(15u) != (uint64_t)(offsetof(areaj_job, posted))) {
         printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, posted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_IDENTITY_ENTRY() != X4_RUST_CONST_BITS(WORLD_IDENTITY_ENTRY)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_IDENTITY_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_IDENTITY_CAPACITY() != X4_RUST_CONST_BITS(WORLD_IDENTITY_CAPACITY)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_IDENTITY_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_IDENTITY_PROBES() != X4_RUST_CONST_BITS(WORLD_IDENTITY_PROBES)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_IDENTITY_PROBES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_ID_CACHE_SLABS() != X4_RUST_CONST_BITS(WORLD_ID_CACHE_SLABS)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_ID_CACHE_SLABS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_ID_CACHE_ENTRIES() != X4_RUST_CONST_BITS(WORLD_ID_CACHE_ENTRIES)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_ID_CACHE_ENTRIES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_KEY_SAVED() != X4_RUST_CONST_BITS(WORLD_KEY_SAVED)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_KEY_SAVED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_KEY_CREATED() != X4_RUST_CONST_BITS(WORLD_KEY_CREATED)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_KEY_CREATED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_const_WORLD_KEY_NONE() != X4_RUST_CONST_BITS(WORLD_KEY_NONE)) {
+        printf("rust shells: determinism/creation/world_identity: WORLD_KEY_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_identity_entry(0u) != (uint64_t)(sizeof(world_identity_entry))) {
+        printf("rust shells: determinism/creation/world_identity: world_identity_entry: sizeof(world_identity_entry) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_identity_entry(1u) != (uint64_t)(offsetof(world_identity_entry, runtime))) {
+        printf("rust shells: determinism/creation/world_identity: world_identity_entry: offsetof(world_identity_entry, runtime) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_identity_entry(2u) != (uint64_t)(offsetof(world_identity_entry, saved))) {
+        printf("rust shells: determinism/creation/world_identity: world_identity_entry: offsetof(world_identity_entry, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(0u) != (uint64_t)(sizeof(world_id_cache_slab))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: sizeof(world_id_cache_slab) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(1u) != (uint64_t)(offsetof(world_id_cache_slab, entries))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, entries) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(2u) != (uint64_t)(offsetof(world_id_cache_slab, epoch))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, epoch) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(3u) != (uint64_t)(offsetof(world_id_cache_slab, count))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(4u) != (uint64_t)(offsetof(world_id_cache_slab, table))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, table) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(5u) != (uint64_t)(offsetof(world_id_cache_slab, hits))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, hits) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4wid_layout_world_id_cache_slab(6u) != (uint64_t)(offsetof(world_id_cache_slab, misses))) {
+        printf("rust shells: determinism/creation/world_identity: world_id_cache_slab: offsetof(world_id_cache_slab, misses) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_INTERRUPT_LIMIT() != X4_RUST_CONST_BITS(INTERRUPT_LIMIT)) {
+        printf("rust shells: determinism/scripts/interrupt: INTERRUPT_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_ACTOR_CAPACITY() != X4_RUST_CONST_BITS(ACTOR_CAPACITY)) {
+        printf("rust shells: determinism/scripts/interrupt: ACTOR_CAPACITY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_SCRIPT_RNG_FRAME_BYTES() != X4_RUST_CONST_BITS(SCRIPT_RNG_FRAME_BYTES)) {
+        printf("rust shells: determinism/scripts/interrupt: SCRIPT_RNG_FRAME_BYTES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_INTERRUPT_ENTRY() != X4_RUST_CONST_BITS(INTERRUPT_ENTRY)) {
+        printf("rust shells: determinism/scripts/interrupt: INTERRUPT_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_INTERRUPT_EVENT_ENTRY() != X4_RUST_CONST_BITS(INTERRUPT_EVENT_ENTRY)) {
+        printf("rust shells: determinism/scripts/interrupt: INTERRUPT_EVENT_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_const_INTERRUPT_EVENT_HANDLER() != X4_RUST_CONST_BITS(INTERRUPT_EVENT_HANDLER)) {
+        printf("rust shells: determinism/scripts/interrupt: INTERRUPT_EVENT_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(0u) != (uint64_t)(sizeof(interrupt_sample))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: sizeof(interrupt_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(1u) != (uint64_t)(offsetof(interrupt_sample, tick))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(2u) != (uint64_t)(offsetof(interrupt_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(3u) != (uint64_t)(offsetof(interrupt_sample, begin))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, begin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(4u) != (uint64_t)(offsetof(interrupt_sample, end))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, end) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(5u) != (uint64_t)(offsetof(interrupt_sample, pc))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, pc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(6u) != (uint64_t)(offsetof(interrupt_sample, rng_before))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, rng_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(7u) != (uint64_t)(offsetof(interrupt_sample, rng_after))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, rng_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(8u) != (uint64_t)(offsetof(interrupt_sample, values))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, values) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(9u) != (uint64_t)(offsetof(interrupt_sample, result))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, result) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(10u) != (uint64_t)(offsetof(interrupt_sample, actor))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, actor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(11u) != (uint64_t)(offsetof(interrupt_sample, kind))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(12u) != (uint64_t)(offsetof(interrupt_sample, event))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(13u) != (uint64_t)(offsetof(interrupt_sample, flags_before))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, flags_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(14u) != (uint64_t)(offsetof(interrupt_sample, flags_after))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, flags_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(15u) != (uint64_t)(offsetof(interrupt_sample, types))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, types) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(16u) != (uint64_t)(offsetof(interrupt_sample, mode))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, mode) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(17u) != (uint64_t)(offsetof(interrupt_sample, trigger_cause))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, trigger_cause) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(18u) != (uint64_t)(offsetof(interrupt_sample, trigger_occurrence))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, trigger_occurrence) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(19u) != (uint64_t)(offsetof(interrupt_sample, trigger_steps))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, trigger_steps) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(20u) != (uint64_t)(offsetof(interrupt_sample, trigger_status))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, trigger_status) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_interrupt_sample(21u) != (uint64_t)(offsetof(interrupt_sample, script))) {
+        printf("rust shells: determinism/scripts/interrupt: interrupt_sample: offsetof(interrupt_sample, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_npc_pilot_scope(0u) != (uint64_t)(sizeof(npc_pilot_scope))) {
+        printf("rust shells: determinism/scripts/interrupt: npc_pilot_scope: sizeof(npc_pilot_scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4irq_layout_registry_origin_scope(0u) != (uint64_t)(sizeof(registry_origin_scope))) {
+        printf("rust shells: determinism/scripts/interrupt: registry_origin_scope: sizeof(registry_origin_scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_const_INTERRUPT_STEP_LIMIT() != X4_RUST_CONST_BITS(INTERRUPT_STEP_LIMIT)) {
+        printf("rust shells: determinism/scripts/interrupt_step: INTERRUPT_STEP_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_const_INTERRUPT_STEP_ENTRY() != X4_RUST_CONST_BITS(INTERRUPT_STEP_ENTRY)) {
+        printf("rust shells: determinism/scripts/interrupt_step: INTERRUPT_STEP_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(0u) != (uint64_t)(sizeof(interrupt_step_sample))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: sizeof(interrupt_step_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(1u) != (uint64_t)(offsetof(interrupt_step_sample, tick))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(2u) != (uint64_t)(offsetof(interrupt_step_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(3u) != (uint64_t)(offsetof(interrupt_step_sample, parent))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, parent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(4u) != (uint64_t)(offsetof(interrupt_step_sample, pc))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, pc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(5u) != (uint64_t)(offsetof(interrupt_step_sample, next))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(6u) != (uint64_t)(offsetof(interrupt_step_sample, type))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(7u) != (uint64_t)(offsetof(interrupt_step_sample, action))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, action) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(8u) != (uint64_t)(offsetof(interrupt_step_sample, rng_before))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, rng_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(9u) != (uint64_t)(offsetof(interrupt_step_sample, rng_after))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, rng_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(10u) != (uint64_t)(offsetof(interrupt_step_sample, trigger_visit))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, trigger_visit) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(11u) != (uint64_t)(offsetof(interrupt_step_sample, trigger_children))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, trigger_children) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(12u) != (uint64_t)(offsetof(interrupt_step_sample, actor))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, actor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(13u) != (uint64_t)(offsetof(interrupt_step_sample, chance))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, chance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(14u) != (uint64_t)(offsetof(interrupt_step_sample, flags_before))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, flags_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4istep_layout_interrupt_step_sample(15u) != (uint64_t)(offsetof(interrupt_step_sample, flags_after))) {
+        printf("rust shells: determinism/scripts/interrupt_step: interrupt_step_sample: offsetof(interrupt_step_sample, flags_after) differs\n");
         abort();
     }
     ++checked;

@@ -353,6 +353,10 @@ int x4uirep_uirep_act_text(char *out, size_t capacity);
 static inline int uirep_act_text(char *out, size_t capacity) {
     return x4uirep_uirep_act_text(out, capacity);
 }
+unsigned x4uirep_uirep_route_unwind(CONTEXT *c, const uint8_t *base, uint32_t *frames, unsigned capacity);
+static inline unsigned uirep_route_unwind(CONTEXT *c, const uint8_t *base, uint32_t *frames, unsigned capacity) {
+    return x4uirep_uirep_route_unwind(c, base, frames, capacity);
+}
 int x4uirep_uirep_menu_hold_travel(unsigned k);
 static inline int uirep_menu_hold_travel(unsigned k) {
     return x4uirep_uirep_menu_hold_travel(k);

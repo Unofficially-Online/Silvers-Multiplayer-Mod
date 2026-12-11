@@ -7,8 +7,9 @@
 //! gzip and delete; the package's writer thread (its start, its work, the step boundary's take); the portable
 //! digest and the package's bytes; the package's read (hashes, sections, the records' order and shapes); the
 //! kept boot events' repost and the joiner's holds; the admission's AI contexts, timed wakes, wake vectors and MD
-//! heap. Kept C: join_load, the refusal notes, CUEI's int3 at the table clear, the writer's job (it holds the
-//! tables by value) and every other part of session/join/join/ (types, state, pins, saver, jobs, boot events and
+//! heap; the deflate level of one save call and this thread's X4 block. Kept C: join_load, the refusal notes,
+//! CUEI's int3 at the table clear, the writer's job (it holds the tables by value), X4's save call (MSVC strings,
+//! __try / __finally) and every other part of session/join/join/ (types, state, pins, saver, jobs, boot events and
 //! the repost's hooks, the rest of the admission, status).
 //! History: docs/native/history/join.md
 mod c_api;
@@ -29,6 +30,7 @@ mod ids_map;
 mod imports_observe;
 mod jobs_write;
 mod keys_cache;
+mod levels_set;
 mod modules_audit;
 mod orders_text;
 mod orders_walk;

@@ -6,6 +6,7 @@
  * Limits: UI thread only; INTERRUPT_STEP_LIMIT rows between drains, then counted as dropped.
  * History: docs/native/history/interrupt_step.md */
 
+#ifndef X4MP_RUST_INTERRUPT_STEP /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/lua/interrupt_step_lua.h.
  *   interrupt_step_run(exec)              called by X4: the patched step function entry (thunk slot 896)
@@ -14,16 +15,8 @@
 
 /* ---- Samples ---- */
 
-#define INTERRUPT_STEP_ENTRY X4_RVA_EXEC_STATE_STEP
-#define INTERRUPT_STEP_LIMIT 8192u
-typedef void (*interrupt_step_fn)(void *);
-typedef struct {
-    uint64_t tick, ordinal, parent, pc, next, type, action, rng_before, rng_after;
-    uint64_t trigger_visit, trigger_children;
-    unsigned actor, chance, flags_before, flags_after;
-} interrupt_step_sample;
-static interrupt_sample *interrupt_current;
-static interrupt_step_sample *interrupt_step_active;
+#include "determinism/scripts/interrupt_step/types.h"
+#include "determinism/scripts/interrupt_step/c_shared.h"
 static interrupt_step_sample interrupt_steps[INTERRUPT_STEP_LIMIT];
 static unsigned interrupt_step_count;
 static uint64_t interrupt_step_calls, interrupt_step_original_word, interrupt_step_patched_word;
@@ -153,3 +146,6 @@ static int interrupt_step_install(void) {
     interrupt_step_installed = 1;
     return 1;
 }
+#else
+#include "determinism/scripts/interrupt_step/rust.h"
+#endif

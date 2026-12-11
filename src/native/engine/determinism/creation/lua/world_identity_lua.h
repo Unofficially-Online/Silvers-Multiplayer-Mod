@@ -2,6 +2,7 @@
  * Module: determinism/creation/world_identity.h. core/gate.c includes this file where it stood.
  * History: docs/native/history/world_identity.md */
 
+#ifndef X4MP_RUST_WORLD_IDENTITY /* the C Lua methods; Rust: rust_lua.h */
 /* key_of(runtime ID, 16 hex): the portable key (16 hex), or nil when the object has none.
  * The Lua-global relay sends component arguments as keys. */
 static int lua_key_of(lua_State *L) {
@@ -31,3 +32,9 @@ static int lua_key_of(lua_State *L) {
     p_lua_pushlstring(L, out, 16);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/creation/world_identity/rust_check.h"
+#endif
+#else
+#include "determinism/creation/world_identity/rust_lua.h"
+#endif

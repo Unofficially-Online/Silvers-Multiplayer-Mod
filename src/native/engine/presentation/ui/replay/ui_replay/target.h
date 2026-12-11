@@ -17,11 +17,9 @@ static unsigned uirep_route_last_count;
 static volatile int uirep_route_reached; /* the last walk got to the stride (tests) */
 static unsigned (*uirep_route_override)(unsigned site, uint32_t *frames,
                                         unsigned capacity); /* tests: the frames above 0xaecb60 */
-#endif /* X4MP_RUST_UI_REPLAY */
 /* The image return addresses above a context inside an image function, by the unwind tables (X4's own
  * .pdata), at most capacity; frames outside the image (a hook of ours) are unwound and not listed; stops at
  * the first frame without a table. */
-/* C in both builds: the tests' entry with a C CONTEXT (Rust's walk: routes_walk.rs unwind, the same loop). */
 static __attribute__((unused)) unsigned uirep_route_unwind(CONTEXT *c, const unsigned char *base,
                                                            uint32_t *frames, unsigned capacity) {
     unsigned n = 0;
@@ -44,7 +42,6 @@ static __attribute__((unused)) unsigned uirep_route_unwind(CONTEXT *c, const uns
     }
     return n;
 }
-#ifndef X4MP_RUST_UI_REPLAY
 /* From the stub: our frames by their tables up to the stride (on the replay's page, no table), which runs in
  * 0xaecb60's own frame and moves no stack before its call, so the unwound context is 0xaecb60's at the block;
  * it goes on from the block's resume (inside 0xaecb60's range and not an epilogue, unlike the patched site's

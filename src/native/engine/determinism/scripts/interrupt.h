@@ -6,6 +6,7 @@
  * Limits: needs native_gate_ai_diag; refused beside the old hook DLLs; a failed install is stop 67.
  * History: docs/native/history/interrupt.md */
 
+#ifndef X4MP_RUST_INTERRUPT /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/lua/interrupt_lua.h.
  *   interrupt_install(seed)        the boot, before the load, with the parts' hooks (stop 67 on failure)
@@ -25,23 +26,12 @@
  *   scripts/interrupt_faults.h     what the observers could not record
  *   scripts/interrupt_origin.h     which known X4 call started a run
  *   scripts/interrupt_step.h       one row per instruction of an observed run
- *   scripts/npc/nested_action.h    every script action; the NPC observers and the script RNG */
+ *   scripts/npc/nested_action.h    every script action; the NPC observers and the script RNG
+ * Own parts: interrupt/types.h (the entries, the row), interrupt/c_kept_rng.h (interrupt_rng, kept). */
 
 /* ---- Samples ---- */
 
-#define INTERRUPT_ENTRY X4_RVA_EXEC_STATE_RUN_RANGE
-#define INTERRUPT_EVENT_ENTRY X4_RVA_AI_SCRIPT_CONTEXT_VTABLE_HANDLE_SCRIPT_EVENT_ENTRY
-#define INTERRUPT_EVENT_HANDLER X4_RVA_AI_SCRIPT_CONTEXT_HANDLE_SCRIPT_EVENT
-#define INTERRUPT_LIMIT 8192u
-typedef uintptr_t (*interrupt_fn)(void *, void *, uint64_t, uint64_t, unsigned char);
-typedef void (*interrupt_event_fn)(void *);
-typedef struct {
-    uint64_t tick, ordinal, begin, end, pc, rng_before, rng_after, values[2], result;
-    unsigned actor, kind, event, flags_before, flags_after, types[2], mode;
-    uint64_t trigger_cause, trigger_occurrence, trigger_steps;
-    unsigned trigger_status;
-    char script[96];
-} interrupt_sample;
+#include "determinism/scripts/interrupt/types.h"
 static interrupt_sample interrupt_samples[INTERRUPT_LIMIT];
 static unsigned interrupt_count;
 static uint64_t interrupt_calls, interrupt_original_word, interrupt_patched_word;
@@ -50,16 +40,15 @@ static int interrupt_installed, interrupt_event_installed, interrupt_restored, i
 static uint64_t interrupt_actor_tick[ACTOR_CAPACITY], interrupt_actor_calls[ACTOR_CAPACITY], interrupt_seeds;
 
 /* ---- Parts ---- */
-
+#else
+#include "determinism/scripts/interrupt/rust.h"
+#endif
 #include "determinism/scripts/interrupt_faults.h"
-/* The thread's RNG word in X4's thread data; NULL on a thread without it. */
-static uint64_t *interrupt_rng(void) {
-    void **tls = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
-    return tls && tls[0] ? (uint64_t *)((unsigned char *)tls[0] + X4_OFF_THREAD_STATE_RNG_STATE) : NULL;
-}
+#include "determinism/scripts/interrupt/c_kept_rng.h"
 #include "determinism/scripts/interrupt_origin.h"
 #include "determinism/scripts/interrupt_step.h"
 #include "determinism/scripts/npc/nested_action.h"
+#ifndef X4MP_RUST_INTERRUPT
 
 /* ---- One run's sample ---- */
 
@@ -359,3 +348,4 @@ static int interrupt_install(int seed) {
     interrupt_seeded = seed;
     return 1;
 }
+#endif

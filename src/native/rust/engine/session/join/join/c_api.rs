@@ -22,9 +22,9 @@ use super::types::{
 use super::{
     Classes, contexts_admit, contexts_capture, contexts_list, cues_admit, cues_capture, cues_name,
     cues_ordinal, events_repost, files_hash, files_read, files_write, handover_mark, identities_capture,
-    ids_map, imports_observe, jobs_write, keys_cache, modules_audit, packages_build, packages_read,
-    packages_refuse, portables_digest, probe_keep, raws_delete, saves_compress, shapes_hold, shapes_reset,
-    walk_orders, write_classes,
+    ids_map, imports_observe, jobs_write, keys_cache, levels_set, modules_audit, packages_build,
+    packages_read, packages_refuse, portables_digest, probe_keep, raws_delete, saves_compress, shapes_hold,
+    shapes_reset, walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -2731,7 +2731,7 @@ pub fn shape_update(record: Address, force: u8) {
 pub fn thread_block_now() -> Address {
     match STATE.shape_tls.get() {
         Some(test) => test(),
-        None => tls_block_c(),
+        None => levels_set::thread_block(),
     }
 }
 
@@ -2795,6 +2795,11 @@ fn classes_put(v: *mut u32, n: *mut u32, classes: &Classes) {
     slice_mut(n, CLASSES).copy_from_slice(&classes.counts);
 }
 
+/// save_level_begin for C: the counts behind C's pointers (the join's own, or periodic_save's).
+fn level_begin_c(level: c_int, saves: *mut c_uint, missing: *mut c_uint) -> Address {
+    levels_set::begin_counted(level, &mut slice_mut(saves, 1)[0], &mut slice_mut(missing, 1)[0])
+}
+
 /// join_pord_walk for C: v and n zeroed first (C's memsets), the walk's classes written at its end.
 fn walk_c(drop: c_int, v: *mut u32, n: *mut u32) -> i64 {
     classes_put(v, n, &Classes::default());
@@ -2848,8 +2853,17 @@ x4::c_api! {
         join_bootev_released: u32 = STATE.bootev_released;
         join_write_us: u64 = STATE.write_us;
         join_gzip_us: u64 = STATE.gzip_us;
+        psave_level_test: Address = STATE.level_test;
+        join_save_level: c_int = STATE.save_level;
+        join_level_saves: c_uint = STATE.level_saves;
+        join_level_missing: c_uint = STATE.level_missing;
     }
     functions {
+        fn join_tls_block() -> Address = levels_set::thread_block();
+        fn psave_level_site() -> Address = levels_set::site();
+        fn save_level_begin(level: c_int, saves: *mut c_uint, missing: *mut c_uint) -> Address =
+            level_begin_c(level, saves, missing);
+        fn save_level_end(site: Address) = levels_set::end(site);
         fn join_pord_walk(drop: c_int, v: *mut u32, n: *mut u32) -> i64 = walk_c(drop, v, n);
         fn join_pord_text(out: *mut c_char, cap: usize, v: *const u32, n: *const u32) = text_c(out, cap, v, n);
         fn join_shape_forget() -> c_uint = shapes_reset::forget();
@@ -2938,7 +2952,6 @@ x4::c_api! {
     imports {
         fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "join_read";
         fn tick_dt_c() -> f64 = "gate_tick_dt()";
-        fn tls_block_c() -> Address = "join_tls_block()";
         fn actor_capacity_c() -> c_uint = "ACTOR_CAPACITY";
         fn shape_records_c() -> c_uint = "SHAPE_RECORDS";
         fn holder_set_c(a: c_uint, w: c_uint) -> c_int = "shape_initialized[a][w].holder != 0";

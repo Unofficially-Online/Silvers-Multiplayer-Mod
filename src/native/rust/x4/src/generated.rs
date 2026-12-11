@@ -5492,6 +5492,9 @@ pub mod ai_script_context {
         }
         pub mod pin {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the whole of AIScriptContext::HandleScriptEvent (343 bytes: event delivery to the script's handlers), hashed before the vtable entry naming it is swapped for the interrupt event observer
+            pub const HANDLE_SCRIPT_EVENT_WHOLE: Function =
+                Function::new(0x1066750, 0x157, c"0dd52bfd8ecef79bdc5743c2532d96f815451265c26e26ff209deac51eb5291a", c"ai_script_context.handle_script_event_whole");
             /// unverified: SHA-256 pin of its first 0x99 bytes on 9.00
             pub const SET_TIMED_WAKE: Function =
                 Function::new(0x10668b0, 0x99, c"bb690671b43c8f40ebaf0bff539cf960d47c384ccdca73a964304ae1df2fd851", c"ai_script_context.set_timed_wake");
@@ -5610,6 +5613,15 @@ pub mod exec_state {
         use super::*;
         /// unverified: ExecState tag of the other (MD?) context
         pub const TAG_MD: u32 = 0x5d;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: ExecState's run-range function from its entry (741 bytes, the interrupt handler loop), hashed before its entry word is sent to the interrupt observer's thunk
+            pub const RUN_RANGE_HEAD: Function =
+                Function::new(0xb58ce0, 0x2e5, c"748506325f4a887950dcd5993f0464dc5383e51862e1795af859ed6a73c25848", c"exec_state.run_range_head");
+            /// unverified: the whole of the ExecState step function (164 bytes: one script instruction), hashed before its entry is sent to the interrupt step observer's thunk
+            pub const STEP_WHOLE: Function =
+                Function::new(0xb58b00, 0xa4, c"9e6d5b305b24883bac346b7663422c1e3401a889f54230b3ae37bc4f5da83106", c"exec_state.step_whole");
+        }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: 5-byte jmp at the function entry; original bytes kept in thunk_emit.h slot 896

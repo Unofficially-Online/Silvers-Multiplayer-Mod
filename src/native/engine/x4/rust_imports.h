@@ -17419,10 +17419,6 @@ X4_API double x4join_c_tick_dt_c(void);
 X4_API double x4join_c_tick_dt_c(void) {
     return gate_tick_dt();
 }
-X4_API unsigned char *x4join_c_tls_block_c(void);
-X4_API unsigned char *x4join_c_tls_block_c(void) {
-    return join_tls_block();
-}
 X4_API unsigned x4join_c_actor_capacity_c(void);
 X4_API unsigned x4join_c_actor_capacity_c(void) {
     return ACTOR_CAPACITY;
@@ -27645,6 +27641,383 @@ X4_API int x4areaj_c_post_install_c(void) {
 X4_API void x4areaj_c_post_uninstall_c(void);
 X4_API void x4areaj_c_post_uninstall_c(void) {
     areaj_post_uninstall();
+}
+#endif
+
+/* ---- determinism/creation/world_identity ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_WORLD_IDENTITY)
+X4_API uint64_t x4wid_c_created_lookup_c(uint64_t runtime);
+X4_API uint64_t x4wid_c_created_lookup_c(uint64_t runtime) {
+    (void)runtime;
+    return created_lookup(runtime);
+}
+X4_API void x4wid_c_join_ids_imported_c(void *object, uint64_t saved);
+X4_API void x4wid_c_join_ids_imported_c(void *object, uint64_t saved) {
+    (void)object;
+    (void)saved;
+    join_ids_imported(object, saved);
+}
+X4_API int x4wid_c_join_import_active_c(void);
+X4_API int x4wid_c_join_import_active_c(void) {
+    return join_import_active();
+}
+X4_API int x4wid_c_join_import_c(uint64_t saved, uint64_t runtime, uint64_t *portable);
+X4_API int x4wid_c_join_import_c(uint64_t saved, uint64_t runtime, uint64_t *portable) {
+    (void)saved;
+    (void)runtime;
+    (void)portable;
+    return join_import(saved, runtime, portable);
+}
+X4_API void x4wid_c_snapshot_import_capture_c(void *object, uint64_t runtime, uint64_t saved);
+X4_API void x4wid_c_snapshot_import_capture_c(void *object, uint64_t runtime, uint64_t saved) {
+    (void)object;
+    (void)runtime;
+    (void)saved;
+    snapshot_import_capture(object, runtime, saved);
+}
+X4_API void x4wid_c_portable_import_capture_c(void *object, uint64_t runtime, uint64_t saved);
+X4_API void x4wid_c_portable_import_capture_c(void *object, uint64_t runtime, uint64_t saved) {
+    (void)object;
+    (void)runtime;
+    (void)saved;
+    portable_import_capture(object, runtime, saved);
+}
+X4_API int x4wid_c_loading_c(void);
+X4_API int x4wid_c_loading_c(void) {
+    return boot_mode && boot_phase > 0 && boot_phase < 3;
+}
+#endif
+
+/* ---- determinism/scripts/interrupt ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_INTERRUPT)
+X4_API int x4irq_c_stats_active(void);
+X4_API int x4irq_c_stats_active(void) {
+    return stats.active;
+}
+X4_API int x4irq_c_boot_phase(void);
+X4_API int x4irq_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API int x4irq_c_boot_mode(void);
+X4_API int x4irq_c_boot_mode(void) {
+    return boot_mode;
+}
+X4_API uint64_t x4irq_c_boot_options(void);
+X4_API uint64_t x4irq_c_boot_options(void) {
+    return boot_options;
+}
+X4_API uint64_t x4irq_c_stats_issued(void);
+X4_API uint64_t x4irq_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned long x4irq_c_ui_thread(void);
+X4_API unsigned long x4irq_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4irq_c_gate_play_mode(void);
+X4_API int x4irq_c_gate_play_mode(void) {
+    return gate_play_mode;
+}
+X4_API int x4irq_c_ai_installed(void);
+X4_API int x4irq_c_ai_installed(void) {
+    return ai_installed;
+}
+X4_API unsigned x4irq_c_ai_actor(void *context);
+X4_API unsigned x4irq_c_ai_actor(void *context) {
+    (void)context;
+    return ai_actor(context);
+}
+X4_API uint64_t x4irq_c_ai_script(void *context, char (*text)[96]);
+X4_API uint64_t x4irq_c_ai_script(void *context, char (*text)[96]) {
+    (void)context;
+    (void)text;
+    return ai_script(context, *text);
+}
+X4_API uint64_t x4irq_c_actor_seed(uint64_t domain, uint64_t tick, unsigned actor, uint64_t stream, uint64_t ordinal, uint64_t detail);
+X4_API uint64_t x4irq_c_actor_seed(uint64_t domain, uint64_t tick, unsigned actor, uint64_t stream, uint64_t ordinal, uint64_t detail) {
+    (void)domain;
+    (void)tick;
+    (void)actor;
+    (void)stream;
+    (void)ordinal;
+    (void)detail;
+    return actor_seed(domain, tick, actor, stream, ordinal, detail);
+}
+X4_API void x4irq_c_count_dropped(void);
+X4_API void x4irq_c_count_dropped(void) {
+    (void)++interrupt_dropped;
+}
+X4_API void x4irq_c_fault_thread(unsigned actor);
+X4_API void x4irq_c_fault_thread(unsigned actor) {
+    (void)actor;
+    interrupt_fault(IFAULT_THREAD, actor, 0, 0, NULL);
+}
+X4_API void x4irq_c_fault_read_c(unsigned actor, uint64_t pc, char (*script)[96]);
+X4_API void x4irq_c_fault_read_c(unsigned actor, uint64_t pc, char (*script)[96]) {
+    (void)actor;
+    (void)pc;
+    (void)script;
+    interrupt_fault(IFAULT_READ, actor, pc, 0, *script);
+}
+X4_API void x4irq_c_fault_end_c(unsigned actor, uint64_t pc, char (*script)[96]);
+X4_API void x4irq_c_fault_end_c(unsigned actor, uint64_t pc, char (*script)[96]) {
+    (void)actor;
+    (void)pc;
+    (void)script;
+    interrupt_fault(IFAULT_END, actor, pc, 0, *script);
+}
+X4_API void x4irq_c_fault_unwind_c(unsigned actor, uint64_t pc, char (*script)[96]);
+X4_API void x4irq_c_fault_unwind_c(unsigned actor, uint64_t pc, char (*script)[96]) {
+    (void)actor;
+    (void)pc;
+    (void)script;
+    interrupt_fault(IFAULT_UNWIND, actor, pc, 0, *script);
+}
+X4_API void x4irq_c_fault_unwind_bare(void);
+X4_API void x4irq_c_fault_unwind_bare(void) {
+    interrupt_fault(IFAULT_UNWIND, 0, 0, 0, NULL);
+}
+X4_API void x4irq_c_fault_event_unwind_c(unsigned actor, uint64_t pc, char (*script)[96]);
+X4_API void x4irq_c_fault_event_unwind_c(unsigned actor, uint64_t pc, char (*script)[96]) {
+    (void)actor;
+    (void)pc;
+    (void)script;
+    interrupt_fault(IFAULT_EVENT_UNWIND, actor, pc, 0, *script);
+}
+X4_API void x4irq_c_fault_event_unwind_bare(void);
+X4_API void x4irq_c_fault_event_unwind_bare(void) {
+    interrupt_fault(IFAULT_EVENT_UNWIND, 0, 0, 0, NULL);
+}
+X4_API unsigned char *x4irq_c_interrupt_current(void);
+X4_API unsigned char *x4irq_c_interrupt_current(void) {
+    return (unsigned char *)(void *)interrupt_current;
+}
+X4_API void x4irq_c_set_interrupt_current(unsigned char *sample);
+X4_API void x4irq_c_set_interrupt_current(unsigned char *sample) {
+    (void)sample;
+    (void)(interrupt_current = (interrupt_sample *)(void *)sample);
+}
+X4_API void x4irq_c_trigger_irq_begin(unsigned char *sample);
+X4_API void x4irq_c_trigger_irq_begin(unsigned char *sample) {
+    (void)sample;
+    npc_trigger_irq_begin((interrupt_sample *)(void *)sample);
+}
+X4_API int x4irq_c_pilot_begin_c(unsigned char *scope, void *exec, void *event_context, unsigned kind, unsigned char *rng, uint64_t begin, uint64_t end, unsigned mode);
+X4_API int x4irq_c_pilot_begin_c(unsigned char *scope, void *exec, void *event_context, unsigned kind, unsigned char *rng, uint64_t begin, uint64_t end, unsigned mode) {
+    (void)scope;
+    (void)exec;
+    (void)event_context;
+    (void)kind;
+    (void)rng;
+    (void)begin;
+    (void)end;
+    (void)mode;
+    return npc_pilot_begin((npc_pilot_scope *)(void *)scope, exec, event_context, kind, (uint64_t *)(void *)rng, begin, end, mode);
+}
+X4_API void x4irq_c_pilot_origin_set_c(unsigned char *scope, size_t caller);
+X4_API void x4irq_c_pilot_origin_set_c(unsigned char *scope, size_t caller) {
+    (void)scope;
+    (void)caller;
+    (void)(((npc_pilot_scope *)(void *)scope)->sample->irq_origin = interrupt_origin_read(caller));
+}
+X4_API void x4irq_c_pilot_end_c(unsigned char *scope, int entered, unsigned char *rng);
+X4_API void x4irq_c_pilot_end_c(unsigned char *scope, int entered, unsigned char *rng) {
+    (void)scope;
+    (void)entered;
+    (void)rng;
+    npc_pilot_end((npc_pilot_scope *)(void *)scope, entered, (uint64_t *)(void *)rng);
+}
+X4_API void x4irq_c_origin_enter_range_c(unsigned char *scope, size_t caller, void *exec, void *context, void *program, uint64_t begin, uint64_t end, unsigned mode, unsigned char *rng);
+X4_API void x4irq_c_origin_enter_range_c(unsigned char *scope, size_t caller, void *exec, void *context, void *program, uint64_t begin, uint64_t end, unsigned mode, unsigned char *rng) {
+    (void)scope;
+    (void)caller;
+    (void)exec;
+    (void)context;
+    (void)program;
+    (void)begin;
+    (void)end;
+    (void)mode;
+    (void)rng;
+    registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_RANGE, caller, exec, context, program, begin, end, mode, registry_origin_tls(), (uint64_t *)(void *)rng);
+}
+X4_API void x4irq_c_origin_enter_event_c(unsigned char *scope, size_t caller, void *context, unsigned char *rng);
+X4_API void x4irq_c_origin_enter_event_c(unsigned char *scope, size_t caller, void *context, unsigned char *rng) {
+    (void)scope;
+    (void)caller;
+    (void)context;
+    (void)rng;
+    registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_EVENT, caller, NULL, context, NULL, 0, 0, 0, registry_origin_tls(), (uint64_t *)(void *)rng);
+}
+X4_API void x4irq_c_origin_leave_c(unsigned char *scope, uint64_t result);
+X4_API void x4irq_c_origin_leave_c(unsigned char *scope, uint64_t result) {
+    (void)scope;
+    (void)result;
+    registry_origin_leave((registry_origin_scope *)(void *)scope, result);
+}
+X4_API void x4irq_c_origin_abort_c(unsigned char *scope);
+X4_API void x4irq_c_origin_abort_c(unsigned char *scope) {
+    (void)scope;
+    registry_origin_abort((registry_origin_scope *)(void *)scope);
+}
+X4_API int x4irq_c_range_scope_enter_c(unsigned char *frame, void *exec, void *program, uint64_t begin, uint64_t end, unsigned mode, unsigned char *rng);
+X4_API int x4irq_c_range_scope_enter_c(unsigned char *frame, void *exec, void *program, uint64_t begin, uint64_t end, unsigned mode, unsigned char *rng) {
+    (void)frame;
+    (void)exec;
+    (void)program;
+    (void)begin;
+    (void)end;
+    (void)mode;
+    (void)rng;
+    return script_rng_enter((script_rng_frame *)(void *)frame, SR_RANGE, exec, program, begin, end, mode, (uint64_t *)(void *)rng);
+}
+X4_API int x4irq_c_event_scope_enter_c(unsigned char *frame, void *context, unsigned char *rng);
+X4_API int x4irq_c_event_scope_enter_c(unsigned char *frame, void *context, unsigned char *rng) {
+    (void)frame;
+    (void)context;
+    (void)rng;
+    return script_rng_enter((script_rng_frame *)(void *)frame, SR_EVENT, context, NULL, 0, 0, 0, (uint64_t *)(void *)rng);
+}
+X4_API void x4irq_c_scope_leave_c(unsigned char *frame, int scoped, unsigned char *rng, int abnormal);
+X4_API void x4irq_c_scope_leave_c(unsigned char *frame, int scoped, unsigned char *rng, int abnormal) {
+    (void)frame;
+    (void)scoped;
+    (void)rng;
+    (void)abnormal;
+    script_rng_leave((script_rng_frame *)(void *)frame, scoped, (uint64_t *)(void *)rng, abnormal);
+}
+X4_API unsigned char *x4irq_c_event_hook_address(void);
+X4_API unsigned char *x4irq_c_event_hook_address(void) {
+    return (unsigned char *)(void *)interrupt_event;
+}
+X4_API int x4irq_c_interrupt_step_install(void);
+X4_API int x4irq_c_interrupt_step_install(void) {
+    return interrupt_step_install();
+}
+X4_API int x4irq_c_interrupt_step_restore(void);
+X4_API int x4irq_c_interrupt_step_restore(void) {
+    return interrupt_step_restore();
+}
+X4_API int x4irq_c_nested_action_install(void);
+X4_API int x4irq_c_nested_action_install(void) {
+    return nested_action_install();
+}
+X4_API int x4irq_c_nested_action_restore(void);
+X4_API int x4irq_c_nested_action_restore(void) {
+    return nested_action_restore();
+}
+X4_API int x4irq_c_npc_exec_install(void);
+X4_API int x4irq_c_npc_exec_install(void) {
+    return npc_exec_install();
+}
+X4_API int x4irq_c_npc_exec_restore(void);
+X4_API int x4irq_c_npc_exec_restore(void) {
+    return npc_exec_restore();
+}
+X4_API int x4irq_c_npc_speak_install(void);
+X4_API int x4irq_c_npc_speak_install(void) {
+    return npc_speak_install();
+}
+X4_API int x4irq_c_npc_speak_restore(void);
+X4_API int x4irq_c_npc_speak_restore(void) {
+    return npc_speak_restore();
+}
+X4_API int x4irq_c_npc_enqueue_install(void);
+X4_API int x4irq_c_npc_enqueue_install(void) {
+    return npc_enqueue_install();
+}
+X4_API int x4irq_c_npc_enqueue_restore(void);
+X4_API int x4irq_c_npc_enqueue_restore(void) {
+    return npc_enqueue_restore();
+}
+X4_API int x4irq_c_npc_finish_install(void);
+X4_API int x4irq_c_npc_finish_install(void) {
+    return npc_finish_install();
+}
+X4_API int x4irq_c_npc_finish_restore(void);
+X4_API int x4irq_c_npc_finish_restore(void) {
+    return npc_finish_restore();
+}
+X4_API int x4irq_c_npc_ready_install(void);
+X4_API int x4irq_c_npc_ready_install(void) {
+    return npc_ready_install();
+}
+X4_API int x4irq_c_npc_ready_restore(void);
+X4_API int x4irq_c_npc_ready_restore(void) {
+    return npc_ready_restore();
+}
+X4_API int x4irq_c_npc_deadline_install(void);
+X4_API int x4irq_c_npc_deadline_install(void) {
+    return npc_deadline_install();
+}
+X4_API int x4irq_c_npc_deadline_restore(void);
+X4_API int x4irq_c_npc_deadline_restore(void) {
+    return npc_deadline_restore();
+}
+#endif
+
+/* ---- determinism/scripts/interrupt_step ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_INTERRUPT_STEP)
+X4_API unsigned long x4istep_c_ui_thread(void);
+X4_API unsigned long x4istep_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API uint64_t x4istep_c_stats_issued(void);
+X4_API uint64_t x4istep_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned char *x4istep_c_interrupt_current(void);
+X4_API unsigned char *x4istep_c_interrupt_current(void) {
+    return (unsigned char *)(void *)interrupt_current;
+}
+X4_API uint64_t x4istep_c_current_ordinal(void);
+X4_API uint64_t x4istep_c_current_ordinal(void) {
+    return interrupt_current->ordinal;
+}
+X4_API unsigned x4istep_c_current_actor(void);
+X4_API unsigned x4istep_c_current_actor(void) {
+    return interrupt_current->actor;
+}
+X4_API uint64_t x4istep_c_current_step_visit(void);
+X4_API uint64_t x4istep_c_current_step_visit(void) {
+    return ++interrupt_current->trigger_steps;
+}
+X4_API unsigned char *x4istep_c_step_active(void);
+X4_API unsigned char *x4istep_c_step_active(void) {
+    return (unsigned char *)(void *)interrupt_step_active;
+}
+X4_API void x4istep_c_set_step_active(unsigned char *s);
+X4_API void x4istep_c_set_step_active(unsigned char *s) {
+    (void)s;
+    (void)(interrupt_step_active = (interrupt_step_sample *)(void *)s);
+}
+X4_API void x4istep_c_count_dropped(void);
+X4_API void x4istep_c_count_dropped(void) {
+    (void)++interrupt_step_dropped;
+}
+X4_API void x4istep_c_fault_rng(void);
+X4_API void x4istep_c_fault_rng(void) {
+    interrupt_fault(IFAULT_STEP_RNG, interrupt_current->actor, 0, 0, interrupt_current->script);
+}
+X4_API void x4istep_c_fault_read(unsigned actor, uint64_t pc);
+X4_API void x4istep_c_fault_read(unsigned actor, uint64_t pc) {
+    (void)actor;
+    (void)pc;
+    interrupt_fault(IFAULT_STEP_READ, actor, pc, 0, interrupt_current->script);
+}
+X4_API void x4istep_c_fault_after(unsigned actor, uint64_t pc);
+X4_API void x4istep_c_fault_after(unsigned actor, uint64_t pc) {
+    (void)actor;
+    (void)pc;
+    interrupt_fault(IFAULT_STEP_AFTER, actor, pc, 0, interrupt_current ? interrupt_current->script : NULL);
+}
+X4_API void x4istep_c_fault_unwind(unsigned actor, uint64_t pc);
+X4_API void x4istep_c_fault_unwind(unsigned actor, uint64_t pc) {
+    (void)actor;
+    (void)pc;
+    interrupt_fault(IFAULT_STEP_UNWIND, actor, pc, 0, interrupt_current ? interrupt_current->script : NULL);
 }
 #endif
 #endif

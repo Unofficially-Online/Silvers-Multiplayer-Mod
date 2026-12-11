@@ -78,9 +78,33 @@ uint64_t *x4join_state_join_write_us(void);
 #define join_write_us (*x4join_state_join_write_us())
 uint64_t *x4join_state_join_gzip_us(void);
 #define join_gzip_us (*x4join_state_join_gzip_us())
+unsigned char **x4join_state_psave_level_test(void);
+#define psave_level_test (*x4join_state_psave_level_test())
+int *x4join_state_join_save_level(void);
+#define join_save_level (*x4join_state_join_save_level())
+unsigned *x4join_state_join_level_saves(void);
+#define join_level_saves (*x4join_state_join_level_saves())
+unsigned *x4join_state_join_level_missing(void);
+#define join_level_missing (*x4join_state_join_level_missing())
 
 /* ---- Functions ---- */
 
+unsigned char *x4join_join_tls_block(void);
+static inline unsigned char *join_tls_block(void) {
+    return x4join_join_tls_block();
+}
+unsigned char *x4join_psave_level_site(void);
+static inline unsigned char *psave_level_site(void) {
+    return x4join_psave_level_site();
+}
+unsigned char *x4join_save_level_begin(int level, unsigned *saves, unsigned *missing);
+static inline unsigned char *save_level_begin(int level, unsigned *saves, unsigned *missing) {
+    return x4join_save_level_begin(level, saves, missing);
+}
+void x4join_save_level_end(unsigned char *site);
+static inline void save_level_end(unsigned char *site) {
+    x4join_save_level_end(site);
+}
 int64_t x4join_join_pord_walk(int drop, uint32_t *v, uint32_t *n);
 static inline int64_t join_pord_walk(int drop, uint32_t *v, uint32_t *n) {
     return x4join_join_pord_walk(drop, v, n);

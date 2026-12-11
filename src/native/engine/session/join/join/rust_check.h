@@ -67,6 +67,18 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(join_write_us), uint64_t)
 _Static_assert(_Generic(&(join_write_us), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state join_write_us: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_gzip_us), uint64_t), "c_api.rs state join_gzip_us: not the C type");
 _Static_assert(_Generic(&(join_gzip_us), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state join_gzip_us: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_level_test), unsigned char *), "c_api.rs state psave_level_test: not the C type");
+_Static_assert(_Generic(&(psave_level_test), volatile unsigned char **: 1, default: 0) == 0, "c_api.rs state psave_level_test: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_save_level), int), "c_api.rs state join_save_level: not the C type");
+_Static_assert(_Generic(&(join_save_level), volatile int *: 1, default: 0) == 0, "c_api.rs state join_save_level: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_level_saves), unsigned), "c_api.rs state join_level_saves: not the C type");
+_Static_assert(_Generic(&(join_level_saves), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state join_level_saves: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_level_missing), unsigned), "c_api.rs state join_level_missing: not the C type");
+_Static_assert(_Generic(&(join_level_missing), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state join_level_missing: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(join_tls_block), unsigned char *(void)), "c_api.rs function join_tls_block: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_level_site), unsigned char *(void)), "c_api.rs function psave_level_site: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(save_level_begin), unsigned char *(int level, unsigned *saves, unsigned *missing)), "c_api.rs function save_level_begin: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(save_level_end), void (unsigned char *site)), "c_api.rs function save_level_end: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_pord_walk), int64_t (int drop, uint32_t *v, uint32_t *n)), "c_api.rs function join_pord_walk: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_pord_text), void (char *out, size_t cap, const uint32_t *v, const uint32_t *n)), "c_api.rs function join_pord_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(join_shape_forget), unsigned (void)), "c_api.rs function join_shape_forget: not the C prototype");

@@ -1,5 +1,8 @@
 /* Join part: X4's save call, the thread's clock block, the deflate level.
- * Included by session/join/join.h only. */
+ * Included by session/join/join.h only. In Rust (src/native/rust/engine, levels_set.rs): join_tls_block,
+ * the deflate level's site, write, begin and end, and the state below them. Kept C: X4's save call (its
+ * MSVC strings) and the save with the worker's thread block (__try / __finally around X4's call: no Rust
+ * frame while X4 saves). */
 
 /* ---- X4's save call ---- */
 
@@ -36,12 +39,14 @@ static unsigned char join_save_native(const char *file, const char *name) {
 }
 static unsigned char (*join_save_call)(const char *, const char *) = join_save_native;
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 /* This thread's block of X4's thread-local data, where the thread clock and the RNG word live. */
 
 static unsigned char *join_tls_block(void) {
     void **slots = *(void ***)((unsigned char *)NtCurrentTeb() + 0x58);
     return slots ? (unsigned char *)slots[0] : NULL;
 }
+#endif /* X4MP_RUST_JOIN */
 
 /* ---- The deflate level of one save call ---- */
 
@@ -51,7 +56,8 @@ static unsigned char *join_tls_block(void) {
  * way. Bytes that are not the expected ones: X4's own level. */
 #define PSAVE_LEVEL_AT 0x12d52b6u
 static const unsigned char psave_level_form[11] = {0x83, 0xfa, 0xff, 0xbe, 0x06, 0x00,
-                                                   0x00, 0x00, 0x0f, 0x45, 0xf2};
+                                                   0x00, 0x00, 0x0f, 0x45, 0xf2}; /* the tests' copy too */
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine */
 static unsigned char *psave_level_test; /* tests: their own 11 bytes, written without VirtualProtect */
 static unsigned char *psave_level_site(void) {
     if (psave_level_test) {
@@ -98,6 +104,7 @@ static void save_level_end(unsigned char *site) {
 /* The join save's level (gate.join_save_level; 0: X4's own) and its counts. */
 static int join_save_level;
 static unsigned join_level_saves, join_level_missing;
+#endif /* X4MP_RUST_JOIN */
 /* X4's save with the MoveWorker's clock, view and RNG word copied onto this thread; 1 saved. */
 static int join_save_with_tls(const char *file, const char *name, uintptr_t worker_tls) {
     unsigned char *mine = join_tls_block(), *worker = (unsigned char *)worker_tls, saved_time[8],

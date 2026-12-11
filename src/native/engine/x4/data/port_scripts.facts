@@ -74,3 +74,12 @@ pin duration_whole  0x1263650  len=0xc3  status=proposed  -- the whole of the te
 
 class ai_call_stack_context
 pin handle_script_event_whole  0x1062f70  len=0x236  in=handle_script_event  status=proposed  -- the whole of AICallStackContext::HandleScriptEvent (566 bytes: the call stack's interrupt handler conditions), hashed before the vtable entry naming it is swapped
+
+class exec_state
+pin run_range_head  0xb58ce0  len=0x2e5  in=run_range  status=proposed  -- ExecState's run-range function from its entry (741 bytes, the interrupt handler loop), hashed before its entry word is sent to the interrupt observer's thunk
+
+class ai_script_context
+pin handle_script_event_whole  0x1066750  len=0x157  in=handle_script_event  status=proposed  -- the whole of AIScriptContext::HandleScriptEvent (343 bytes: event delivery to the script's handlers), hashed before the vtable entry naming it is swapped for the interrupt event observer
+
+class exec_state
+pin step_whole  0xb58b00  len=0xa4  in=step  status=proposed  -- the whole of the ExecState step function (164 bytes: one script instruction), hashed before its entry is sent to the interrupt step observer's thunk

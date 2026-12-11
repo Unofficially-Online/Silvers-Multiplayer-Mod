@@ -5,6 +5,7 @@
  * Limits: objects made after the import have no saved ID; the table is sealed at the first live frame.
  * History: docs/native/history/world_identity.md */
 
+#ifndef X4MP_RUST_WORLD_IDENTITY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A jump at the import function's entry leads through thunk slot 944 to world_identity_import, which calls
  * X4's original once and records runtime ID -> saved ID. No X4 registry or simulation state is written. At
@@ -29,16 +30,13 @@
  *   native_gate_portable_created  true (default; needs native_gate_created_identities): world_identity_key
  *                                 answers created IDs too */
 
+/* Parts, in determinism/creation/world_identity/:
+ *   types.h   X4's import function, the sizes, the table's and the caches' records, the key classes
+ *             (both builds) */
+#include "determinism/creation/world_identity/types.h"
+
 /* ---- X4's import function and the saved table ---- */
 
-#define WORLD_IDENTITY_ENTRY 0x79f720u
-/* at most half full: 2.1 million saved objects; a large save imports about half a million */
-#define WORLD_IDENTITY_CAPACITY 4194304u
-#define WORLD_IDENTITY_PROBES 256u
-typedef unsigned char (*world_identity_fn)(void *, void *);
-typedef struct {
-    uint64_t runtime, saved;
-} world_identity_entry;
 static world_identity_entry *world_identities;
 static SRWLOCK world_identity_lock = SRWLOCK_INIT;
 static volatile LONG64 world_identity_calls, world_identity_count, world_identity_failures,
@@ -100,18 +98,6 @@ static unsigned world_identity_bucket(uint64_t runtime) {
 /* Per-thread caches of the sealed table: the busiest askers read a few hundred KB of their own instead of the
  * 64 MB table. A slab belongs to one thread; threads after the last slab ask the table. A write (tests) turns
  * the caches off until the next seal. */
-#define WORLD_ID_CACHE_SLABS 16u
-/* power of two (1 MB a slab: about one ID in eight of a 10,000-agent pass shares a line) */
-#define WORLD_ID_CACHE_ENTRIES 65536u
-typedef struct {
-    uint64_t runtime, saved;
-} world_id_cache_entry;
-typedef struct {
-    world_id_cache_entry *entries;
-    LONG64 epoch, count;
-    const void *table;
-    uint64_t hits, misses;
-} world_id_cache_slab;
 static world_id_cache_slab world_id_slabs[WORLD_ID_CACHE_SLABS];
 static volatile LONG world_id_slab_next;
 static volatile LONG64 world_id_epoch;        /* 0: off; a new value at each seal */
@@ -242,16 +228,8 @@ static void world_id_cache_counts(uint64_t *hits, uint64_t *misses, unsigned *sl
         }
     }
 }
-/* ---- Portable keys ---- */
+/* ---- Portable keys (the classes WORLD_KEY_*: world_identity/types.h) ---- */
 
-/* The key's class, the first part of every ordering consumer's order: SAVED by saved ID, then CREATED by
- * created ID (determinism/creation/world_created.h), then NONE by the consumer's own local fallback. An
- * object is NONE during its creation frame on every client and CREATED from the next gate boundary on. */
-enum {
-    WORLD_KEY_SAVED = 0,
-    WORLD_KEY_CREATED = 1,
-    WORLD_KEY_NONE = 2
-};
 static volatile LONG world_portable_created;     /* armed once before the first gated frame */
 static volatile LONG64 world_created_generation; /* bumped by every created table change */
 static uint64_t created_lookup(uint64_t runtime); /* determinism/creation/world_created.h */
@@ -544,3 +522,6 @@ static int world_identity_install(void) {
     world_identity_installed = 1;
     return 1;
 }
+#else
+#include "determinism/creation/world_identity/rust.h"
+#endif
