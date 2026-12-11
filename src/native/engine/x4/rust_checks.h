@@ -2748,6 +2748,9 @@ int64_t x4join_const_JOIN_PORD_LOCK_IAT(void);
 int64_t x4join_const_JOIN_PORD_UNLOCK_IAT(void);
 int64_t x4join_const_JOIN_SHAPE_UPDATE(void);
 int64_t x4join_const_JOIN_BOOTEV_CLASSES(void);
+int64_t x4join_const_JOIN_BOOTEV_FN(void);
+int64_t x4join_const_JOIN_BOOTEV_THUNK(void);
+int64_t x4join_const_JOIN_BOOTEV_SITES(void);
 int64_t x4join_const_JOIN_EVQT_RUNTIME(void);
 int64_t x4join_const_JOIN_EVQT_PAYLOAD(void);
 int64_t x4join_const_JOIN_IDMAP_BITS(void);
@@ -26740,6 +26743,21 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4join_const_JOIN_BOOTEV_CLASSES() != X4_RUST_CONST_BITS(JOIN_BOOTEV_CLASSES)) {
         printf("rust shells: session/join/join: JOIN_BOOTEV_CLASSES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_BOOTEV_FN() != X4_RUST_CONST_BITS(JOIN_BOOTEV_FN)) {
+        printf("rust shells: session/join/join: JOIN_BOOTEV_FN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_BOOTEV_THUNK() != X4_RUST_CONST_BITS(JOIN_BOOTEV_THUNK)) {
+        printf("rust shells: session/join/join: JOIN_BOOTEV_THUNK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_BOOTEV_SITES() != X4_RUST_CONST_BITS(JOIN_BOOTEV_SITES)) {
+        printf("rust shells: session/join/join: JOIN_BOOTEV_SITES differs from C's\n");
         abort();
     }
     ++checked;

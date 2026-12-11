@@ -13,9 +13,12 @@
 #define JOIN_BOOTEV_FN 0x99bb50u
 #define JOIN_BOOTEV_THUNK 80u
 #define JOIN_BOOTEV_SITES 2u
+#ifndef X4MP_RUST_JOIN /* in Rust: patches_install.rs */
 static const uint32_t join_bootev_site[JOIN_BOOTEV_SITES] = {0x9f0a43u, 0x9fdf86u};
 static int32_t join_bootev_original[JOIN_BOOTEV_SITES], join_bootev_patched[JOIN_BOOTEV_SITES];
-static int join_bootev_installed[JOIN_BOOTEV_SITES], join_bootev_on;
+static int join_bootev_installed[JOIN_BOOTEV_SITES];
+#endif /* X4MP_RUST_JOIN */
+static int join_bootev_on;
 static volatile LONG64 join_bootev_calls, join_bootev_held;
 static void join_bootev_native(void) {
     ((void (*)(void))(void *)(X4P(JOIN_BOOTEV_FN)))();

@@ -122,6 +122,7 @@ static void join_bootev_repost(void) {
 
 /* ---- The hooks' install and restore ---- */
 
+#ifndef X4MP_RUST_JOIN /* in Rust: patches_install.rs */
 /* A call's rel32 at site+1 inside one 64-byte line: one locked CAS. */
 static int join_rel_swap(uint32_t site, int32_t expected, int32_t value) {
     unsigned char *rel = X4P(site) + 1;
@@ -261,6 +262,7 @@ static int join_attn_post_swap_native(int on) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */
 #else
 static int join_attn_post_swap_native(int on) {
     (void)on;

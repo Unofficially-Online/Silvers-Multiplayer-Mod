@@ -106,6 +106,20 @@ pub struct State {
     pub bootev_class_count: Cell<c_uint>,
     /// native_gate_join_hold_all_events: the hold keeps every due event of any class (the UI thread sets it).
     pub bootev_all: Cell<c_int>,
+    /// The boot event pass calls' own rel32 (the load's install keeps them; the restore puts them back).
+    pub bootev_original: Cell<[i32; 2]>,
+    /// The rel32 to the hold's thunk slot each call was given.
+    pub bootev_patched: Cell<[i32; 2]>,
+    /// 1 per boot event pass call aimed at the hold (status bootev_inst=).
+    pub bootev_installed: Cell<[c_int; 2]>,
+    /// The PropagateCacheFlags calls' own rel32 (the admission's install keeps them).
+    pub pcf_original: Cell<[i32; 5]>,
+    /// The rel32 to the keep-stamps slot each call was given.
+    pub pcf_patched: Cell<[i32; 5]>,
+    /// 1 per PropagateCacheFlags call aimed at the keep-stamps hold.
+    pub pcf_installed: Cell<[c_int; 5]>,
+    /// The PropagateCacheFlags sites ever taken, one bit each (never cleared, as C's).
+    pub pcf_mask: Cell<c_uint>,
     /// The package's writer thread while it runs (C's join_writer_thread; the step boundary closes it).
     pub writer_thread: Cell<Option<Handle>>,
     /// The writer thread's whole job in microseconds: gzip, build, write and hash (status write_ms=).
@@ -167,6 +181,13 @@ pub static STATE: State = State {
     bootev_classes: Cell::new([0; HELD_CLASSES]),
     bootev_class_count: Cell::new(0),
     bootev_all: Cell::new(0),
+    bootev_original: Cell::new([0; 2]),
+    bootev_patched: Cell::new([0; 2]),
+    bootev_installed: Cell::new([0; 2]),
+    pcf_original: Cell::new([0; 5]),
+    pcf_patched: Cell::new([0; 5]),
+    pcf_installed: Cell::new([0; 5]),
+    pcf_mask: Cell::new(0),
     writer_thread: Cell::new(None),
     write_us: Cell::new(0),
     gzip_us: Cell::new(0),

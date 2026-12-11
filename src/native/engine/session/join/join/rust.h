@@ -80,6 +80,8 @@ unsigned *x4join_state_join_bootev_nclasses(void);
 #define join_bootev_nclasses (*x4join_state_join_bootev_nclasses())
 int *x4join_state_join_bootev_all(void);
 #define join_bootev_all (*x4join_state_join_bootev_all())
+int (*x4join_state_join_bootev_installed(void))[2];
+#define join_bootev_installed (*x4join_state_join_bootev_installed())
 uint64_t *x4join_state_join_write_us(void);
 #define join_write_us (*x4join_state_join_write_us())
 uint64_t *x4join_state_join_gzip_us(void);
@@ -350,6 +352,26 @@ static inline int join_npc_event_session(const uint8_t *event, double now) {
 uint64_t x4join_join_attn_events_drop(int count_only, uint64_t *kept);
 static inline uint64_t join_attn_events_drop(int count_only, uint64_t *kept) {
     return x4join_join_attn_events_drop(count_only, kept);
+}
+void x4join_join_bootev_restore(void);
+static inline void join_bootev_restore(void) {
+    x4join_join_bootev_restore();
+}
+int x4join_join_bootev_install(void);
+static inline int join_bootev_install(void) {
+    return x4join_join_bootev_install();
+}
+void x4join_join_pcf_restore(void);
+static inline void join_pcf_restore(void) {
+    x4join_join_pcf_restore();
+}
+int x4join_join_pcf_install(void);
+static inline int join_pcf_install(void) {
+    return x4join_join_pcf_install();
+}
+int x4join_join_attn_post_swap_native(int on);
+static inline int join_attn_post_swap_native(int on) {
+    return x4join_join_attn_post_swap_native(on);
 }
 int x4join_join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz);
 static inline int join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz) {

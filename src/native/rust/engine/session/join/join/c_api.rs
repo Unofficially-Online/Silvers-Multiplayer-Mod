@@ -7,8 +7,8 @@ use core::ffi::c_void;
 use x4::c::*;
 use x4::crt::CBlock;
 use x4::data::{
-    ai_director, ai_script_context, ai_wake_tree, body, cue, event, image, md_scheduler, pathing_manager,
-    return_unit_event, script_value_table, trade_cargo_arrived_event,
+    ai_director, ai_script_context, ai_wake_tree, body, cue, event, event_system, image, md_scheduler,
+    pathing_manager, return_unit_event, script_value_table, trade_cargo_arrived_event,
 };
 use x4::{Address, CText, Row};
 
@@ -23,9 +23,12 @@ use super::{
     Classes, attention_filter, contexts_admit, contexts_capture, contexts_list, cues_admit, cues_capture,
     cues_name, cues_ordinal, dues_find, events_hold, events_repost, files_hash, files_read, files_write,
     handover_mark, identities_capture, ids_map, imports_observe, jobs_write, keys_cache, levels_set,
-    modules_audit, packages_build, packages_read, packages_refuse, portables_digest, probe_keep, raws_delete,
-    saves_compress, shapes_hold, shapes_reset, walk_orders, write_classes,
+    modules_audit, packages_build, packages_read, packages_refuse, patches_install, portables_digest,
+    probe_keep, raws_delete, saves_compress, shapes_hold, shapes_reset, walk_orders, write_classes,
 };
+
+/// The first byte of X4's `call rel32` (the call patches check it before a swap).
+pub const CALL_OPCODE: u8 = 0xe8;
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
 pub fn reader() -> Reader {
@@ -2931,6 +2934,7 @@ x4::c_api! {
         join_bootev_class: [u32; 16] = STATE.bootev_classes;
         join_bootev_nclasses: c_uint = STATE.bootev_class_count;
         join_bootev_all: c_int = STATE.bootev_all;
+        join_bootev_installed: [c_int; 2] = STATE.bootev_installed;
         join_write_us: u64 = STATE.write_us;
         join_gzip_us: u64 = STATE.gzip_us;
         psave_level_test: Address = STATE.level_test;
@@ -3027,6 +3031,11 @@ x4::c_api! {
         fn join_npc_event_session(event: *const u8, now: f64) -> c_int =
             flag(dues_find::npc_event_session(Address::new(event as usize), now));
         fn join_attn_events_drop(count_only: c_int, kept: *mut u64) -> u64 = attn_drop_c(count_only, kept);
+        fn join_bootev_restore() = patches_install::bootev_restore();
+        fn join_bootev_install() -> c_int = flag(patches_install::bootev_install());
+        fn join_pcf_restore() = patches_install::pcf_restore();
+        fn join_pcf_install() -> c_int = flag(patches_install::pcf_install());
+        fn join_attn_post_swap_native(on: c_int) -> c_int = flag(patches_install::attn_post_swap(on != 0));
         fn join_writer_start(path: *const u16, t: *mut JoinTables, raw: *const u16, gz: *const u16) -> c_int =
             writer_start_c(path, t, raw, gz);
         fn join_writer_poll() = jobs_write::write_poll();
@@ -4164,6 +4173,9 @@ x4::c_api! {
         JOIN_PORD_UNLOCK_IAT = pathing_manager::global::ORDER_UNLOCK_IMPORT.rva;
         JOIN_SHAPE_UPDATE = body::function::UPDATE_SHAPE.rva;
         JOIN_BOOTEV_CLASSES = events_hold::HELD_CLASSES;
+        JOIN_BOOTEV_FN = event_system::function::PROCESS_DUE_EVENTS.rva;
+        JOIN_BOOTEV_THUNK = patches_install::BOOTEV_SLOT;
+        JOIN_BOOTEV_SITES = patches_install::BOOTEV_SITES.len();
         JOIN_EVQT_RUNTIME = EVQT_RUNTIME;
         JOIN_EVQT_PAYLOAD = EVQT_PAYLOAD;
         JOIN_IDMAP_BITS = ids_map::MAP_BITS;
