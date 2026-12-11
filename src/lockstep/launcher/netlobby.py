@@ -1485,11 +1485,10 @@ def inplace_prepare(lobby_game, start, again, log):
     X4 can still take in place after this one (0: none, or in place off on this PC)."""
     lobby_game.played = int(getattr(lobby_game, 'played', 0) or 0) + 1
     lobby_game.again = False
-    folder = profile.profile_dir(lobby_game.profile_id)
     try:
-        (folder / MENU_NOW_FILE).unlink(missing_ok=True)
-        (folder / ARM_AGAIN_FILE).unlink(missing_ok=True)
-        if again:
+        if again:   # only a kept X4's profile is written (to_start_menu cleared both files there)
+            folder = profile.profile_dir(lobby_game.profile_id)
+            (folder / MENU_NOW_FILE).unlink(missing_ok=True)
             at = int(start.arm_at or time.time() + 20)
             part = folder / (ARM_AGAIN_FILE + '.part')
             part.write_text(f'{at} {AGAIN_FAR}\n', encoding='ascii')
