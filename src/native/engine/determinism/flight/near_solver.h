@@ -5,6 +5,7 @@
  * Turn on: native_gate_own_solver_near = N (1..16); needs native_gate_own_solver 'observe' or 'both'.
  * History: docs/native/history/own_solver.md */
 
+#ifndef X4MP_RUST_NEAR_SOLVER /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * An AI ship at close range is flown by the solver of own_solver.h, in its Agent's block. The steering step
  * writes the wanted velocities and calls the solver, on X4's pathing workers. The stub runs X4's call and
@@ -26,34 +27,10 @@
  * Status: the near= fields of the OWN_SOLVER row (per ship and per horizon 5, 7, 10: how far off it was, at
  * its velocity, at its velocity and turn rate, and flown by the solver) and of own_solver_status. */
 
-/* ---- X4 facts ---- */
+/* ---- X4 facts and ships ---- */
 
-#define NSOLV_SITE 0xec92c0u
-#define NSOLV_STEER X4_RVA_STEERING_FLIGHT_CONTROL_MODEL_STEP
-#define NSOLV_STEER_SIZE 10109u
-#define NSOLV_STEER_SHA "bff420d07fb655ff195560b395af5decc0ab5b2ecf9691481e578eb3282eb796"
-#define NSOLV_AGENT_BLOCK 0xf80u
-
-/* ---- Ships ---- */
-
-#define NSOLV_SHIPS 16u
-#define NSOLV_RING 32u
-#define NSOLV_AHEAD 10u
-#define NSOLV_KINDS 3u
+#include "determinism/flight/near_solver/types.h"
 static const unsigned nsolv_h[NSOLV_KINDS] = {5u, 7u, NSOLV_AHEAD};
-typedef struct {
-    void *volatile block;
-    volatile LONG64 tick[2]; /* the step of states[0], [1]; 0 while one is written */
-    osolv_state *states; /* after X4's call, by step, odd and even */
-    struct {
-        uint64_t tick;
-        predict_pose pose;
-    } poses[NSOLV_RING];
-    struct {
-        volatile LONG64 tick;
-        predict_pose pose[NSOLV_KINDS];
-    } ahead[NSOLV_RING]; /* made at tick */
-} nsolv_ship;
 /* Places: block claimed by the workers (compare-and-swap), tick by the workers, poses and ahead by the UI
  * thread and our thread. */
 static nsolv_ship nsolv_ships[NSOLV_SHIPS];
@@ -494,3 +471,9 @@ static int nsolv_arm(unsigned count) {
     nsolv_stage = "armed";
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/near_solver/rust_check.h"
+#endif
+#else
+#include "determinism/flight/near_solver/rust.h"
+#endif

@@ -28057,4 +28057,47 @@ X4_API size_t x4cnote_c_first_chance_address_c(void) {
     return (uintptr_t)crash_note_first_chance;
 }
 #endif
+
+/* ---- determinism/flight/near_solver ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_NEAR_SOLVER)
+X4_API uint64_t x4nsolv_c_issued_tick(void);
+X4_API uint64_t x4nsolv_c_issued_tick(void) {
+    return stats.issued;
+}
+X4_API int x4nsolv_c_session_active(void);
+X4_API int x4nsolv_c_session_active(void) {
+    return stats.active;
+}
+X4_API uint32_t x4nsolv_c_ui_thread(void);
+X4_API uint32_t x4nsolv_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4nsolv_c_own_solver_armed(void);
+X4_API int x4nsolv_c_own_solver_armed(void) {
+    return osolv_armed;
+}
+X4_API int x4nsolv_c_own_solver_checks(void);
+X4_API int x4nsolv_c_own_solver_checks(void) {
+    return osolv_checks;
+}
+X4_API double x4nsolv_c_predict_dt(void);
+X4_API double x4nsolv_c_predict_dt(void) {
+    return PREDICT_DT;
+}
+X4_API int x4nsolv_c_pose_from_bank_c(const float *bank, double *out);
+X4_API int x4nsolv_c_pose_from_bank_c(const float *bank, double *out) {
+    (void)bank;
+    (void)out;
+    return predict_pose_from_bank(bank, (predict_pose *)out);
+}
+X4_API int x4nsolv_c_view_cas_bytes(unsigned rva, const uint8_t *expected, const uint8_t *value, unsigned n);
+X4_API int x4nsolv_c_view_cas_bytes(unsigned rva, const uint8_t *expected, const uint8_t *value, unsigned n) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    (void)n;
+    return view_cas_bytes(rva, expected, value, n);
+}
+#endif
 #endif

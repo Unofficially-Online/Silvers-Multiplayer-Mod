@@ -3896,6 +3896,15 @@ int64_t x4cnote_const_EXCEPTION_ACCESS_VIOLATION(void);
 int64_t x4cnote_const_EXCEPTION_GUARD_PAGE(void);
 int64_t x4cnote_const_EXCEPTION_CONTINUE_SEARCH(void);
 uint64_t x4cnote_layout_EXCEPTION_POINTERS(uint32_t index);
+int64_t x4nsolv_const_NSOLV_SHIPS(void);
+int64_t x4nsolv_const_NSOLV_RING(void);
+int64_t x4nsolv_const_NSOLV_AHEAD(void);
+int64_t x4nsolv_const_NSOLV_KINDS(void);
+int64_t x4nsolv_const_NSOLV_SITE(void);
+int64_t x4nsolv_const_NSOLV_STEER(void);
+int64_t x4nsolv_const_NSOLV_STEER_SIZE(void);
+int64_t x4nsolv_const_NSOLV_AGENT_BLOCK(void);
+uint64_t x4nsolv_layout_nsolv_ship(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37815,6 +37824,76 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4cnote_layout_EXCEPTION_POINTERS(2u) != (uint64_t)(offsetof(EXCEPTION_POINTERS, ContextRecord))) {
         printf("rust shells: diagnostics/crash_note: EXCEPTION_POINTERS: offsetof(EXCEPTION_POINTERS, ContextRecord) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_SHIPS() != X4_RUST_CONST_BITS(NSOLV_SHIPS)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_SHIPS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_RING() != X4_RUST_CONST_BITS(NSOLV_RING)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_AHEAD() != X4_RUST_CONST_BITS(NSOLV_AHEAD)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_AHEAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_KINDS() != X4_RUST_CONST_BITS(NSOLV_KINDS)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_KINDS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_SITE() != X4_RUST_CONST_BITS(NSOLV_SITE)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_STEER() != X4_RUST_CONST_BITS(NSOLV_STEER)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_STEER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_STEER_SIZE() != X4_RUST_CONST_BITS(NSOLV_STEER_SIZE)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_STEER_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_const_NSOLV_AGENT_BLOCK() != X4_RUST_CONST_BITS(NSOLV_AGENT_BLOCK)) {
+        printf("rust shells: determinism/flight/near_solver: NSOLV_AGENT_BLOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(0u) != (uint64_t)(sizeof(nsolv_ship))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: sizeof(nsolv_ship) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(1u) != (uint64_t)(offsetof(nsolv_ship, block))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, block) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(2u) != (uint64_t)(offsetof(nsolv_ship, tick))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(3u) != (uint64_t)(offsetof(nsolv_ship, states))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, states) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(4u) != (uint64_t)(offsetof(nsolv_ship, poses))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, poses) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nsolv_layout_nsolv_ship(5u) != (uint64_t)(offsetof(nsolv_ship, ahead))) {
+        printf("rust shells: determinism/flight/near_solver: nsolv_ship: offsetof(nsolv_ship, ahead) differs\n");
         abort();
     }
     ++checked;

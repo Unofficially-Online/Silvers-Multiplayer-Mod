@@ -21,3 +21,11 @@ mod state;
 mod status_write;
 mod step_compute;
 mod types;
+
+// What near_solver, its family, uses: the state, the block copy, the clock, the controller, the page and the site.
+pub use block_read::copy_moved;
+pub use call_latch::controller;
+pub use clock_compute::{DONE_WORD, STEP_WORD, TIME_WORD, clock, now_us};
+pub use hook_arm::page_fits;
+pub use site_verify::target_address;
+pub use types::{NO_POSE, Pose, SolverState, WORDS};

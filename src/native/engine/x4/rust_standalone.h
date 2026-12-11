@@ -13129,6 +13129,54 @@ void x4npcs_c_world_identity_lookup(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_issued_tick(void);
+void x4nsolv_c_issued_tick(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_own_solver_armed(void);
+void x4nsolv_c_own_solver_armed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_own_solver_checks(void);
+void x4nsolv_c_own_solver_checks(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_pose_from_bank_c(void);
+void x4nsolv_c_pose_from_bank_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_predict_dt(void);
+void x4nsolv_c_predict_dt(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_session_active(void);
+void x4nsolv_c_session_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_ui_thread(void);
+void x4nsolv_c_ui_thread(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NEAR_SOLVER
+void x4nsolv_c_view_cas_bytes(void);
+void x4nsolv_c_view_cas_bytes(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_ORDER_CANON
 void x4oc_c_accept_ui_c(void);
 void x4oc_c_accept_ui_c(void) {
