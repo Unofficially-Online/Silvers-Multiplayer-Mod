@@ -1358,7 +1358,7 @@ class ConvMenu:
         t = text(c1, 'still')
         check('still', re.search(ConvMenu.TALKING, t) is not None, "player 1's conversation on client 1 after player 2's menus: %s" % t[:150])
         m = re.search(r' cancel=\S+', text(c2, 'after_conv'))
-        check.note('guard', "client 2's menu-open cancels: %s (installed/kept/refused/passed:why)" % (m.group(0).strip() if m else 'no status'))
+        check.note('guard', "client 2's menu-open cancels: %s (installed/kept/refused/passed/sent:why)" % (m.group(0).strip() if m else 'no status'))
 
 
 class MapDrag:
@@ -5203,6 +5203,326 @@ class AskWay:
             mine = [r for r in rows if ('slot=%d ' % n) in r]
             check('askway', len(rows) == len(mine) == 1 and 'ok=true' in mine[0],
                   'client %d: the asked way set here for its own player only: %s' % (n, rows or 'no ASKWAY_GUIDANCE row'))
+
+
+# ---- a menu opened during a comm conversation ends it on every client at one step ------------------------------------
+class CommCancel:
+    """A player comms a person of the wharf from space (the interact menu's Comm), asks the way (the comm's choice 4,
+    MD's g_askforway) and, while the person's answer is still spoken, opens a menu. X4 ends a running conversation before
+    it opens a menu; the owner's own cancel must end it on every client at one step, and the menu must open at once and
+    stay open. The owner's two desyncs of 10 Dec: the interact menu during the answer cut the line on the opener's client
+    only (SPEECH_END interrupted=1 there, the line ran out on the other one 11-13 steps later), MD's finish fell on
+    different steps and the clients parted (lockstep_conversation_cancel.h, site 0xaf3f3d).
+    Variants (--variants, in this order in one run):
+      a  player 1 opens the interact menu on its soft target during its own conversation's answer
+      b  player 2 the same during its own (player 2 far from player 1 unless --near)
+      c  player 2 opens the interact menu and then the map (its key) during PLAYER 1's conversation: the conversation must go
+         on on both clients (another player's conversation is kept)
+      d  player 1 presses the map key during its own conversation's answer
+      e  player 1 presses Escape during its own conversation's answer (the top-level menu's back: the options menu)
+      f  (not in the default list: --variants f) player 1 docks at the wharf, talks to a person for hire and picks
+         'Hire': MD opens the hire map as the conversation's menu (open_conversation_menu marks the conversation manager,
+         +0x1a5); then it opens another menu (the player information, Lua OpenMenu). With that mark X4's cancel raises
+         the UI event conversationCancelled, which closes every menu on screen: in single player before the new menu
+         opens, with the cancel sent to every client at its step after it (the check f_held)
+      g  (not in the default list) player 1 hires the same way (docked at the wharf: the hire map is its conversation's
+         menu) while player 2 has its map open; player 1 ends its conversation. MD's mark is on every client, so
+         conversationCancelled is raised on every client: player 2's map must stay open (the check g_held)
+    The interact menu is X4's EnterInteractMenu (op interact_enter: the soft target's click; the key reaches the same
+    0xaf3f20) on a pilotless unarmed fighter made in front of the player. Checks per variant: the menu opened and was still
+    open 90 ticks later (after the cancel's step); the conversation ended (a, b, d, e) or went on (c) on both clients;
+    from the logs: the person's line ended interrupted=1 at the same tick on both clients, X4's conversation state went
+    idle (UI_MISSIONS_STATE conversation=1.0) at the same tick on both, the opener's cancel was sent (CONVERSATION_OWNER
+    cancel=installed/kept/refused/passed/sent); and the run's sync check. A control on a build without the cancel hook
+    shows the split: --variants a."""
+    name = 'commcancel'
+    minutes = 7
+    marks = ('a_open', 'a_held', 'b_held', 'c_open', 'c_map_look', 'd_held', 'e_held')
+    sets = ('native_gate_battle_engage=false',)
+    LIMIT = 11000
+    START = 400
+    STATION = AskWay.STATION              # the wharf: a person to comm from anywhere
+    CHOICE = 4                            # the comm's "ask the way" (g_askforway), the owner's choice
+    NAME = 'CC%d'                         # each player's soft target: a pilotless unarmed fighter (it stays put)
+    MACRO = SeatSplit.MACRO
+    METRES = 600
+    APART = SeatSplit.APART
+    WARP_AT = SeatSplit.WARP_AT
+    MAP_KEY = 0x71                        # INPUT_ACTION_OPEN_MAP, a presentation id (this client's own key: input_local)
+    FREE = 'owner=0 .*manager=1%.0 '      # no conversation (Lua pattern: the poll's)
+    TALKING = r'owner=%d .*manager=(?!1\.0)'
+    HELD = 90                             # ticks from the press to the reading after the cancel's step
+    OWNS = {'a': 1, 'b': 2, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1}      # whose conversation
+    PRESSES = {'a': 1, 'b': 2, 'c': 2, 'd': 1, 'e': 1, 'f': 1, 'g': 2}   # whose menu
+    HIRE = 1                              # the hire conversation's choice 'Hire' (Crew's)
+    CREDITS = 5000000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--variants', default='a,b,c,d,e', help='which of a,b,c,d,e,f,g, in that order (a control: a)')
+        s.add_argument('--cut', type=int, default=40, help='ticks from the choice to the menu (the answer plays then)')
+        s.add_argument('--hold', type=int, default=700, help="ticks player 1 keeps its conversation in variant c")
+        s.add_argument('--near', action='store_true', help='no warp: player 2 stays near player 1')
+
+    @staticmethod
+    def variants(a):
+        chosen = [v.strip() for v in a.variants.split(',') if v.strip()]
+        bad = [v for v in chosen if v not in CommCancel.OWNS]
+        if bad or not chosen:
+            raise ValueError('--variants: a list of a,b,c,d,e,f,g (not %s)' % (bad or 'empty'))
+        return [v for v in 'abcdefg' if v in chosen]
+
+    @staticmethod
+    def hires(a):
+        """Variants that dock at the wharf and talk to a person for hire (f, g)."""
+        return [v for v in CommCancel.variants(a) if v in 'fg']
+
+    @staticmethod
+    def length(a):
+        return CommCancel.minutes + (4 if CommCancel.hires(a) else 0)   # f and g dock first
+
+    @staticmethod
+    def hire(v, k, dock):
+        """Player k (docked at the wharf first when dock) talks to a person for hire and picks Hire: the hire map opens as
+        the conversation's own menu."""
+        return ([(v + '_dock', 'until', '^docked', 'dock_station', Crew.WHARF, 9000), (v + '_settle', 'wait', 240)] if dock else []) + [
+            (v + '_free', 'poll', CommCancel.FREE, 10, 3000, 'conversation_look'),
+            (v + '_talk', 'op', 'hire_talk', Crew.WHARF),
+            (v + '_owned', 'try', 'owner=%d ' % k, 5, 150, 'conversation_look'),
+            (v + '_talk_wait', 'wait', 90),
+            (v + '_choice', 'op', 'dialog', CommCancel.HIRE),
+            (v + '_hire', 'try', 'shown=true mode=hire', 5, 300, 'menu_look', 'MapMenu'),
+            (v + '_before', 'op', 'conversation_look')]
+
+    @staticmethod
+    def press(v, k):
+        """The menu of variant v as player k opens it."""
+        if v in ('a', 'b'):
+            return [(v + '_target', 'op', 'target_named', CommCancel.NAME % k, 'xenon'), (v + '_press', 'op', 'interact_enter'),
+                    (v + '_menu', 'op', 'interact_look'), (v + '_open', 'try', '^shown=true', 1, 60, 'interact_look')]
+        if v == 'f':
+            return [(v + '_press', 'op', 'menu_open', 'PlayerInfoMenu'),
+                    (v + '_menu', 'op', 'menu_look', 'PlayerInfoMenu'), (v + '_open', 'try', '^shown=true', 1, 60, 'menu_look', 'PlayerInfoMenu')]
+        if v == 'd':
+            return [(v + '_press', 'op', 'input_local', 'action', CommCancel.MAP_KEY, 0),
+                    (v + '_menu', 'op', 'menu_look', 'MapMenu'), (v + '_open', 'try', '^shown=true', 1, 60, 'menu_look', 'MapMenu')]
+        return [(v + '_press', 'op', 'menu_call', 'TopLevelMenu', 'onCloseElement', 'back', 2),          # Escape in flight
+                (v + '_menu', 'op', 'menus_shown'), (v + '_open', 'try', 'OptionsMenu', 1, 60, 'menus_shown')]
+
+    @staticmethod
+    def look(v):
+        return {'a': ('interact_look',), 'b': ('interact_look',), 'd': ('menu_look', 'MapMenu'), 'e': ('menus_shown',),
+                'f': ('menu_look', 'PlayerInfoMenu')}[v]
+
+    @staticmethod
+    def close(v):
+        return {'a': ('menu_close', 'InteractMenu'), 'b': ('menu_close', 'InteractMenu'), 'd': ('menu_close', 'MapMenu'),
+                'e': ('menu_call', 'OptionsMenu', 'onCloseElement', 'back'), 'f': ('menu_close', 'PlayerInfoMenu')}[v]
+
+    @staticmethod
+    def own(v, k, a):
+        """Player k's own conversation, asked the way, and its menu during the answer (variants a, b, d, e); f: the hire."""
+        talk = CommCancel.hire(v, k, True) if v == 'f' else None
+        return (talk or [
+            (v + '_free', 'poll', CommCancel.FREE, 10, 3000, 'conversation_look'),
+            (v + '_talk', 'op', 'comm_object', CommCancel.STATION),
+            (v + '_owned', 'try', 'owner=%d ' % k, 5, 150, 'conversation_look'),
+            (v + '_talk_wait', 'wait', 90),
+            (v + '_choice', 'op', 'dialog', CommCancel.CHOICE),
+            (v + '_cut', 'wait', a.cut),
+            (v + '_before', 'op', 'conversation_look'),
+        ]) + CommCancel.press(v, k) + [
+            (v + '_now', 'op', 'conversation_look'),
+            (v + '_after', 'wait', CommCancel.HELD),
+            (v + '_held', 'op') + CommCancel.look(v),
+            (v + '_conv', 'op', 'conversation_look'),
+            (v + '_close', 'op') + CommCancel.close(v),
+            (v + '_rest', 'wait', 120),
+        ]
+
+    @staticmethod
+    def watcher(v, k):
+        """The other client during player k's conversation of variant v: when it saw it and its end (every tick)."""
+        return [(v + '_seen', 'poll', 'owner=%d ' % k, 5, 6000, 'conversation_look'),
+                (v + '_end', 'poll', CommCancel.FREE, 1, 3000, 'conversation_look')]
+
+    @staticmethod
+    def chain(k, a):
+        name = CommCancel.NAME % k
+        steps = [('settle', 'wait', 60),
+                 ('fixture', 'op', 'friendly', k, name, 'xenon', CommCancel.MACRO, CommCancel.METRES, 0, 1, 100, 1, 90, 0, 'auto', 1),
+                 ('fixture_wait', 'wait', 90),
+                 ('aimed', 'op', 'target_named', name, 'xenon')]
+        for v in CommCancel.variants(a):
+            if v == 'c':
+                if k == 1:          # its conversation, held while player 2 opens its menus
+                    steps += [('c_free', 'poll', CommCancel.FREE, 10, 3000, 'conversation_look'),
+                              ('c_talk', 'op', 'comm_object', CommCancel.STATION),
+                              ('c_owned', 'try', 'owner=1 ', 5, 150, 'conversation_look'),
+                              ('c_hold', 'wait', a.hold),
+                              ('c_still', 'op', 'conversation_look'),
+                              ('c_bye', 'op', 'conv_cancel'),
+                              ('c_bye_wait', 'wait', 90),
+                              ('c_bye_look', 'op', 'conversation_look')]
+                else:
+                    steps += [('c_seen', 'poll', 'owner=1 ', 5, 6000, 'conversation_look'),
+                              ('c_wait', 'wait', 120),
+                              ('c_target', 'op', 'target_named', name, 'xenon'),
+                              ('c_before', 'op', 'conversation_look'),
+                              ('c_press', 'op', 'interact_enter'),
+                              ('c_open', 'try', '^shown=true', 1, 60, 'interact_look'),
+                              ('c_conv1', 'op', 'conversation_look'),
+                              ('c_close', 'op', 'menu_close', 'InteractMenu'),
+                              ('c_close_wait', 'wait', 30),
+                              ('c_map', 'op', 'input_local', 'action', CommCancel.MAP_KEY, 0),
+                              ('c_map_look', 'try', '^shown=true', 1, 60, 'menu_look', 'MapMenu'),
+                              ('c_conv2', 'op', 'conversation_look'),
+                              ('c_map_close', 'op', 'menu_close', 'MapMenu'),
+                              ('c_after', 'wait', 60),
+                              ('c_conv3', 'op', 'conversation_look'),
+                              ('c_end', 'poll', CommCancel.FREE, 1, 3000, 'conversation_look')]
+            elif v == 'g':
+                if k == 1:          # its hire conversation's map, then the conversation's end (as its Escape ends it)
+                    steps += CommCancel.hire('g', 1, 'f' not in CommCancel.variants(a)) + [
+                        ('g_hold', 'wait', 240),
+                        ('g_bye', 'op', 'conv_cancel'),
+                        ('g_bye_wait', 'wait', 90),
+                        ('g_conv', 'op', 'conversation_look'),
+                        ('g_rest', 'wait', 120)]
+                else:               # its own map open through it
+                    steps += [('g_seen', 'poll', 'owner=1 ', 5, 15000, 'conversation_look'),
+                              ('g_press', 'op', 'menu_open', 'MapMenu'),
+                              ('g_open', 'try', '^shown=true', 1, 60, 'menu_look', 'MapMenu'),
+                              ('g_end', 'poll', CommCancel.FREE, 1, 3000, 'conversation_look'),
+                              ('g_after', 'wait', 30),
+                              ('g_held', 'op', 'menu_look', 'MapMenu'),
+                              ('g_close', 'op', 'menu_close', 'MapMenu')]
+            elif CommCancel.OWNS[v] == k:
+                steps += CommCancel.own(v, k, a)
+            else:
+                steps += CommCancel.watcher(v, CommCancel.OWNS[v])
+        return steps
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        warps = [] if a.near else [(CommCancel.WARP_AT, 'sector_warp', j) + CommCancel.APART[j] for j in PLAYERS if j in CommCancel.APART]
+        hire = bool(CommCancel.hires(a))
+        kit = [(30, 'dock_kit', 1), (40, 'wallet', CommCancel.CREDITS)] if hire else []   # the hire's docking and its fee
+        limit = CommCancel.LIMIT + (9000 if hire else 0)
+        return [kit + warps + [(CommCancel.START, 'chain', limit, CommCancel.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def cancel_counts(text):
+        """CONVERSATION_OWNER's cancel=installed/kept/refused/passed[/sent]:why as numbers (sent None on a build without it)."""
+        m = re.search(r' cancel=([\d/]+)', ' ' + (text or ''))
+        if not m:
+            return None
+        n = [int(x) for x in m.group(1).split('/')]
+        return {'installed': n[0], 'kept': n[1] if len(n) > 1 else 0, 'refused': n[2] if len(n) > 2 else 0,
+                'passed': n[3] if len(n) > 3 else 0, 'sent': n[4] if len(n) > 4 else None}
+
+    @staticmethod
+    def report(check, clients, a):
+        CommCancel.presses = {}
+        for v in CommCancel.variants(a):
+            k = CommCancel.PRESSES[v]
+            c = clients[k]
+            press = last_answer(c, v + '_press')
+            if press:
+                CommCancel.presses[v] = (k, press['tick'])
+            check(v + '_press', bool(press), 'variant %s: player %d pressed at tick %s: %s' % (
+                v, k, press['tick'] if press else '-', press['text'][:80] if press else shown(c, v + '_press')))
+            opened = held(c, v + '_open', 'shown=true' if v != 'e' else 'OptionsMenu')
+            check(v + '_open', bool(opened), 'variant %s: the menu on player %d\'s screen %s (press %s): %s' % (
+                v, k, 'at tick %d' % opened['tick'] if opened else 'NOT within 60 ticks', press['tick'] if press else '-',
+                opened['text'][:90] if opened else shown(c, v + '_open', 90)))
+            before = CommCancel.cancel_counts((last_answer(c, v + '_before') or {}).get('text'))
+            if v in 'fg':      # the raise of conversationCancelled (lockstep_conversation_cancel.h): installed/early/held/foreign
+                for n in PLAYERS:
+                    m = re.search(r' raise=(\S+)', shown(clients[n], v + ('_conv' if n == 1 else '_end'), 2000))
+                    check.note(v + '_raise', 'variant %s: client %d raise=%s (installed/early/held/foreign)' % (v, n, m.group(1) if m else 'no field'))
+            if v == 'g':
+                check('g_held', bool(held(c, 'g_held', 'shown=true')), "variant g: player 2's map after player 1's hire conversation ended: %s" % shown(c, 'g_held', 90))
+                check('g_ended', re.search(r'owner=0 .*manager=1\.0', shown(clients[1], 'g_conv')) is not None,
+                      "variant g: player 1's conversation on client 1 after its end: %s" % shown(clients[1], 'g_conv', 110))
+                continue
+            if v == 'c':
+                talking = re.compile(CommCancel.TALKING % 1)
+                for step in ('c_conv1', 'c_conv2', 'c_conv3'):
+                    t = shown(c, step)
+                    check('c_kept', talking.search(t) is not None, "variant c: player 1's conversation on client 2 at %s: %s" % (step, t[:110]))
+                t = shown(clients[1], 'c_still')
+                check('c_kept', talking.search(t) is not None, "variant c: player 1's conversation on client 1 after player 2's menus: %s" % t[:110])
+                check('c_map', bool(held(c, 'c_map_look', 'shown=true')), "variant c: player 2's map by its key: %s" % shown(c, 'c_map_look', 90))
+                after = CommCancel.cancel_counts(shown(c, 'c_conv3'))
+                check('c_cancel', bool(before and after) and after['kept'] - before['kept'] >= 1,
+                      "variant c: client 2's menu-open cancels kept player 1's conversation: %s -> %s" % (before, after))
+                continue
+            look = held(c, v + '_held', 'shown=true' if v != 'e' else 'OptionsMenu')
+            check(v + '_held', bool(look), 'variant %s: the menu still open %d ticks after the press (after the cancel\'s step): %s' % (
+                v, CommCancel.HELD, shown(c, v + '_held', 110)))
+            conv = shown(c, v + '_conv')
+            check(v + '_ended', re.search(r'owner=0 .*manager=1\.0', conv) is not None,
+                  "variant %s: player %d's conversation on its client %d ticks after the press: %s" % (v, CommCancel.OWNS[v], CommCancel.HELD, conv[:110]))
+            other = clients[3 - k] if len(PLAYERS) == 2 else None
+            if other is not None:
+                end = held(other, v + '_end', 'owner=0 ')
+                check(v + '_other', bool(end), "variant %s: the conversation's end seen on client %d %s" % (
+                    v, 3 - k, 'at tick %d' % end['tick'] if end else 'never: ' + shown(other, v + '_end')))
+            after = CommCancel.cancel_counts(conv)
+            sent = bool(before and after) and before['sent'] is not None and after['sent'] is not None and after['sent'] - before['sent'] >= 1
+            check(v + '_sent', sent,
+                  "variant %s: client %d's own menu-open cancel sent to every client (cancel before %s, after %s)" % (v, k, before, after))
+
+    @staticmethod
+    def speech_rows(path):
+        """One client's SPEECH_START / SPEECH_END rows: (tick, kind, owner, interrupted, chain) and its conversation states."""
+        rows, states = [], []
+        for x in rig.read_lines(Path(path)):
+            m = re.search(r'SPEECH_(START|END) tick=(\d+) speaker=\w+ owner=(\d+)', x)
+            if m:
+                i = re.search(r' interrupted=(\d)', x)
+                ch = re.search(r' chain=(\S+)', x)
+                rows.append((int(m.group(2)), m.group(1), int(m.group(3)), int(i.group(1)) if i else None, ch.group(1) if ch else ''))
+                continue
+            m = re.search(r'UI_MISSIONS_STATE tick=(\d+) .*conversation=(\d+\.\d+)', x)
+            if m:
+                states.append((int(m.group(1)), m.group(2)))
+        return rows, states
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        read = [CommCancel.speech_rows(path) for path in logs]
+        for v, (k, tick) in sorted(getattr(CommCancel, 'presses', {}).items()):
+            if v == 'c':      # player 1's line goes on: nothing of its cut on either client while player 2's menus open
+                cut = [(n, r[0]) for n, (rows, _) in enumerate(read, 1) for r in rows
+                       if r[1] == 'END' and r[2] == 1 and r[3] == 1 and tick - 2 <= r[0] <= tick + 400]
+                check('c_line', not cut, "variant c: player 1's lines cut on %s" % (cut or 'no client'))
+                continue
+            ends, idles, playing = [], [], []
+            for rows, states in read:
+                starts = [r for r in rows if r[1] == 'START' and r[2] == k and r[0] <= tick]
+                after = [r for r in rows if r[1] == 'END' and r[2] == k and r[0] >= tick - 2]
+                ends.append(after[0] if after else None)
+                playing.append(bool(starts) and not any(r[1] == 'END' and r[2] == k and starts[-1][0] < r[0] < tick - 2 for r in rows))
+                idle = [t for t, s in states if t >= tick - 2 and s == '1.0']
+                idles.append(idle[0] if idle else None)
+            if v in 'fg':     # no line needs to play: the conversation's menu is what is checked
+                check(v + '_state', all(t is not None for t in idles) and len(set(idles)) == 1,
+                      "variant %s: UI_MISSIONS_STATE conversation=1.0 from tick %s (clients 1..%d)" % (v, idles, len(idles)))
+                continue
+            check(v + '_line', all(playing), "variant %s: player %d's person was speaking at the press (tick %d) on every client: %s" % (
+                v, k, tick, playing))
+            same = all(e is not None for e in ends) and len({e[0] for e in ends}) == 1 and all(e[3] == 1 for e in ends)
+            check(v + '_cut', same, "variant %s: the line's end on each client: %s" % (v, '; '.join(
+                'client %d tick %s interrupted=%s chain=%s' % (n, e[0], e[3], e[4][:40]) if e else 'client %d none' % n
+                for n, e in enumerate(ends, 1))))
+            check(v + '_state', all(t is not None for t in idles) and len(set(idles)) == 1,
+                  "variant %s: UI_MISSIONS_STATE conversation=1.0 from tick %s (clients 1..%d)" % (v, idles, len(idles)))
 
 
 # ---- the long-range scan's charge as its player sees it ----------------------------------------------------------------
@@ -10742,9 +11062,14 @@ class Leave:
         s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 adds a third, who quits')
         s.add_argument('--how', choices=('exit', 'quit'), help='what the leavers do: Exit to main menu or Quit (default: player 2 exits, player 3 quits)')
         s.add_argument('--leaver', type=int, choices=(1, 2, 3), help='the one player who leaves (default: every player but 1)')
+        s.add_argument('--all-leave', action='store_true', help='every player leaves, player 1 too (a second session in the same X4: '
+                       'the relay --sessions N then serves the next one)')
+        s.add_argument('--hud', type=int, help='ticks a leaver flies after it arrived before it leaves (default %d)' % Leave.HUD)
 
     @staticmethod
     def leavers(a):
+        if getattr(a, 'all_leave', False):
+            return list(PLAYERS)
         return [a.leaver] if getattr(a, 'leaver', None) else [k for k in PLAYERS if k != 1]
 
     @staticmethod
@@ -10759,7 +11084,7 @@ class Leave:
         apart = ('apart', 'poll', '^sector=' + Leave.APART[k][0].replace('_macro', ''), 5, 900, 'place') if k in Leave.APART else ('apart', 'wait', Leave.APART_AT)
         return [
             apart,
-            ('hud', 'wait', Leave.HUD + (Leave.QUIT_AFTER if k == 3 else 0)),
+            ('hud', 'wait', (getattr(a, 'hud', None) or Leave.HUD) + (Leave.QUIT_AFTER if k == 3 else 0)),
             ('before_look', 'op', 'menus_shown'),
             ('esc', 'op', 'menu_call', 'TopLevelMenu', 'onCloseElement', 'back', 2),      # Escape in flight
             ('esc_wait', 'try', 'OptionsMenu', 5, 120, 'menus_shown'),
@@ -12858,7 +13183,7 @@ class MapSway:
               "C: player 1's own head sways with its own flight (head %s, up to %.0f um / %.0f urad, changed in %d frames)" % (
                   ','.join(f['heads']), f['max_um'], f['max_urad'], f['moved']))
 
-SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, MissionVoice, PerfChat)}
+SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, CommCancel, MissionVoice, PerfChat)}
 
 
 def ai_docks(plan):
@@ -14289,6 +14614,105 @@ class CtlFlip:
 
 
 SCENARIOS[CtlFlip.name] = CtlFlip
+
+
+class RadarBars:
+    """The hull and shield bars on the HUD radar (the owner's hand tests, 9 and 10 Dec: the small white bars of ships on
+    the radar do not stay on their blips; they fly off in a turn, even the lightest turn sends them far off, and come
+    back in straight flight). Both players stay where the session puts them, beside the fixture's battle (damaged ships
+    draw their bars), and steer by the stick at the same ticks: straight flight, a slow steady yaw, light taps, straight,
+    a faster steady yaw the other way, straight, a light pitch. Each client's window is recorded for the whole pattern
+    (ffmpeg gfxcapture, that window only, one frame per window update up to 120 a second): the whole window (x264) and
+    the radar's region lossless (FFV1, the box of radar_capture.py), plus a per-frame hash list. The radar's counters
+    (radar_look: RENDER_RADAR's written / d_mrad, the turn render_radar writes into the radar camera) are read at every
+    phase's end. The A/B: the same run with --set native_gate_render_radar=observe (the radar camera never turned by the
+    gate; X4 builds the radar's draw items from the camera that Camera::GetOffset gives, which the gate does not turn)."""
+    name = 'radarbars'
+    minutes = 5
+    sets = ()
+    marks = ('rec',)
+    REC, LEAD = 600, 60          # the recording starts at REC (both clients), the stick LEAD ticks later
+    LIMIT = 3000
+    # (name, ticks, axis, value, tap): axis 1 yaw, 2 pitch (input range, held: re-sent every 2 ticks); tap = (on, every)
+    PHASES = (('straight', 300, 0, 0.0, None), ('slow_yaw', 300, 1, 0.15, None), ('rest1', 90, 0, 0.0, None),
+              ('taps', 270, 1, 0.1, (6, 45)), ('rest2', 90, 0, 0.0, None), ('yaw_back', 300, 1, -0.4, None),
+              ('straight2', 150, 0, 0.0, None), ('light_pitch', 150, 2, 0.15, None), ('end', 60, 0, 0.0, None))
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--capture', type=int, default=62, help='seconds of window recording of each client from the start of the pattern (0: none)')
+
+    @staticmethod
+    def ticks():
+        return sum(p[1] for p in RadarBars.PHASES)
+
+    @staticmethod
+    def pattern():
+        """The stick and the radar readings, as plan entries."""
+        t = RadarBars.REC + RadarBars.LEAD
+        plan = [(t - 2, 'radar_look')]
+        for name, ticks, axis, value, tap in RadarBars.PHASES:
+            if axis and tap:
+                on, every = tap
+                for s in range(t, t + ticks - on, every):
+                    plan += [(s, 'every', 2, s + on, [['input', 'range', axis, value]]), (s + on + 2, 'input', 'range', axis, 0.0)]
+            elif axis:
+                plan += [(t, 'every', 2, t + ticks - 4, [['input', 'range', axis, value]]), (t + ticks - 2, 'input', 'range', axis, 0.0)]
+            t += ticks
+            plan.append((t - 1, 'radar_look'))
+        return plan
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        chain = [('rec', 'op', 'radar_look'), ('hold', 'wait', RadarBars.ticks() + RadarBars.LEAD + 60), ('after', 'op', 'place')]
+        return [[(RadarBars.REC, 'chain', RadarBars.LIMIT, chain)] + RadarBars.pattern() for _ in PLAYERS]
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """Each client's window recorded once its 'rec' step ran (that window only, no cursor)."""
+        if not a.capture:
+            return
+        import ui_window_input as win
+        for k in PLAYERS:
+            if RadarBars.state.get(k) or len(pids) < k or not clients[k]['steps'].get('rec'):
+                continue
+            RadarBars.state[k] = True
+            try:
+                hwnd = win.window_of(pids[k - 1])
+                graph = ('gfxcapture=hwnd=%d:capture_cursor=0:max_framerate=120,hwdownload,format=bgra,split=3[a][b][c];'
+                         '[b]crop=iw*0.36:ih*0.38:iw*0.32:ih*0.62[r];[c]scale=480:-2[m]' % hwnd)
+                out = run_dir / ('capture-radarbars-p%d' % k)
+                subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-filter_complex', graph, '-t', str(a.capture),
+                                  '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr',
+                                  str(out) + '.mp4',
+                                  '-map', '[r]', '-c:v', 'ffv1', '-fps_mode', 'vfr', str(out) + '-radar.mkv',
+                                  '-map', '[m]', '-f', 'framemd5', str(out) + '.md5'],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(str(out) + '.log', 'w'))
+                print('recording player %d: %s.mp4 and -radar.mkv (%d s)' % (k, out, a.capture), flush=True)
+            except Exception as error:          # a recording is extra: never the run's end
+                print('no recording of player %d window: %s' % (k, error))
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            rec = last_answer(clients[k], 'rec')
+            check('rec', bool(rec), 'player %d: the pattern started: %s' % (k, rec['text'][:200] if rec else shown(clients[k], 'rec')))
+            looks = sorted(clients[k]['ops'].get('radar_look', []))
+            t = RadarBars.REC + RadarBars.LEAD
+            ends = {}
+            for name, ticks, _, _, _ in RadarBars.PHASES:
+                t += ticks
+                ends[t - 1] = name
+            for tick, ok, text in looks:
+                check.note('radar', 'client %d tick %d (%s): %s' % (k, tick, ends.get(tick, 'start'), text[:300]))
+
+
+SCENARIOS[RadarBars.name] = RadarBars
 
 
 if __name__ == '__main__':

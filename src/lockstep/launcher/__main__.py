@@ -639,11 +639,12 @@ def main(argv=None):
             except SystemExit as error:
                 print(f'resync: the continued game could not be made: {error}')
                 return 1
-            for name in ('X4LS_TEST_DESYNC', 'X4LS_TEST_SCRIPT'):   # a rig's forced split and scripted press: the first round's
+            for name in ('X4LS_TEST_DESYNC', 'X4LS_TEST_SCRIPT', rejoin.TEST_RESTART):   # a rig's forced split, scripted press, stop + restart: the first round's
                 if os.environ.pop(name, None):
                     print(f'resync: {name} applies to the first round only: the continued game runs without it')
             lookahead, tick_hz, last = session.play_settings(made[0], args.clients)
             options = dataclasses.replace(options, overlay=made[0], snapshot=made[1], rejoin=None, client_hook=None,
+                                          restart_origin=result['rejoin']['save'],
                                           control_file=None, alive_to=None, lookahead=lookahead, tick_hz=tick_hz,
                                           ticks=args.ticks or (last + session.PLAY_TAIL_TICKS if last else options.ticks))
             options.adaptive = session.adaptive_window(made[0], options.open_slots, args.solo)

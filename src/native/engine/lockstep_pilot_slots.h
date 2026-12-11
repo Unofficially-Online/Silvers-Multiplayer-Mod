@@ -1543,6 +1543,30 @@ static int pslot_release(unsigned k) {
     if(fault) return pslot_fail("release_fault");
     return left?1:pslot_fail("release_leave");
 }
+/* A second session in the same X4 (native_gate_again_release_players, test only; E1a 10 Dec: player 2's U::Player of the
+ * first session still alive in X4's ID table after Exit to main menu, with a small ship, a satellite and a resource probe).
+ * P_k is never in the component tree, so X4's world teardown never frees it: the gate's one reference keeps it. A leave
+ * keeps the seats through the teardown on purpose (pslot_restore off the frame thread: left_seated), so it is dropped here,
+ * at the start menu, after the teardown (gate.players_drop(), the probe, right after the image restore): a seated P_k's own
+ * fields first as before its seat (parent +0x70 none: the old parent went with the world and is not read; the controlled-
+ * object vector +0x308 its own again), then X4's own release: the count +0x40 down, at its last reference state +0x44
+ * 2->3 and the secondary vtable's slot 0 (+0x38, U::Component::OnLastRelease: the ID out of the table, the object on X4's
+ * deferred delete list). Answers the players released to X4 (another holder keeps one alive: not counted). */
+static int pslot_drop_player(pslot_slot *s) {
+    unsigned char *p=s->player;if(!p) return 0;
+    if(s->seated) {*(unsigned char *volatile*)(p+0x70)=NULL;memcpy(p+0x308,s->saved_vector,sizeof(s->saved_vector));s->seated=0;s->released=1;}
+    s->player=NULL;s->controller=NULL;s->ship=NULL;s->room=NULL;s->walk_room=NULL;s->aboard=NULL;
+    if(InterlockedDecrement((volatile LONG*)(p+0x40))!=0) return 0;
+    if(InterlockedCompareExchange((volatile LONG*)(p+0x44),3,2)!=2) return 0;
+    void **vtable=*(void***)(p+0x38);
+    ((void(*)(void*))vtable[0])(p+0x38);
+    return 1;
+}
+static int pslot_drop_players(void) {
+    int n=0;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) n+=pslot_drop_player(&pslots[k]);
+    return n;
+}
 /* The ship is already being killed: the controller stays with it, under this vtable copy, until X4
  * deletes it. Readers get the last answers; what would run in a scope does nothing. */
 static void pslot_retire(unsigned k) {

@@ -22,6 +22,26 @@
   <!-- The UI guard and the events family (native_gate_ui_guard, native_gate_ui_replay events; the scripted op ui_event): what
        reaches MD, in each client's own log. With the guard and without events nothing does; with events slot 1's arrives on
        every client at the same time, slot 2's nowhere. -->
+  <!-- Test only (the scripted op ui_raw X4LAN_UiReplay PlanWatch, in every client's plan at the same tick; station_build_test.py
+       with plan_watch): from then on every UI event of the construction map (a module put into or taken out of a station plan,
+       posted by X4 natively, lockstep_ui_plan_events.h) makes a cue instance and a row, as the HQ build tutorial of the
+       mentor story does (HQ_Tutorial_Build_Dock_Module_Added): the row's time is the same on every client, or the event came
+       on one client only (one runtime ID more there). -->
+  <cue name="PlanWatch">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlanWatch'"/></conditions>
+   <actions><debug_text text="'[X4LAN] UI_PLAN_MD_WATCH time=%s'.[player.age]"/></actions>
+   <cues>
+    <cue name="PlanEvent" instantiate="true">
+     <conditions>
+      <event_ui_triggered/>
+      <check_value value="event.param == 'AddFloatingItemsToConstructionPlan' or event.param == 'RemoveMacroFromConstructionPlan'"/>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4LAN] UI_PLAN_MD_EVENT screen=%s macro=%s time=%s'.[event.param, event.param3, player.age]"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
   <cue name="GuardEvent" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiGuard'"/></conditions>
    <actions>

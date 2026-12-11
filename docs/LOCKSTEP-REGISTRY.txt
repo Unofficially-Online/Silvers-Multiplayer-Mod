@@ -755,7 +755,15 @@ Modules (define, owner):
   233 DKS_STOP_REASON           lockstep_dock_store.h (native_gate_dock_store, a default: one of its nine calls of 0x418250 no
                                 longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status DOCK_STORE)
-  free: 109, 116-119, 122-129, 148-149, 227, 235.
+  127 LSTR_STOP_REASON          lockstep_load_steer.h (native_gate_load_steer, a default: the steering behaviours a save builds
+                                draw from a word keyed by the ship's saved ID and the type (the factory 0xec54b0's entry);
+                                the entry no longer ours or a failure (word, unwound). The arming refuses: pins, page,
+                                entry; status LOAD_STEER, rows LOAD_STEER_ROW)
+  128 LKEY_STOP_REASON          lockstep_load_keys.h (native_gate_load_keys, a default: every object a save loads draws from
+                                a word keyed for it (the component import 0x8e2ec0 by its ordinal, SetAttention 0x3d5660 by
+                                the saved ID and level); an entry no longer ours or a failure (word, unwound). The arming
+                                refuses: pins, page, entry; status LOAD_KEYS, rows LOAD_KEYS_ROW)
+  free: 109, 116-119, 122-126, 129, 148-149, 227, 235.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak

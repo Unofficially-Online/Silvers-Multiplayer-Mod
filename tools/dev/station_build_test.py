@@ -35,6 +35,12 @@ scale needs them measured again. `run` starts its own windowed clients with disp
 other sessions when --first-profile, --lanes, --display and --tile-skip keep them apart, and stops the clients it
 started. Exit code: 0 all checks passed, 1 a check failed, 2 the run itself did not work.
 
+--plan-watch (the construction map's own UI events, lockstep_ui_plan_events.h): from tick 100 a cue of our MD
+(native_gate_ui_replay.xml PlanWatch) makes an instance and a UI_PLAN_MD_EVENT row for every module put into or taken out
+of a plan, as the HQ build tutorial of the mentor story does; the check 'plan events' wants the same rows (screen, macro,
+game time) on both clients. --second-click adds the owner's clicks of 10 Dec after the module is in: one on the placed
+module about 40 steps later, one beside it, then Confirm about 95 steps after the first.
+
 --mode factions: each player is a faction of its own (x4ls's factions mode). Each then builds its own faction's
 station with its own money, blueprints and construction vessel, and sees only its own plots and ships in its lists.
 """
@@ -106,11 +112,17 @@ def company_rows(k):
     return [(30, 'dock_kit', 1), (30, 'dock_kit', 2)], [(COMPANY_AT + 300 * (k - 1), 'chain', COMPANY_LIMIT, at.Trade.chain(k, a) + at.ShipBuy.chain(k, a))]
 
 
-def plan(minutes, mode='coop', companies=False):
+PLAN_WATCH = (100, 'ui_raw', 'X4LAN_UiReplay', 'PlanWatch', 1)
+PLAN_EVENT = re.compile(r'UI_PLAN_MD_EVENT screen=(\S+) macro=(\S+) time=(\S+)')
+
+
+def plan(minutes, mode='coop', companies=False, plan_watch=False):
     """Every client's plan: the fixtures and the readings, at the same ticks in both. Factions mode: a construction
     vessel for each player's faction (replayed ops: client 1's plan alone), player 2's blueprints in its own
     faction's library (a canonical op: both plans). companies: each player's trade and ship purchase after it."""
     plans = plan_stations(minutes, mode)
+    if plan_watch:
+        plans = [sorted(list(p) + [PLAN_WATCH], key=lambda row: row[0]) for p in plans]
     if companies:
         for k in PLAYERS:
             kits, chain = company_rows(k)
@@ -235,7 +247,12 @@ class Rig:
         return record['ok']
 
 
-def build_station(r, k, plots_before, builder_row, leave):
+def plan_events(log):
+    """One client's rows of the PlanWatch cue: [(screen, macro, game time)]."""
+    return [m.groups() for m in (PLAN_EVENT.search(line) for line in rig.read_lines(log)) if m]
+
+
+def build_station(r, k, plots_before, builder_row, leave, second_click=False):
     """Player k's click-through; False at the first step that failed. leave: the player then closes its menus ("Close
     Menu", the cross of the map) and sits in its cockpit while the station is built; else the station menu stays open."""
     down = LIST_STEP * plots_before
@@ -252,7 +269,12 @@ def build_station(r, k, plots_before, builder_row, leave):
         ('continue', ('click', PLOT_COLUMN, CONTINUE_Y + down), None, (MENU, 'station shown=true'), 6),
         ('docks', ('click',) + DOCKS_ICON, None, (MENU, 'left=moduletypes_dock'), 2),
         ('module', ('click',) + FIRST_MODULE, None, None, 1.5),
-        ('put', ('click',) + PUT, None, (MENU, 'changes=true'), 2),
+        ('put', ('click',) + PUT, None, (MENU, 'changes=true'), 1.3 if second_click else 2),
+    ] + ([
+        # the owner's clicks of 10 Dec: on the placed module ~40 steps after it went in, beside it, then Confirm
+        ('again', ('click',) + PUT, None, (MENU, 'changes=true'), 0.6),
+        ('beside', ('click', PUT[0] + 0.06, PUT[1] + 0.04), None, (MENU, 'changes=true'), 1.2),
+    ] if second_click else []) + [
         ('confirm', ('click',) + CONFIRM, applied + 'SetConstructionSequenceFromConstructionMap task=1', (MENU, 'changes=false plan=1'), 3),
         ('assign', ('click',) + ASSIGN, None, (MAP, 'mode=selectCV'), 4),
         ('owned', ('click',) + PROPERTY_ICON, None, (MAP, 'info=propertyowned'), 2),
@@ -269,7 +291,7 @@ def build_station(r, k, plots_before, builder_row, leave):
     return True
 
 
-def report(logs, run_dir, steps=None, companies=False):
+def report(logs, run_dir, steps=None, companies=False, plan_watch=False):
     clients = {k: at.parse(path) for k, path in zip(PLAYERS, logs)}
     check = at.Checks()
     stops = [x for c in clients.values() for x in c['stops']]
@@ -312,6 +334,12 @@ def report(logs, run_dir, steps=None, companies=False):
     check('readings', bool(a) and not differ, 'the %d station readings both clients took to tick %d are the same' % (len(a), upto) if a and not differ else
           'no reading' if not a else '%d readings differ, the first at tick %d:\n            client 1 %s\n            client 2 %s' % (
               len(differ), differ[0][0], differ[0][1][:300], dict(b).get(differ[0][0], '')[:300]))
+    if plan_watch:
+        rows = [plan_events(path) for path in logs]
+        check('plan events', bool(rows[0]) and rows[0] == rows[1],
+              'the %d plan events reached MD on both clients at the same game times (%s)' % (len(rows[0]), ', '.join('%s %s at %s' % x for x in rows[0][:4]))
+              if rows[0] and rows[0] == rows[1] else 'no plan event reached MD on client 1' if not rows[0] else
+              'plan events differ: client 1 %s, client 2 %s' % (rows[0][:3], rows[1][:3]))
     if companies:
         a = company_args()
         for k in PLAYERS:
@@ -346,7 +374,7 @@ def run(args):
     console = str(work / 'console' / 'c%d.lua').replace('\\', '/')
     made = subprocess.run([sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(args.snapshot), '--gate-dll', str(args.gate_dll),
                            '--out', str(overlay), '--players', '2', '--mode', args.mode, '--minutes', str(args.minutes), '--save-every', '0',
-                           '--set', 'native_gate_ui_replay_script=' + rig.lua(plan(args.minutes, args.mode, args.companies)),
+                           '--set', 'native_gate_ui_replay_script=' + rig.lua(plan(args.minutes, args.mode, args.companies, args.plan_watch)),
                            '--set', "native_gate_ui_replay_console='%s'" % console,
                            '--set', 'native_gate_digest_parts={1,%d}' % (args.minutes * 1800)] +
                           ([] if args.no_pages else ['--set', 'native_gate_world_pages_window={1800,%d}' % (args.minutes * 1800), '--set', 'native_gate_created_rows=true']) +
@@ -393,7 +421,7 @@ def run(args):
                 # coop: the lists hold both players' plots and vessels; factions: each player's own alone (the
                 # builder list holds its one vessel)
                 before = 0 if factions else len(stations(read[-1][1])) if read else 0
-                if not build_station(r, k, before, rows[k - 1], k in args.leave):
+                if not build_station(r, k, before, rows[k - 1], k in args.leave, args.second_click):
                     break
             (run_dir / 'clicks.json').write_text(json.dumps(r.steps, indent=1), encoding='utf-8')
             # until every station's module stands on both clients, or the window is nearly over
@@ -410,7 +438,7 @@ def run(args):
             time.sleep(LOOK_EVERY / 30.0 + 4)        # one more reading of both, and the rows of both logs
             for k in PLAYERS:
                 r.shot(k, 'end')
-            outcome = 1 if report(logs, run_dir, r.steps, args.companies) else 0
+            outcome = 1 if report(logs, run_dir, r.steps, args.companies, args.plan_watch) else 0
             print('run %s; pictures in %s' % (run_dir, run_dir / 'shots'))
     finally:
         if not args.keep:
@@ -445,10 +473,13 @@ def main(argv=None):
                    help="how the clicks reach X4: 'window' (messages to its window; the PC stays usable) or 'mouse' (the real pointer)")
     s.add_argument('--no-pages', action='store_true', help='no per-object rows of the world captures (smaller logs)')
     s.add_argument('--companies', action='store_true', help="factions mode: after the station each player trades and buys a ship on its own account, to the session's end")
+    s.add_argument('--plan-watch', action='store_true', help="a cue of our MD hears the construction map's own UI events (check 'plan events')")
+    s.add_argument('--second-click', action='store_true', help="the owner's clicks of 10 Dec on and beside the placed module before Confirm")
     s = sub.add_parser('report')
     s.add_argument('logs', nargs=2, type=Path)
     s.add_argument('--run', type=Path, help='the run directory (relay.log, errors.log, clicks.json)')
     s.add_argument('--companies', action='store_true')
+    s.add_argument('--plan-watch', action='store_true')
     s = sub.add_parser('plan')
     s.add_argument('--minutes', type=int, default=25)
     args = p.parse_args(argv)
@@ -456,7 +487,7 @@ def main(argv=None):
         print(rig.lua(plan(args.minutes)))
         return 0
     if args.command == 'report':
-        return 1 if report(args.logs, args.run, companies=args.companies) else 0
+        return 1 if report(args.logs, args.run, companies=args.companies, plan_watch=args.plan_watch) else 0
     return run(args)
 
 

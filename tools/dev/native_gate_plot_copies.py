@@ -148,9 +148,10 @@ WAIT_FAILURE = frozenset({'md.LIB_Generic.ApproachObject_Handler', 'md.LIB_Gener
 # The entries' 'watch' form (step_watch). 1 (3 Dec): a step's player object gone is the slot's current one. 2 (3 Dec,
 # later): also a step that holds another player's object (a frame of the slot's copy before the slot's take ran as player
 # 1's: the continue of the 0.25.2 game from its save "Mars", player 2's "fly to the wreck" began at tick 2 and watched
-# player 1, saved so). An entry keeps the form it was made with (its copies' hashes); a continue makes it again in WATCH.
-WATCH = 2
-WATCH_FORMS = (1, 2)
+# player 1, saved so). 3 (10 Dec): also the copy's own listeners on the player's objects (listen_cues; PLAYER_RELISTEN).
+# An entry keeps the form it was made with (its copies' hashes); a continue makes it again in WATCH.
+WATCH = 3
+WATCH_FORMS = (1, 2, 3)
 WATCH_CUE = 'X4LAN_StepWatch'
 WATCH_INTERVAL = '3s'
 LOST_CHECKS = 3              # checks in a row a step's other object is gone before the step takes its failure path (~9 s)
@@ -277,7 +278,56 @@ def library_steps(tree):
     return steps, left
 
 
-def step_watch(steps, slot, script, form=WATCH):
+# A listener of the player's own objects in a copy's cue (listen_cues): an event element whose attribute names one of them.
+# 'player.entity' and the like are slot k's only inside slot k's frames; X4 makes a waiting cue's listeners when the cue
+# begins to wait, and again for every waiting cue at a game LOAD, outside every slot's scope: as player 1 on every client.
+PLAYER_OBJECT = re.compile(r'(?<![A-Za-z0-9_$.])player\.(entity|ship|occupiedship|controlled|computer|primaryship)(?![A-Za-z0-9_])')
+LISTEN = collections.namedtuple('Listen', 'cue events')
+
+
+def listen_cues(tree, root):
+    """The copy's cues that listen on the player's own objects (an event_* element of their conditions names one,
+    PLAYER_OBJECT), built from the copy's own text: ([Listen(cue name, number of such listeners)], [(cue name, why it is
+    left out)]) in document order. The watch re-arms the first list (reset_cue of a cue still waiting: its listeners made
+    again in the slot's frame); a cue that cannot be re-armed so is left out with its reason: 'in_library' or
+    'instantiated' (under a library or an instantiating cue: its name is a template's), 'instantiate' (it makes instances:
+    a reset would end them), 'timed' (checkinterval / checktime: a reset restarts its checks), 'name' (the script uses the
+    name twice), 'root' (the copy's root cue: its own signal). The tests compare the real stories' left-out lists with
+    known ones, so a story file that gains a listener the watch cannot re-arm fails there."""
+    parent = {child: up for up in tree.iter() for child in up}
+    counts = collections.Counter(c.get('name') for c in tree.iter('cue'))
+    out, left = [], []
+    for c in tree.iter('cue'):
+        conditions = c.find('conditions')
+        if conditions is None:
+            continue
+        events = sum(1 for e in conditions.iter() if e.tag.startswith('event_') and
+                     any(PLAYER_OBJECT.search(v) for v in e.attrib.values()))
+        if not events:
+            continue
+        name, why, up = c.get('name') or '', None, parent.get(c)
+        if c is root:
+            why = 'root'
+        elif c.get('instantiate') == 'true':
+            why = 'instantiate'
+        elif c.get('checkinterval') or c.get('checktime'):
+            why = 'timed'
+        while up is not None and why is None:
+            if up.tag == 'library':
+                why = 'in_library'
+            elif up.tag == 'cue' and up.get('instantiate') == 'true':
+                why = 'instantiated'
+            up = parent.get(up)
+        if why is None and not (NAME.fullmatch(name) and counts[name] == 1):
+            why = 'name'
+        if why:
+            left.append((name, why))
+        else:
+            out.append(LISTEN(name, events))
+    return out, left
+
+
+def step_watch(steps, slot, script, form=WATCH, root=None, listens=()):
     """The cue a copy for `slot` carries under its root cue (WATCH_CUE), checked every WATCH_INTERVAL. It acts only in a
     frame that runs as the slot's player, once the probe has named that player (global.$X4LAN_Players, the slot relays'
     test): never as another player, never before the take. For each running step of `steps` (library_steps) whose
@@ -292,13 +342,32 @@ def step_watch(steps, slot, script, form=WATCH):
       library's own path for an object that is no longer valid (ApproachObject_Handler's, at its start and its load
       patch): its failure cue signalled, the step cancelled, and the story's own failure handling follows, as for player
       1 when the object is destroyed. A step without a failure cue is left as it is. Row STEP_LOST, once per loss; the
-      count is dropped when the object or the step is back (the story renewed it) or the step ended."""
+      count is dropped when the object or the step is back (the story renewed it) or the step ended.
+    Form 3, `listens` (listen_cues: the copy's own cues that listen on the player's objects): when the slot's player is
+    not the one the copy's listeners were last made for (the root cue's $X4LAN_Listening: none yet, or the object of the
+    game before a load, which a continue makes new), every one of them that is still WAITING is reset, so X4 makes its
+    listeners again in this frame, as the slot's player (a load makes them as player 1's: the owner's game of 10 Dec,
+    player 2's wingmate left when player 1 flew into a non-Terran sector). A cue that already ran, runs, or has not
+    begun to wait is left as it is. The watch runs in the same step on every client (the copy's frames are the slot's on
+    all of them), so the resets do too. Row PLAYER_RELISTEN."""
     k = int(slot)
     cue = ET.Element('cue', {'name': WATCH_CUE, 'instantiate': 'true', 'checkinterval': WATCH_INTERVAL})
     conditions = ET.SubElement(cue, 'conditions')
     ET.SubElement(conditions, 'check_value', {'value': f'player.entity.exists and @global.$X4LAN_Players.{{{k}}} == player.entity'})
     wake = ET.SubElement(conditions, 'check_any')
     actions = ET.SubElement(cue, 'actions')
+    if listens:
+        if not (form >= 3 and root and NAME.fullmatch(root)):
+            raise PlotError(f'{script}: listeners re-armed in watch form {form!r} under root {root!r}')
+        listening = f'{root}.$X4LAN_Listening'
+        stale = f'@{listening} != player.entity'
+        ET.SubElement(wake, 'check_value', {'value': stale})
+        act = ET.SubElement(actions, 'do_if', {'value': stale})
+        ET.SubElement(act, 'debug_text', {'text': f"'[X4LAN] PLAYER_RELISTEN slot={k} script={script} cues={len(listens)} "
+                                                  f"was=%s now=%s time=%s'.[@{listening}, player.entity, player.age]"})
+        ET.SubElement(act, 'set_value', {'name': listening, 'exact': 'player.entity'})
+        for c in listens:
+            ET.SubElement(ET.SubElement(act, 'do_if', {'value': f'{c.cue}.state == cuestate.waiting'}), 'reset_cue', {'cue': c.cue})
     for s in steps:
         name, param = s.cue, s.param
         gone = f'{name}.state == cuestate.complete and not @{name}.${param}.exists'
@@ -498,13 +567,14 @@ def copy_text(tree, script, cue, slot, faction=None, sets=None, module=None, lin
     # The steps it waits in are looked after (step_watch; under the root cue, so its frames are the slot's). Nothing to
     # watch: the copy is as before.
     steps = library_steps(tree)[0] if watch else []
-    if steps:
+    listens = listen_cues(tree, roots[0])[0] if watch and watch >= 3 else []
+    if steps or listens:
         if any(c.get('name') == WATCH_CUE for c in tree.iter('cue')):
             raise PlotError(f'{script}: has a cue {WATCH_CUE} of its own')
         below = roots[0].find('cues')
         if below is None:
             below = ET.SubElement(roots[0], 'cues')
-        below.append(step_watch(steps, slot, new, watch))
+        below.append(step_watch(steps, slot, new, watch, cue, listens))
     return '<?xml version="1.0" encoding="utf-8"?>\n' + HEADER + ET.tostring(tree, encoding='unicode') + '\n'
 
 

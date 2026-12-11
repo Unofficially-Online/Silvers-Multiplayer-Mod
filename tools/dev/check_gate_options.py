@@ -89,6 +89,8 @@ PROBE_OPTIONS = {
     'native_gate_pilot_bomb': (('true',), (), None),
     'native_gate_fpc_seat': (('true', 'observe'), (), None),   # lockstep_fpc_seat.h, stop reason 264
     'native_gate_talk_look': (('true', 'observe'), (), None),   # lockstep_talk_look.h, stop reason 265
+    'native_gate_load_steer': (('true', 'observe'), ('native_gate_world_identities',), None),   # lockstep_load_steer.h, stop reason 127
+    'native_gate_load_keys': (('true', 'observe'), ('native_gate_world_identities',), None),   # lockstep_load_keys.h, stop reason 128
     'native_gate_foot_avatar_follow': (('true', 'off') + tuple(str(i) for i in range(46)), (), None),   # MD AvatarFollow: lead steps 0..45
     'native_gate_anim_clock': (('true', 'ends', 'next', 'events'), (), None),
     'native_gate_anim_load': (('observe', 'sync'), (), None),   # lockstep_anim_load.h, stop reason 250
@@ -112,6 +114,7 @@ PROBE_OPTIONS = {
     'native_gate_gravidar_players': (('true',), (), None),   # lockstep_gravidar_players.h
     'native_gate_traffic_views': (('block', 'observe', 'view'), (), None),
     'native_gate_traffic_rows': (('true',), (), None),
+    'native_gate_traffic_keep': (('true', 'observe'), (), None),   # lockstep_traffic_keep.h
     'native_gate_speak_timer': (('true',), (), None),
     'native_gate_speech_clock': (('true',), (), None),
     'native_gate_cutscene_ready': (('true',), (), None),
@@ -183,6 +186,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_conversation_ends': (('true',), ('native_gate_conversation_slots',)),   # lockstep_conversation_owner.h ends
     'native_gate_shared_kinds': (('true',), ('native_gate_shared_listeners',)),   # lockstep_pilot_death.h pvehk_now
     'native_gate_faction_notices': (('true',), ('native_gate_shared_listeners',)),   # lockstep_faction_notices.h
+    'native_gate_ui_plan_events': (('true',), ('native_gate_ui_replay',)),   # lockstep_ui_plan_events.h: armed after the replay
     'native_gate_solver_init': (('true', 'measure', 'cross', 'verify'), ()),   # lockstep_solver_init.h: the 2,299 pinned allocations
     'native_gate_created_load': (('true',), ('native_gate_world_identities', 'native_gate_created_identities')),
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
@@ -466,7 +470,8 @@ def own_predict_rules(config_text, enabled):
     keys = {'native_gate_own_predict_others': None, 'native_gate_own_predict_stop': None, 'native_gate_own_predict_turns': None,
             'native_gate_own_predict_zones': None, 'native_gate_own_predict_smooth': None, 'native_gate_own_predict_ramp': None,
             'native_gate_own_predict_tau': (0, 2000),
-            'native_gate_own_predict_horizon': (1, 30), 'native_gate_own_predict_rows': (0, 3600)}
+            'native_gate_own_predict_horizon': (1, 30), 'native_gate_own_predict_rows': (0, 3600),
+            'native_gate_own_predict_suit': ('lead', 'off', 'refit')}
     if value is None or value == 'nil':
         for name in keys:
             if lua_value(config_text, name) not in (None, 'nil'):
@@ -498,6 +503,10 @@ def own_predict_rules(config_text, enabled):
         if bounds is None:
             if option not in ('true', 'false'):
                 failures.append(dict(rule=f'{name} must be true or false', bits=[option]))
+            continue
+        if isinstance(bounds[0], str):   # a word (native_gate_own_predict_suit)
+            if option[:1] not in ('"', "'") or option.strip('\'"') not in bounds:
+                failures.append(dict(rule=f"{name} must be " + ', '.join(f"'{b}'" for b in bounds[:-1]) + f" or '{bounds[-1]}'", bits=[option]))
             continue
         try:
             number = float(option)
@@ -863,6 +872,13 @@ def render_display_rules(config_text, enabled):
             failures.append(dict(rule="native_gate_render_radar must be true, 'rotate', 'rotate_sim' or 'observe'", bits=[radar]))
         if 'native_gate_render_rng_split' not in enabled:
             failures.append(dict(rule='native_gate_render_radar needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
+    # native_gate_render_radar_bars (lockstep_render_radar_bars.h): true, 'drawn', 'observe' or false, with native_gate_render_radar.
+    bars = lua_value(config_text, 'native_gate_render_radar_bars')
+    if bars is not None and bars not in ('false', 'nil'):
+        if bars not in ('true', "'drawn'", '"drawn"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_render_radar_bars must be true, 'drawn', 'observe' or false", bits=[bars]))
+        if 'native_gate_render_radar' not in enabled:
+            failures.append(dict(rule='native_gate_render_radar_bars needs native_gate_render_radar', bits=['native_gate_render_radar']))
     # native_gate_render_shots (lockstep_render_shots.h): true, 'lead', 'motion' or 'probe', on top of stage 3 and the bullet Move wrapper.
     shots = lua_value(config_text, 'native_gate_render_shots')
     if shots is not None and shots not in ('false', 'nil'):

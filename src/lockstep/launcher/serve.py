@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import lobby, session
+from . import lobby, priority, session
 
 
 @dataclass
@@ -255,7 +255,9 @@ def run(o: ServeOptions, log=print):
                             *hotjoin.relay_join_args(open_slots, present, given=('--join-max-pause', '--join-catchup-limit'), observe=True),
                             '--join-max-pause', str(join_pause_limit(o.join_max_pause)), '--join-catchup-limit', str(o.join_catchup)]
             with (run_dir / 'relay.log').open('w') as relay_log:
-                relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT)
+                priority.raise_own(log=log)   # priority.py: ahead of other programs on this PC
+                relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT,
+                                         creationflags=priority.relay_flags())
                 log(f'serve: game {played + 1}: players from {", ".join(addresses)}, loads at {arm_at}, relay pid {relay.pid}, {run_dir}')
                 time.sleep(0.5)   # the start lines leave before the sockets close
                 if joins:   # the players' launchers stay connected: they hand the join files over

@@ -1311,7 +1311,11 @@ player, or a pause inside the running session) is "Full resync" on the resync br
   request): the host's probe asks a desync save at the press (row `RESYNC_PRESSED`; every client at one tick), the
   launcher tells the relay `1`, waits for a desync save newer than any it had (not the split's: the game continues
   where the players are) and restarts as below. The loop guard does not apply to a press. Its Cancel is `RESYNC|cancel`.
-  The same from the chat: **`/resync`** (host only; a player is told to ask the host; only while out of sync). While X4
+  The same from the chat: **`/resync`** (host only; a player is told to ask the host). **In sync as well** (10 Dec, the
+  owner: a way out of a stuck game): the same save, end and continue; the host's page always has Resync, which in sync
+  asks first ("Yes, restart", a mis-click restarts nobody's game), the chat's `/resync` needs no second word and answers
+  what happens; a second press or `/resync` while one is under way (the probe counts its press as under way for 30 s
+  until the launcher's word) is ignored ("A resync is under way already.", row `RESYNC_IGNORED`). While X4
   refuses the save (a call or cutscene: the probe retries every 20 steps and every player sees what it waits for) no
   earlier save is taken by itself: after 60 s the host's page offers the newest earlier save of the run (the split's
   save, a periodic or milestone save) with a **Restart from that save** button (`RESYNC|offer`; chat: `/resync
@@ -1325,6 +1329,57 @@ player, or a pause inside the running session) is "Full resync" on the resync br
   relay's control file, and `x4ls play` continues that save (`RUN/resync-t<T>`, `x4ls continue`) and plays it again with
   the same settings, every player where the save has them. X4 closes and comes back, as in the installed app.
   `X4LS_PLAY_RESYNC=0` turns it off (the notice then offers no resync).
+- **Restart from the last save: `/restart`** (10 Dec; the owner, after a session that stopped itself with reason 155,
+  both games on the ended page, nothing could be saved; the ask: a /restart-like command for the times
+  a game breaks). The host's `/restart`, or **Restart from the last save** on the session page
+  (asked once: "Restart everyone from the save of <time>? Progress since then is lost.") and on the ended page (one
+  press), brings every player back in the **newest save the session has** (periodic, milestone, desync or a person's
+  save of the run; none yet: the save the round continued) **without a save of now**, so it works after a stop (the
+  gate no longer steps, nothing can be saved, the relay may be gone) and in a stuck game. The chat's `/restart` in a
+  live game saves now (below: `/restart` saves now); after the session ended it restarts from the newest save at once.
+  Request `RESTART` (`rejoin.Watch.restart`): no save step; in a live game every client's notice first
+  (`RESTART_TELL_S`), then the relay's end word `2:<where>` as a resync's; after a stop at once. The resync's flow after
+  that (end, `x4ls continue` of that save, play again with the same players and settings). Every player sees "The host
+  restarts the game from the save of <time>: about 3 minutes; X4 closes and comes back by itself" (x4ls play: the
+  launcher's `RUN/restart-state.lua`, read by every client's probe, `native_gate_play_restart`; the installed app: the
+  lobby state's `restart`, the host's PC; a joiner learns of it by the relay's end word while its relay lives). A
+  player's `/restart` is refused ("Only the host can restart the game: ask the host"); a launch with no launcher that can
+  continue a save says so; a second restart while one (or a resync) runs is ignored. The ended page says who can restart
+  and how; a save asked there gets "The session has ended (<why>). Nothing can be saved now. ..." instead of the old
+  refusal code. Where it looks (`rejoin.run_saves`, the layout `periodic.Collector` writes): `RUN/saves/c<K>-t<T>.json`
+  (every client's periodic save; of one step the host client's `c1` first), `RUN/saves/player/*.json`,
+  `RUN/saves/milestones/*.json`; the round's own start: its `--snapshot`'s sidecar, else the save its folder's
+  `continued-from.json` (`x4ls continue`) or `resumed-from.json` names (10 Dec live: both were missed, "There is no save
+  of this game to restart from yet" with an autosave in `RUN/saves`). Test rigs: `X4LS_TEST_RESTART_AFTER_STOP=T:S`
+  (x4ls play, first round only) stops every gate at step T (`native_gate_stop_test` kind `stop`) and S s later gives
+  the host client's hook the row the ended page's button writes (`LOBBY REQUEST RESTART`); a `--close-when-over`
+  round stays open until then, and a round whose session ended is held while a restart is under way
+  (`Watch.busy`: 10 Dec live a2, the over session returned before the restart's end and no continued round started).
+- **`/restart` saves now; `/restart -N` goes back N saves** (10 Dec; the owner's ask: /restart takes a save
+  at once, /restart -1 or -2 goes back a save, and there is no confirm step). Host only; every form acts on the
+  first typing. Exactly `/restart` or `/restart -<digits>`; anything else changes nothing and answers with the help and
+  the newest three saves.
+  - `/restart` in a running game (in sync or not): **the resync's own steps** (`X4LAN_RESYNC_UI.start('restart')`: the
+    save asked of every client at one step, request `RESYNC|restart`, `Watch.request(on, restart=True)`): the game is
+    saved now and everyone restarts from that save; out of sync the host's save is the one continued, as for `/resync`.
+    The host's chat says it to every player as one `/me` line at the same step ("<host> restarts the game for everyone
+    from a save taken now (step N): X4 closes and comes back by itself, about 3 minutes"; out of sync "...(step N; the
+    games differ, so the host's game is kept)"); the probe's own notices of that restart are then left out
+    (`X4LAN_CHAT.restart_said`). When the session cannot save (it ended: a stop, an error; or its save asks are off) it
+    takes the newest save there is (`RESTART`) and says "The game cannot be saved any more: the host restarts it from the
+    save of <HH:MM> (step N, M minutes ago)". The ended page's Restart keeps that meaning and names that save.
+  - `/restart -N`: no save now; request `RESTART|back=N` (`Watch.restart(back=N)`): the N-th save of the game, newest
+    first (`rejoin.game_saves`): -1 is the newest save there is, -2 the one before it. The list: this round's saves (one
+    per step: the host client's copy), then the round this one continued, up to the save it continued (the saves whose
+    sidecars name the same session save), and so back while a round was the continue of a resync or restart (its session
+    save in a `resync-t<T>` folder, or x4ls play's `restart_origin`); the save the game was first continued from is the
+    last one (a renamed kept copy found by its hash). A resync in place's archive (`RUN/saves/earlier-<n>/`) is read
+    there, a moved save found again by its sha256 (`rejoin.archived_entry`). Steps count from 0 in every continued round,
+    so rounds are never mixed by step. An N beyond the list: "Only 3 saves of this game: /restart -1 .. -3 (-1: 19:42
+    (step 1998, 3 minutes ago); ...). Nothing was restarted." The host's launcher shares the list (`saves`, `count`) with
+    the newest save (`save`) in `RUN/restart-state.lua` / the lobby state's `restart`.
+  - What still differs from `/resync`: the words; `/resync` has no `-N`; a session that cannot save: `/resync` waits for
+    a save that never comes (then gives up), `/restart` takes the newest save there is at once.
 - **Automatic mode (opt-in): `X4MP_AUTO_RESTART=1`** in the host's launcher's environment (rigs: `X4LS_AUTO_RESTART=1`).
   The 0.26.4 behaviour: the game's first desync (its client's sync view, `SYNCVIEW_OUT`, or its own relay's `DESYNC`)
   restarts it with no click, not within 10 minutes of this launcher's previous restart (`X4LS_RESTART_RECENT_S` for
@@ -1925,6 +1980,14 @@ what=report light=0|1 ms=N released=T`. Readers of the report that count ticks u
 `tools/dev/relay_hitches.py` refuses a light checkpoint and asks for the journal.
 
 **Who held the steps: relay.log rows** (`PaceWatch`):
+- `NATIVE_GATE RELAY_TIMING tick=T ticks=N loop_gap_max_ms=G loop_gaps_slow=K recv_late_max_ms=R send_late_max_ms=S
+  release_wait_max_ms=W slow=0|1` every 60 released ticks (`RelayTiming`, 10 Dec): the relay's own longest gap between two
+  rounds of its loop (a starved or paused relay), how late an emulated link's datagrams were taken in and sent (`-`
+  without one), and the longest time from the report that completed a tick to its release. `slow=1` (a gap of 250 ms,
+  a 50 ms late datagram or a 100 ms release wait) also goes into the launcher's log. The launcher that starts a relay
+  runs itself and the relay at above-normal priority on Windows (`src/lockstep/launcher/priority.py`: ahead of builds
+  and other programs, not ahead of the system's own high-priority work); `X4LS_RELAY_PRIORITY=normal` keeps both at
+  the priority they were started with.
 - `NATIVE_GATE HITCH tick=T gap_ms=G kind=K held_by=S late=1:+ms,2:+ms,...` for a release 500 ms or more after the one
   before. `late` is each slot's report time after that earlier release; `held_by` lists the slots late by most of the
   gap, latest first. Kinds:

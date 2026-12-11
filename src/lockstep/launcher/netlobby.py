@@ -44,7 +44,7 @@ import threading
 import time
 
 from . import ownsettings
-from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, profile, progress, rejoin, session, steam, timelines
+from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, priority, profile, progress, rejoin, session, steam, timelines
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -1206,7 +1206,9 @@ def start_relay(o, start, run_dir, record, save_record, log):
     play.control_file.write_text('', encoding='ascii')
     command = session.relay_command(play, plan.port, plan.token, run_dir) + ['--allow-file', str(plan.allow_file)]
     relay_log = (run_dir / 'relay.log').open('w')
-    relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT)
+    priority.raise_own(log=log)   # the host's launcher and relay ahead of other programs on its PC (priority.py)
+    relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT,
+                             creationflags=priority.relay_flags())
     record['relay_pid'] = relay.pid
     save_record()
     log(f'lobby: relay pid {relay.pid} on UDP {plan.port} (every interface), allowed {", ".join(play.allow_from)}')
@@ -1374,8 +1376,13 @@ def rejoin_watch(flow, start, relay, run_dir, log, info):
     def show(value):
         flow.state.stick(resync=value)
         progress.rejoin(role, value, info)   # the progress window: the restart's steps on this PC
+    def share(state):   # the newest save a /restart would take, and a restart under way: the page and the chat read it
+        flow.state.stick(restart=state)
+    # the save this game was continued from: a /restart takes it while the run has no save of its own
+    origin = rejoin.origin_entry(getattr(start, 'snapshot', None), log) if role == 'host' else None
     return rejoin.Watch(role, run_dir, start.arm_at, log, tell=tell, where=info.get('where'),
-                        show=show, own_relay=relay is not None, off=info.get('off'))
+                        show=show, own_relay=relay is not None, off=info.get('off'), share=share, origin=origin,
+                        origin_walk=role == 'host' and rejoin.by_restart(getattr(start, 'snapshot', None)))
 
 
 class InPlaceJoin:

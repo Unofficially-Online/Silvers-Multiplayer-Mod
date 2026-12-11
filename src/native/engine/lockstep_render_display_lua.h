@@ -32,6 +32,15 @@ static int lua_render_radar_status(lua_State *L) {
     char out[1600];out[0]=0;int n=srow_done("render_radar_status",out,sizeof(out),accept_ui()?rradar_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
+/* gate.render_radar_bars(mode) 'observe' | 'drawn' (true), gate.render_radar_bars_status() (lockstep_render_radar_bars.h). */
+static int lua_render_radar_bars(lua_State *L) {
+    size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
+    p_lua_pushnumber(L,rrbars_arm(rrbars_mode_of(mode,length),used));return 1;
+}
+static int lua_render_radar_bars_status(lua_State *L) {
+    char out[1024];out[0]=0;int n=srow_done("render_radar_bars_status",out,sizeof(out),accept_ui()?rrbars_status(out,sizeof(out)):0);
+    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+}
 static int lua_render_shots(lua_State *L) {
     size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
     p_lua_pushnumber(L,rshot_arm(rshot_mode_of(mode,length),used));return 1;

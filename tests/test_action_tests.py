@@ -3206,3 +3206,162 @@ class BoardMissionReportTests(unittest.TestCase):
             self.assertEqual(names[names.index('started') + 1:names.index('started') + 3], ['mine_wait', 'mine_started'])
             first = chain[0]
             self.assertTrue((B.THEN > first) if k == 2 else (B.THEN < first < B.LATE))   # THEN: player 2's has started, player 1's not
+
+
+class CommCancelTests(unittest.TestCase):
+    """commcancel (the owner's desyncs of 10 Dec: the interact menu during an NPC's answer): the plan's chains, the two
+    ops it adds (interact_enter, interact_look), and the report on made-up rows: the fix's case passes, the split fails."""
+    def args(self, *argv):
+        s = argparse.ArgumentParser()
+        action_tests.CommCancel.options(s)
+        return s.parse_args(list(argv))
+
+    def names(self, k, a):
+        return [step[0] for step in action_tests.CommCancel.chain(k, a)]
+
+    def test_each_variant_is_its_owners_conversation_and_the_others_watch(self):
+        C = action_tests.CommCancel
+        self.assertIn(C, action_tests.SCENARIOS.values())
+        a = self.args()
+        one, two = action_tests.CommCancel.chain(1, a), action_tests.CommCancel.chain(2, a)
+        n1, n2 = self.names(1, a), self.names(2, a)
+        # a: player 1 comms the wharf, asks the way, waits --cut, then the interact menu on its soft target
+        for step in [('a_talk', 'op', 'comm_object', C.STATION), ('a_choice', 'op', 'dialog', 4), ('a_cut', 'wait', 40),
+                     ('a_target', 'op', 'target_named', 'CC1', 'xenon'), ('a_press', 'op', 'interact_enter')]:
+            self.assertIn(step, one)
+        self.assertEqual(n1[n1.index('a_choice'):n1.index('a_press') + 1], ['a_choice', 'a_cut', 'a_before', 'a_target', 'a_press'])
+        self.assertLess(n1.index('a_press'), n1.index('a_after'))
+        self.assertLess(n1.index('a_after'), n1.index('a_held'))
+        self.assertEqual(n2[:6], ['settle', 'fixture', 'fixture_wait', 'aimed', 'a_seen', 'a_end'])
+        self.assertIn(('a_end', 'poll', C.FREE, 1, 3000, 'conversation_look'), two)
+        # b: player 2's own, player 1 watches
+        self.assertIn(('b_press', 'op', 'interact_enter'), two)
+        self.assertIn(('b_target', 'op', 'target_named', 'CC2', 'xenon'), two)
+        self.assertLess(n1.index('b_seen'), n1.index('b_end'))
+        # c: player 1 holds its conversation, player 2 presses the interact menu and its map key inside the hold
+        self.assertIn(('c_hold', 'wait', 700), one)
+        self.assertIn(('c_map', 'op', 'input_local', 'action', 0x71, 0), two)
+        for x, y in (('c_seen', 'c_press'), ('c_press', 'c_conv1'), ('c_map', 'c_conv2'), ('c_conv3', 'c_end'), ('c_end', 'd_seen')):
+            self.assertLess(n2.index(x), n2.index(y))
+        # d: the map key, e: Escape, both player 1's during its own answer
+        self.assertIn(('d_press', 'op', 'input_local', 'action', 0x71, 0), one)
+        self.assertIn(('e_press', 'op', 'menu_call', 'TopLevelMenu', 'onCloseElement', 'back', 2), one)
+        self.assertIn(('e_close', 'op', 'menu_call', 'OptionsMenu', 'onCloseElement', 'back'), one)
+        self.assertEqual([x for x in n2 if x.endswith('_seen')], ['a_seen', 'c_seen', 'd_seen', 'e_seen'])
+        # players apart unless --near
+        plan = C.plan(a)
+        self.assertEqual([e[1:3] for e in plan[0] if e[1] == 'sector_warp'], [('sector_warp', 2)])
+        self.assertEqual([e for e in C.plan(self.args('--near'))[0] if e[1] == 'sector_warp'], [])
+
+    def test_the_control_is_variant_a_alone(self):
+        a = self.args('--variants', 'a')
+        self.assertEqual([x for x in self.names(1, a) if x.startswith(('b_', 'c_', 'd_', 'e_'))], [])
+        self.assertEqual(self.names(2, a)[-2:], ['a_seen', 'a_end'])
+        self.assertEqual(action_tests.CommCancel.variants(self.args('--variants', 'e,a')), ['a', 'e'])
+        with self.assertRaises(ValueError):
+            action_tests.CommCancel.variants(self.args('--variants', 'a,x'))
+
+    def test_variant_f_hires_and_opens_another_menu_over_the_conversations_menu(self):
+        C = action_tests.CommCancel
+        self.assertEqual(C.variants(self.args()), ['a', 'b', 'c', 'd', 'e'])          # f only when asked
+        a = self.args('--variants', 'f')
+        one, n1 = C.chain(1, a), self.names(1, a)
+        self.assertIn(('f_dock', 'until', '^docked', 'dock_station', action_tests.Crew.WHARF, 9000), one)
+        self.assertIn(('f_choice', 'op', 'dialog', 1), one)
+        self.assertIn(('f_press', 'op', 'menu_open', 'PlayerInfoMenu'), one)
+        for x, y in (('f_talk', 'f_choice'), ('f_choice', 'f_hire'), ('f_hire', 'f_press'), ('f_press', 'f_after'), ('f_after', 'f_held')):
+            self.assertLess(n1.index(x), n1.index(y))
+        self.assertEqual(self.names(2, a)[-2:], ['f_seen', 'f_end'])
+        plan = C.plan(a)
+        self.assertEqual([e for e in plan[0] if e[1] in ('dock_kit', 'wallet')], [(30, 'dock_kit', 1), (40, 'wallet', C.CREDITS)])
+        self.assertEqual([e for e in plan[0] if e[1] in ('dock_kit', 'wallet')], [e for e in plan[1] if e[1] in ('dock_kit', 'wallet')])
+        self.assertEqual([e[2] for e in plan[0] if e[1] == 'chain'], [C.LIMIT + 9000])
+        self.assertEqual(C.length(a), C.minutes + 4)
+        self.assertEqual([e for e in C.plan(self.args())[0] if e[1] in ('dock_kit', 'wallet')], [])
+
+    def test_variant_g_keeps_player_2s_map_through_player_1s_hire_conversation_end(self):
+        C = action_tests.CommCancel
+        a = self.args('--variants', 'g')
+        n1, n2 = self.names(1, a), self.names(2, a)
+        self.assertEqual(n1[n1.index('g_dock'):n1.index('g_hire') + 1][:2], ['g_dock', 'g_settle'])   # docks when f did not
+        self.assertLess(n1.index('g_hire'), n1.index('g_bye'))
+        self.assertIn(('g_press', 'op', 'menu_open', 'MapMenu'), C.chain(2, a))
+        for x, y in (('g_seen', 'g_press'), ('g_press', 'g_open'), ('g_open', 'g_end'), ('g_end', 'g_held')):
+            self.assertLess(n2.index(x), n2.index(y))
+        both = self.args('--variants', 'f,g')
+        self.assertNotIn('g_dock', self.names(1, both))                                     # f docked already
+        self.assertEqual(C.hires(both), ['f', 'g'])
+        self.assertEqual([e[2] for e in C.plan(both)[0] if e[1] == 'chain'], [C.LIMIT + 9000])
+
+    def test_the_cancel_counts(self):
+        C = action_tests.CommCancel
+        self.assertEqual(C.cancel_counts('owner=1 manager=4.1 cancel=1/2/0/7/3:- ends=1'),
+                         {'installed': 1, 'kept': 2, 'refused': 0, 'passed': 7, 'sent': 3})
+        self.assertIsNone(C.cancel_counts('owner=1 manager=4.1 cancel=1/0/0/0:- ends=1')['sent'])     # a build without the send
+        self.assertIsNone(C.cancel_counts('none'))
+
+    def test_the_interact_ops(self):
+        lua, g = ChainTests.client(self)
+        lua.execute('''pressed=0
+          tools.C.EnterInteractMenu=function() pressed=pressed+1 end
+          tools.C.GetSofttarget2=function() return {softtargetID=4242} end
+          MENU={name='InteractMenu'}
+          tools.menu=function(name) return name=='InteractMenu' and MENU or nil end
+          tools.env.Helper={interactMenuActive=false}
+          rows=run({{0,'interact_look'},{1,'interact_enter'},{2,'interact_look'}},3)
+          MENU.shown=true;MENU.componentSlot={component=99}
+          more=run({{0,'interact_look'}},1)
+          MENU.shown=false;tools.env.Helper.interactMenuActive=true
+          last=run({{0,'interact_look'}},1)''')
+        self.assertEqual(values(g.rows), ['0 interact_look true shown=false component=none', '1 interact_enter true pressed target=4242',
+                                          '2 interact_look true shown=false component=none'])
+        self.assertEqual(lua.eval('pressed'), 1)
+        self.assertEqual(values(g.more), ['0 interact_look true shown=true component=99'])
+        self.assertEqual(values(g.last), ['0 interact_look true shown=true component=99'])   # opened from another menu
+
+    STATE = '[X4LAN] NATIVE_GATE UI_MISSIONS_STATE tick=%d missions=8 offers=66 conversation=%s active=1'
+    START = '[X4LAN] NATIVE_GATE SPEECH_START tick=%d speaker=15ed5 owner=%d scope=0 muted=0 state=1 after=4'
+    END = ('[X4LAN] NATIVE_GATE SPEECH_END tick=%d speaker=15ed5 owner=%d scope=0 caller=0 interrupted=%d state=4 line=0/1 '
+           'chain=%s')
+
+    def run_report(self, fixed):
+        """Variant a on made-up rows: pressed at 1000; fixed: both clients end the line and the conversation at 1006 and
+        the cancel was sent; else (the owner's split): client 1 at 1000 (X4's own cancel), client 2 when the line ran
+        out, no send on the build."""
+        C = action_tests.CommCancel
+        a = self.args('--variants', 'a')
+
+        def look(text, tick):
+            return {'tick': tick, 'n': 1, 'at': 0, 'ok': True, 'text': text}
+        cancel = ('1/0/0/4/0', '1/0/0/4/1') if fixed else ('1/0/0/4', '1/0/0/4')
+        steps1 = {'a_press': [look('pressed target=4242', 1000)], 'a_open': [look('shown=true component=4242', 1003)],
+                  'a_before': [look('armed=1 owner=1 manager=4.1 cancel=%s:-' % cancel[0], 999)],
+                  'a_held': [look('shown=true component=4242', 1093)],
+                  'a_conv': [look('armed=1 owner=0 since=0 manager=1.0 cancel=%s:-' % cancel[1], 1093)]}
+        steps2 = {'a_end': [look('armed=1 owner=0 since=0 manager=1.0 cancel=1/0/0/0:-', 1006 if fixed else 1013)]}
+        clients = {1: {'steps': steps1}, 2: {'steps': steps2}}
+        at1, at2 = (1006, 1006) if fixed else (1000, 1013)
+        rows = [[self.START % (960, 1), self.END % (at, 1, cut, chain), self.STATE % (at, '1.0')]
+                for at, cut, chain in ((at1, 1, '1179c55/2d1a/0' if fixed else '55ca1f/1179c55/af3f3d'),
+                                       (at2, 1 if fixed else 0, '1179c55/2d1a/0' if fixed else '564119/14d284a'))]
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
+            for path, lines in zip(logs, rows):
+                path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            check, failed = action_tests.Checks(), []
+            real = check.__call__
+
+            def record(name, ok, detail):
+                if not ok:
+                    failed.append(name)
+                real(name, ok, detail)
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                C.report(record, clients, a)
+                C.logs_report(record, logs, a)
+            return failed
+
+    def test_the_fix_passes_and_the_split_fails(self):
+        self.assertEqual(self.run_report(True), [])
+        self.assertEqual(sorted(self.run_report(False)), ['a_cut', 'a_sent', 'a_state'])

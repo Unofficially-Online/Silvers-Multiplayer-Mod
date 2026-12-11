@@ -1121,7 +1121,7 @@ def prepare(o, log=print):
         log(f"flight: {len(flight['ships'])} player ship(s) at rest (speeds and paths emptied {flight['still']}, travel drives off "
             f"{flight['travel']}, travel effects {flight['effects']}, boosts {flight['boost']}, autopilot targets {flight['autopilot']})")
     try:
-        header = scenarios.snapshot_header(prepared)
+        header = scenarios.snapshot_header(prepared, ship=((sidecar.get('slots') or {}).get('1') or {}).get('ship'))
     except ValueError as error:
         raise ContinueError(f"{save}: X4's own player has no ship there ({error}): neither aboard one nor one it last "
                             'controlled') from None
@@ -1180,7 +1180,9 @@ def prepare(o, log=print):
         sys.stderr.write(result.stderr[-3000:])
         raise ContinueError(f'the play overlay was refused ({result.returncode})')
     run = f'python tools/x4ls.py play --clients {recipe["players"]} --overlay "{out / "overlay"}" --snapshot "{prepared}"' +         (f' --open {",".join(map(str, recipe["open"]))}' if recipe['open'] else '')
-    where = (f"slot 1 walks where it stood (room {header['player'].get('room')}), its ship {session['player_macro']} in "
+    place = header['player'].get('place') or 'room'
+    on = f"room {header['player'].get('room')}" if place == 'room' else f"{place} {header['player'].get('room')} ({header['player'].get('place_macro')})"
+    where = (f"slot 1 walks where it stood ({on}), its ship {session['player_macro']} in "
              f"{session['player_sector']}" if header['player'].get('aboard') is False else
              f"slot 1 flies {session['player_macro']} in {session['player_sector']}")
     log(f"continued session {out}: from {sidecar['name']}; {where}; play it with:\n  {run}")

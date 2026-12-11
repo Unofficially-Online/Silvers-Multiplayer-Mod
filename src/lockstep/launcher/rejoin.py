@@ -40,6 +40,7 @@ In every mode (the master's relay, direct, LAN).
   both players played on in games that differed with nothing on their screens. The loop guard now counts restarts, not
   the game's age: a fresh game that splits at once is restarted, a restarted one that splits again soon is not.
 """
+import json
 import os
 from pathlib import Path
 import re
@@ -71,6 +72,16 @@ WORD = re.compile(r'RESYNC_WORD slot=(\d+) word=(\S+)')
 END_SEEN = re.compile(r'RESYNC_END_SEEN slot=(\d+) where=(\S+)')
 ENDED = re.compile(r'SESSION_ENDED slot=\S+ cause=resync ')
 RELAY_END = re.compile(r'NATIVE_GATE RESYNC_END ')
+RELAY_RESYNC = re.compile(r'NATIVE_GATE RESYNC tick=(\d+) ')   # the relay: the digests equal again after a split
+# A split that comes back together (10 Dec: a conversation ended 11 steps apart on two clients, the digests differed for
+# 12 steps and were equal again; the page had already said "will not come back together" and the host restarted the game
+# for it). The host's page says what the in-game notice says (native_gate_probe.lua mp_menu.oos_check), by the relay's
+# rows: "checking" first; apart (the Resync advice) when the relay still has the games apart CHECK_S after the split, or
+# CHECK_MAX_S after it at the latest (equal at single steps only); "equal again" once the relay's RESYNC row has held HEAL_S
+# without a new DESYNC row. A new split after that is told apart at once. Apart stays apart until a resync.
+CHECK_S = 2.0          # about 60 steps
+HEAL_S = 2.0
+CHECK_MAX_S = 20.0     # about 600 steps
 DESYNC_SAVE = re.compile(r'desync-t(\d+)\.json$')
 
 HISTORY = []   # time.time() of each restart this launcher made, across its rounds (allowed())
@@ -88,8 +99,34 @@ TEXT = {
     'offer_news': "The resync waits for X4's save. You may restart from the last save instead ({label}, step {tick}; play "
                   "since then is lost): type /resync earlier, or Escape, Multiplayer session, Restart from that save.",
     'restarting': 'Restarting after the desync: X4 comes back into the game by itself.',
+    # the host's resync of a game in sync (10 Dec, the owner: a way out of a stuck game): the same steps, no "out of sync"
+    'ending_in_sync': 'The game is saved: it restarts for everyone now, X4 closes and comes back by itself.',
+    'cancelled_in_sync': 'The restart was cancelled: the game goes on.',
     'back': 'Back in sync.',
+    # the host's /restart -N, or the page's Restart from the last save: no save of now, every player back in the save named
+    'restart': 'The host restarts the game from the save of {when}: about 3 minutes; X4 closes and comes back by itself.',
+    # the host's /restart when the session cannot save any more (it ended: a stop, an error): the newest save there is
+    'restart_stopped': 'The game cannot be saved any more: the host restarts it from the save of {when}: about 3 '
+                       'minutes; X4 closes and comes back by itself.',
+    'restart_none': 'There is no save of this game to restart from yet.',
+    'restart_beyond': 'Only {n} save{s} of this game: /restart {range} ({saves}). Nothing was restarted.',
+    # the host's bare /restart in a running game: the resync's steps (saved now, continued), its own words
+    'saving_restart': 'Restart: the game is saved now and restarted for everyone from that save, about 4 minutes. '
+                      'Saving...',
 }
+# A resync or restart in place (session.run, inplace.py: a gate DLL copy left in these X4s): X4 stays open.
+CLOSES = ('X4 closes and comes back into the game by itself', 'X4 closes and comes back by itself')
+STAYS = 'X4 stays open and loads the game again by itself'
+
+
+def inplace_words(text, inplace):
+    """text with 'X4 closes and comes back' said as X4 staying open, when the next game loads in place."""
+    if inplace and isinstance(text, str):
+        for words in CLOSES:
+            text = text.replace(words, STAYS)
+    return text
+
+
 WHY = {'manual': 'it restarts only when the host presses Resync', 'recent': 'it split again soon after the last restart',
        'often': 'the game was restarted twice in 30 minutes already', 'master': "the server's relay cannot restart games yet",
        'save': 'the game was not saved in time', 'relay': 'the relay was not told',
@@ -186,17 +223,232 @@ def fallback_save(run_dir, upto=None):
     """The newest save of this run that is not a desync save (periodic, milestone, a person's), or None: what the restart
     continues when the desync save cannot be made (SAVE_FALLBACK_S). upto: desync saves up to that tick count too (the
     split's save, made before the host's press: the offer to the host)."""
+    found = [e for e in run_saves(run_dir) if not ((m := DESYNC_SAVE.search(e['sidecar'].name))
+                                                    and (upto is None or int(m.group(1)) > upto))]
+    return max(found, key=save_order) if found else None
+
+
+# Where a run's saves land (saves.Collector, savedgames.save_files): the periodic saves of every client in RUN/saves itself
+# (c<K>-t<T>.xml.gz + c<K>-t<T>.json, the list saves.jsonl), the desync and the players' saves in RUN/saves/player, the
+# milestones in RUN/saves/milestones. (10 Dec live: the restart looked only in sub-folders and never saw a periodic save.)
+RUN_SAVE_PATTERNS = ('c*-t*.json', 'player/*.json', 'milestones/*.json')
+CLIENT_SAVE = re.compile(r'^c(\d+)-t\d+\.json$')
+
+
+def run_saves(run_dir):
+    """Every save of this run that can be continued (savedgames.entry, its file gzipped and checked)."""
+    return folder_saves(Path(run_dir) / 'saves')
+
+
+def folder_saves(folder):
+    """Every save of a folder laid out as RUN/saves (RUN_SAVE_PATTERNS; an in-place resync's RUN/saves/earlier-<n> too)
+    that can be continued."""
     from . import savedgames
+    folder = Path(folder)
     found = []
-    folder = Path(run_dir) / 'saves'
-    for sidecar in folder.glob('*/*.json') if folder.is_dir() else ():
-        found_desync = DESYNC_SAVE.search(sidecar.name)
-        if found_desync and (upto is None or int(found_desync.group(1)) > upto):
+    for pattern in RUN_SAVE_PATTERNS if folder.is_dir() else ():
+        for sidecar in sorted(folder.glob(pattern)):
+            e = savedgames.entry(sidecar)
+            if e is not None and str(e['save']).endswith('.gz'):
+                found.append(e)
+    return found
+
+
+def save_order(e):
+    """The newest save first: the latest step; of one step's saves (every client saves it) the host's client's (c1), then
+    the one collected last."""
+    client = CLIENT_SAVE.match(e['sidecar'].name)
+    return (e['tick'], -int(client.group(1)) if client else 0, e.get('saved_at') or 0)
+
+
+# ---- the host's restart from the newest save (/restart; 10 Dec, the owner's ask: a /restart-like command
+# for the times a game breaks) ----
+# The resync's steps without its save: the newest save the session has (a periodic, milestone, desync or person's save of
+# this run; none yet: the save this round started from) is continued for everyone. It works when the session has STOPPED
+# (a stop reason: every gate stopped, the relay gone, nothing can be saved) and when the game is stuck. A double trigger is
+# ignored. RESTART_TELL_S: in a live session the relay's end word waits this long, so every client's notice is out first.
+RESTART_TELL_S = 3
+STOPPED = re.compile(r'NATIVE_GATE SESSION_ENDED slot=\S+ cause=(\S+)')
+
+
+def newest_save(run_dir, origin=None):
+    """The newest save of this run of any kind (savedgames.entry, its file gzipped and checked), else origin (the entry of
+    the save this round continued), else None."""
+    found = run_saves(run_dir)
+    if found:
+        return max(found, key=save_order)
+    return origin or None
+
+
+def origin_entry(save, log=None):
+    """The savedgames entry of the save this round continued, or None. save: a collected save (its sidecar beside it:
+    <stem>.json; a resynced round's restart_origin) or the round's snapshot: a continued session's session-save.xml.gz
+    (x4ls continue, milestone.prepare) has no sidecar; its continued-from.json beside it names the save it was made from
+    (a resumed one: resumed-from.json). 10 Dec live: every x4ls play of a continued game passed its snapshot, so the
+    restart never had the save it started from."""
+    from . import savedgames
+    if not save or not isinstance(save, (str, os.PathLike)):
+        return None
+    save = Path(save)
+    name = save.name
+    for suffix in ('.xml.gz', '.gz', '.xml'):
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+            break
+    e = savedgames.entry(save.with_name(name + '.json'), save=save)   # a renamed copy: checked by its hash
+    if e is not None and Path(e['save']) == save:
+        return e
+    for marker, key in (('continued-from.json', 'milestone'), ('resumed-from.json', 'save')):
+        try:
+            made = json.loads((save.parent / marker).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
             continue
-        e = savedgames.entry(sidecar)
-        if e is not None and str(e['save']).endswith('.gz'):
-            found.append(e)
-    return max(found, key=lambda e: e['tick']) if found else None
+        source = made.get(key) if isinstance(made, dict) else None
+        if not source or Path(str(source)) == save:
+            continue
+        e = origin_entry(Path(str(source)))
+        if e is None and isinstance(made.get('sidecar'), str):   # the sidecar the continue read, and the file it continued
+            e = savedgames.entry(Path(made['sidecar']), save=Path(str(source)))
+        if e is None:   # a resync in place moved it aside (inplace.archive_saves: RUN/saves/earlier-<n>/)
+            e = archived_entry(Path(str(source)), made.get('sha256'))
+        if e is None and log is not None:
+            log(f'rejoin: the save this game continued ({Path(str(source)).name}, named by {marker}) cannot be continued '
+                'again (gone, or no sidecar): a /restart waits for a save of this game')
+        return e
+    return None
+
+
+def archived_entry(save, sha=None):
+    """The entry of a run's save that a resync in place moved aside (inplace.archive_saves: RUN/saves/<kind>/<name> ->
+    RUN/saves/earlier-<n>/<kind>/<name>), the newest archive first; sha: the continue's sha256 (the same save, not one of
+    the same name from another round). None when there is none."""
+    from . import savedgames
+    save = Path(save)
+    root = next((p for p in save.parents if p.name == 'saves'), None)
+    if root is None or not root.is_dir():
+        return None
+    rel = save.relative_to(root)
+    if rel.parts and rel.parts[0].startswith('earlier-'):
+        return None
+    stem = save.name.split('.')[0]
+    folders = [p for p in root.iterdir() if p.is_dir() and EARLIER.fullmatch(p.name)]
+    for folder in sorted(folders, key=lambda p: int(EARLIER.fullmatch(p.name).group(1)), reverse=True):
+        e = savedgames.entry(folder / rel.with_name(stem + '.json'))
+        if e is not None and (not sha or e['sha256'] == sha):
+            return e
+    return None
+
+
+# ---- the saves of this game, newest first (/restart -N; 10 Dec, the owner's ask: /restart -1 or -2 goes back
+# a save) ----
+# -1 is the newest save that exists (what a bare /restart took before it saved first), -2 the one before it, and so on.
+# The list: this round's saves (RUN/saves: periodic, milestone, the players', the /resync and /restart saves), then the
+# saves of the round this one continued up to the save it continued (the same session: their sidecars name the same
+# session save), and so back while a round was the continue of a resync or restart (its session save in a resync-t<T>
+# folder: rejoin.play_continue; or a save named directly: x4ls play's restart_origin); the save the game was first
+# continued from is the last one. One entry per step of a round (every client saves the same step: the host's client's).
+# Steps count from 0 again in a continued round, so rounds are never mixed by step: a round's saves are all newer than
+# the round it continued.
+EARLIER = re.compile(r'earlier-(\d+)')
+RESYNC_FOLDER = re.compile(r'resync-t\d+')
+CHAIN_MAX = 12          # rounds followed back at most
+SHARE_SAVES = 12        # the saves every client's chat may name (the state file / the lobby state); 'count' is all
+
+
+def session_snapshot(sidecar):
+    """The session save the session that made this save started from (its sidecar's session.snapshot.path), or None."""
+    try:
+        data = json.loads(Path(sidecar).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    session = data.get('session') if isinstance(data, dict) and isinstance(data.get('session'), dict) else {}
+    snapshot = session.get('snapshot') if isinstance(session.get('snapshot'), dict) else {}
+    path = snapshot.get('path')
+    if not isinstance(path, str) or not path:
+        return None
+    path = Path(path)
+    if not path.is_absolute() and isinstance(data.get('overlay'), str):   # a kept session names its save beside its overlay
+        path = Path(data['overlay']).parent / path
+    return path
+
+
+def same_path(a, b):
+    return a is not None and b is not None and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def by_restart(origin):
+    """True when a round's origin (session.Options.restart_origin or its --snapshot) is a resync's or restart's continue:
+    a collected save named directly, or a session save in a resync-t<T> folder (rejoin.play_continue)."""
+    if not origin or not isinstance(origin, (str, os.PathLike)):
+        return False
+    origin = Path(origin)
+    return RESYNC_FOLDER.fullmatch(origin.parent.name) is not None or origin.with_name(origin.name.split('.')[0] + '.json').is_file()
+
+
+def one_per_step(saves, prefer=None):
+    """Newest first, one save per step (save_order's choice; prefer: this entry at its step)."""
+    best = {}
+    for e in saves:
+        t, now = e['tick'], best.get(e['tick'])
+        if now is None or (now is not prefer and (e is prefer or save_order(e) > save_order(now))):
+            best[t] = e
+    return [best[t] for t in sorted(best, reverse=True)]
+
+
+def game_saves(run_dir, origin=None, walk=False, log=None):
+    """The saves of this game, newest first (the numbering above). origin: the entry of the save this round continued;
+    walk: this round is a resync's or restart's continue (by_restart), so the round of origin is this game's too."""
+    out = one_per_step(run_saves(run_dir))
+    seen = {os.path.normcase(str(e['sidecar'])) for e in out}
+    e = origin
+    for _ in range(CHAIN_MAX):
+        if e is None or os.path.normcase(str(e['sidecar'])) in seen:
+            break
+        if not walk:   # the save the game was first continued from: the last one
+            out.append(e)
+            break
+        snapshot = session_snapshot(e['sidecar'])
+        root = Path(e['sidecar']).parent
+        root = root.parent if root.name in ('player', 'milestones') else root
+        mine = [e]
+        if snapshot is not None and (root.name == 'saves' or EARLIER.fullmatch(root.name)):
+            mine += [x for x in folder_saves(root) if x['tick'] <= e['tick']
+                     and same_path(session_snapshot(x['sidecar']), snapshot)]
+        part = [x for x in one_per_step(mine, prefer=e) if os.path.normcase(str(x['sidecar'])) not in seen]
+        out += part
+        seen |= {os.path.normcase(str(x['sidecar'])) for x in part}
+        walk = snapshot is not None and RESYNC_FOLDER.fullmatch(snapshot.parent.name) is not None
+        e = origin_entry(snapshot, log) if snapshot is not None else None
+    return out
+
+
+def save_when(e, now=None):
+    """'16:12 (step 18000, 10 minutes ago)': when the save e was made, in this PC's time of day, its step and how long
+    ago."""
+    now = time.time() if now is None else now
+    at = float(e.get('saved_at') or 0) if isinstance(e, dict) else 0.0
+    if at <= 0:
+        return f"step {e.get('tick', '?')}" if isinstance(e, dict) else 'an earlier step'
+    minutes = max(0, int((now - at) // 60))
+    ago = 'just now' if minutes < 1 else '1 minute ago' if minutes == 1 else f'{minutes} minutes ago'
+    return f"{time.strftime('%H:%M', time.localtime(at))} (step {e.get('tick', '?')}, {ago})"
+
+
+def save_share(e, now=None):
+    """What every client's page and chat say of the save a restart would continue: {label, tick, when, minutes}."""
+    if not isinstance(e, dict):
+        return None
+    now = time.time() if now is None else now
+    at = float(e.get('saved_at') or 0)
+    return {'label': str(e.get('label') or ''), 'tick': int(e.get('tick') or 0), 'when': save_when(e, now),
+            'minutes': max(0, int((now - at) // 60)) if at > 0 else -1,
+            'hhmm': time.strftime('%H:%M', time.localtime(at)) if at > 0 else '', 'at': int(at)}
+
+
+def saves_text(saves, now=None, n=3):
+    """'19:42 (step 1998, 3 minutes ago), 19:30 (step 1640, 15 minutes ago), ...': the newest n of a list."""
+    shown = [f'-{i + 1}: {save_when(e, now)}' for i, e in enumerate(saves[:n])]
+    return '; '.join(shown) + ('; ...' if len(saves) > n else '')
 
 
 class Watch:
@@ -205,7 +457,7 @@ class Watch:
     state's resync). monitor_play feeds it every client and relay line, polls it, and ends the session when over()."""
 
     def __init__(self, role, run_dir, session_start, log=print, tell=None, where=None, show=None, own_relay=False,
-                 clock=time.time, off=None):
+                 clock=time.time, off=None, origin=None, share=None, origin_walk=False):
         self.role = role
         self.run_dir = Path(run_dir)
         self.session_start = session_start
@@ -217,6 +469,7 @@ class Watch:
         self.off = off               # never restarted (WHY's key): a game with drop-in slots
         self.clock = clock
         self.phase = 'play'
+        self.inplace = False     # the next game loads in these X4s (session.run): the words say X4 stays open
         self.desync = None       # the first differing step seen
         self.manual = False      # the host's Resync
         self.cancel = False      # the host's Cancel
@@ -232,6 +485,22 @@ class Watch:
         self.advised = False     # host: the page's advice named the saves (advice(), once the desync save is here)
         self.before = None       # host: the newest desync save's tick when this restart began (-1: none); only a newer one is its save
         self.times = {}          # phase -> clock: the restart's parts for the report
+        self.origin = origin     # host: the entry of the save this round continued (newest_save's last choice)
+        self.origin_walk = origin_walk   # host: this round is a resync's or restart's continue (game_saves walks back)
+        self.restart_now = False # host: the host's bare /restart: the resync's steps (a save now), its words
+        self.share = share       # host: share(state) tells every client the newest save and a restart (x4ls play's file)
+        self.restarting = False  # host: the host's /restart (no save step: self.saved is the newest save)
+        self.restart_failed = False
+        self.stopped = None      # a client of this PC ended its session (a stop, an error, Leave): its cause
+        self.shared = None       # host: what share() was told last
+        self.shared_at = None
+        self.split_at = None     # host: the clock of the split's first row (heal_verdict)
+        self.split_tick = None   # the step of the relay's newest DESYNC row
+        self.healed_tick = None  # the step of the relay's newest RESYNC row (the digests equal again)
+        self.healed_at = None
+        self.verdict = None      # 'checking', 'healed' or 'apart' (heal_verdict), as the page was last told
+        self.splits = 0          # the relay's DESYNC rows (one at a split, then one every 600 steps while apart)
+        self.splits_healed = 0   # ...when the page was told 'healed'
 
     # ---- input ----
     def client_line(self, k, line):
@@ -239,9 +508,14 @@ class Watch:
             found = SYNCVIEW_OUT.search(line)
             if found and self.desync is None:
                 self.desync = int(found.group(1))
+                self.split_at = self.clock()
                 self.mark('desync')
         if 'RESYNC_' not in line and 'SESSION_ENDED' not in line:
             return
+        stopped = STOPPED.search(line)
+        if stopped and stopped.group(1) != 'resync' and self.stopped is None:
+            self.stopped = stopped.group(1)   # the session is over here: a restart needs no relay and no wait
+            self.mark('stopped')
         found = WORD.search(line)
         if found:
             self.seen_word = None if found.group(2) == '-' else found.group(2)
@@ -250,7 +524,7 @@ class Watch:
                     self.mark('saving')
                     self.show('saving', TEXT['saving'], True)
                 elif self.seen_word is None and self.phase == 'play' and 'saving' in self.times:
-                    self.show('cancelled', TEXT['cancelled'])
+                    self.show('cancelled', self.text('cancelled'))
         found = END_SEEN.search(line)
         if found:
             self.seen_where = parse_where(found.group(2))
@@ -262,20 +536,31 @@ class Watch:
 
     def relay_line(self, line):
         found = RELAY_DESYNC.match(line)
+        if found:
+            self.split_tick = int(found.group(1))
+            self.splits += 1
+            if self.split_at is None:
+                self.split_at = self.clock()
         if found and self.desync is None:
             self.desync = int(found.group(2))
             self.mark('desync')
+        found = RELAY_RESYNC.match(line)
+        if found:
+            self.healed_tick, self.healed_at = int(found.group(1)), self.clock()
         if RELAY_END.match(line):
             self.relay_over = True
             self.mark('relay_end')
 
-    def request(self, on):
-        """The host's Resync (on) or Cancel (not on)."""
+    def request(self, on, restart=False):
+        """The host's Resync (on) or Cancel (not on). restart: the host's bare /restart (RESYNC|restart): the same steps
+        (the game saved now and continued), told as a restart."""
         if self.role != 'host':
             return
         if on:
             if self.phase in ('play', 'off', 'failed', 'cancelled'):
-                self.log('rejoin: the host pressed Resync: the game is saved and restarted for everyone')
+                self.log('rejoin: the host ' + ('typed /restart: the game is saved now and restarted for everyone from that '
+                                                'save' if restart else 'pressed Resync: the game is saved and restarted for everyone'))
+                self.restart_now = bool(restart)
                 self.manual = True
                 self.phase = 'play'
                 self.before = None   # a desync save from before the press (the split's) is not this restart's
@@ -283,6 +568,77 @@ class Watch:
         elif self.phase == 'saving':
             self.log('rejoin: the host cancelled the restart')
             self.cancel = True
+
+    def saves(self):
+        """The saves of this game, newest first (game_saves): /restart -N takes the N-th."""
+        return game_saves(self.run_dir, self.origin, self.origin_walk, self.log)
+
+    def restart(self, back=None):
+        """The host's /restart -N (back N: the N-th save of game_saves, no save made now), or RESTART without a number
+        (the page's Restart from the last save; the chat's /restart when the session cannot save any more): the newest
+        save of the game. True when it starts; a second one while a restart or resync runs is ignored; an N beyond the
+        list changes nothing and tells the host the list."""
+        if self.role != 'host':
+            return False
+        if self.restarting or self.phase not in ('play', 'off', 'failed', 'cancelled'):
+            self.log('rejoin: the host asked a restart while one is under way: ignored')
+            return False
+        saves = self.saves()
+        if not saves:
+            self.log('rejoin: the host asked a restart: this game has no save to restart from yet')
+            self.show('failed', TEXT['restart_none'], news=TEXT['restart_none'])
+            self.tell_clients('none', TEXT['restart_none'])
+            return False
+        now = self.clock()
+        if back is not None and not 1 <= back <= len(saves):
+            text = TEXT['restart_beyond'].format(n=len(saves), s='' if len(saves) == 1 else 's',
+                                                 range='-1' if len(saves) == 1 else f'-1 .. -{len(saves)}',
+                                                 saves=saves_text(saves, now))
+            self.log(f'rejoin: the host asked /restart -{back}: {text}')
+            self.tell_clients('none', text)
+            return False
+        e = saves[(back or 1) - 1]
+        self.restarting, self.restart_failed, self.manual, self.cancel = True, False, True, False
+        self.saved, self.offer = e, None
+        self.phase, self.since = 'restart', now
+        self.mark('restart')
+        words = save_share(e, now)
+        text = TEXT['restart_stopped' if back is None and self.stopped else 'restart'].format(when=words['when'])
+        self.log(f"rejoin: the host restarts the game from {e['save'].name} (step {e['tick']}, {words['when']}"
+                 + (f', /restart -{back} of {len(saves)} saves' if back is not None else '') + ')'
+                 + (f'; the session had ended ({self.stopped})' if self.stopped else '') + ': every player comes back in it')
+        self.show('restarting', text, True, news=text, restart=words)
+        self.tell_clients('restarting', text)
+        return True
+
+    def tell_clients(self, phase, text=''):
+        """share(): the newest save and the restart's phase for every client's page and chat (x4ls play's state file)."""
+        if self.share is None or self.role != 'host':
+            return
+        now = self.clock()
+        saves = self.saves()
+        e = self.saved if self.restarting else (saves[0] if saves else None)
+        state = {'phase': phase, 'text': inplace_words(text, self.inplace), 'save': save_share(e, now) if e else None,
+                 'saves': [save_share(x, now) for x in saves[:SHARE_SAVES]], 'count': len(saves)}
+        self.shared, self.shared_at = (phase, e['tick'] if e else None, len(saves)), now
+        self.shared_state = state
+        try:
+            self.share(state)
+        except Exception as error:   # noqa: BLE001 - the clients' line is never worth the restart
+            self.log(f'rejoin: the clients were not told: {type(error).__name__}: {error}')
+
+    def progress(self, step, **fields):
+        """A step of the change in place for every client's page (RUN/restart-state.lua inplace={step, ...}): the last
+        shared state with it."""
+        if self.share is None or self.role != 'host':
+            return
+        state = dict(getattr(self, 'shared_state', None) or {'phase': self.phase, 'text': ''})
+        state['inplace'] = {'step': step, **{k: v for k, v in fields.items() if v is not None}}
+        self.shared_state = state
+        try:
+            self.share(state)
+        except Exception as error:   # noqa: BLE001 - the clients' line is never worth the change
+            self.log(f'rejoin: the clients were not told the step: {type(error).__name__}: {error}')
 
     def take_offer(self):
         """The host's 'Restart from that save' (RESYNC|offer): the restart continues the offered earlier save."""
@@ -299,7 +655,14 @@ class Watch:
     def mark(self, what):
         self.times.setdefault(what, self.clock())
 
+    def text(self, key):
+        """TEXT[key], or its in-sync form when no split is known (the host's resync of a game in sync)."""
+        return TEXT.get(f'{key}_in_sync', TEXT[key]) if self.desync is None else TEXT[key]
+
     def show(self, phase, text, running=False, **extra):
+        text = inplace_words(text, self.inplace)
+        if 'news' in extra:
+            extra['news'] = inplace_words(extra['news'], self.inplace)
         if self.show_cb is not None:
             try:
                 self.show_cb({'phase': phase, 'text': text, 'running': bool(running), **extra})
@@ -315,12 +678,40 @@ class Watch:
             self.log(f'rejoin: the relay was not told {word[:1]}: {type(error).__name__}: {error}')
             return False
 
+    def heal_verdict(self, now=None):
+        """Where a split stands by the relay's rows (CHECK_S): 'checking', 'healed' or 'apart' (sticky)."""
+        now = self.clock() if now is None else now
+        if self.verdict == 'apart' or self.desync is None:
+            return 'apart'
+        since = now - (self.split_at if self.split_at is not None else now)
+        healed = self.healed_tick is not None and (self.split_tick is None or self.healed_tick > self.split_tick)
+        if self.verdict == 'healed' and self.splits > self.splits_healed:
+            return 'apart'           # a new split after the heal
+        if healed and now - self.healed_at >= HEAL_S:
+            return 'healed'
+        if since >= CHECK_MAX_S or (since >= CHECK_S and not healed):
+            return 'apart'
+        return 'checking'
+
     def advice(self, why):
         """The host's page line while the game goes on out of sync without a restart: what happened and what to do. A
         split refused for coming soon after a restart or the third in 30 minutes is a game that splits again from its desync
         save: the newest save of the game from before a split (savedgames.in_sync_save) is the one to continue."""
         step = f' since step {self.desync}' if self.desync is not None else ''
+        if self.restart_failed:   # the host's /restart that could not end the session
+            return f"The restart did not happen ({WHY.get(why, why)}): the game goes on. Try /restart again."
+        if self.desync is None and self.manual:   # the host's resync of a game in sync: it goes on as it was
+            if why == 'cancel':
+                return TEXT['cancelled_in_sync']
+            again = ' Press Resync to try again.' if why in ('save', 'relay') else ''
+            return f"The resync did not happen ({WHY.get(why, why)}): the game goes on.{again}"
         saved = desync_save(self.run_dir)
+        verdict = self.heal_verdict() if why == 'manual' else 'apart'
+        if verdict == 'checking':
+            return f"The players' games differ at step {self.desync}: checking whether they come back together."
+        if verdict == 'healed':
+            return (f"The players' games differed from step {self.desync} and are equal again (step {self.healed_tick}): the "
+                    f"game goes on. If something still looks wrong, press Resync.")
         if why == 'manual':
             text = (f"Out of sync{step}: the players' games differ and will not come back together. Nothing restarts by "
                     f"itself: press Resync when you are ready. The game is then saved and restarted for everyone, about "
@@ -352,6 +743,10 @@ class Watch:
         return f'{head} Press Resync, or stop the game and host it again with Continue from {name}.'
 
     def advise(self, phase, why):
+        if why == 'manual':
+            self.verdict = self.heal_verdict()
+            if self.verdict == 'healed':
+                self.splits_healed = self.splits
         text = self.advice(why)
         self.log(f'rejoin: told the page: {text}')
         self.show(phase, text)
@@ -371,12 +766,32 @@ class Watch:
                 self.phase, self.since = 'ending', now
                 self.log('rejoin: the session ended for the restart after the desync: X4 closes, then this PC joins the '
                          'continued game by itself')
-                self.show('restarting', TEXT['ending'], True)
+                self.show('restarting', self.text('ending'), True)
             if self.phase == 'ending':
                 pending = bool(keeper is not None and (keeper.milestone_pending or keeper.zipping()))
                 if not pending or now - self.since > JOIN_SAVE_WAIT_S:
                     self.phase = 'over'
             return
+        if self.share is not None and self.phase == 'play' and (self.shared_at is None or now - self.shared_at >= 10):
+            saves = self.saves()   # every client's page names the save a /restart would take, the chat the list
+            if self.shared is None or self.shared[1:] != (saves[0]['tick'] if saves else None, len(saves)) \
+                    or now - self.shared_at >= 60:
+                self.tell_clients('play')
+            else:
+                self.shared_at = now
+        if self.phase == 'restart':
+            if self.stopped is None and now - self.since < RESTART_TELL_S:
+                return   # every client's notice first
+            word = self.where() if callable(self.where) else where_word()
+            if not self.told(word) and self.stopped is None:
+                self.restarting, self.restart_failed, self.saved = False, True, None
+                self.give_up('relay')
+                return
+            self.phase, self.since = 'ending', now
+            self.mark('told_end')
+            self.log(f"rejoin: restart from {self.saved['save'].name} (save {self.saved['id']}, tick {self.saved['tick']}): "
+                     + ('the session had ended: this PC continues it now' if self.stopped else
+                        'every client ends its session now, then this PC continues it'))
         if self.phase == 'play' and (self.desync is not None or self.manual):
             ok, why = (False, self.off) if self.off else allowed(now, self.session_start, manual=self.manual)
             if not ok:
@@ -396,8 +811,11 @@ class Watch:
                 newest = desync_save(self.run_dir)
                 self.before = newest['tick'] if newest is not None else -1
             self.mark('saving')
-            self.log(f'rejoin: out of sync at step {self.desync}: the game is saved and restarted for everyone')
-            self.show('saving', TEXT['saving'], True)
+            self.log(f'rejoin: out of sync at step {self.desync}: the game is saved and restarted for everyone' if self.desync is not None
+                     else 'rejoin: in sync, the host asked a resync: the game is saved and restarted for everyone')
+            self.show('saving', TEXT['saving_restart' if self.restart_now else 'saving'], True)
+        if self.phase == 'off' and self.why == 'manual' and self.desync is not None and self.heal_verdict(now) != self.verdict:
+            self.advise('flagged', 'manual')   # the split came back together, or is told apart now (heal_verdict)
         if self.phase in ('off', 'failed', 'cancelled') and not self.advised and desync_save(self.run_dir) is not None:
             self.advised = True   # the desync save came after the line: the line again, with the saves named
             self.advise({'off': 'flagged'}.get(self.phase, self.phase), self.why)
@@ -442,10 +860,12 @@ class Watch:
             self.mark('told_end')
             self.log(f"rejoin: saved as {self.saved['save'].name} (save {self.saved['id']}, tick {self.saved['tick']}): "
                      f'every client ends its session now, then this PC continues it')
-            self.show('restarting', TEXT['ending'], True)
+            self.show('restarting', self.text('ending'), True)
         if self.phase == 'ending':
-            client_done = self.ended or now - self.since > 20
-            relay_done = self.relay_over or not self.own_relay or now - self.since > END_WAIT_S
+            # a session that had ended already (a stop): no client ends for the word, its relay may be gone
+            gone = self.stopped is not None and self.restarting and now - self.since >= RESTART_TELL_S
+            client_done = self.ended or gone or now - self.since > 20
+            relay_done = self.relay_over or not self.own_relay or gone or now - self.since > END_WAIT_S
             if client_done and relay_done:
                 self.phase = 'over'
                 HISTORY.append(now)
@@ -453,11 +873,16 @@ class Watch:
     def over(self):
         return self.phase == 'over'
 
+    def busy(self):
+        """A restart or resync told to end the session (its notice, its end): the session is held until over() (both
+        phases end by themselves within seconds once the session has ended)."""
+        return self.phase in ('restart', 'ending')
+
     def result(self):
         """What the next round needs (next_round) and the report's parts."""
-        start = self.times.get('desync') or self.times.get('saving')
+        start = self.times.get('desync') or self.times.get('saving') or self.times.get('restart')
         parts = {k: round(v - start, 1) for k, v in sorted(self.times.items(), key=lambda kv: kv[1])} if start else {}
-        out = {'role': self.role, 'desync': self.desync, 'manual': self.manual, 'parts_s': parts,
+        out = {'role': self.role, 'desync': self.desync, 'manual': self.manual, 'restart': self.restarting, 'parts_s': parts,
                'restarts': len(HISTORY), 'ended_at': self.clock()}
         if self.saved is not None:
             out.update(save_id=self.saved['id'], save=str(self.saved['save']), tick=self.saved['tick'])
@@ -512,7 +937,10 @@ def join_text(info, where):
 # continued game with the same settings (play_round). X4 closes and comes back, as in the installed app (the no-restart
 # design is another piece of work). The probe names /resync in its notice when the config says so
 # (native_gate_play_resync, written by session.run for such a game).
-PLAY_REQUEST = re.compile(r'\[X4LAN\] LOBBY REQUEST (RESYNC(?:\|cancel|\|offer)?)\s*$')
+# RESYNC|restart: the host's bare /restart in a running game (the resync's steps, told as a restart); RESTART|back=N: the
+# host's /restart -N (fields added to the rows of 0.26.4: RESYNC and RESTART alone keep their meaning)
+PLAY_REQUEST = re.compile(r'\[X4LAN\] LOBBY REQUEST (RESYNC(?:\|cancel|\|offer|\|restart)?|RESTART(?:\|back=(\d{1,4}))?)\s*$')
+PLAY_STATE = 'restart-state.lua'   # RUN/: the newest save and a restart for every client's probe (native_gate_play_restart)
 PLAY_SWITCH = 'X4LS_PLAY_RESYNC'   # '0': x4ls play leaves the host's request alone (the probe then says no resync is offered)
 
 
@@ -521,14 +949,112 @@ def play_resync_on(environ=None):
     return str(environ.get(PLAY_SWITCH, '1')).strip() != '0'
 
 
-def play_watch(run_dir, control, session_start, log=print, clock=time.time):
-    """The host's Watch of an x4ls play game: its relay is this PC's (control: the relay's --control-file)."""
+def play_watch(run_dir, control, session_start, log=print, clock=time.time, origin=None):
+    """The host's Watch of an x4ls play game: its relay is this PC's (control: the relay's --control-file); origin: the
+    save this round continued (the restart's save while the run has none of its own). Every client reads the newest save
+    and a restart from RUN/restart-state.lua (play_state_text)."""
     def tell(word):
         with open(control, 'a', encoding='ascii') as f:
             print(f'resync {word}', file=f)
         log(f"rejoin: told this PC's relay '{word[:1]}'")
         return True
-    return Watch('host', run_dir, session_start, log, tell=tell, own_relay=True, clock=clock)
+    path = Path(run_dir) / PLAY_STATE
+
+    def share(state):
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_text(play_state_text(state), encoding='utf-8')
+        os.replace(tmp, path)
+    return Watch('host', run_dir, session_start, log, tell=tell, own_relay=True, clock=clock,
+                 origin=origin_entry(origin, log), share=share, origin_walk=by_restart(origin))
+
+
+def lua_text(value):
+    """A Lua string literal of value (printable ASCII only)."""
+    text = ''.join(c if 32 <= ord(c) < 127 else '?' for c in str(value or ''))
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def play_state_text(state):
+    """RUN/restart-state.lua: 'return {phase=..., text=..., save={label, tick, hhmm, at}, saves={{...}, ...}, count=N}'
+    (the probe's loadfile; saves: the game's saves newest first, /restart -1 first; count: all of them)."""
+    state = state or {}
+    save = state.get('save') or None
+
+    def one(e):
+        return (f"{{label={lua_text(e.get('label'))},tick={int(e.get('tick') or 0)},"
+                f"hhmm={lua_text(e.get('hhmm'))},at={int(e.get('at') or 0)}}}")
+    fields = [f"phase={lua_text(state.get('phase') or 'play')}", f"text={lua_text(state.get('text') or '')}"]
+    if save:
+        fields.append(f"save={one(save)}")
+    if isinstance(state.get('saves'), list):
+        fields.append('saves={' + ','.join(one(e) for e in state['saves'] if isinstance(e, dict)) + '}')
+        fields.append(f"count={int(state.get('count') or 0)}")
+    step = state.get('inplace') or None
+    if step:   # a change in place (Watch.progress): its step and the numbers the page's bar and countdown use
+        parts = [f"step={lua_text(step.get('step'))}"]
+        parts += [f'{k}={int(step[k])}' for k in ('since', 'expect', 'load_at', 'tick') if step.get(k) is not None]
+        fields.append('inplace={' + ','.join(parts) + '}')
+    return 'return {' + ','.join(fields) + '}\n'
+
+
+# ---- test rigs: the host's restart after a stop (a rig's scripted chat ops do not run once the session stopped) ----
+TEST_RESTART = 'X4LS_TEST_RESTART_AFTER_STOP'   # 'T:S': every gate stops at step T, the restart is asked S s later
+TEST_RESTART_FORM = re.compile(r'(\d{1,7}):(\d{1,4}(?:\.\d+)?)')
+
+
+def test_restart_after(text=None):
+    """(T, S) of X4LS_TEST_RESTART_AFTER_STOP='T:S', or None without it."""
+    text = (os.environ.get(TEST_RESTART, '') if text is None else text).strip()
+    if not text:
+        return None
+    found = TEST_RESTART_FORM.fullmatch(text)
+    if not found or int(found.group(1)) < 1:
+        raise SystemExit(f"{TEST_RESTART} must be 'step:seconds' (the stop's step >= 1), not {text!r}")
+    return int(found.group(1)), float(found.group(2))
+
+
+class AfterStop:
+    """monitor_play's test hook: S s after the first client's session ended (any cause but a resync's: the rig's
+    stop at step T may end as 'error', the probe's next assert of that step) or its gate stopped, the host client's request row of a
+    restart (LINE: the row the ended page's button and the chat's /restart write into the host's X4 log) goes to the
+    client hook, so play_hook takes it as it takes the probe's. Until then a --close-when-over round stays open."""
+    LINE = '[X4LAN] LOBBY REQUEST RESTART'
+
+    def __init__(self, seconds, clock=time.time):
+        self.seconds, self.clock = seconds, clock
+        self.stopped_at = None
+        self.fired = False
+
+    @classmethod
+    def from_env(cls, log=print, text=None):
+        found = test_restart_after(text)
+        if not found:
+            return None
+        log(f'test: {TEST_RESTART}: every gate stops at step {found[0]}; the host asks the restart {found[1]:g} s later')
+        return cls(found[1])
+
+    @staticmethod
+    def session_over(ended, stopped):
+        """monitor_play's ended (client -> SESSION_ENDED cause) and stopped (client -> stop reason or a word): the
+        session ended on a client for any cause but a resync's (nr7b1 live: the rig's stop from Lua leaves its step half
+        done and the probe's next assert of that step ends it as 'error'), or a gate stopped."""
+        return any(c != 'resync' for c in ended.values()) or any(type(r) is int for r in stopped.values())
+
+    def due(self, stopped):
+        """True once (the request is to be made now): a stop seen at least S s ago."""
+        if self.fired or not stopped:
+            return False
+        now = self.clock()
+        if self.stopped_at is None:
+            self.stopped_at = now
+        if now - self.stopped_at < self.seconds:
+            return False
+        self.fired = True
+        return True
+
+    def held(self):
+        """The round stays open: the request is not made yet."""
+        return not self.fired
 
 
 def play_hook(watch, host=None, then=None):
@@ -538,12 +1064,14 @@ def play_hook(watch, host=None, then=None):
     def hook(k, line):
         try:
             watch.client_line(k, line)
-            if (host is None or k == host) and 'LOBBY REQUEST RESYNC' in line:
+            if (host is None or k == host) and ('LOBBY REQUEST RESYNC' in line or 'LOBBY REQUEST RESTART' in line):
                 found = PLAY_REQUEST.search(line)
-                if found and found.group(1) == 'RESYNC|offer':
+                if found and found.group(1).startswith('RESTART'):
+                    watch.restart(int(found.group(2)) if found.group(2) else None)
+                elif found and found.group(1) == 'RESYNC|offer':
                     watch.take_offer()
                 elif found:
-                    watch.request(found.group(1) == 'RESYNC')
+                    watch.request(found.group(1) != 'RESYNC|cancel', restart=found.group(1) == 'RESYNC|restart')
         finally:
             if then is not None:
                 then(k, line)

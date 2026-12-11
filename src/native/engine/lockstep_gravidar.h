@@ -116,6 +116,12 @@ static uint64_t *volatile gravidar_thread_rng;
 static unsigned char *gravidar_thread_slot;
 static uint64_t gravidar_time_syncs,gravidar_time_stale;
 static volatile LONG64 gravidar_time_failures;
+/* A second session in the same X4 (native_gate_again, test only; norestart-4 E1a e1r3): the Gravidar thread's own copy
+ * still holds the first session's last game time, later than the next load's, so the first sync saw time go back and
+ * stopped (62). Set by the start menu's reset for a later copy (gate.again_clock_reset); the copy's FIRST sync then
+ * takes a backwards copy as a fresh thread's (0), once; any later one still refuses. */
+static int gravidar_again_reused;
+static uint64_t gravidar_time_again;
 #define GRAVIDAR_TIME_LOCK 0x6b60e10u
 #define GRAVIDAR_TIME_GLOBAL 0x6b60e38u
 /* R01: identical Gravidar events carried due 7.0997 on one client and 7.083
@@ -157,6 +163,7 @@ static int gravidar_thread_prepare(void) {
         CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(GRAVIDAR_TIME_LOCK));double now,before;
         EnterCriticalSection(lock);now=*(double*)(X4P(GRAVIDAR_TIME_GLOBAL));LeaveCriticalSection(lock);
         memcpy(&before,gravidar_thread_slot+0x300,8);
+        if(isfinite(now) && now<before && gravidar_again_reused && !gravidar_time_syncs && !gravidar_time_again) {before=0.0;++gravidar_time_again;}
         if(!isfinite(now) || now<before) {InterlockedIncrement64(&gravidar_time_failures);return 0;}
         if(before!=now) ++gravidar_time_stale;
         memcpy(gravidar_thread_slot+0x328,&before,8);memcpy(gravidar_thread_slot+0x300,&now,8);++gravidar_time_syncs;
@@ -513,10 +520,10 @@ static int gravidar_time_arm(void) {
 }
 static int gravidar_key_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"armed=%ld time_sync=%ld installed=%d frames=%llu keyed=%lld unkeyed=%lld time_syncs=%llu time_stale=%llu "
-        "time_failures=%lld boot_skipped=%llu boot_resets=%llu boot_drains=%llu failures=%lld created=%lld",gravidar_key_all,gravidar_time_sync,gravidar_unit_installed,(unsigned long long)gravidar_frames,
+        "time_failures=%lld boot_skipped=%llu boot_resets=%llu boot_drains=%llu failures=%lld created=%lld time_again=%llu",gravidar_key_all,gravidar_time_sync,gravidar_unit_installed,(unsigned long long)gravidar_frames,
         (long long)gravidar_keyed,(long long)gravidar_unkeyed,(unsigned long long)gravidar_time_syncs,(unsigned long long)gravidar_time_stale,
         (long long)gravidar_time_failures,(unsigned long long)gravidar_boot_skipped,(unsigned long long)gravidar_boot_resets,(unsigned long long)gravidar_boot_drains,(long long)gravidar_key_failures,
-        (long long)gravidar_key_created);
+        (long long)gravidar_key_created,(unsigned long long)gravidar_time_again);
     return n>0 && (size_t)n<capacity?n:0;
 }
 static void gravidar_unit(void *unit,void *queue,void *result) {

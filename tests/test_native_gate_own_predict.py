@@ -157,6 +157,34 @@ class OwnPredictFeelTests(unittest.TestCase):
         self.assertEqual(set(self.feel(native_gate_own_predict_smooth=False, native_gate_own_predict_ramp=True)), {'11101'})
 
 
+class OwnPredictSuitTests(OwnPredictFeelTests):
+    """native_gate_own_predict_suit (10 Dec): the sixth argument of gate.own_predict_feel, 0 'lead' when absent, 1 'off', 2 'refit'."""
+    FEEL = '''
+  feel_calls={}
+  gate.own_predict_feel=function(a,b,c,d,e,f) feel_calls[#feel_calls+1]=a..b..c..d..tostring(e)..'/'..tostring(f);return 1 end
+'''
+
+    def test_the_ramp_rule_is_on_unless_false(self):
+        pass
+
+    def test_suit_modes(self):
+        self.assertEqual(set(self.feel()), {'11111/0'})
+        self.assertEqual(set(self.feel(native_gate_own_predict_suit='lead')), {'11111/0'})
+        self.assertEqual(set(self.feel(native_gate_own_predict_suit='off')), {'11111/1'})
+        self.assertEqual(set(self.feel(native_gate_own_predict_suit='refit', native_gate_own_predict_ramp=False)), {'11110/2'})
+
+    def test_suit_option(self):
+        self.assertEqual(own_failures(STOCK_ALL+"X4LAN_CONFIG.native_gate_own_predict = 'present'\n"
+                                      "X4LAN_CONFIG.native_gate_own_predict_suit = 'refit'\n"), [])
+        for bad in ("'fast'", 'true', '2'):
+            with self.subTest(bad):
+                self.assertIn("native_gate_own_predict_suit must be 'lead', 'off' or 'refit'",
+                              own_failures(STOCK_ALL+"X4LAN_CONFIG.native_gate_own_predict = 'present'\n"
+                                           f"X4LAN_CONFIG.native_gate_own_predict_suit = {bad}\n"))
+        self.assertIn('native_gate_own_predict_suit needs native_gate_own_predict',
+                      own_failures("X4LAN_CONFIG.native_gate_own_predict_suit = 'off'\n"))
+
+
 class OwnPredictOptionTests(unittest.TestCase):
     def test_valid_settings(self):
         for line in ("X4LAN_CONFIG.native_gate_own_predict = 'present'\n",

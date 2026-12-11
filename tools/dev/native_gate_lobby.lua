@@ -524,6 +524,7 @@ local function ended_view(ftable, info, cols)
   UI.text(row, 2, cols - 1, ended.text, 'body')
   row = ftable:addRow(false, {})
   UI.text(row, 2, cols - 1, ended.paused or 'The game is paused.', 'info')
+  UI.restart_ended(ftable, cols, info.restart)
   UI.line(ftable, cols, 2)
   if type(info.to_page) == 'function' then
     row = ftable:addRow({id = 'x4lan_mp_page'}, {})
@@ -623,12 +624,16 @@ end
 -- The session page's Resync section (playtest 7 Dec item 21; the resync module's state and trigger, docs/NETPLAY.md "When
 -- the host leaves"): info.resync = {host, state() -> {flagged, running, phase, slot, why}, start()}. Shown while a desync
 -- is flagged, a resync runs or just ended, or the session is long (state().long: the share of the runtime IDs used, the
--- probe's mp_menu.ids_watch). The host's Resync button is there only while a desync is flagged or the session is long, and
--- active only while no resync runs; every player sees what the resync does (a resync pauses every player's game).
+-- probe's mp_menu.ids_watch); for the host always (10 Dec, the owner: a resync in a game in sync too, as a way out of a
+-- stuck game). The host's Resync is active while no resync runs; in a game in sync it asks first (resync.ask/asked: the
+-- second press within the probe's RESYNC_ASK_S restarts, a mis-click restarts nobody's game). Every player sees what a
+-- resync does (a resync pauses every player's game); in sync the others see nothing new.
 UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 4 minutes)"
 UI.RESYNC_COLORS = {saving = 'text_warning', restarting = 'text_warning', waiting = 'text_warning', back = 'text_positive',
   failed = 'text_error', cancelled = 'text_warning'}
-function UI.resync_text(s, host)
+UI.RESYNC_ASK = 'Restart the game for everyone from a save taken now? (about 3 minutes) Press Yes, restart to confirm.'
+UI.RESYNC_IN_SYNC = 'In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 3 minutes).'
+function UI.resync_text(s, host, asked)
   if type(s) ~= 'table' then
     return nil
   end
@@ -662,6 +667,9 @@ function UI.resync_text(s, host)
       or 'The host can resync at a convenient moment (about 4 minutes for everyone).'),
       tonumber(s.long) >= 95 and 'text_error' or 'text_warning'
   end
+  if host then   -- in sync: the host's way out of a stuck game, asked once
+    return asked and UI.RESYNC_ASK or UI.RESYNC_IN_SYNC, asked and 'text_warning' or 'text_normal'
+  end
   return nil
 end
 function UI.resync_rows(ftable, cols, resync)
@@ -669,26 +677,38 @@ function UI.resync_rows(ftable, cols, resync)
     local ok, s = pcall(resync.state)
     return ok and type(s) == 'table' and s or {}
   end
+  local function asked()
+    return type(resync.asked) == 'function' and resync.asked() == true
+  end
   local s = state()
-  if not (s.flagged or s.running or s.phase or s.long) then
+  if not (s.flagged or s.running or s.phase or s.long or resync.host) then
     return
   end
   UI.section(ftable, cols, 'Resync', nil, 2)
   local row = ftable:addRow(resync.host and {id = 'x4lan_mp_resync'} or false, resync.host and {} or {interactive = false})
   UI.text(row, 2, resync.host and 1 or (cols - 1), function()
-    local text = UI.resync_text(state(), resync.host)
+    local text = UI.resync_text(state(), resync.host, asked())
     return text or ''
   end, 'label', {color = function()
-    local _, color = UI.resync_text(state(), resync.host)
+    local _, color = UI.resync_text(state(), resync.host, asked())
     return UI.color(color or 'text_normal')
   end})
   if resync.host and s.running and type(resync.cancel) == 'function' then
     UI.button(row, 3, 3, 'Cancel the resync', function() resync.cancel() end, true,
       'End the running resync: every game goes on at once, the parted player stays out of sync')
-  elseif resync.host and (s.flagged or s.long) then
-    UI.button(row, 3, 3, 'Resync', function()
-      if not state().running then
+  elseif resync.host then
+    -- out of sync (or a long session's): one press, as before; in sync: the first press asks, the second restarts
+    UI.button(row, 3, 3, function()
+      return (not state().flagged and asked()) and 'Yes, restart' or 'Resync'
+    end, function()
+      local now = state()
+      if now.running then
+        return
+      end
+      if now.flagged or now.long or asked() or type(resync.ask) ~= 'function' then
         resync.start()
+      else
+        resync.ask()
       end
     end, not s.running, UI.RESYNC_TIP, nil, 'text_positive')
   end
@@ -699,6 +719,70 @@ function UI.resync_rows(ftable, cols, resync)
       tostring(s.offer.tick or '?') .. '): play since then is lost.', 'label')
     UI.button(offer_row, 3, 3, 'Restart from that save', function() resync.offer() end, true,
       'The resync goes on from this earlier save instead of waiting for the save of now')
+  end
+end
+
+-- The host's Restart from the last save (the probe's info.restart: host, state() -> {save, when, running, phase, text},
+-- start(), ask()/asked(), line() the ended page's words; 10 Dec, the owner's ask: a /restart-like command for the
+-- times a game breaks): every player back in the newest save of the session, no save of now. On the
+-- session page (the host) it asks first: the second press within the probe's RESYNC_ASK_S restarts. On the ended page
+-- (UI.restart_ended) every player reads who can restart, and the host's one press restarts (the session is over already).
+UI.RESTART_TIP = 'Every player comes back in the newest save of this game: about 3 minutes, X4 closes and comes back by itself'
+function UI.restart_save(s)
+  return s.when and ('the save of ' .. tostring(s.when)) or 'the last save'
+end
+function UI.restart_ask_text(s)
+  return 'Restart everyone from ' .. UI.restart_save(s) .. '? Progress since then is lost.'
+end
+function UI.restart_rows(ftable, cols, restart)
+  local function state()
+    local ok, s = pcall(restart.state)
+    return ok and type(s) == 'table' and s or {}
+  end
+  local function asked()
+    return type(restart.asked) == 'function' and restart.asked() == true
+  end
+  local row = ftable:addRow({id = 'x4lan_mp_restart'}, {})
+  UI.text(row, 2, 1, function()
+    local s = state()
+    if s.running then
+      return s.phase == 'restarting' and tostring(s.text or '') or 'Restarting...'
+    end
+    if asked() then
+      return UI.restart_ask_text(s)
+    end
+    return 'If the game breaks: restart everyone from ' .. UI.restart_save(s) .. ' (no save of now).'
+  end, 'label', {color = function()
+    return UI.color((asked() or state().running) and 'text_warning' or 'text_normal')
+  end})
+  UI.button(row, 3, 3, function()
+    return asked() and 'Yes, restart' or 'Restart from the last save'
+  end, function()
+    if state().running then
+      return
+    end
+    if asked() or type(restart.ask) ~= 'function' then
+      restart.start()
+    else
+      restart.ask()
+    end
+  end, not state().running, UI.RESTART_TIP)
+end
+function UI.restart_ended(ftable, cols, restart)
+  if type(restart) ~= 'table' or type(restart.line) ~= 'function' then
+    return
+  end
+  local row = ftable:addRow(false, {})
+  UI.text(row, 2, cols - 1, function()
+    local ok, text = pcall(restart.line)
+    return ok and tostring(text or '') or ''
+  end, 'info', {color = 'text_warning'})
+  if restart.host and type(restart.start) == 'function' then
+    row = ftable:addRow({id = 'x4lan_mp_restart'}, {})
+    local ok, s = pcall(restart.state)
+    UI.button(row, 3, 3, 'Restart from the last save', function()
+      restart.start()
+    end, not (ok and type(s) == 'table' and s.running), UI.RESTART_TIP, nil, 'text_positive')
   end
 end
 
@@ -827,6 +911,9 @@ function UI.session_page(ftable, info)
   end
   if type(info.resync) == 'table' and type(info.resync.state) == 'function' then
     UI.resync_rows(ftable, cols, info.resync)
+  end
+  if type(info.restart) == 'table' and type(info.restart.state) == 'function' and info.restart.host then
+    UI.restart_rows(ftable, cols, info.restart)
   end
   if type(info.save_status) == 'function' then
     UI.save_rows(ftable, cols, info)

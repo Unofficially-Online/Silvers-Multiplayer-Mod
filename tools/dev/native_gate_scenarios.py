@@ -353,18 +353,27 @@ def digest(path):
 SAVE_ID = re.compile(r'\[0x[0-9a-f]{1,16}\]')
 
 
+WALKABLE = ('room', 'dockingbay')   # where X4's own player walks outside a ship (snapshot_header)
+
+
 def _is_ship(element):
     return (element.get('class') or '').startswith('ship_') or element.get('class') == 'spacesuit'
 
 
-def snapshot_header(path):
+def snapshot_header(path, ship=None):
     """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector.
 
     X4's own player on foot outside any ship (walking on a station: the owner's desync save of 9 Dec, player 1 in a
     station corridor, its corvette docked there): its ship is the one it last controlled (the player component's
     lastcontrolled), wherever that ship is; 'aboard' False then and 'room' the room it stands in. The session starts with
-    player 1 walking where it stood (the gate's pfoot_walking_start needs a room only) and that ship as slot 1's."""
+    player 1 walking where it stood (the gate's pfoot_walking_start needs a room only) and that ship as slot 1's.
+
+    The place it walks may be a station's dock pad as well (WALKABLE: the owner's save of 10 Dec after a view bug, player 1
+    walking, movement firstperson, under the 'player' connection of an M dockingbay of a trade station, its corvette out in
+    space); 'place' names the class. ship: the slot's ship from the session's sidecar (slots.1.ship, 16 hex digits), taken
+    when the player object names no lastcontrolled ship."""
     info, player, stack, wanted = {}, None, [], None
+    ship_id = (ship or '').strip().lower()
     with gzip.open(path, 'rb') as source:
         for event, element in ET.iterparse(source, events=('start', 'end')):
             if event == 'start':
@@ -377,10 +386,15 @@ def snapshot_header(path):
                     sector = next((s for s in reversed(components) if s.get('class') == 'sector'), None)
                     if ship is None:
                         last = element.get('lastcontrolled') or ''
-                        room = next((s for s in reversed(components[:-1]) if s.get('class') == 'room'), None)
+                        if not SAVE_ID.fullmatch(last) and ship_id and re.fullmatch(r'[0-9a-f]{1,16}', ship_id):
+                            last = f'[0x{int(ship_id, 16):x}]'   # the sidecar's ship of the slot
+                        room = next((s for s in reversed(components[:-1]) if s.get('class') in WALKABLE), None)
                         if not SAVE_ID.fullmatch(last) or room is None or not SAVE_ID.fullmatch(room.get('id', '')):
-                            raise ValueError('snapshot player is not inside a ship')
-                        wanted = {'id': last, 'room': f'{int(room.get("id")[3:-1], 16):016x}'}
+                            where = room.get('class') if room is not None else components[-2].get('class') if len(components) > 1 else '-'
+                            raise ValueError(f'snapshot player is not inside a ship (on foot under a {where}, '
+                                             f"{'no' if not SAVE_ID.fullmatch(last) else 'a'} last controlled ship)")
+                        wanted = {'id': last, 'room': f'{int(room.get("id")[3:-1], 16):016x}', 'place': room.get('class'),
+                                  'place_macro': room.get('macro')}
                         if info.get('start'):
                             break   # the ship is looked up in a second pass (it may be before the player in the file)
                         continue
@@ -414,7 +428,7 @@ def _last_controlled(path, wanted):
                     sector = next((s for s in reversed(stack) if s.tag == 'component' and s.get('class') == 'sector'), None)
                     return {'ship': f'{int(wanted["id"][3:-1], 16):016x}', 'macro': element.get('macro'),
                             'sector': sector.get('macro') if sector is not None else None, 'aboard': False,
-                            'room': wanted['room']}
+                            'room': wanted['room'], 'place': wanted.get('place') or 'room', 'place_macro': wanted.get('place_macro')}
                 continue
             stack.pop()
             if stack:

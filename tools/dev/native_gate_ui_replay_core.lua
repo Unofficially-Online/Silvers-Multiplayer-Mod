@@ -1148,9 +1148,16 @@ end
 -- rectangle mode's icons. A box of a whole object keeps its size: no extra work then. (The chunk must stay below the gate's
 -- HBOX_CHUNK_MAX, 8192 bytes.)
 K.HUD_BOX_BACK_FRAMES=60
+-- The flight direction marker (targetsystem updateVelocityIndicator, once a step) also goes to each frame's projection
+-- (C.GetVelocityScreenPosition), only where the environment has pcall and require: the target system's has both (its file
+-- starts with require('ffi') and declares that function); elsewhere the marker stays X4's.
 function K.hud_boxes_chunk()
  return (([==[
 local P=X4LAN_BOX_PRIVATE
+local VP=type(pcall)=='function' and pcall or nil
+local VOK,VFFI=false,nil
+if VP and type(require)=='function' then VOK,VFFI=VP(require,'ffi') end
+local VC=VOK and type(VFFI)=='table' and VFFI.C or nil
 local LAST={te=nil,x=nil,y=nil,dx=nil,dy=nil}
 X4LAN_BOX_LAST=LAST
 local LINK={frame=0,on={},gone={}}
@@ -1298,6 +1305,14 @@ X4LAN_BOXES=function()
   LAST.dx,LAST.dy=nil,nil
  end
  LAST.te,LAST.x,LAST.y=big,bx,by
+ -- the flight marker (placed once a step) to this frame's projection
+ local v=P.velocityIndicator
+ if VC and type(v)=='table' and v.active and v.onscreen and v.element~=nil then
+  local ok,r=VP(function() return VC.GetVelocityScreenPosition(v.size,v.size_offscreen*1.5) end)
+  if ok and r and r.onscreen and r.speed>1 then
+   setAttribute(v.element,'position.x',(r.screenx+0.5)-(r.screenx+0.5)%1) setAttribute(v.element,'position.y',(r.screeny+0.5)-(r.screeny+0.5)%1)
+  end
+ end
  local ups,downs,backs=links()
  local m=big or first
  return n,sum,max,jn,jsq,jmax,ups,downs,backs,m and m.targetSystem,big and bx or fx,big and by or fy
@@ -5429,6 +5444,12 @@ function K.script(plan,start,tools)
       local value=status:match('^'..key..'=(%S+)') or status:match(' '..key..'=(%S+)')
       if value then parts[#parts+1]=key..'='..value end
     end
+    -- the radar's bars against the drawn radar camera (lockstep_render_radar_bars.h), when the gate has them
+    local bars=tostring(tools.gate.render_radar_bars_status and tools.gate.render_radar_bars_status() or '')
+    for _,key in ipairs({'matched','replaced','view_mrad','turned','still','rot_mrad','dt_m','last'}) do
+      local value=bars:match(' '..key..'=(%S+)')
+      if value then parts[#parts+1]='bars_'..key..'='..value end
+    end
     return table.concat(parts,' ') end
   elseif op=='input' then call=function() return tools.gate.pilot_stock_inject(e[3],e[4],e[5]) end
   -- {tick,'cursor',AXIS,VALUE}: tests without a person: this client's mouse steering output AXIS (0..2) held at VALUE, as a
@@ -6565,6 +6586,25 @@ function K.script(plan,start,tools)
      end
     end
     return 'none' end
+  -- The interact menu on this client's soft target as a person opens it in flight (action test commcancel):
+  --  {tick,'interact_enter'}: X4's EnterInteractMenu export, what the target system's click on the soft target's element
+  --    calls; the interact key's action reaches the same function (0xaf3f20) through the UI controller. It first ends a
+  --    running conversation (the menu-open cancel site 0xaf3f3d, lockstep_conversation_cancel.h), then the menu opens on
+  --    the soft target at the UI's next update. Answers the soft target it opens on ('target=0': none, no menu follows).
+  --  {tick,'interact_look'}: read only: whether the interact menu is on this screen ('shown=true|false'), opened on its
+  --    own or from another menu (Helper.interactMenuActive with the menu's component slot), and its component.
+  elseif op=='interact_enter' then call=function()
+    for _,line in ipairs({'void EnterInteractMenu(void);','typedef struct { UniverseID softtargetID; const char* softtargetConnectionName; uint32_t messageID; } SofttargetDetails2;',
+      'SofttargetDetails2 GetSofttarget2(void);'}) do pcall(ffi.cdef,line) end
+    local ok,target=pcall(function() return tools.C.GetSofttarget2().softtargetID end)
+    tools.C.EnterInteractMenu()
+    return 'pressed target='..(ok and (tostring(target):gsub('ULL$','')) or '?') end
+  elseif op=='interact_look' then call=function()
+    local menu,helper=tools.menu('InteractMenu'),tools.env.Helper
+    if not menu then return 'shown=false no_menu' end
+    local shown=menu.shown and true or (type(helper)=='table' and helper.interactMenuActive==true and menu.componentSlot~=nil) or false
+    local ok,component=pcall(function() return menu.componentSlot.component end)
+    return 'shown='..tostring(shown)..' component='..(ok and (tostring(component):gsub('ULL$','')) or 'none') end
   -- The map's orders page of a ship (its order queue and behaviour, menu_map.lua createOrderQueue) by the page's own
   -- handlers, as a person's clicks on it run them, in this client's presentation scope (K.SCOPED); the left panel:
   --  {tick,'map_orders',SHIP}: the page on SHIP (a slot number or a saved ID): the map opened on the ship's information

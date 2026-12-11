@@ -176,8 +176,32 @@ static void test_conversation_cancel(void) {
     cvo_owner=1;stats.slot=2;
     for(unsigned i=0;i<CVC_SITES;i++) assert(cvc_rule(cvc_sites[i])==1 && cvc_dispatch(cvc_sites[i],manager,0)==1);
     assert(cvc_kept==CVC_SITES && !test_cvc_calls);
-    /* ...player 1's own client: refused, nothing cancelled, the menu not opened */
-    stats.slot=1;assert(cvc_dispatch(0x2d4863u,manager,0)==0 && cvc_refused==1 && !test_cvc_calls);
+    /* ...player 1's own client without the conversation family's capture: refused, nothing cancelled, the menu not opened */
+    stats.slot=1;assert(cvc_dispatch(0x2d4863u,manager,0)==0 && cvc_refused==1 && !test_cvc_calls && !cvc_sent);
+    /* the interact menu (its key or a click) on player 1's own client: the same (10 Dec: it ended the conversation there
+     * alone); on player 2's: kept */
+    assert(cvc_dispatch(0xaf3f3du,manager,0)==0 && cvc_refused==2 && !test_cvc_calls);
+    stats.slot=2;assert(cvc_rule(0xaf3f3du)==1);stats.slot=1;
+    assert(cvc_rule(0x35d705u)==0 && cvc_rule(0x362c90u)==0);   /* the transporter terminal, the hack's question: the owner's */
+    stats.slot=2;assert(cvc_rule(0x35d705u)==1 && cvc_rule(0x362c90u)==1);stats.slot=1;
+    assert(cvc_rule(0x35d700u)==-1 && cvc_rule(0x362c8bu)==-1);  /* the call itself is no return address */
+    /* ...with the capture live (a session): the owner's menu opens at once (answered 1), nothing cancelled here, and the
+     * cancel is the owner's CancelConversation event for every client: op 0x49, the global's number, no arguments */
+    {   const int rep_was=uirep_armed,capturing_was=pstk_capturing,mis_was=uimis_armed;const unsigned families_was=uirep_families,capture_was=pstk_capture_slot;
+        const uint64_t start_was=pstk_capture_start,stop_was=pilot_stop,issued_was=stats.issued;
+        const unsigned head_was=uirep_queue_head,count_was=uirep_queue_count;const LONG64 conv_was=uimis_conv_captured[UIMIS_C_CANCEL];
+        uirep_queue_head=uirep_queue_count=0;uirep_armed=1;pstk_capturing=1;pstk_capture_start=10;pilot_stop=1000;stats.issued=100;pstk_capture_slot=1;
+        uirep_families=UIREP_FAMILY_CONVERSATION;uimis_armed=0;
+        assert(cvc_dispatch(0xaf3f3du,manager,0)==0 && cvc_refused==3 && !uirep_queue_count);   /* the family not armed: refused */
+        uimis_armed=1;
+        assert(cvc_dispatch(0xaf3f3du,manager,0)==1 && cvc_sent==1 && cvc_refused==3 && !test_cvc_calls && uirep_queue_count==1);
+        {unsigned char op=0,data[UIREP_EVENT_MAX];assert(test_uimis_queued(0,&op,data)==2 && op==UIMIS_OP_CONVERSATION && data[0]==UIMIS_C_CANCEL && !data[1]);}
+        assert(uimis_conv_captured[UIMIS_C_CANCEL]==conv_was+1);
+        assert(cvc_dispatch(0x2d4863u,manager,0)==1 && cvc_sent==2 && uirep_queue_count==2);   /* the map / Escape the same */
+        stats.issued=2000;assert(cvc_dispatch(0x2d4863u,manager,0)==0 && cvc_refused==4 && uirep_queue_count==2);   /* the capture over */
+        uirep_families=families_was;uimis_armed=mis_was;uirep_armed=rep_was;pstk_capturing=capturing_was;pstk_capture_slot=capture_was;
+        pstk_capture_start=start_was;pilot_stop=stop_was;stats.issued=issued_was;uirep_queue_head=head_was;uirep_queue_count=count_was;
+        uimis_conv_captured[UIMIS_C_CANCEL]=conv_was;uimis_row_head=uimis_row_tail=0;cvc_refused=2;cvc_sent=0;}
     /* nobody's conversation (MD's): slot 1's */
     cvo_owner=0;assert(cvc_rule(0x8c8593u)==0);stats.slot=3;assert(cvc_rule(0x8c8593u)==1);
     cvo_owner=3;assert(cvc_rule(0x8c86eeu)==0);   /* slot 3's own */
@@ -188,10 +212,10 @@ static void test_conversation_cancel(void) {
     stats.active=0;assert(cvc_rule(0x2d4863u)==-1);stats.active=1;
     /* the synthetic image: no pins, nothing installed, the status says so */
     assert(!cvc_installed && !cvc_install() && !strcmp(cvc_why,"pins") && cvc_intact());
-    {char text[768];assert(cvo_status(text,sizeof(text))>0 && strstr(text," cancel=0/5/1/1:pins"));}
-    cvc_original_test=NULL;cvc_kept=cvc_refused=cvc_passed=0;test_cvc_calls=0;cvc_why="off";
+    {char text[768];assert(cvo_status(text,sizeof(text))>0 && strstr(text," cancel=0/8/2/1/0:pins"));}
+    cvc_original_test=NULL;cvc_kept=cvc_refused=cvc_passed=cvc_sent=0;test_cvc_calls=0;cvc_why="off";
     stats.active=active_was;stats.slot=slot_was;ui_thread=ui_was;cvo_armed=armed_was;cvo_owner=owner_was;
-    printf("conversation cancel: another player's menu keeps the conversation, the owner's own refused, X4's other callers "
+    printf("conversation cancel: another player's menu keeps the conversation, the owner's own sent to every client (refused unsent), X4's other callers "
            "pass PASS\n");
 }
 /* The real image: the entry's pin, each site a call of the entry; installed on the mapped image, the entry runs through
@@ -209,5 +233,5 @@ static void test_conversation_cancel_native_image(const char *path) {
     X4P(CVC_ENTRY+1)[0]^=1;assert(!cvc_intact());X4P(CVC_ENTRY+1)[0]^=1;
     cvc_restore();assert(!cvc_installed && !memcmp(X4P(CVC_ENTRY),cvc_head,CVC_HEAD) && cvc_pins());
     cvc_passed=0;cvc_why="off";VirtualFree(image,0,MEM_RELEASE);image=prior;
-    printf("pinned native image conversation cancel verified (the entry, five menu-open sites; hooked, run through the trampoline, restored)\n");
+    printf("pinned native image conversation cancel verified (the entry, eight menu-open sites; hooked, run through the trampoline, restored)\n");
 }

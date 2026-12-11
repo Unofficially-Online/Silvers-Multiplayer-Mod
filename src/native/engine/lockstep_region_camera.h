@@ -767,7 +767,7 @@ enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
 #define RC_SETTINGS_SHADOW 0x40u
 #define RC_EFFECT_DISTANCE 0.5f   /* X4's own value for a profile without the setting (0x121efb7), every client's */
 #define RC_SITES 26u
-#define RC_CALLS 69u
+#define RC_CALLS 70u
 #define RC_SCAN_CALL 68u          /* 0xee92ff in 0xee7290's candidate loop: 0x768f40(region, &position) (field_scan) */
 #define RC_FILL_AREA_CALL 42u      /* 0xee6d32 in the refresh 0xee6a80: 0x78a690, a node's resource area */
 #define RC_FILL_REFRESH_CALL 43u   /* 0xeeb98a in the render pass 0xeeb650: the refresh 0xee6a80 */
@@ -788,7 +788,7 @@ enum {RC_SLOT_MANAGER,RC_SLOT_UNIVERSE,RC_SLOT_MANAGER2,RC_SLOT_SETTINGS};
 #define RC_COLLECT_CALL 17u     /* 0x8ad25d in 0x8ad220: 0x8afaf0, the zone's objects with cached waypoints */
 #define RC_ZONE_TEST_CALL 12u   /* 0x83f26f in 0x83ef20: 0x3e35d0, component vs camera (view caches) */
 #define RC_LANE_CAMERA_CALL 13u /* 0x8ab419 in 0x8ab1e0: 0x979ef0, the camera in the frame zone (view caches) */
-#define RC_PINS 161u
+#define RC_PINS 163u
 #define RC_THUNK_SITES 10u
 #define RC_CONTEXT_CALL 11u /* index of SetParent's 0x97dff0 call in rc_calls */
 #define RC_EFFECT_ROW_RING 65536u
@@ -861,7 +861,8 @@ static const rc_call_t rc_calls[RC_CALLS]={{0xedc57au,0x9fc950u,RC_FIELDS,{0,0,0
     {RCF_FS_GENERATE_SITE,RCF_GENERATE,RC_FIELD_STORES,{0,0,0}},{RCF_FS_EXCLUDE_SITE,RCF_EXCLUDE,RC_FIELD_STORES,{0,0,0}},
     {RCF_FS_RETURN_SITE,RCF_RETURN_RECORD,RC_FIELD_STORES,{0,0,0}}, /* field_stores */
     {RCF_EFFECT_DISTANCE_SITE,RCF_CACHED_DISTANCE,RC_REGION,{0,0,0}}, /* region 'sim': EffectField::vfunc10's distance */
-    {RCF_SCAN_SITE,RCF_REGION_DENSITY,RC_FIELD_SCAN,{0x49,0x89,0xe0,0x4d,0x89,0xe9}}}; /* field_scan: mov r8, rsp (the candidate loop's frame); mov r9, r13 (its field) */
+    {RCF_SCAN_SITE,RCF_REGION_DENSITY,RC_FIELD_SCAN,{0x49,0x89,0xe0,0x4d,0x89,0xe9}}, /* field_scan: mov r8, rsp (the candidate loop's frame); mov r9, r13 (its field) */
+    {0x8be887u,0x3e3a60u,RC_TRAFFIC_ROWS,{0,0,0}}}; /* traffic_keep (TK_CALL): 0x8be450's camera distance of a temp component */
 /* Jumps (7-byte instructions replaced by jmp rel32 + 66 90 into a thunk that resumes at a later address). */
 typedef struct {unsigned rva,resume;unsigned char original[7],group;} rc_jump_t;
 /* A jump site's original bytes as the running build has them (lockstep_builds.h X4EXPECT). */
@@ -1003,6 +1004,9 @@ static const struct {unsigned rva,size;unsigned char group;const char *sha;} rc_
     {0x82d680u,0x2b0u,RC_TRAFFIC_ROWS,"c4e6e023dcf8479d75d5b572530fda82eb421f13c05a30908892ae15040dd2b2"},
     {0x831390u,0xa8u,RC_TRAFFIC_ROWS,"4e1fb13fcf7f398527a26caa065ba3393fa13c40a4501a84ac1a1f7ff32a7ccb"},
     {0x91eec0u,0xcfu,RC_TRAFFIC_ROWS,"c09ef02e17ec292adb060e81536377c6d6a087e805e4ffcf34bb750e024d0214"},
+    /* traffic_keep: 0x8be450's tail with the distance call 0x8be887 and its compare, and the callee 0x3e3a60 (as the traffic group's) */
+    {0x8be780u,0x140u,RC_TRAFFIC_ROWS,"389b2e30f1efde9e317ef419c52d4c0afa6621694f654caabb61bce2a1a1a4f7"},
+    {0x3e3a60u,0x2fau,RC_TRAFFIC_ROWS,"a9c34424ac5ea770397bbc020ef6827f94601886819abe9d7b91aa5070f419fe"},
     /* traffic_pass: the traffic call the pass makes, the placement and the filters it runs or skips. */
     {0x82f1e0u,0x1a2u,RC_TRAFFIC_PASS,"1d3450cf1a6750b86c4f949c7d85aa425121076422c6065521ebc06ccf56a90f"},
     {0x6e59b0u,0x15au,RC_TRAFFIC_PASS,"c939d2af7fa79df13b7ef99aae95117081999b25b915363e830acd6aed8b7875"},
@@ -2158,6 +2162,7 @@ static unsigned rc_hw_bump_stub_bytes(unsigned char *p,const void *resume) {
     return rc_hw_seed_thunk(p,head,sizeof(head),tail,sizeof(tail),resume);
 }
 #include "lockstep_traffic_rows.h"
+#include "lockstep_traffic_keep.h"   /* traffic_keep: real traffic ships stay near any view point of their sector */
 static unsigned vsc_fpc_frame_stub_bytes(unsigned char *p,const void *resume);   /* lockstep_view_scenes.h */
 static unsigned rc_jump_stub_bytes(unsigned i,unsigned char *p,const void *resume) {
     if(rc_jumps[i].group==RC_VIEW_SCENES) return vsc_fpc_frame_stub_bytes(p,resume);
@@ -3196,7 +3201,7 @@ static void *rc_stub_target(unsigned i) {
                                    (void*)tp_place_a,(void*)tp_place_b,(void*)tp_filter_call,(void*)tp_draw,(void*)vsc_anchor_call,
                                    (void*)tq_arrive,(void*)rc_effect_camera,(void*)rc_rsim_sector,(void*)rc_rsim_cluster,(void*)rc_rsim_position,
                                    (void*)rc_fv_offset,(void*)rc_fv_gtr,(void*)rc_fs_pass,(void*)rc_fs_removed,(void*)rc_fs_generate,
-                                   (void*)rc_fs_exclude,(void*)rc_fs_return,(void*)rc_ev_entry,(void*)fsc_density};
+                                   (void*)rc_fs_exclude,(void*)rc_fs_return,(void*)rc_ev_entry,(void*)fsc_density,(void*)tk_distance};
     return i<RC_CALLS?targets[i]:NULL;
 }
 /* Bytes before the stub's jump: the call's move, if any. */
@@ -3287,7 +3292,7 @@ static int rc_arm(int group) {
         memset((void *)rc_probe_counts,0,sizeof(rc_probe_counts));memset(rc_jump_done,0,sizeof(rc_jump_done));
         rc_hw_rows=0;rc_hw_from=rc_hw_to=0;rc_hw_speed_keyed=rc_hw_speed_unmapped=0;
         rc_uncovered_ticks=0;rc_uncovered_now=0;rc_shape_unkeyed=0;rc_sound_seeds=0;
-        rc_fill_view=0;rc_fill_frames=rc_fill_cells=rc_fill_nodes=rc_fill_spawned=0;tq_reset();tp_reset();
+        rc_fill_view=0;rc_fill_frames=rc_fill_cells=rc_fill_nodes=rc_fill_spawned=0;tq_reset();tp_reset();tk_reset();
         rc_rsim=0;rc_rsim_view=NULL;rc_rsim_object=NULL;rc_rsim_parents=rc_rsim_moved=rc_rsim_effects=0;rc_rsim_max=0;rc_rsim_zone_calls=rc_rsim_zones=0;
         rc_effect_views=0;rc_ev_calls=rc_ev_moved=0;
         rc_fill_views=0;rc_fill_points=0;rc_fv_keeps=rc_fv_highways=rc_fv_foreign=0;rc_fv_highway=0;rc_fv_thread=0;

@@ -297,13 +297,13 @@ static int cvo_join_restore(const char *text,size_t length) {
 static int cvo_status(char *out,size_t cap) {
     int state=-1,current=0;if(cvo_state) cvo_state(&state,&current);
     int n=snprintf(out,cap,"armed=%d why=%s owner=%u since=%llu left_idle=%d manager=%d.%d taken=%lld busy=%lld released=%lld expired=%lld refused=%lld "
-        "dispatches=%lld scoped=%lld inside=%lld unscoped=%lld leave_failed=%lld screen=%d:%s dialogs=%lld/%lld menus=%lld/%lld menu_vtable=%llx cancel=%d/%lld/%lld/%lld:%s",
+        "dispatches=%lld scoped=%lld inside=%lld unscoped=%lld leave_failed=%lld screen=%d:%s dialogs=%lld/%lld menus=%lld/%lld menu_vtable=%llx cancel=%d/%lld/%lld/%lld/%lld:%s",
         cvo_armed,cvo_why,cvo_owner,(unsigned long long)cvo_owner_tick,cvo_owner_left_idle,
         state,current,(long long)cvo_taken,(long long)cvo_busy,(long long)cvo_released,(long long)cvo_expired,(long long)cvo_refused,
         (long long)cvo_dispatches,(long long)cvo_scoped,(long long)cvo_inside,(long long)cvo_unscoped,(long long)cvo_leave_failed,
         cvo_dialog_installed,cvo_menu_installed?"menu":"menu_absent",(long long)cvo_dialogs_shown,(long long)cvo_dialogs_hidden,
         (long long)cvo_menus_shown,(long long)cvo_menus_hidden,(unsigned long long)cvo_menu_vtable_rva,
-        cvc_installed,(long long)cvc_kept,(long long)cvc_refused,(long long)cvc_passed,cvc_why);
+        cvc_installed,(long long)cvc_kept,(long long)cvc_refused,(long long)cvc_passed,(long long)cvc_sent,cvc_why);
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," ends=%d/%u/%llu/%lld grace=%u again=%lld",cvo_ends_on,cvo_ended,
                                          (unsigned long long)cvo_ended_tick,(long long)cvo_ended_dispatches,cvo_owner_grace,(long long)cvo_again);
     return n>0 && (size_t)n<cap?n:0;

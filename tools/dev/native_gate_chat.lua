@@ -183,6 +183,7 @@ local function add(line)
 end
 -- Every applied line and tick event (the section's on_entry: inside the step's apply, so only tables here).
 function M.on_entry(e)
+ if e.kind=='me' and type(e.text)=='string' and e.text:sub(1,#M.RESTART_ME)==M.RESTART_ME then M.restart_line(e) end
  add(line_of(e))
 end
 -- A system line of this client only (not in the history: it is not the same on every client). show_s: shown this long
@@ -244,9 +245,12 @@ function M.ahead(which)
  M.notice(now==1 and 'Other ships: drawn ahead. /ahead off to stop.' or 'Other ships: drawn as simulated. /ahead on to draw them ahead.')
  return true,'ahead'
 end
--- /resync: the host's Resync from the chat, as the session page's button (X4LAN_RESYNC_UI of the probe: host only, only
--- while the game is out of sync); '/resync earlier' takes the launcher's offer of the last earlier save while X4 refuses
--- the resync's save. Anyone else is told to ask the host. Nothing of it reaches the simulation but the host's save ask.
+-- /resync: the host's Resync from the chat, as the session page's button (X4LAN_RESYNC_UI of the probe: host only); out
+-- of sync, and in sync as well (10 Dec, the owner, stuck by a view bug in a game in sync, asked for /resync to work
+-- in a game in sync too: a way out of a stuck game; no second word, the answer says what happens). A second /resync while
+-- one is under way is ignored with a short text. '/resync earlier' takes the launcher's offer of the last earlier save
+-- while X4 refuses the resync's save. Anyone else is told to ask the host. Nothing of it reaches the simulation but the
+-- host's save ask.
 function M.resync(rest)
  local rs=X4LAN_RESYNC_UI
  if type(rs)~='table' or type(rs.start)~='function' or type(rs.state)~='function' then
@@ -260,19 +264,134 @@ function M.resync(rest)
   M.notice('No earlier save is offered now.');return false,'resync'
  elseif not earlier and s.running then
   M.notice('A resync is under way already.');return false,'resync'
- elseif not earlier and not s.flagged then
-  M.notice('The game is in sync: nothing to resync.');return false,'resync'
  end
  local okc,done,why=pcall(fn or function() return false,'none' end)
  if not okc or not done then
   if okc and why=='host_only' then M.notice('Only the host can resync the game: ask the host to resync.')
-  elseif okc and why=='no_resync' then M.notice('This game cannot be resynced from inside it: stop it and continue its desync save.')
+  elseif okc and why=='running' then M.notice('A resync is under way already.')
+  elseif okc and why=='no_resync' then M.notice('This game cannot be resynced from inside it: stop it and continue its '..
+   (s.flagged and 'desync save.' or 'last save.'))
   else M.notice('The resync could not start ('..tostring(okc and why or done)..').') end
   return false,'resync'
  end
  M.notice(earlier and 'Resync from the last save: the game restarts for everyone from it.'
-  or 'Resync: the game is saved and restarted for everyone, about 4 minutes.')
+  or 'Resync: the game is saved and restarted for everyone, about 3 minutes.')
  return true,'resync'
+end
+-- /restart (10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back
+-- a save, no confirm step; host only, it acts on the first typing):
+--   /restart     a running session: the game is saved now and everyone restarts from that save: the resync's own steps
+--                (X4LAN_RESYNC_UI.start('restart'): the save asked of every client at one step, the launcher's RESYNC|restart);
+--                out of sync the host's save is the one continued, as for /resync. A session that cannot save any more
+--                (it ended: a stop, an error; or saves are off): the newest save there is (X4LAN_RESTART_UI.start, RESTART).
+--   /restart -N  no save now: back N saves of this game, newest first (-1 the newest save there is, -2 the one before;
+--                the launcher's list, rejoin.game_saves), RESTART|back=N. An N beyond the list changes nothing and names it.
+-- Anything else changes nothing and gets the help line with the newest three saves. At the moment it acts the host's
+-- chat says it to every player as one /me line ('<host> restarts the game for everyone from ...': the chat's own path,
+-- every client at the same step); the probe's own notices of that restart are then left out (M.restart_said).
+-- Anyone else is told to ask the host. Nothing of it reaches the simulation but the resync's save ask.
+M.RESTART_ME='restarts the game for everyone from '
+M.RESTART_SAID_S=60
+-- A host's restart line seen (on_entry, every client): the probe's notices of the restart that follows are left out.
+function M.restart_line(e)
+ local rs=X4LAN_RESYNC_UI
+ local ok,s=pcall(function() return rs.state() end)
+ if ok and type(s)=='table' and tonumber(s.slot) and tonumber(s.slot)~=tonumber(e.slot) then return end
+ M.restart_line_at=M.now()
+ log('RESTART_LINE slot='..tostring(e.slot)..' tick='..tostring(e.tick))
+end
+function M.restart_said(within)
+ local at,now=M.restart_line_at,M.now()
+ return at~=nil and now>=at and now-at<(tonumber(within) or M.RESTART_SAID_S)
+end
+-- '19:42 (step 1998, 3 minutes ago)' of a save the launcher shared ({hhmm, at, tick}), else 'step 1998'
+function M.save_when(e)
+ if type(e)~='table' then return nil end
+ local mp=X4LAN_RESTART_UI
+ local ok,when=pcall(function() return mp.when(e) end)
+ if ok and type(when)=='string' and when~='' then return when end
+ return tonumber(e.tick) and ('step '..tostring(e.tick)) or nil
+end
+function M.saves_list(s)
+ local saves=type(s.saves)=='table' and s.saves or {}
+ local parts={}
+ for i=1,math.min(3,#saves) do parts[#parts+1]='-'..i..': '..(M.save_when(saves[i]) or '?') end
+ local count=tonumber(s.count) or #saves
+ return #parts>0 and (table.concat(parts,'; ')..(count>3 and '; ...' or '')) or 'no save yet'
+end
+-- The line every player sees (the host's /me); without the chat's wire (busy, not started) this client's notice alone.
+function M.restart_say(from)
+ -- a game that changes in place (native_gate_inplace_left: gate DLL copies left, the probe's mp_menu.inplace_words): X4 stays open
+ local inplace=(tonumber(cfg and cfg.native_gate_inplace_left) or 0)>=1
+ local text=M.RESTART_ME..from..': '..(inplace and 'X4 stays open and loads the game again by itself' or 'X4 closes and comes back by itself')..
+  ', about 3 minutes.'
+ local ok=M.started and M.section and not M.ended and M.section.say('me',text,M.name)
+ if ok then log('RESTART_SAID text='..K.pct(text)) else M.notice('You restart the game for everyone from '..from..'.','text_warning') end
+end
+local function restart_refused(why)
+ if why=='host_only' then M.notice('Only the host can restart the game: ask the host.')
+ elseif why=='running' then M.notice('A restart is under way already.')
+ elseif why=='no_restart' or why=='no_resync' then M.notice('This game cannot be restarted from inside it: stop it and continue its last save.')
+ else M.notice('The restart could not start ('..tostring(why)..').') end
+ return false,'restart'
+end
+function M.restart(rest)
+ local ru=X4LAN_RESTART_UI
+ if type(ru)~='table' or type(ru.start)~='function' or type(ru.state)~='function' then
+  M.notice('This game cannot be restarted from inside it.');return false,'restart'
+ end
+ local ok,s=pcall(ru.state)
+ s=ok and type(s)=='table' and s or {}
+ if not s.host then M.notice('Only the host can restart the game: ask the host.');return false,'restart' end
+ if not s.kind then
+  M.notice('This game cannot be restarted from inside it: no launcher of this game can continue a save (only the installed '..
+   "app's games and x4ls play games with every player on one PC can). Stop it and continue its last save.")
+  return false,'restart'
+ end
+ rest=tostring(rest or '')
+ local back
+ if rest:match('%S') then
+  local digits=rest:match('^%s*%-(%d%d?%d?%d?)%s*$')
+  back=digits and tonumber(digits) or nil
+  if not back or back<1 then
+   M.notice('/restart saves the game now and restarts everyone from it; /restart -N goes back N saves (-1 the newest save '..
+    'there is). Saves: '..M.saves_list(s)..'. Nothing was restarted.')
+   return false,'restart_arg'
+  end
+ end
+ if s.running then M.notice('A restart is under way already.');return false,'restart' end
+ if back then
+  local count=tonumber(s.count) or (type(s.saves)=='table' and #s.saves) or 0
+  if count<1 then M.notice('There is no save of this game to go back to yet. Nothing was restarted.');return false,'restart_beyond' end
+  if back>count then
+   M.notice('Only '..count..' save'..(count==1 and '' or 's')..' of this game: /restart '..(count==1 and '-1' or ('-1 .. -'..count))..
+    ' ('..M.saves_list(s)..'). Nothing was restarted.')
+   return false,'restart_beyond'
+  end
+  local okc,done,why=pcall(ru.start,back)
+  if not okc or not done then return restart_refused(okc and why or done) end
+  local e=type(s.saves)=='table' and s.saves[back] or nil
+  M.restart_say('the save of '..(M.save_when(e) or ('save -'..back)))
+  return true,'restart_back'
+ end
+ if s.ended then   -- nothing can be saved any more: the newest save there is (the launcher tells every client which)
+  local okc,done,why=pcall(ru.start)
+  if not okc or not done then return restart_refused(okc and why or done) end
+  return true,'restart'
+ end
+ local rs=X4LAN_RESYNC_UI
+ local okc,done,why,tick=pcall(function() return rs.start('restart') end)
+ if okc and not done and why=='no_save' then   -- this session saves nothing: the newest save there is
+  local okn,donen,whyn=pcall(ru.start)
+  if not okn or not donen then return restart_refused(okn and whyn or donen) end
+  M.restart_say('the save of '..(M.save_when(s.save) or 'the last save')..' (this game cannot be saved now)')
+  return true,'restart'
+ end
+ if not okc or not done then return restart_refused(okc and why or done) end
+ local okv,rv=pcall(function() return rs.state() end)
+ local flagged=okv and type(rv)=='table' and rv.flagged
+ M.restart_say('a save taken now (step '..tostring(tick or '?')..(flagged and "; the games differ, so the host's game is kept" or '')..')')
+ return true,'restart_now'
 end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
@@ -286,10 +405,11 @@ function M.submit(text)
  if command=='flight' then return M.flight(rest) end
  if command=='ahead' then return M.ahead(rest) end
  if command=='resync' then return M.resync(rest) end
+ if command=='restart' then return M.restart(rest) end
  -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
  if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
-  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /resync (the host, out of sync).')
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
   return true,'help'
  end
  M.notice('Unknown command /'..command..'. Try /help.')

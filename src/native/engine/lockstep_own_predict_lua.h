@@ -21,11 +21,13 @@ static int lua_own_predict(lua_State *L) {
 }
 /* gate.own_predict_feel(stop, turns, zones, smooth, ramp), 0|1 each, before gate.own_predict (an identical rerun later succeeds):
  * a ship that stops dead is drawn standing; the turn models scored on turning steps; the lead kept over a zone border; the drawn
- * speed without jumps; a step's in-band jump eased in over its frames (absent: 0, an older probe). Returns 1 or 0. */
+ * speed without jumps; a step's in-band jump eased in over its frames (absent: 0, an older probe); a sixth, the space suit
+ * (native_gate_own_predict_suit): 0 'lead', 1 'off', 2 'refit' (absent: 0, as before). Returns 1 or 0. */
 static int lua_own_predict_feel(lua_State *L) {
     double v[5];int ok=accept_ui();
     for(unsigned i=0;i<5;i++) {v[i]=p_lua_tonumber(L,(int)i+1);ok=ok && (v[i]==0 || v[i]==1);}
-    p_lua_pushnumber(L,ok && opred_feel((int)v[0],(int)v[1],(int)v[2],(int)v[3],(int)v[4]));return 1;
+    const double suit=p_lua_tonumber(L,6);ok=ok && (suit==0 || suit==1 || suit==2);
+    p_lua_pushnumber(L,ok && opred_feel((int)v[0],(int)v[1],(int)v[2],(int)v[3],(int)v[4]) && opred_suit_set((int)suit));return 1;
 }
 static int lua_own_predict_frame(lua_State *L) {
     double tick=p_lua_tonumber(L,1);char out[2048];const char *why="ui";int n=0;

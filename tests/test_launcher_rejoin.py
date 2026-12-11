@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -345,6 +346,22 @@ class ManualWatchTests(HostWatchTests):
         self.assertEqual(self.words, ['1', '2:-:baf5:0a140005'])
         self.assertEqual(w.result()['tick'], 4321)
 
+    def test_a_press_in_sync_cancelled_or_unsaved_says_the_game_goes_on(self):
+        w = self.watch()
+        w.request(True)
+        w.poll()
+        self.assertEqual((self.words, self.shown[-1]['phase']), (['1'], 'saving'))
+        w.request(False)
+        w.poll()
+        self.assertEqual((self.words[-1], w.phase, self.shown[-1]['text']), ('0', 'cancelled', 'The restart was cancelled: the game goes on.'))
+        w.request(True)
+        w.poll()
+        self.clock.now += rejoin.SAVE_WAIT_S + 1
+        w.poll()
+        self.assertEqual((self.words[-1], w.phase), ('0', 'failed'))
+        self.assertEqual(self.shown[-1]['text'], 'The resync did not happen (the game was not saved in time): the game goes on. '
+                                                 'Press Resync to try again.')
+
     def test_a_joiners_press_is_refused(self):
         w = rejoin.Watch('join', self.run, self.clock() - 600, self.lines.append, tell=lambda word: self.words.append(word) or True,
                          show=self.shown.append, clock=self.clock)
@@ -354,6 +371,60 @@ class ManualWatchTests(HostWatchTests):
         self.assertEqual((self.words, w.phase, w.manual), ([], 'play', False))
         self.assertFalse(w.take_offer())
 
+
+    def test_a_split_that_comes_back_together_is_checked_then_told_equal_again(self):
+        """10 Dec: a conversation ended 11 steps apart on two clients; the relay's digests differed for 12 steps and were
+        equal again, yet the page said "will not come back together". Now the page checks first, by the relay's rows."""
+        w = self.watch()
+        w.relay_line('NATIVE_GATE DESYNC tick=3528 slots=2 first=3528 mismatches=1')
+        w.poll()
+        self.assertEqual((w.phase, w.why, self.words), ('off', 'manual', []))
+        self.assertIn('differ at step 3528: checking whether they come back together', self.shown[-1]['text'])
+        self.clock.now += 0.5
+        w.relay_line('NATIVE_GATE RESYNC tick=3540 mismatches=12')
+        w.poll()
+        self.assertIn('checking', self.shown[-1]['text'])                  # equal, but not for long enough yet
+        self.clock.now += rejoin.HEAL_S
+        w.poll()
+        text = self.shown[-1]['text']
+        self.assertIn('differed from step 3528 and are equal again (step 3540): the game goes on', text)
+        self.assertIn('press Resync', text)
+        self.assertNotIn('will not come back together', text)
+        self.clock.now += 60
+        w.poll()
+        self.assertEqual(len([x for x in self.shown if 'equal again' in x['text']]), 1)   # told once
+        # a new split after the heal: apart at once
+        w.relay_line('NATIVE_GATE DESYNC tick=9000 slots=2 first=3528 mismatches=13')
+        w.poll()
+        self.assertIn('Out of sync since step 3528', self.shown[-1]['text'])
+        self.assertIn('press Resync when you are ready', self.shown[-1]['text'])
+        w.relay_line('NATIVE_GATE RESYNC tick=9001 mismatches=14')
+        self.clock.now += 60
+        w.poll()
+        self.assertIn('Out of sync', self.shown[-1]['text'])               # apart stays apart
+        self.assertEqual(self.words, [])
+
+    def test_a_split_still_apart_or_flickering_is_told_out_of_sync(self):
+        w = self.watch()
+        w.relay_line('NATIVE_GATE DESYNC tick=500 slots=2 first=500 mismatches=1')
+        w.poll()
+        self.clock.now += rejoin.CHECK_S
+        w.poll()
+        self.assertIn('Out of sync since step 500', self.shown[-1]['text'])
+        w = self.watch()
+        self.shown.clear()
+        tick = 700
+        for _ in range(int(rejoin.CHECK_MAX_S)):          # equal at single steps only: apart after CHECK_MAX_S
+            w.relay_line('NATIVE_GATE DESYNC tick=%d slots=2 first=700 mismatches=1' % tick)
+            w.relay_line('NATIVE_GATE RESYNC tick=%d mismatches=1' % (tick + 1))
+            w.poll()
+            self.assertIn('checking', self.shown[-1]['text'])
+            self.clock.now += 1.0
+            tick += 30
+        w.relay_line('NATIVE_GATE DESYNC tick=%d slots=2 first=700 mismatches=1' % tick)
+        w.relay_line('NATIVE_GATE RESYNC tick=%d mismatches=1' % (tick + 1))
+        w.poll()
+        self.assertIn('Out of sync since step 700', self.shown[-1]['text'])
 
 class JoinWatchTests(unittest.TestCase):
     def test_a_joiner_ends_with_the_session_and_joins_again(self):
@@ -451,6 +522,33 @@ class PlayResyncTests(unittest.TestCase):
                          ('desync-t9100.xml.gz', self.run / 'resync-t9100', 'x4lan_gate_64.dll'))
         self.assertEqual((overlay, snapshot), (self.run / 'resync-t9100/overlay', self.run / 'resync-t9100/session-save.xml.gz'))
         self.assertIsNone(rejoin.play_continue({'outcome': 'played'}, 'x.dll'))
+
+    def test_the_chats_resync_in_sync_saves_ends_and_continues_as_after_a_split(self):
+        """10 Dec, the owner (stuck by a view bug in a game in sync): the host's /resync works in sync too. No split known:
+        the press saves (a save older than it is not its own), ends and continues the save; a second press while it runs
+        changes nothing; the page and log say nothing of out of sync."""
+        desync_save(self.run, tick=500)                                     # an older resync's save: not this one's
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
+        hook = rejoin.play_hook(w)
+        w.poll()
+        self.assertEqual((self.words(), w.phase), ([], 'play'))             # in sync: nothing by itself
+        hook(1, '[=ERROR=] 9.1 [X4LAN] LOBBY REQUEST RESYNC')                 # the host's /resync
+        w.poll()
+        self.assertEqual((self.words(), w.phase), (['1'], 'saving'))
+        hook(1, '[=ERROR=] 9.2 [X4LAN] LOBBY REQUEST RESYNC')                 # a second one meanwhile: ignored
+        w.poll()
+        self.assertEqual(self.words(), ['1'])
+        desync_save(self.run, tick=1800)                                    # the save the press asked
+        w.poll()
+        self.assertEqual(self.words(), ['1', '2:-:-:-'])
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0')
+        rejoin.play_relay_hook(w)('NATIVE_GATE RESYNC_END tick=1830 after_s=2 why=left at=x')
+        w.poll()
+        self.assertTrue(w.over())
+        r = w.result()
+        self.assertEqual((r['manual'], r['desync'], r['tick']), (True, None, 1800))
+        self.assertTrue(any('in sync, the host asked a resync' in line for line in self.said), self.said)
+        self.assertFalse(any('out of sync' in line.lower() for line in self.said), self.said)
 
     def test_cancel_and_the_earlier_save_from_the_hosts_client(self):
         w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
@@ -733,7 +831,505 @@ class NextRoundTests(unittest.TestCase):
         self.assertEqual(again.rejoin['token'], token)
 
 
+def any_save(run_dir, folder, name, tick, kind='periodic', collected='2026-12-10 16:12:00', sha='cd'):
+    """A collected save of any kind (RUN/saves/<folder>/<name>.xml.gz and its sidecar)."""
+    where = Path(run_dir) / 'saves' / folder
+    where.mkdir(parents=True, exist_ok=True)
+    (where / f'{name}.xml.gz').write_bytes(b'save')
+    (where / f'{name}.json').write_text(json.dumps({
+        'format': savedgames.SIDECAR_FORMAT, 'kind': kind, 'sha256': sha * 32, 'file': f'{name}.xml.gz',
+        'session': {'players': 2, 'mode': 'coop', 'base_start': 'x4ep1_gamestart_tutorial1'}, 'recipe': {}, 'slots': {},
+        'names': {}, 'tick': tick, 'save_name': name, 'game': {'id': 'g1', 'name': 'Friday', 'slot': 1},
+        'collected': collected}), encoding='utf-8')
+    return where / f'{name}.xml.gz'
+
+
+class PlayRestartTests(PlayResyncTests):
+    """10 Dec, the owner after a session that stopped itself (reason 155: both games on the ended page, nothing could be
+    saved, /resync could not help) asked for a /restart-like command for the times a
+    game breaks. The host's /restart (the probe's LOBBY REQUEST RESTART) brings every player back in the NEWEST save the
+    session has, without a save of now: after a stop at once, in a live session through the relay's end word."""
+
+    def state(self):
+        text = (self.run / rejoin.PLAY_STATE).read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('return {') and text.endswith('}\n'))
+        return text
+
+    def test_after_a_stop_the_newest_save_of_any_kind_at_once(self):
+        stamp = time.mktime(time.strptime('2026-12-10 16:12:00', '%Y-%m-%d %H:%M:%S'))
+        self.clock.now = stamp + 10 * 60 + 5
+        desync_save(self.run, tick=9100)
+        any_save(self.run, '', 'c1-t18000', 18000)
+        any_save(self.run, 'milestones', 'story-M2', 12000, kind='milestone')
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
+        w.tell_clients('play')
+        self.assertIn('save={label="Autosave",tick=18000,hhmm="16:12"', self.state())   # every page names it
+        hook = rejoin.play_hook(w)
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=stop reason=155 tick=19610 text=This game stopped')
+        hook(2, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p2 cause=stop reason=155 tick=19610 text=This game stopped')
+        hook(1, '[=ERROR=] 6800.1 [X4LAN] LOBBY REQUEST RESTART')
+        # the session cannot save any more: the newest save there is, and the notice says so
+        self.assertIn('phase="restarting",text="The game cannot be saved any more: the host restarts it from the save of '
+                      '16:12 (step 18000, 10 minutes ago): about 3 minutes; X4 closes and comes back by itself."', self.state())
+        w.poll()
+        self.assertEqual((w.phase, self.words()), ('ending', ['2:-:-:-']))   # no wait for a relay that is gone
+        hook(1, '[=ERROR=] 6801.1 [X4LAN] LOBBY REQUEST RESTART')            # a double trigger: ignored
+        self.clock.now += rejoin.RESTART_TELL_S
+        w.poll()
+        self.assertTrue(w.over())
+        r = w.result()
+        self.assertEqual((Path(r['save']).name, r['tick'], r['restart']), ('c1-t18000.xml.gz', 18000, True))
+        self.assertIn('ignored', ' '.join(self.said))
+        made = []
+
+        def prepare(o, log=None):
+            made.append(o)
+            return {'overlay': str(o.out / 'overlay'), 'save': str(o.out / 'session-save.xml.gz')}
+        rejoin.play_continue({'rejoin': r, 'run_dir': str(self.run)}, 'C:/o/native/x4lan_gate_64.dll', self.said.append,
+                             prepare=prepare)
+        self.assertEqual((made[0].milestone.name, made[0].out.name), ('c1-t18000.xml.gz', 'resync-t18000'))
+
+    def test_live_the_word_after_the_notice_no_save_asked(self):
+        any_save(self.run, '', 'c1-t1800', 1800)
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
+        hook = rejoin.play_hook(w)
+        hook(1, '[X4LAN] LOBBY REQUEST RESTART')
+        w.poll()
+        self.assertEqual((w.phase, self.words()), ('restart', []))   # every client's notice first
+        self.clock.now += rejoin.RESTART_TELL_S
+        w.poll()
+        self.assertEqual((w.phase, self.words()), ('ending', ['2:-:-:-']))   # no '1': nothing is saved
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0')
+        rejoin.play_relay_hook(w)('NATIVE_GATE RESYNC_END tick=1900 after_s=2 why=left at=x')
+        w.poll()
+        self.assertTrue(w.over())
+        self.assertEqual(w.result()['tick'], 1800)
+        self.assertFalse(list((self.run / 'saves' / 'player').glob('*')) if (self.run / 'saves' / 'player').exists() else [])
+
+    def test_no_save_yet_says_so_and_the_save_it_started_from(self):
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
+        self.assertFalse(w.restart())
+        self.assertEqual((w.phase, self.words()), ('play', []))
+        self.assertIn('phase="none",text="There is no save of this game to restart from yet."', self.state())
+        # a continued round: the save it continued is the one to restart from while the run has none
+        before = any_save(Path(self.tmp.name) / 'before', 'player', 'desync-t500', 500, kind='player')
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=before)
+        self.assertTrue(w.restart())
+        self.assertEqual(Path(w.saved['save']), before)
+        self.assertIsNone(rejoin.origin_entry(Path(self.tmp.name) / 'nothing.xml.gz'))
+
+    def test_a_resync_under_way_is_not_restarted_and_a_joiner_never(self):
+        any_save(self.run, '', 'c1-t1800', 1800)
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock)
+        w.request(True)
+        w.poll()
+        self.assertEqual(w.phase, 'saving')
+        self.assertFalse(w.restart())
+        join = rejoin.Watch('join', self.run, 0, self.said.append, clock=self.clock)
+        self.assertFalse(join.restart())
+
+    def test_the_relay_not_told_in_a_live_game_keeps_it(self):
+        any_save(self.run, '', 'c1-t1800', 1800)
+        shown = []
+        w = rejoin.Watch('host', self.run, 0, self.said.append, tell=lambda word: False, show=shown.append, clock=self.clock)
+        self.assertTrue(w.restart())
+        self.clock.now += rejoin.RESTART_TELL_S
+        w.poll()
+        self.assertEqual(w.phase, 'failed')
+        self.assertIn('The restart did not happen', shown[-1]['text'])
+        self.assertTrue(w.restart())   # may be asked again
+
+    def test_the_session_config_names_the_state_file(self):
+        from lockstep.launcher import session
+        line = session.play_restart_line(self.run)
+        self.assertTrue(line.startswith('X4LAN_CONFIG.native_gate_play_restart = "') and line.endswith('restart-state.lua"\n'))
+        self.assertNotIn('\\', line)
+
+
+# The file names of a real x4ls play round of a continued game (10 Dec live a1b, S3 kit: names only, no content): the
+# round's run folder and the continued session's folder its --snapshot names (x4ls continue, milestone.prepare).
+REAL_RUN = ('chat.log', 'desync-status.json', 'desyncs.log', 'errors.log', 'native-barrier.json', 'native-inputs.jsonl',
+            'relay.log', 'relay-control.txt', 'restart-state.lua', 'summary.json', 'client1/engine-output.log',
+            'client1/x4lan-census-0.txt', 'client1/installed/x4_lan_lab-config.lua', 'client2/engine-output.log',
+            'client2/x4lan-census-0.txt', 'client2/installed/x4_lan_lab-config.lua')
+REAL_SAVES = (('c1-t369', 1, '2026-12-10 18:35:55'), ('c2-t369', 2, '2026-12-10 18:35:55'))
+REAL_CONTINUED = ('session.json', 'player-refs.txt', 'session-save.xml.gz', 'overlay/play-recipe.json', 'overlay.base/x')
+
+
+def real_save(folder, name, tick, client=None, collected='2026-12-10 18:35:55', kind='periodic', snapshot=None,
+              data=b'save'):
+    """A save and its sidecar as periodic.Collector writes them (the sidecar's fields the restart reads). snapshot: the
+    session save the session started from, as the sidecar's session (the continue's session.json) names it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f'{name}.xml.gz').write_bytes(data)
+    data = {'format': savedgames.SIDECAR_FORMAT, 'kind': kind, 'sha256': 'ef' * 32, 'file': f'{name}.xml.gz',
+            'name': name, 'milestone': None, 'tick': tick, 'collected': collected, 'verified': True, 'prepared': True,
+            'session': {'players': 2, 'mode': 'coop', 'base_start': 'x4ep1_gamestart_terran1'},
+            'recipe': {'kind': 'x4ls-play-recipe', 'open': [], 'players': 2}, 'names': {},
+            'game': {'id': 'cfefc0bc21689f00', 'name': 'X4 game', 'tick_hz': 30},
+            'slots': {'1': {'walking': True}, '2': {'walking': False}}}
+    if client is not None:
+        data['client'] = client
+    if snapshot is not None:
+        import hashlib
+        data['session']['snapshot'] = {'path': str(snapshot), 'sha256': 'aa' * 32, 'bytes': 4}
+        data['overlay'] = str(Path(snapshot).parent / 'overlay')
+        data['sha256'] = hashlib.sha256((folder / f'{name}.xml.gz').read_bytes()).hexdigest()
+    (folder / f'{name}.json').write_text(json.dumps(data), encoding='utf-8')
+    return folder / f'{name}.xml.gz'
+
+
+class RealLayoutRestartTests(PlayResyncTests):
+    """10 Dec live (S3 kit, x4ls play of a continued game): the host's /restart said 'There is no save of this game to
+    restart from yet' twice: (a1) before any periodic save: the save the round was continued from was not found (the
+    round's --snapshot is the continued session's session-save.xml.gz, no sidecar beside it: its continued-from.json names
+    the save); (a1b) after a periodic save: RUN/saves/c1-t369.json was never looked at (the restart globbed sub-folders
+    only). These fixtures are those folders' real file names."""
+
+    def setUp(self):
+        super().setUp()
+        for name in REAL_RUN:
+            (self.run / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.run / name).write_text('', encoding='utf-8')
+        self.continued = Path(self.tmp.name) / 'private' / 's3a1b'
+        for name in REAL_CONTINUED:
+            (self.continued / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.continued / name).write_bytes(b'x')
+        self.kept = real_save(Path(self.tmp.name) / 'saves-keep', 'c1-t18901', 18901, client=1,
+                              collected='2026-12-10 16:22:00')
+        (self.continued / 'continued-from.json').write_text(json.dumps({
+            'milestone': str(self.kept), 'sidecar': str(self.kept.with_name('c1-t18901.json')), 'name': 'c1-t18901',
+            'sha256': 'ef' * 32, 'kept_player': True, 'removed_players': [], 'slots': {}, 'flight': 'kept'}),
+            encoding='utf-8')
+        self.snapshot = self.continued / 'session-save.xml.gz'
+
+    def periodic(self):
+        saves = self.run / 'saves'
+        for name, client, collected in REAL_SAVES:
+            real_save(saves, name, 369, client=client, collected=collected)
+        (saves / 'saves.jsonl').write_text('', encoding='utf-8')
+
+    def test_a1_no_periodic_save_yet_the_continued_save(self):
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.snapshot)
+        self.assertTrue(w.restart())
+        self.assertEqual((Path(w.saved['save']), w.saved['tick']), (self.kept, 18901))
+        self.assertIn('restarts the game from c1-t18901.xml.gz', ' '.join(self.said))
+
+    def test_a1b_the_periodic_save_of_the_round_the_host_clients_file(self):
+        self.periodic()
+        (self.run / 'saves' / 'c2-t369.json').write_text((self.run / 'saves' / 'c2-t369.json').read_text(
+            encoding='utf-8').replace('18:35:55', '18:35:57'), encoding='utf-8')   # client 2's collected later
+        self.assertEqual(rejoin.newest_save(self.run)['save'].name, 'c1-t369.xml.gz')
+        self.assertEqual(rejoin.fallback_save(self.run)['save'].name, 'c1-t369.xml.gz')   # the resync's fallback too
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.snapshot)
+        w.tell_clients('play')
+        self.assertIn('save={label="Autosave",tick=369', (self.run / rejoin.PLAY_STATE).read_text(encoding='utf-8'))
+        self.assertTrue(w.restart())
+        self.assertEqual(Path(w.saved['save']).name, 'c1-t369.xml.gz')
+        # a desync save and a milestone of the run count as well (RUN/saves/player, RUN/saves/milestones)
+        real_save(self.run / 'saves' / 'player', 'desync-t900', 900, kind='player')
+        real_save(self.run / 'saves' / 'milestones', 'story-M2', 600, kind='milestone')
+        self.assertEqual(rejoin.newest_save(self.run)['save'].name, 'desync-t900.xml.gz')
+        self.assertEqual(rejoin.fallback_save(self.run, upto=800)['save'].name, 'story-M2.xml.gz')
+
+    def test_a1_the_continued_save_is_a_renamed_copy(self):
+        """10 Dec, the owner's kept saves: kept-<date>-t18901.xml.gz + .json, the sidecar still saying
+        file=c1-t18901.xml.gz. The copy with the sidecar's own stem (or the file continued-from.json names) is the save
+        when its bytes have the sidecar's sha256; another file of that name is not."""
+        import hashlib
+        keep = Path(self.tmp.name) / 'saves-keep'
+        copy = keep / 'kept-20261210-t18901.xml.gz'
+        self.kept.rename(copy)
+        data = json.loads(self.kept.with_name('c1-t18901.json').read_text(encoding='utf-8'))
+        self.kept.with_name('c1-t18901.json').unlink()
+        data['sha256'] = hashlib.sha256(b'save').hexdigest()
+        (keep / 'kept-20261210-t18901.json').write_text(json.dumps(data), encoding='utf-8')
+        (self.continued / 'continued-from.json').write_text(json.dumps({
+            'milestone': str(copy), 'sidecar': str(keep / 'kept-20261210-t18901.json'), 'name': 'c1-t18901',
+            'sha256': data['sha256']}), encoding='utf-8')
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.snapshot)
+        self.assertTrue(w.restart())
+        self.assertEqual((Path(w.saved['save']), w.saved['tick']), (copy, 18901))
+        self.assertEqual(savedgames.entry(keep / 'kept-20261210-t18901.json')['save'], copy)   # the list sees it too
+        # the sidecar's file is the continued one when it has the hash, even under a third name
+        third = keep / 'moved.xml.gz'
+        copy.rename(third)
+        self.assertIsNone(savedgames.entry(keep / 'kept-20261210-t18901.json'))
+        self.assertEqual(savedgames.entry(keep / 'kept-20261210-t18901.json', save=third)['save'], third)
+        # a file of the right name with other bytes is not that save
+        third.rename(copy)
+        copy.write_bytes(b'another save')
+        self.assertIsNone(savedgames.entry(keep / 'kept-20261210-t18901.json'))
+        self.assertIsNone(rejoin.origin_entry(self.snapshot))
+
+    def test_a_resynced_rounds_origin_and_a_gone_continued_save(self):
+        later = real_save(Path(self.tmp.name) / 'old-run' / 'saves', 'c1-t2000', 2000, client=1)
+        self.assertEqual(rejoin.origin_entry(later)['tick'], 2000)               # restart_origin: a save with its sidecar
+        self.kept.unlink()
+        said = []
+        self.assertIsNone(rejoin.origin_entry(self.snapshot, said.append))
+        self.assertIn('c1-t18901.xml.gz', ' '.join(said))
+        (self.continued / 'continued-from.json').unlink()
+        (self.continued / 'resumed-from.json').write_text(json.dumps({'save': str(later)}), encoding='utf-8')
+        self.assertEqual(rejoin.origin_entry(self.snapshot)['tick'], 2000)       # x4ls resume's marker
+
+
+class RestartNowAndBackTests(unittest.TestCase):
+    """10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back a
+    save, no confirm step. The fixture is the real folder layout of an x4ls play game continued from a renamed kept
+    copy, resynced IN PLACE once (the no-restart line: the first game's saves moved to RUN/saves/earlier-1/, the
+    continued game's session save in RUN/resync-t900/ with its continued-from.json naming the save at its old place)."""
+
+    words = PlayResyncTests.words
+    tearDown = PlayResyncTests.tearDown
+
+    def setUp(self):
+        PlayResyncTests.setUp(self)
+        import hashlib
+        tmp = Path(self.tmp.name)
+        keep = tmp / 'saves-keep'   # the owner's kept copy: renamed, its sidecar still naming c1-t18901.xml.gz
+        self.kept = real_save(keep, 'kept-20261210-t18901', 18901, client=1, collected='2026-12-10 16:22:00',
+                              snapshot=tmp / 'old' / 'session-save.xml.gz', data=b'kept')
+        side = json.loads(keep.joinpath('kept-20261210-t18901.json').read_text(encoding='utf-8'))
+        side['file'] = 'c1-t18901.xml.gz'
+        keep.joinpath('kept-20261210-t18901.json').write_text(json.dumps(side), encoding='utf-8')
+        first = tmp / 'private' / 's3'   # x4ls continue of the kept copy: the first game's session save
+        first.mkdir(parents=True)
+        (first / 'session-save.xml.gz').write_bytes(b'x')
+        (first / 'continued-from.json').write_text(json.dumps({
+            'milestone': str(self.kept), 'sidecar': str(keep / 'kept-20261210-t18901.json'), 'name': 'c1-t18901',
+            'sha256': hashlib.sha256(b'kept').hexdigest()}), encoding='utf-8')
+        saves = self.run / 'saves'
+        for tick, minute in ((369, 30), (738, 40), (1107, 50)):   # the first game: periodic saves of both clients
+            for k in (1, 2):
+                real_save(saves, f'c{k}-t{tick}', tick, client=k, collected=f'2026-12-10 18:{minute}:0{k}',
+                          snapshot=first / 'session-save.xml.gz', data=f'g1-{tick}'.encode())
+        resync = real_save(saves / 'player', 'desync-t900', 900, kind='player', collected='2026-12-10 18:45:00',
+                           snapshot=first / 'session-save.xml.gz', data=b'g1-900')
+        second = self.run / 'resync-t900'   # the resync in place: its continue, then the first game's saves moved aside
+        second.mkdir()
+        (second / 'session-save.xml.gz').write_bytes(b'y')
+        (second / 'continued-from.json').write_text(json.dumps({
+            'milestone': str(resync), 'sidecar': str(resync.with_suffix('').with_suffix('.json')), 'name': 'desync-t900',
+            'sha256': hashlib.sha256(b'g1-900').hexdigest()}), encoding='utf-8')
+        archive = saves / 'earlier-1'
+        for f in sorted(saves.iterdir()):
+            if f.is_file() and f.name != 'saves.jsonl':
+                archive.mkdir(exist_ok=True)
+                f.replace(archive / f.name)
+        (archive / 'player').mkdir()
+        for f in sorted((saves / 'player').iterdir()):
+            f.replace(archive / 'player' / f.name)
+        self.second = second / 'session-save.xml.gz'
+        for tick, minute in ((300, 55), (600, 58)):   # the continued game's own saves (its steps from 0 again)
+            for k in (1, 2):
+                real_save(saves, f'c{k}-t{tick}', tick, client=k, collected=f'2026-12-10 18:{minute}:0{k}',
+                          snapshot=self.second, data=f'g2-{tick}'.encode())
+
+    def ticks(self, saves):
+        return [(e['save'].parent.name, e['tick']) for e in saves]
+
+    def test_the_list_newest_first_one_per_step_back_to_the_kept_copy(self):
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.second)
+        self.assertTrue(w.origin_walk)
+        self.assertEqual(self.ticks(w.saves()), [('saves', 600), ('saves', 300), ('player', 900), ('earlier-1', 738),
+                                                ('earlier-1', 369), ('saves-keep', 18901)])
+        self.assertEqual([e['save'].name for e in w.saves()][:2], ['c1-t600.xml.gz', 'c1-t300.xml.gz'])   # the host's copy
+        self.assertEqual(w.saves()[-1]['save'], self.kept)   # the save the game was first continued from: the last
+        # the first game alone (no resync yet): its saves, then the kept copy; never the older session's saves
+        first = rejoin.game_saves(self.tmp.name + '/nothing', rejoin.origin_entry(self.kept), walk=False)
+        self.assertEqual(self.ticks(first), [('saves-keep', 18901)])
+        # x4ls play's restart_origin (the save named directly) walks the same way
+        named = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock,
+                                  origin=self.run / 'saves' / 'earlier-1' / 'player' / 'desync-t900.xml.gz')
+        self.assertEqual(self.ticks(named.saves()), self.ticks(w.saves()))
+        w.tell_clients('play')
+        state = (self.run / rejoin.PLAY_STATE).read_text(encoding='utf-8')
+        self.assertIn('saves={{label="Autosave",tick=600,hhmm="18:58"', state)
+        self.assertIn('count=6}', state)
+
+    def test_back_two_and_beyond_the_list(self):
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.second)
+        hook = rejoin.play_hook(w)
+        hook(1, '[=ERROR=] 9.1 [X4LAN] LOBBY REQUEST RESTART|back=9')   # only 6: nothing happens, the host is told
+        self.assertEqual((w.phase, self.words(), w.restarting), ('play', [], False))
+        self.assertIn('text="Only 6 saves of this game: /restart -1 .. -6 (-1: 18:58 (step 600, ', (self.run / rejoin.PLAY_STATE)
+                      .read_text(encoding='utf-8'))
+        self.assertFalse(rejoin.Watch('join', self.run, 0, self.said.append, clock=self.clock).restart(2))   # host only
+        hook(1, '[=ERROR=] 9.2 [X4LAN] LOBBY REQUEST RESTART|back=3')   # back into the first game: its resync save
+        self.assertEqual((w.saved['save'].name, w.saved['tick'], w.phase), ('desync-t900.xml.gz', 900, 'restart'))
+        self.assertIn('text="The host restarts the game from the save of 18:45 (step 900, ', (self.run / rejoin.PLAY_STATE)
+                      .read_text(encoding='utf-8'))
+        self.clock.now += rejoin.RESTART_TELL_S
+        w.poll()
+        self.assertEqual(self.words(), ['2:-:-:-'])   # no '1': nothing saved now
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0')
+        rejoin.play_relay_hook(w)('NATIVE_GATE RESYNC_END tick=700 after_s=2 why=left at=x')
+        w.poll()
+        self.assertEqual((w.result()['tick'], Path(w.result()['save']).parent.name), (900, 'player'))
+        self.assertIn('/restart -3 of 6 saves', ' '.join(self.said))
+
+    def test_restart_in_a_running_game_saves_now_and_continues_that_save(self):
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.second)
+        hook = rejoin.play_hook(w)
+        hook(1, '[=ERROR=] 9.1 [X4LAN] LOBBY REQUEST RESYNC|restart')   # the chat's bare /restart: the resync's steps
+        w.poll()
+        self.assertEqual((self.words(), w.restart_now, w.restarting), (['1'], True, False))
+        self.assertIn('typed /restart: the game is saved now', ' '.join(self.said))
+        real_save(self.run / 'saves' / 'player', 'desync-t777', 777, kind='player', snapshot=self.second, data=b'g2-777')
+        w.poll()
+        self.assertEqual(self.words(), ['1', '2:-:-:-'])
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0')
+        rejoin.play_relay_hook(w)('NATIVE_GATE RESYNC_END tick=780 after_s=2 why=left at=x')
+        w.poll()
+        self.assertTrue(w.over())
+        self.assertEqual((Path(w.result()['save']).name, w.result()['tick']), ('desync-t777.xml.gz', 777))
+        # and the next round counts that save as this game's newest of the round before
+        self.assertEqual(rejoin.origin_entry(Path(w.result()['save']))['tick'], 777)
+
+
+class StopRestartLoopTests(unittest.TestCase):
+    """10 Dec live a2 (dd862b4ee, X4LS_TEST_RESTART_AFTER_STOP=900:20): the host's restart after the stop was taken ('the
+    session had ended: this PC continues it now'), then the round ended 'session over' with no 'rejoin' in its result and
+    no continued round started: monitor_play returned for the over session while the Watch still waited RESTART_TELL_S
+    in 'ending'. Here the launcher's own loop (session.monitor_play, fake X4 logs and time) runs from the session's end
+    (error, as the rig's stop ends it) through the restart request to a result that x4ls play continues."""
+
+    def test_an_ended_session_waits_for_the_restart_and_hands_its_save_on(self):
+        from lockstep.launcher import profile, session
+
+        class Proc:
+            pid, returncode = 11, None
+
+            def poll(self):
+                return self.returncode
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir, docs = Path(tmp) / 'run', Path(tmp) / 'docs'
+            run_dir.mkdir()
+            real_save(run_dir / 'saves', 'c1-t358', 358, client=1)
+            real_save(run_dir / 'saves', 'c2-t358', 358, client=2)
+            clients, logs = [], {}
+            for k in (1, 2):
+                pid = profile.PROFILES[k - 1]
+                (docs / str(pid)).mkdir(parents=True)
+                logs[k] = docs / str(pid) / f'x4ls-c{k}.log'
+                logs[k].write_text('', encoding='utf-8')
+                clients.append((k, pid, Proc()))
+            control = run_dir / 'relay-control.txt'
+            control.write_text('', encoding='ascii')
+            clock, said = Clock(), []
+            watch = rejoin.play_watch(run_dir, control, 0, said.append, clock=clock)
+            watch.after_stop = rejoin.AfterStop(20, clock=clock)
+            steps = [0]
+
+            def end():
+                for k in (1, 2):
+                    with logs[k].open('a', encoding='utf-8') as f:
+                        f.write(f'[X4LAN] NATIVE_GATE STOP_TEST tick=900 kind=stop slot={k}\n'
+                                f'[X4LAN] NATIVE_GATE SESSION_ENDED slot=p{k} cause=error reason=0 tick=900\n')
+
+            def sleep(_):
+                steps[0] += 1
+                self.assertLess(steps[0], 60, 'monitor_play never returned')
+                if steps[0] == 2:
+                    end()
+                clock.now += 2
+            keep = session.time.sleep, profile.documents
+            session.time.sleep, profile.documents = sleep, (lambda: docs)
+            try:
+                o = session.Options(clients=2, overlay=Path(tmp), tick_hz=30, play=True, close_when_over=True)
+                o.rejoin, o.client_hook, o.relay_hook = watch, rejoin.play_hook(watch), rejoin.play_relay_hook(watch)
+                result = session.monitor_play(o, run_dir, None, clients, said.append)
+            finally:
+                session.time.sleep, profile.documents = keep
+            self.assertEqual(result['ended'], 'restart after a desync', said)
+            self.assertEqual((Path(result['rejoin']['save']).name, result['rejoin']['tick']), ('c1-t358.xml.gz', 358))
+            self.assertIn('The game cannot be saved any more', (run_dir / rejoin.PLAY_STATE).read_text(encoding='utf-8'))
+            made = []
+
+            def prepare(opts, log=None):   # x4ls play's next round (launcher __main__: while result's rejoin has a save)
+                made.append(opts)
+                return {'overlay': str(opts.out / 'overlay'), 'save': str(opts.out / 'session-save.xml.gz')}
+            rejoin.play_continue({**result, 'run_dir': str(run_dir)}, 'C:/o/native/x4lan_gate_64.dll', said.append,
+                                 prepare=prepare)
+            self.assertEqual((made[0].milestone.name, made[0].out.name), ('c1-t358.xml.gz', 'resync-t358'))
+
+
+class StopRestartHookTests(unittest.TestCase):
+    """The rig's restart after a stop (X4LS_TEST_RESTART_AFTER_STOP='T:S'): a scripted chat op does not run once the
+    session stopped, so the launcher stops every gate at step T and asks the host's restart S s after the stop with
+    the row the ended page's button writes."""
+
+    def test_form_config_line_and_timing(self):
+        from lockstep.launcher import session
+        self.assertIsNone(rejoin.test_restart_after(''))
+        self.assertEqual(rejoin.test_restart_after('600:20'), (600, 20.0))
+        for bad in ('600', '0:5', 'x:5', '600:-1'):
+            with self.assertRaises(SystemExit):
+                rejoin.test_restart_after(bad)
+        self.assertEqual(session.test_restart_tail('600:20'),
+                         "X4LAN_CONFIG.native_gate_stop_test = {tick = 600, kind = 'stop'}\n")
+        self.assertEqual(session.test_restart_tail(''), '')
+        clock = Clock()
+        hook = rejoin.AfterStop(20, clock)
+        self.assertFalse(hook.due(False))
+        self.assertTrue(hook.held())
+        self.assertFalse(hook.due(True))          # the stop seen: 20 s from now
+        clock.now += 19
+        self.assertFalse(hook.due(True))
+        clock.now += 1
+        self.assertTrue(hook.due(True))
+        self.assertFalse(hook.held())
+        self.assertFalse(hook.due(True))          # once
+        self.assertIsNone(rejoin.AfterStop.from_env(text=''))
+        over = rejoin.AfterStop.session_over
+        self.assertTrue(over({1: 'error', 2: 'error'}, {1: 'error', 2: 'error'}))   # nr7b1: the rig's stop ended as 'error'
+        self.assertTrue(over({1: 'stop'}, {1: 1}))
+        self.assertTrue(over({}, {2: 155}))
+        self.assertFalse(over({1: 'resync'}, {}))
+        self.assertFalse(over({}, {}))
+
+    def test_its_row_restarts_through_the_play_hook(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run = Path(tmp.name)
+        control = run / 'relay-control.txt'
+        control.write_text('', encoding='ascii')
+        real_save(run / 'saves', 'c1-t369', 369, client=1)
+        said = []
+        w = rejoin.play_watch(run, control, 0, said.append, clock=Clock())
+        hook = rejoin.play_hook(w)
+        hook(1, '[X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=stop reason=1 tick=600 text=x')
+        hook(1, rejoin.AfterStop.LINE)
+        self.assertEqual(w.phase, 'restart')
+        self.assertEqual(Path(w.saved['save']).name, 'c1-t369.xml.gz')
+
+
 class RequestTests(unittest.TestCase):
+    def test_restart_from_the_page_and_the_chat(self):
+        request = netplay.parse_request('RESTART')
+        self.assertEqual(request.kind, 'RESTART')
+        self.assertEqual(netplay.request_text(request), 'RESTART')
+        got = []
+
+        class W:
+            def restart(self, back=None):
+                got.append(('restart', back))
+                return True
+        flow = netplay.Flow.__new__(netplay.Flow)
+        flow.session_info = {'rejoin_watch': W()}
+        flow.log = got.append
+        flow.job = None
+        flow.dispatch(request)
+        back = netplay.parse_request('RESTART|back=2')   # /restart -2 (a field added to the row: RESTART alone as before)
+        self.assertEqual((back.kind, back.index, netplay.request_text(back)), ('RESTART', 2, 'RESTART|back=2'))
+        flow.dispatch(back)
+        for bad in ('RESTART|back=0', 'RESTART|back=-1', 'RESTART|back=x', 'RESTART|2', 'RESTART|back=12345'):
+            self.assertIsNone(netplay.parse_request(bad), bad)
+        flow.session_info = {}
+        flow.dispatch(request)
+        self.assertEqual(got, [('restart', None), ('restart', 2), 'netplay: RESTART without a running session'])
+
     def test_resync_and_its_cancel(self):
         for text, on in (('RESYNC', True), ('RESYNC|cancel', False)):
             request = netplay.parse_request(text)
@@ -748,8 +1344,8 @@ class RequestTests(unittest.TestCase):
         got = []
 
         class W:
-            def request(self, on):
-                got.append(on)
+            def request(self, on, restart=False):
+                got.append(on if not restart else 'restart')
 
             def take_offer(self):
                 got.append('offer')
@@ -761,7 +1357,9 @@ class RequestTests(unittest.TestCase):
         flow.dispatch(netplay.parse_request('RESYNC'))
         flow.dispatch(netplay.parse_request('RESYNC|cancel'))
         flow.dispatch(netplay.parse_request('RESYNC|offer'))
-        self.assertEqual(got, [True, False, 'offer'])
+        flow.dispatch(netplay.parse_request('RESYNC|restart'))   # the host's bare /restart: the resync's steps
+        self.assertEqual(got, [True, False, 'offer', 'restart'])
+        self.assertEqual(netplay.request_text(netplay.parse_request('RESYNC|restart')), 'RESYNC|restart')
 
 
 if __name__ == '__main__':

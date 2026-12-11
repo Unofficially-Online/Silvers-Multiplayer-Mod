@@ -202,6 +202,8 @@ typedef struct {
     uint64_t steady,fitted,checks,used;
     unsigned ap;double ap_err[3];uint64_t ap_checks;   /* the autopilot flies now; its own scores (native_gate_own_predict_turns) */
 } opred_rate;
+/* A slot's fitted models as one set (native_gate_own_predict_suit 'refit': one set for its ships, one for its space suits). */
+typedef struct {opred_command cmd;opred_axis axis[OPRED_AXES];opred_rate rate[OPRED_AXES];unsigned valid;} opred_models;
 enum {OPRED_PATH_DEAD,OPRED_PATH_CHOSEN,OPRED_PATH_AXIS,OPRED_PATH_RATE};
 typedef struct {
     uint64_t tick,made;
@@ -242,6 +244,9 @@ typedef struct {
     unsigned raw_valid,raw_flight,raw_autopilot,raw_sample;double raw_u[OPRED_CHANNELS],raw_v[OPRED_AXES],raw_lead[OPRED_AXES];
     opred_rate rate[OPRED_AXES];double end_dv[OPRED_AXES];unsigned rate_mask;   /* rate_mask: the axes drawn by their rate model */
     predict_offset band;            /* the ramp rule: this step's jump within the bands, eased in over the step's frames (opred_band_part) */
+    /* native_gate_own_predict_suit: the slot flies a space suit now; the other class's models ('refit'); steps in a suit, changes
+     * of class, steps in a suit drawn by X4's own flight (lockstep_own_solver.h). */
+    unsigned suit;opred_models other;uint64_t suit_ticks,suit_swaps,suit_solver;
 } opred_slot;
 static const double opred_pos_edges[OPRED_BUCKETS-1]={0.01,0.03,0.1,0.3,1.0,3.0,10.0};
 static opred_slot opred_slots[PILOT_SLOTS];
@@ -474,6 +479,41 @@ static void opred_rate_reset(opred_rate *r) {
     for(unsigned i=0;i<(OPRED_CHANNELS+1)*(OPRED_CHANNELS+1);i++) r->PG[i]*=OPRED_RATE_P0/OPRED_P0;
     for(unsigned i=0;i<4;i++) r->Pw[i]*=10.0/OPRED_P0;
     r->w[0]=0.5;r->w[1]=0.3;
+}
+/* The space suit (native_gate_own_predict_suit, 10 Dec; the owner's hand test of 0.26.5-pre7 at about 16:25: the space suit felt
+ * jumpy when flown, as if WASD and the camera moved it the way they move the walking view). In that game player 1 flew a
+ * suit twice (ticks 15370-16425, 18529-18831): the walking view's machinery stood still all along (WALK_SMOOTH_ROW pose=0 in all
+ * 4,201 frames, FOOT_PREDICT and RENDER_DISPLAY walk= unchanged); the own-ship prediction drew the suit 5 steps ahead, its
+ * models fitted on the ship before (the reset at the suit's entry clears the history, not the models): of its h-step
+ * predictions in the suit 42 % were 0.3 to 1 m off (ship flight: the models' error is small against the ship's own motion; a
+ * suit moves a few m/s next to a hull, so a correction of a metre shows as a jump of the whole view).
+ *   'lead'   as before: the suit drawn ahead like a ship, with the models the slot had (the switch's absent value)
+ *   'off'    no lead in a suit (h_eff ramps to 0 as at superhighway speeds): no correction can show, the keys show one input
+ *            delay late
+ *   'refit'  the slot keeps two sets of models, one for its ships and one for its suits, and swaps them when the flown
+ *            object's class changes: the suit's own response is learnt from its own steps (none at the first suit: the
+ *            models start afresh, constant velocity until they beat it, as at the session's start)
+ * A suit: the flown object's vtable is U::SpaceSuit's (lockstep_pilot_death.h PVEH_SUIT_VTABLE, a guarded read). */
+enum {OPRED_SUIT_LEAD,OPRED_SUIT_OFF,OPRED_SUIT_REFIT,OPRED_SUIT_MODES};
+static int opred_suit_mode=OPRED_SUIT_LEAD;
+static const char *const opred_suit_names[OPRED_SUIT_MODES]={"lead","off","refit"};
+static int opred_suit_set(int mode) {   /* before gate.own_predict; afterwards the same value only */
+    if(mode<0 || mode>=OPRED_SUIT_MODES) return 0;
+    if(opred_armed) return opred_suit_mode==mode;
+    opred_suit_mode=mode;return 1;
+}
+static int opred_suit_vtable(const unsigned char *object) {
+    void *vtable=NULL;
+    return object && pnat_base && read_local(object,&vtable,8) && vtable==(void*)(X4B(pnat_base,PVEH_SUIT_VTABLE));
+}
+static int (*opred_suit_of)(const unsigned char *object)=opred_suit_vtable;   /* a test's stand-in */
+static void opred_suit_change(opred_slot *p,unsigned suit) {
+    p->suit=suit;++p->suit_swaps;
+    if(opred_suit_mode!=OPRED_SUIT_REFIT) return;
+    opred_models was;was.cmd=p->cmd;memcpy(was.axis,p->axis,sizeof(was.axis));memcpy(was.rate,p->rate,sizeof(was.rate));was.valid=1;
+    if(p->other.valid) {p->cmd=p->other.cmd;memcpy(p->axis,p->other.axis,sizeof(p->axis));memcpy(p->rate,p->other.rate,sizeof(p->rate));}
+    else {opred_command_reset(&p->cmd);for(unsigned a=0;a<OPRED_AXES;a++) {opred_axis_reset(&p->axis[a]);opred_rate_reset(&p->rate[a]);}}
+    p->other=was;
 }
 static double opred_rate_target(const opred_rate *r,const double u[OPRED_CHANNELS]) {
     double t=r->G[OPRED_CHANNELS];
@@ -842,7 +882,9 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
     }
     if(cause>=0 && (cause!=OPRED_RESET_DEAD || p->object)) opred_reset(p,(unsigned)cause);
     p->object=cause==OPRED_RESET_DEAD?NULL:s->object;
+    if(p->object) {const unsigned suit=opred_suit_of(p->object)?1u:0u;if(suit!=p->suit) opred_suit_change(p,suit);}
     if(!sampled) {p->parent=NULL;return;}
+    if(p->suit) ++p->suit_ticks;
     p->parent=parent;
     opred_entry *now=&p->ring[tick%OPRED_RING];
     int have_before=before->tick==tick-1 && before->valid;
@@ -929,7 +971,9 @@ static void opred_slot_frame(unsigned index,uint64_t tick) {
      * up to 340 m at 2,200 m/s, came and went as a drawn speed half or one and a half times the real one). */
     if(solver) bounded=0;
     if(bounded) ++p->bounded;
-    double target=p->suspended || bounded?0.0:(double)h,previous=p->h_eff,h_eff=previous;
+    if(solver && p->suit) ++p->suit_solver;
+    const int suit_off=p->suit && opred_suit_mode==OPRED_SUIT_OFF;   /* native_gate_own_predict_suit 'off': no lead in a suit */
+    double target=p->suspended || bounded || suit_off?0.0:(double)h,previous=p->h_eff,h_eff=previous;
     if(h_eff<target) {h_eff+=OPRED_RAMP;if(h_eff>target) h_eff=target;}
     else if(h_eff>target) {h_eff-=OPRED_RAMP;if(h_eff<target) h_eff=target;}
     double dv_end[OPRED_AXES];
@@ -1251,6 +1295,12 @@ static int opred_status(char *out,size_t capacity) {
         (unsigned long long)opred_follow_rdisp,(unsigned long long)opred_follow_outside,(unsigned long long)opred_follow_parent,
         (unsigned long long)opred_follow_table,(unsigned long long)opred_follow_cached,(unsigned long long)opred_follow_replaced);
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," stop_rule=%d turns_rule=%d zones_rule=%d smooth_rule=%d ramp_rule=%d",opred_stop_rule,opred_turns_rule,opred_zones_rule,opred_smooth_rule,opred_ramp_rule);
+    if(n>0 && (size_t)n<capacity) {   /* the space suit: mode/steps in a suit/class changes/suit steps drawn by X4's own flight (all slots) */
+        uint64_t steps=0,swaps=0,solved=0;
+        for(unsigned i=0;i<pilot_slot_count && i<PILOT_SLOTS;i++) {steps+=opred_slots[i].suit_ticks;swaps+=opred_slots[i].suit_swaps;solved+=opred_slots[i].suit_solver;}
+        n+=snprintf(out+n,capacity-(size_t)n," suit=%s/%llu/%llu/%llu",opred_suit_names[opred_suit_mode],(unsigned long long)steps,
+            (unsigned long long)swaps,(unsigned long long)solved);
+    }
     if(n>0 && (size_t)n<capacity && opred_present_catchup) n+=snprintf(out+n,capacity-(size_t)n," present_catchup=%llu",(unsigned long long)opred_present_catchup);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<pilot_slot_count && i<PILOT_SLOTS;i++) {
         const opred_slot *p=&opred_slots[i];int more;

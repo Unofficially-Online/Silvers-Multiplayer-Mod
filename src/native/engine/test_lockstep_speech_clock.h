@@ -28,6 +28,19 @@ static void test_sclock_cycle(double before) {
     DeleteCriticalSection((CRITICAL_SECTION*)(X4P(SCLOCK_LOCK)));memset(X4P(SCLOCK_LOCK),0,sizeof(CRITICAL_SECTION));
     test_sclock_reset();stats.issued=saved_issued;stats.completed=saved_completed;ui_thread=saved_ui;stats.active=saved_active;
 }
+/* native_gate_again: the clock back to 0 at the start menu before a later copy's session; refused once the gate plays. */
+static void test_speech_clock_again(void) {
+    uint32_t saved_active=stats.active;
+    InitializeCriticalSection((CRITICAL_SECTION*)(X4P(SCLOCK_LOCK)));
+    test_sclock_reset();stats.active=0;test_sclock_write_sites();
+    *(double*)(X4P(SCLOCK_CLOCK))=SCLOCK_VALUE+123.5;
+    assert(sclock_again_reset(1)==-1 && sclock_read()==SCLOCK_VALUE+123.5);   /* this copy has had its session */
+    stats.active=1;assert(sclock_again_reset(0)==-1);stats.active=0;
+    assert(sclock_again_reset(0)==SCLOCK_VALUE+123.5 && sclock_read()==0.0 && sclock_below(sclock_read()));
+    DeleteCriticalSection((CRITICAL_SECTION*)(X4P(SCLOCK_LOCK)));memset(X4P(SCLOCK_LOCK),0,sizeof(CRITICAL_SECTION));
+    test_sclock_reset();stats.active=saved_active;
+    puts("speech clock again: back to 0 at the start menu before a later copy's session, refused once used PASS");
+}
 /* Hot join (lockstep_join.h join_admit_unpaused): the saver's clock at T rides the GATE record; the admission writes it and
  * marks the clock set, so the joiner's first gated frame neither sets the start again nor refuses past it. */
 static void test_speech_clock_join(void) {

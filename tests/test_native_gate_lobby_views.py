@@ -1022,12 +1022,67 @@ class SessionPage(unittest.TestCase):
         self.assertIn("Resync: every player's PC saves the game...", drawn.texts())
         self.assertNotIn('Resync', drawn.buttons())
         self.assertNotIn('Cancel the resync', drawn.buttons())
-        lua, g, drawn = page(1, '{flagged = false}')   # in sync: no section
+        lua, g, drawn = page(1, '{flagged = false}')   # in sync (10 Dec, the owner): the host's Resync, asked once
+        self.assertIn('In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 3 minutes).',
+                      drawn.texts())
+        drawn.press('Resync')                          # the first press asks: nothing restarts
+        self.assertEqual(g.started, 0)
+        self.assertIn('Restart the game for everyone from a save taken now? (about 3 minutes) Press Yes, restart to confirm.',
+                      drawn.texts())
+        drawn.press('Yes, restart')
+        self.assertEqual(g.started, 1)
+        lua, g, drawn = page(3, '{flagged = false}')   # a player in sync: nothing new on its page
         self.assertNotIn('Resync', list(drawn.texts()) + list(drawn.buttons()))
+        self.assertFalse(any('In sync. If the game' in t for t in drawn.texts()))
         ui = g.X4LAN_MP_UI
         for state, text in (("{phase = 'back'}", 'Resync: back in sync.'),
                             ("{phase = 'failed', why = 'the save timed out'}", 'Resync failed: the save timed out.')):
             self.assertEqual(ui.resync_text(lua.eval(state))[0], text)
+
+    def test_the_hosts_restart_from_the_last_save_asked_once_and_on_the_ended_page(self):
+        """10 Dec, the owner's ask: a /restart-like command for the times a game
+        breaks. The host's session page has Restart from the last save (the newest save of the game, named with its time;
+        asked once: progress since then is lost); a player has none; the ended page says who can restart, and the host's
+        button there restarts at once."""
+        def page(slot, state_lua, end=None):
+            lua = LuaRuntime()
+            lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+            lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+            lua.execute(LOBBY)
+            g = lua.globals()
+            g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
+            lua.execute("cfg = {slot = 'p%d', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}"
+                        "; ticklog = {save_clock = function(tick) return tick end}; requests = {}"
+                        "; function DebugError(text) requests[#requests + 1] = text end"
+                        "; X4LAN_RESYNC_UI = {state = function() return {flagged = false} end, start = function() return true end}" % slot)
+            install, mp = lua.execute(MP_BLOCK + '\nreturn mp_menu.install, mp_menu')
+            mp.restart.page = lua.eval(state_lua)
+            mp.restart.read_at = None
+            install()
+            if end:   # the session has ended (a stop): the page's ended view
+                mp.ended = lua.eval("{cause = 'stop', reason = 155, title = 'The multiplayer session has ended.', text = 'x', idle = 0, frames = 0}")
+            g.menu.submenuHandler('x4lan_mp')
+            drawn = fake.Drawn(lua, g)
+            self.assertEqual(fake.lua_list(g.widget_errors), [])
+            return lua, g, drawn
+        save = "{phase = 'play', save = {label = 'Autosave', tick = 18000, hhmm = '16:12', at = 0}}"
+        lua, g, drawn = page(1, save)
+        self.assertIn('If the game breaks: restart everyone from the save of step 18000 (no save of now).', drawn.texts())
+        drawn.press('Restart from the last save')       # asked first
+        self.assertFalse([r for r in fake.lua_list(g.requests) if 'RESTART' in r])
+        self.assertIn('Restart everyone from the save of step 18000? Progress since then is lost.', drawn.texts())
+        drawn.press('Yes, restart')
+        self.assertEqual([r for r in fake.lua_list(g.requests) if 'RESTART' in r], ['[X4LAN] LOBBY REQUEST RESTART'])
+        lua, g, drawn = page(2, save)                   # a player: no button
+        self.assertNotIn('Restart from the last save', drawn.buttons())
+        lua, g, drawn = page(1, save, end=True)         # the ended page: one press
+        self.assertIn('Nothing can be saved now. You are the host: restart everyone from the save of step 18000 with Restart '
+                      'from the last save below, or type /restart in the chat.', drawn.texts())
+        drawn.press('Restart from the last save')
+        self.assertEqual([r for r in fake.lua_list(g.requests) if 'RESTART' in r], ['[X4LAN] LOBBY REQUEST RESTART'])
+        lua, g, drawn = page(2, save, end=True)
+        self.assertIn('Nothing can be saved now. Waiting for the host to restart (the host types /restart).', drawn.texts())
+        self.assertNotIn('Restart from the last save', drawn.buttons())
 
     def test_the_session_page_has_the_sync_and_network_section(self):
         """The sync view's lines (ui/native_gate_syncview.lua) in Escape -> Multiplayer session, and its overlay switch."""

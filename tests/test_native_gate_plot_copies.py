@@ -745,6 +745,26 @@ class StoryCopyTests(unittest.TestCase):
             loose = {(script, r.kind, r.cue, r.what) for script, held in rows.items() for r in copies.unguarded(held)}
             self.assertEqual(loose - KNOWN_UNGUARDED, set(), 'new unguarded holds: look at them (step watch, KNOWN_UNGUARDED)')
             self.assertEqual(KNOWN_UNGUARDED - loose, set(), 'holds gone or guarded now: take them off KNOWN_UNGUARDED')
+            # the copies' own listeners on the player's objects (10 Dec, the owner's game: player 2's wingmate left when
+            # player 1 changed sector, Story_Yaki_P2.Wingmate_Leave_Player made at the load as player 1's): every one is
+            # re-armed by the watch in the slot's frame, or on the known list of those it cannot be
+            for e, tree in ((story, cadet), (yaki, plot)):
+                listens, left = copies.listen_cues(tree, tree.find("cues/cue[@name='Start']"))
+                self.assertEqual({(e['script'], name, why) for name, why in left} - {('Start', 'root')},
+                                 {r for r in KNOWN_UNARMED if r[0] == e['script']}, 'a listener the watch cannot re-arm')
+                watch = tree.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']")
+                resets = {r.get('cue') for r in watch.iter('reset_cue')}
+                self.assertEqual({c.cue for c in listens} - resets, set())
+                self.assertEqual(len(listens), KNOWN_RELISTEN[e['script']])
+
+
+# The stock cadet story's and Story_Yaki's cues that listen on the player's own objects (listen_cues): how many the watch
+# re-arms after a load, and the ones it cannot (instantiating cues: a reset would end their instances), 9.00 with the
+# DLCs of the release check. Every story and plot file of that game data (test_every_stock_story_listener_is_counted):
+# gs_boron1 1, gs_boron2 2, gs_hyperion 1, gs_pirate1 3, gs_pirate2 4 (+2 instantiating), gs_terran1 9, gs_terran2 1,
+# the headquarters plot 5 (+2 instantiating), Story_Yaki 18 (20 listeners, +2 instantiating), the other starts none.
+KNOWN_RELISTEN = {'GS_Terran1': 9, 'Story_Yaki': 18}
+KNOWN_UNARMED = {('Story_Yaki', 'Ch12_1_Long_Range_Scan_Used', 'instantiate'), ('Story_Yaki', 'Ch16_Adjust_Bar_Ambience', 'instantiate')}
 
 
 # What the stock cadet story and Story_Yaki hold that the step watch does not look after (9.00 with the DLCs of the
@@ -979,7 +999,7 @@ class StepWatchTests(unittest.TestCase):
                 self.assertEqual([p.get('name') for p in ref], ['ApproachTarget', 'ApproachDistance', 'SuccessSignalCue', 'FailureSignalCue'])
                 self.assertEqual(start.find(".//cue[@name='Ch2_2_Rescue']/actions/create_object").get('name'), '$TraderWreck')
                 self.assertEqual(start.find(".//cue[@name='Ch2_2_Clean_Up']/actions/signal_cue").get('cue'), f'md.GS_Terran1_P{k}.Ch2_3_Fight')
-                self.assertEqual(copies.slot_plots({str(k): {'plots': [story]}})[k][0]['watch'], 2)
+                self.assertEqual(copies.slot_plots({str(k): {'plots': [story]}})[k][0]['watch'], copies.WATCH)
                 if os.environ.get('X4LAN_MD_SCHEMA') == '1' and etree is not None and MD_XSD.is_file():
                     schema = getattr(type(self), 'schema', None) or etree.XMLSchema(etree.parse(str(MD_XSD)))
                     type(self).schema = schema
@@ -994,7 +1014,7 @@ class StepWatchTests(unittest.TestCase):
 
     def test_an_entry_made_before_is_copied_as_before_and_a_continue_makes_it_again(self):
         [new] = copies.story_entries(CADET, T1, 3, self.root)
-        self.assertEqual(new['watch'], 2)
+        self.assertEqual(new['watch'], copies.WATCH)
         # the first form of the watch (3 Dec): copied as it was made, its player steps renewed when their object is gone
         # only; a continue makes it again in the form of now
         first = made_before(new, self.root, 1)
@@ -1024,7 +1044,7 @@ class StepWatchTests(unittest.TestCase):
             copies.watched(old, other)
         with self.assertRaises(copies.PlotError):
             copies.watched(old, Path(self.dir.name) / 'none')
-        for bad in (3, 'yes', True, 0, 1.0):
+        for bad in (4, 'yes', True, 0, 1.0):
             with self.subTest(watch=bad), self.assertRaises(copies.PlotError):
                 copies.check_entry(dict(new, watch=bad))
 
@@ -1129,6 +1149,100 @@ class HeldObjectsTests(unittest.TestCase):
         self.assertIn('  GS_Terran1_P2 step Ch2_2_Approach_TraderWreck_Ref.ApproachTarget $TraderWreck own watch', lines)
         self.assertIn('! GS_Terran1_P2 listener Gate_Destroyed $Gate found -', lines)
         self.assertIn('! GS_Terran1_P2 destroy Gate_Destroyed $Gate found -', lines)
+
+# Own text: a story whose cues listen on the player's objects (listen_cues), in each shape the list tells apart.
+LISTENS = """<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="Story_Own" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <cues>
+    <cue name="Start">
+      <conditions><event_cue_signalled cue="md.Setup.Start"/></conditions>
+      <actions><set_value name="$Ship" exact="player.ship"/></actions>
+      <cues>
+        <cue name="Leave">
+          <conditions>
+            <check_any>
+              <event_cue_signalled/>
+              <check_all><event_object_changed_sector object="player.entity"/><check_value value="event.param != null"/></check_all>
+              <event_object_changed_room object="player.entity"/>
+            </check_any>
+          </conditions>
+          <actions><debug_text text="'left'"/></actions>
+        </cue>
+        <cue name="Ship_Docked"><conditions><event_object_docked object="player.occupiedship"/></conditions></cue>
+        <cue name="Each_Room" instantiate="true">
+          <conditions><event_object_changed_room object="player.entity"/></conditions>
+          <cues><cue name="Inner"><conditions><event_object_changed_sector object="player.entity"/></conditions></cue></cues>
+        </cue>
+        <cue name="Timed" checkinterval="5s"><conditions><event_object_changed_sector object="player.entity"/></conditions></cue>
+        <cue name="Wreck_Gone"><conditions><event_object_destroyed object="$Wreck"/></conditions></cue>
+        <cue name="Named_Only"><conditions><event_object_changed_sector object="$Ship"/><check_value value="player.entity.exists"/></conditions></cue>
+        <cue name="Text"><conditions><event_cue_signalled/><check_value value="'player.entity' != ''"/></conditions></cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>
+"""
+
+
+class RelistenTests(unittest.TestCase):
+    """A copy's own cues that listen on the player's objects (10 Dec, the owner's game continued from saves: player 2's
+    Terran wingmate left when PLAYER 1 flew into a non-Terran sector: X4 made Story_Yaki_P2.Wingmate_Leave_Player's
+    listener at the load, outside every slot's scope, on player 1). The watch (form 3) re-arms the waiting ones in the
+    slot's frame. Synthetic text; that X4 makes the listeners again on the slot's player is a live run's."""
+
+    def test_the_listeners_are_found_in_the_copys_own_text(self):
+        tree = ET.fromstring(LISTENS.encode())
+        listens, left = copies.listen_cues(tree, tree.find('cues/cue'))
+        self.assertEqual(listens, [copies.LISTEN('Leave', 2), copies.LISTEN('Ship_Docked', 1)])
+        self.assertEqual(left, [('Each_Room', 'instantiate'), ('Inner', 'instantiated'), ('Timed', 'timed')])
+        twice = LISTENS.replace('<cue name="Wreck_Gone">', '<cue name="Leave"><cues/></cue><cue name="Wreck_Gone">')
+        self.assertEqual(copies.listen_cues(ET.fromstring(twice.encode()), None)[1][0], ('Leave', 'name'))
+        root = LISTENS.replace('<event_cue_signalled cue="md.Setup.Start"/>', '<event_object_changed_sector object="player.entity"/>')
+        tree = ET.fromstring(root.encode())
+        self.assertEqual(copies.listen_cues(tree, tree.find('cues/cue'))[1][0], ('Start', 'root'))
+
+    def test_the_watch_re_arms_the_waiting_ones_once_per_player_object(self):
+        for k in (2, 3, 8):
+            with self.subTest(slot=k):
+                text = copies.copy_text(ET.fromstring(LISTENS.encode()), 'Story_Own', 'Start', k, watch=3)
+                watch = ET.fromstring(text.split('-->', 1)[1]).find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']")
+                guard, wake = list(watch.find('conditions'))
+                self.assertEqual(guard.get('value'), f'player.entity.exists and @global.$X4LAN_Players.{{{k}}} == player.entity')
+                stale = '@Start.$X4LAN_Listening != player.entity'
+                self.assertEqual([c.get('value') for c in wake], [stale])
+                [act] = list(watch.find('actions'))
+                self.assertEqual(act.get('value'), stale)
+                row, mark, *resets = list(act)
+                self.assertTrue(row.get('text').startswith(f"'[X4LAN] PLAYER_RELISTEN slot={k} script=Story_Own_P{k} cues=2 "))
+                self.assertEqual(mark.attrib, {'name': 'Start.$X4LAN_Listening', 'exact': 'player.entity'})
+                # only a cue still waiting: one that ran, runs or has not begun to wait is left as it is
+                self.assertEqual([(r.tag, r.get('value'), [(a.tag, a.attrib) for a in r]) for r in resets],
+                                 [('do_if', f'{n}.state == cuestate.waiting', [('reset_cue', {'cue': n})]) for n in ('Leave', 'Ship_Docked')])
+        # form 2 (a session made before): the copy as it was, no re-arm
+        self.assertNotIn('X4LAN_Listening', copies.copy_text(ET.fromstring(LISTENS.encode()), 'Story_Own', 'Start', 2, watch=2))
+        with self.assertRaises(copies.PlotError):
+            copies.step_watch([], 2, 'Story_Own_P2', 2, 'Start', [copies.LISTEN('Leave', 1)])
+
+    @unittest.skipUnless(os.environ.get('X4LAN_GAMEDATA'), "set X4LAN_GAMEDATA to the launcher's unpacked stock data (read only)")
+    def test_every_stock_story_listener_is_counted(self):
+        """Every start's story and the plots a slot can copy (read from this PC's unpacked data): the listeners on the
+        player's objects the watch re-arms and those it cannot, per file (printed; the known counts in KNOWN_RELISTEN)."""
+        root = Path(os.environ['X4LAN_GAMEDATA'])
+        files = sorted(root.glob('*/md/gs_*.xml')) + [root / p['extension'] / 'md' / p['file'] for p in copies.PLOTS.values()]
+        counts = {}
+        for path in dict.fromkeys(files):
+            tree = ET.parse(path).getroot()
+            if tree.tag != 'mdscript':
+                continue
+            starts = [c for c in tree.find('cues').findall('cue') if c.get('name') == 'Start']
+            listens, left = copies.listen_cues(tree, starts[0] if starts else None)
+            counts[tree.get('name')] = (len(listens), sum(c.events for c in listens), sorted(left))
+            print(f'{path.parent.parent.name}/{path.name}: {len(listens)} re-armed ({counts[tree.get("name")][1]} listeners), '
+                  f'left {sorted(left)}')
+        for script, n in KNOWN_RELISTEN.items():
+            self.assertEqual(counts[script][0], n)
+        self.assertEqual({(s, name, why) for s, (_, _, left) in counts.items() for name, why in left if s in KNOWN_RELISTEN},
+                         KNOWN_UNARMED)
 
 
 if __name__ == '__main__':

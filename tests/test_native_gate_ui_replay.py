@@ -2027,6 +2027,33 @@ class PlayerColoursTests(unittest.TestCase):
         lua.execute("TS.X4LAN_BOX_PRIVATE.useWorldSpacePositions=true SETS=0 N2=TS.X4LAN_BOXES()")
         self.assertEqual((lua.eval('N2'), lua.eval('SETS')), (0, 0))
 
+    def test_the_boxes_chunk_moves_the_flight_marker_where_pcall_and_require_exist(self):
+        lua, g = client()
+        lua.execute("""
+          CHUNK=X4LAN_UI_REPLAY_CORE.hud_boxes_chunk()
+          local function env(with)
+            local ATTR,marker={},{}
+            ATTR[marker]={['position.x']=5,['position.y']=6}
+            local ts={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,config={},
+              GetUIElementRectangleScreenPosition=function() end,GetUIElementScreenPosition=function() end,
+              getAttribute=function(e,k) return ATTR[e][k] end,setAttribute=function(e,k,v) ATTR[e][k]=v end,
+              getElement=function() end,
+              X4LAN_BOX_PRIVATE={reservationSize=16,useWorldSpacePositions=false,targetElements={},
+                velocityIndicator={active=true,onscreen=true,element=marker,size=32,size_offscreen=24}}}
+            if with then
+              ts.pcall=pcall
+              ts.require=function(name) assert(name=='ffi') return {C={GetVelocityScreenPosition=function(a,b)
+                ASKED={a,b} return {onscreen=true,speed=50,screenx=120.4,screeny=-30.6} end}} end
+            end
+            local f=assert(loadstring(CHUNK,'=x4lan_hud_boxes')) setfenv(f,ts) f() ts.X4LAN_BOXES()
+            return {ATTR[marker]['position.x'],ATTR[marker]['position.y']}
+          end
+          WITHOUT=env(false) WITH=env(true)
+        """)
+        self.assertEqual(tuple(lua.eval('WITHOUT')[i] for i in (1, 2)), (5, 6))      # no pcall/require: X4's place stays
+        self.assertEqual(tuple(lua.eval('WITH')[i] for i in (1, 2)), (120, -31))    # this frame's projection, rounded
+        self.assertEqual(tuple(lua.eval('ASKED')[i] for i in (1, 2)), (32, 36.0))   # the stock call's sizes
+
     def test_the_boxes_chunk_moves_what_hangs_on_the_target_with_its_box(self):
         lua, g = client()
         lua.execute("""

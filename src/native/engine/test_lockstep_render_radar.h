@@ -337,3 +337,67 @@ static void test_render_radar_native_image(const char *path) {
     assert(VirtualFree(image,0,MEM_RELEASE));image=prior;rradar_pins_checked=saved;
     puts("render radar on X4.exe: the controller's transform, GetOffset, the behavior's reference and axis test pinned with their layouts and vtable slots");
 }
+/* The radar's bars (lockstep_render_radar_bars.h) on the same fake engine: GetOffset's camera against the radar camera's
+ * bank entry keyed by its holomap; 'observe' counts and leaves X4's answer, 'drawn' answers with the bank's entry; another
+ * holomap's camera (no radar behaviour) and a camera without that entry keep X4's answer; the site's arming, its check
+ * and its restore on the fake image; the status row. */
+static rdisp_xf test_bars_asked;
+static unsigned test_bars_offset_calls;
+static void test_bars_offset(void *camera,float *out,double time,void *holomap) {
+    (void)camera;(void)holomap;assert(time==123.5);++test_bars_offset_calls;test_rd_floats(&test_bars_asked,out);
+}
+static void test_bars_counters(void) {
+    rrbars_calls=rrbars_radar=rrbars_matched=rrbars_replaced=rrbars_unfinite=0;
+    memset(&rrbars_rot,0,sizeof(rrbars_rot));memset(&rrbars_view_turned,0,sizeof(rrbars_view_turned));
+    memset(&rrbars_view_still,0,sizeof(rrbars_view_still));memset(&rrbars_dt,0,sizeof(rrbars_dt));
+    rrbars_rot_max=rrbars_view_max=rrbars_dt_max=rrbars_view_last=rrbars_turn_last=0;
+}
+static void test_render_radar_bars(void) {
+    stats.active=1;test_rd_engine();test_rd_world(2);
+    test_rd_xf(&test_rad_o,0,-0.6,0,800,-1200);test_rad_centre[0]=test_rad_centre[1]=test_rad_centre[2]=0;
+    test_rad_radar(0x1000+TRD_SHIP);
+    /* The radar camera's bank: root, its holomap (the drawn camera B, turned 0.05 rad about the vertical from X4's M), zone. */
+    rdisp_xf b,m;double yb[9],ym[9];
+    {double w[3]={0,0.05,0};predict_exp(w,yb);}
+    {double w[3]={0,0,0};predict_exp(w,ym);}
+    test_rad_model(yb,&b);test_rad_model(ym,&m);test_bars_asked=m;
+    unsigned char *table=test_rad_table();float f[16];unsigned char *keys[3]={NULL,test_rad_holomap,test_rd_objects[TRD_ZONE]};
+    memset(table,0,RDISP_TABLE_STRIDE);*(unsigned char**)table=test_rad_holomap;
+    *(uint64_t*)(table+RDISP_TABLE_CAPACITY)=RDISP_TABLE_INLINE;*(uint64_t*)(table+RDISP_TABLE_COUNT)=3;test_rad_count=3;
+    for(unsigned i=0;i<3;i++) {memcpy(table+RDISP_TABLE_ENTRIES+i*RDISP_ENTRY,&keys[i],8);test_rd_floats(&b,f);memcpy(test_rad_entry(i),f,64);}
+    rrbars_offset_test=test_bars_offset;test_bars_counters();
+    /* observe: counted, X4's answer stays */
+    rrbars_mode=RRBARS_OBSERVE;float out[16];test_bars_offset_calls=0;
+    rrbars_entry(test_rad_camera,out,123.5,test_rad_holomap);
+    assert(test_bars_offset_calls==1 && rrbars_calls==1 && rrbars_radar==1 && rrbars_matched==1 && !rrbars_replaced && test_rd_near(out,&m,1e-5));
+    assert(fabs(rdisp_mean(&rrbars_rot)-0.05)<1e-4 && rrbars_view_still.n==1 && !rrbars_view_turned.n && rrbars_dt_max>1.0);
+    /* drawn: the bank's entry */
+    rrbars_mode=RRBARS_DRAWN;rrbars_entry(test_rad_camera,out,123.5,test_rad_holomap);
+    assert(rrbars_replaced==1 && test_rd_near(out,&b,1e-5) && !memcmp(out,test_rad_entry(1),64));
+    /* another holomap (the map menu's: no radar behaviour), a holomap the bank has no entry for, off: X4's answer */
+    *(unsigned char**)test_rad_behavior=NULL;rrbars_entry(test_rad_camera,out,123.5,test_rad_holomap);
+    assert(rrbars_radar==2 && rrbars_replaced==1 && test_rd_near(out,&m,1e-5));
+    *(unsigned char**)test_rad_behavior=X4P(RRADAR_BEHAVIOR_VT);
+    memset(table+RDISP_TABLE_ENTRIES+RDISP_ENTRY,0,8);rrbars_entry(test_rad_camera,out,123.5,test_rad_holomap);
+    assert(rrbars_radar==3 && rrbars_matched==2 && rrbars_replaced==1 && test_rd_near(out,&m,1e-5));
+    memcpy(table+RDISP_TABLE_ENTRIES+RDISP_ENTRY,&keys[1],8);
+    rrbars_mode=RRBARS_OFF;rrbars_entry(test_rad_camera,out,123.5,test_rad_holomap);assert(rrbars_calls==4 && test_rd_near(out,&m,1e-5));
+    /* arming, the site at the first tick, a foreign site, the restore */
+    assert(rrbars_mode_of("drawn",5)==RRBARS_DRAWN && rrbars_mode_of("true",4)==RRBARS_DRAWN && rrbars_mode_of("observe",7)==RRBARS_OBSERVE && !rrbars_mode_of("x",1));
+    assert(!rrbars_arm(RRBARS_OFF,0) && rrbars_arm(RRBARS_OBSERVE,0) && rrbars_armed && rrbars_pending==RRBARS_OBSERVE && !strcmp(rrbars_stage,"pending"));
+    unsigned char call[5]={0xe8};int32_t rel=X4D(RRBARS_OFFSET,RRBARS_SITE+5);memcpy(call+1,&rel,4);memcpy(X4P(RRBARS_SITE),call,5);
+    const int saved_pins=rradar_pins_checked;rradar_pins_checked=1;
+    assert(rrbars_check() && rrbars_installed && rrbars_intact && rrbars_mode==RRBARS_OBSERVE && !strcmp(rrbars_stage,"live"));
+    assert(X4P(RRBARS_SITE)[0]==0xe8 && memcmp(X4P(RRBARS_SITE),call,5) && rrbars_page && rrbars_page[0]==0xff && rrbars_page[1]==0x25);
+    assert(rrbars_arm(RRBARS_OBSERVE,1) && !rrbars_arm(RRBARS_DRAWN,1) && rrbars_check());
+    char text[1024];assert(rrbars_status(text,sizeof(text)) && strstr(text,"mode=observe armed=1 installed=1 intact=1 stage=live calls=4 radar=3 matched=2 replaced=1"));
+    rrbars_restore();assert(!rrbars_installed && rrbars_restored && !memcmp(X4P(RRBARS_SITE),call,5) && rrbars_mode==RRBARS_OFF);
+    rrbars_armed=0;assert(rrbars_arm(RRBARS_DRAWN,0) && rrbars_check() && rrbars_installed && rrbars_mode==RRBARS_DRAWN);
+    X4P(RRBARS_SITE)[1]^=1;assert(!rrbars_check() && !rrbars_intact && rrbars_mode==RRBARS_OFF && !strcmp(rrbars_stage,"site_changed") && rrbars_failures==1);
+    X4P(RRBARS_SITE)[1]^=1;rrbars_restore();assert(!memcmp(X4P(RRBARS_SITE),call,5));
+    /* a site that is not the call: refused, nothing written */
+    rrbars_armed=0;rrbars_failures=0;memset(X4P(RRBARS_SITE),0x90,5);assert(rrbars_arm(RRBARS_OBSERVE,0) && !rrbars_check() && !rrbars_installed && !strcmp(rrbars_stage,"pins"));
+    rradar_pins_checked=saved_pins;rrbars_armed=0;rrbars_failures=0;rrbars_stage="off";rrbars_offset_test=NULL;rrbars_mode=RRBARS_OFF;test_bars_counters();
+    memset(X4P(RRBARS_SITE),0,5);
+    puts("render radar bars: X4's GetOffset camera of a radar holomap against its bank entry (observe counts, drawn answers the bank's), other holomaps untouched, the site armed, checked and restored tests PASS");
+}

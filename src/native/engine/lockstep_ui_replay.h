@@ -126,6 +126,11 @@ static int uics_run(unsigned slot,const unsigned char *data,const char **why);
 static int uics_status(char *out,size_t capacity);
 static unsigned char uics_perform_single(void *container,unsigned index);
 static unsigned char uics_perform_multi(void *container,unsigned index);
+/* The construction map's own UI events (lockstep_ui_plan_events.h, included at the end): one native op of the events family. */
+#define UIPEV_OP 0x0au
+static int uipev_event_ok(unsigned slot,const unsigned char *data,unsigned n,const char **why);
+static int uipev_run(unsigned slot,const unsigned char *data,const char **why);
+static int uipev_status(char *out,size_t capacity);
 #define UITRADE_OP_LUA 0x58u
 #define UITRADE_OP_FFI 0x59u
 static int uitrade_event_ok(unsigned slot,unsigned op,const unsigned char *data,unsigned n,const char **why);
@@ -565,6 +570,7 @@ static const char *uirep_op_name(unsigned op) {
     case UIREP_OP_MISSION:return "mission";
     case UIREP_OP_CONVERSATION:return "conversation";
     case UICS_OP:return "compslot";
+    case UIPEV_OP:return "plan_event";
     case UITRADE_OP_LUA:return "trade_lua";
     case UITRADE_OP_FFI:return "trade_ffi";
     case UIINV_OP_CLICK:return "inventory_click";
@@ -1111,6 +1117,7 @@ static int uirep_event_ok(unsigned slot,unsigned op,const unsigned char *data,un
         if(!(uirep_families&UIREP_FAMILY_EVENTS) || (slot!=1 && !mpp_armed) || n<2 || !data[0] || data[0]>UIREP_LUA_GLOBALS) {*why="ui_events";return 0;}
         return 1;
     case UICS_OP:return uics_event_ok(slot,op,data,n,why);   /* lockstep_ui_compslot.h */
+    case UIPEV_OP:return uipev_event_ok(slot,data,n,why);    /* lockstep_ui_plan_events.h */
     case UITRADE_OP_LUA:case UITRADE_OP_FFI: return uitrade_event_ok(slot,op,data,n,why);
     case UIINV_OP_CLICK:
         if(!(uirep_families&UIREP_FAMILY_INVENTORY) || (slot!=1 && !mpp_armed) || n<2 || !data[0] || data[0]>UIINV_KINDS) {*why="ui_inventory";return 0;}
@@ -1271,6 +1278,9 @@ static int uirep_run_native(unsigned slot,unsigned op,const unsigned char *data,
     }
     case UICS_OP:
         if(!uics_run(slot,data,why)) return 0;
+        break;
+    case UIPEV_OP:
+        if(!uipev_run(slot,data,why)) return 0;
         break;
     default:break;
     }
@@ -1802,6 +1812,7 @@ static int uirep_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," ap_place=%lld/%lld/%lld last_ap=%s",(long long)uirep_ap_placed,
         (long long)uirep_ap_rotated,(long long)uirep_ap_unnamed,uirep_ap_last);
     if(n>0 && (size_t)n<capacity) n+=uics_status(out+n,capacity-(size_t)n);   /* lockstep_ui_compslot.h */
+    if(n>0 && (size_t)n<capacity) n+=uipev_status(out+n,capacity-(size_t)n);  /* lockstep_ui_plan_events.h */
     if(n>0 && (size_t)n<capacity && uirh_armed) n+=uirh_status(out+n,capacity-(size_t)n);   /* lockstep_ui_reload_hold.h */
     if(n>0 && (size_t)n<capacity) {   /* the last activity starts/stops' callers (diagnostics), when they fit */
         char act[UIREP_ACT_ROWS*(48+9*UIREP_ACT_FRAMES)];const int more=uirep_act_text(act,sizeof(act));
@@ -1812,6 +1823,7 @@ static int uirep_status(char *out,size_t capacity) {
 /* The UI guard: containment for what no armed family replays yet (native_gate_ui_guard, default off). */
 #include "lockstep_ui_guard.h"
 #include "lockstep_ui_compslot.h"        /* component slot player actions by class (native_gate_ui_compslot) */
+#include "lockstep_ui_plan_events.h"     /* the construction map's own UI events on every client (native_gate_ui_plan_events) */
 #include "lockstep_pilot_foot_guard.h"   /* slot 1 on foot: the docked menu's GetUp claimed (lockstep_pilot_foot.h) */
 /* The build and assets families: claims on the guard's hooks (native_gate_ui_replay lists build/assets, default off). */
 #include "lockstep_ui_build.h"

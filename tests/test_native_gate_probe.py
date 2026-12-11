@@ -3101,6 +3101,46 @@ class SnapshotProbeTests(unittest.TestCase):
             self.assertTrue(any('TRAFFIC_VIEWS_ARMED mode='+mode in line for line in self.lua.globals().logs.values()))
             self.assertEqual(list(self.lua.globals().groups.values()),expected)
 
+    def test_traffic_keep_arms_after_the_traffic_rows_and_rows_its_status(self):
+        setup = """
+          local gate=package.loadlib('gate')();groups={};keeps={}
+          gate.view_points=function() return 1 end
+          gate.view_points_frame=function() return 1 end
+          gate.view_points_status=function() return 'mode=players' end
+          gate.region_pass=function() return 1 end
+          gate.region_pass_status=function() return 'mode=sync' end
+          gate.region_camera=function(m) groups[#groups+1]=m;return 1 end
+          gate.region_camera_frame=function() return 1 end
+          gate.region_camera_status=function() return 'mode=view groups=traffic_rows' end
+          gate.traffic_keep=function(m) keeps[#keeps+1]=m;return keep_answer or 1 end
+          gate.traffic_keep_status=function() return 'mode=on calls=9 far=3 kept=2 removed=1 by=0/2/0/0/0/0/0/0 unread=0 installed=1' end
+        """
+        base="X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_region_pass='sync';"
+        for mode,expected in (('true',[2]),("'observe'",[1])):
+            self.setUp()
+            self.lua.execute(base+"X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=%s" % mode+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            lines=list(self.lua.globals().logs.values())
+            self.assertTrue(any('TRAFFIC_KEEP_ARMED mode=' in line and ' kept=2 ' in line for line in lines),lines[-8:])
+            self.assertEqual(list(self.lua.globals().keeps.values()),expected)
+            self.assertEqual(list(self.lua.globals().groups.values()),['traffic_views','traffic_rows','traffic_pass_view'])   # after the pass
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update()')
+            self.assertTrue(any('TRAFFIC_KEEP tick=1 mode=on calls=9' in line for line in self.lua.globals().logs.values()))
+        # refused: a gate without it, a gate that says no, a wrong value, or no traffic pass to keep for: the session stops at the boot
+        for config in ("X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=true;keep_answer=0",
+                       "X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep='all'",
+                       "X4LAN_CONFIG.native_gate_traffic_views='block';X4LAN_CONFIG.native_gate_traffic_keep=true"):
+            self.setUp()
+            self.lua.execute(base+config+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().loads,0,config)
+            self.assertTrue(any('traffic keep refused' in line for line in self.lua.globals().logs.values()),config)
+        self.setUp()
+        self.lua.execute(base+"X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=false"+setup)
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(list(self.lua.globals().keeps.values()),[])
+        self.assertFalse(any('TRAFFIC_KEEP' in line for line in self.lua.globals().logs.values()))
+
     def test_sound_rng_arms_with_view_points_and_a_pass_join(self):
         setup = """
           local gate=package.loadlib('gate')();groups={}

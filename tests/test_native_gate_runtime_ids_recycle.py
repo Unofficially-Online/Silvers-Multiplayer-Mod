@@ -96,10 +96,11 @@ class RecycleProbe(unittest.TestCase):
         with self.assertRaisesRegex(Exception, 'runtime ids recycling agreement refused'):
             adapter.apply(703, inputs, 3)
 
-    def test_off_by_default_and_named_in_the_defaults(self):
-        self.assertIn("{'native_gate_runtime_ids_recycle','freed shared runtime IDs come back", DEFAULTS)
+    def test_on_by_default_with_the_wire3_input(self):
         on = DEFAULTS[DEFAULTS.index('D.ON={'):DEFAULTS.index('D.CONFLICTS={')]
-        self.assertNotIn("'native_gate_runtime_ids_recycle'", on)
+        self.assertIn("{'native_gate_runtime_ids_recycle',true,'native_gate_runtime_ids @wire3','freed shared runtime IDs come back", on)
+        excluded = DEFAULTS[DEFAULTS.index('D.EXCLUDED={'):DEFAULTS.index('D.TUNING={')]
+        self.assertNotIn("'native_gate_runtime_ids_recycle'", excluded)
 
 
 @unittest.skipUnless(LuaRuntime, 'needs lupa (LuaJIT)')

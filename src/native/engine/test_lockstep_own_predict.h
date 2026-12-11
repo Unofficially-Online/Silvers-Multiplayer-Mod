@@ -682,6 +682,51 @@ static void test_opred_zones(void) {
     memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
     puts("own predict zones: the lead kept over a zone border, own and other ships, a reset with the rule off or at a dock tests PASS");
 }
+/* native_gate_own_predict_suit (10 Dec): the flown object becomes a space suit and back (a stand-in tells the class). 'lead': as
+ * before (one set of models, the lead kept); 'off': the lead ramps to 0 in the suit and back to h after it; 'refit': the suit
+ * starts from fresh models and the ship's come back whole at its return. */
+static unsigned topr_suit_now;
+static int topr_suit_of(const unsigned char *object) {(void)object;return (int)topr_suit_now;}
+static void test_opred_suit(void) {
+    unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
+    unsigned char saved_bank[0xe0];memcpy(saved_bank,X4P(0x2f4b750),sizeof(saved_bank));unsigned char *saved_pnat=pnat_base;
+    int (*saved_of)(const unsigned char *)=opred_suit_of;opred_suit_of=topr_suit_of;
+    assert(!opred_suit_set(-1) && !opred_suit_set(3) && opred_suit_mode==OPRED_SUIT_LEAD);
+    for(int mode=0;mode<OPRED_SUIT_MODES;mode++) {
+        assert(opred_suit_set(mode));topr_suit_now=0;
+        topr_setup(OPRED_OBSERVE,0);
+        opred_slot *p=&opred_slots[0];const double h=(double)opred_horizon;
+        uint64_t T=1;for(;T<=1010;T++) topr_tick(T);
+        for(unsigned i=0;i<200 && p->h_eff!=h;i++) topr_tick(T++);
+        assert(p->h_eff==h && p->cmd.samples>100 && !p->suit && !p->suit_swaps && !p->suit_ticks);
+        const opred_models ship={p->cmd,{p->axis[0],p->axis[1],p->axis[2],p->axis[3],p->axis[4],p->axis[5]},
+                                 {p->rate[0],p->rate[1],p->rate[2],p->rate[3],p->rate[4],p->rate[5]},1};
+        _Static_assert(OPRED_AXES==6,"six axes");
+        topr_suit_now=1;topr_tick(T++);
+        assert(p->suit && p->suit_swaps==1 && p->suit_ticks==1);
+        if(mode==OPRED_SUIT_REFIT) assert(p->other.valid && p->cmd.samples<=1 && p->axis[2].samples<=1 && !memcmp(&p->other.cmd,&ship.cmd,sizeof(ship.cmd)));
+        else assert(!p->other.valid && p->cmd.samples>=ship.cmd.samples);
+        double least=h;
+        for(unsigned i=0;i<60;i++) {topr_tick(T++);if(p->h_eff<least) least=p->h_eff;}
+        if(mode==OPRED_SUIT_OFF) assert(p->h_eff==0.0);
+        else assert(least==h && p->h_eff==h);   /* the lead as ever ('refit': the models learn the suit, the lead stays) */
+        const uint64_t suit_samples=p->cmd.samples;
+        topr_suit_now=0;topr_tick(T++);
+        assert(!p->suit && p->suit_swaps==2 && p->suit_ticks==61);
+        if(mode==OPRED_SUIT_REFIT) assert(p->cmd.samples>=ship.cmd.samples && p->cmd.samples<=ship.cmd.samples+1 && p->other.valid &&
+                                         p->other.cmd.samples==suit_samples && p->axis[2].samples>=ship.axis[2].samples);
+        for(unsigned i=0;i<40 && p->h_eff!=h;i++) topr_tick(T++);
+        assert(p->h_eff==h);
+        char row[16384];assert(opred_status(row,sizeof(row))>0);
+        char want[64];snprintf(want,sizeof(want)," suit=%s/61/2/",opred_suit_names[mode]);assert(strstr(row,want));
+        topr_teardown();
+    }
+    assert(opred_suit_set(OPRED_SUIT_LEAD));opred_armed=1;assert(opred_suit_set(OPRED_SUIT_LEAD) && !opred_suit_set(OPRED_SUIT_OFF));opred_armed=0;
+    opred_suit_of=saved_of;topr_suit_now=0;
+    *(unsigned*)(X4P(PREDICT_VIEW_INDEX))=saved_view;stats.slot=saved_slot;stats.issued=saved_issued;stats.active=saved_active;
+    memcpy(X4P(0x2f4b750),saved_bank,sizeof(saved_bank));pnat_base=saved_pnat;
+    puts("own predict suit: lead as before, off (no lead in a suit), refit (the suit's own models, the ship's back at its return) tests PASS");
+}
 static void test_opred_present(void) {
     unsigned saved_view=*(unsigned*)(X4P(PREDICT_VIEW_INDEX)),saved_slot=stats.slot;uint64_t saved_issued=stats.issued;int saved_active=stats.active;
     int saved_mode=render_rng_mode,saved_installed=render_rng_installed;DWORD saved_ui=ui_thread;
@@ -843,6 +888,6 @@ static void test_opred_widths(void) {
     opred_present_stale=opred_present_previous=opred_present_thread=0;pilot_slot_count=saved_count;
 }
 static void test_own_predict(void) {
-    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_stopped();test_opred_choice();test_opred_ramp();test_opred_zones();test_opred_present();test_opred_arming();test_opred_widths();
+    test_opred_features();test_opred_models();test_opred_rate();test_opred_observe();test_opred_highway();test_opred_stopped();test_opred_choice();test_opred_ramp();test_opred_zones();test_opred_suit();test_opred_present();test_opred_arming();test_opred_widths();
     printf("own predict features/command and response models/observe end to end/correction policy/reset causes/present swap/arming/widths tests PASS\n");
 }

@@ -364,6 +364,7 @@ static int rradar_arm(int mode,int started) {
     rradar_mode=mode;rradar_lag_on=lag;rradar_armed=1;rradar_pending=1;rradar_restored=1;rradar_stage="pending";rradar_why="-";rradar_failures=0;
     InterlockedExchange(&rradar_active,0);return 1;
 }
+static int rrbars_check(void);static void rrbars_restore(void);   /* lockstep_render_radar_bars.h: the radar's bars */
 static int rradar_check(void) {
     if(!rradar_armed) return 1;
     if(rradar_pending) {
@@ -371,11 +372,13 @@ static int rradar_check(void) {
         if(!image || !rdisp_pins() || !rradar_pins()) return rradar_fail("pins");
         rradar_stage="armed";InterlockedExchange(&rradar_active,1);
     }
+    rrbars_check();   /* its own failures end only itself (RADAR_BARS stage=) */
     return !InterlockedCompareExchange64(&rradar_failures,0,0);
 }
 /* finish(): nothing new from here; a slot 10 call in flight puts its banks back in its own __finally. */
 static void rradar_restore(void) {
     InterlockedExchange(&rradar_active,0);rradar_pending=0;
+    rrbars_restore();
     if(!rradar_armed) return;
     for(unsigned i=0;i<200 && rradar_open && GetCurrentThreadId()!=rradar_open_thread;i++) Sleep(1);
     rradar_restored=!rradar_open && !rradar_camera_count;

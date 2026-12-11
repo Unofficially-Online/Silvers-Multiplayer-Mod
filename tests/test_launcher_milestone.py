@@ -196,13 +196,15 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(saves.overlay_context(root / 'missing'), {})
 
 
-def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot2_suit=False, left='[0x3ce11]', p1_last=None):
+def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot2_suit=False, left='[0x3ce11]', p1_last=None,
+              p1_place=None):
     """A session save in X4's line shape: slot 1's scout with X4's player (named), slot 2's fighter with its player. flying:
     slot 1's ship on the ship computer's autopilot at speed, slot 2's in travel mode with boost (as rk8's c3-t18000 had it).
     slot2_suit: slot 2's player out in its spacesuit [0x1968fd] beside its fighter, which drifts empty (as the cadet
     milestone of 3 Dec 2026 had players 2 and 3 at the satellites); left: the player object's lastcontrolled (None: none).
     p1_last: with p1_in_ship False, X4's player walks in a room of a station (the owner's desync save of 9 Dec) and
-    last controlled this ship."""
+    last controlled this ship. p1_place: (class, macro) of where it walks instead of the corridor (with or without p1_last;
+    the owner's save of 10 Dec after a view bug: on a station's dock pad, 'dockingbay')"""
     p1 = ('<component class="player" macro="character_player_discover_macro" connection="room" name="{1021,402}" owner="player" '
           + (f'lastcontrolled="{p1_last}" ' if p1_last else '') + 'id="[0x69539]">\n<inventory>\n<ware ware="weapon_gen_spacesuit_repairlaser_01_mk1"/>\n</inventory>\n'
           + ('<autopilot nextchecktime="66.47" target="[0x5]"/>\n' if flying else '') + '</component>\n')
@@ -268,11 +270,13 @@ def save_text(players, p1_in_ship=True, slot2_owner='player', flying=False, slot
                   '<component class="engine" macro="engine_gen_spacesuit_01_mk1_macro" connection="spacesuit" id="[0x1968ff]">',
                   '</component>', '</connection>', '</connections>', '</component>']
     if not p1_in_ship:
+        walks = bool(p1_last or p1_place)
+        place, place_macro = p1_place or ('room', 'room_ter_corridor_01_macro')
         room = (['<connections>', '<connection connection="space">',
-                 '<component class="room" macro="room_ter_corridor_01_macro" connection="space" id="[0x78]">', '<connections>',
-                 '<connection connection="room">'] if p1_last else [])
+                 f'<component class="{place}" macro="{place_macro}" connection="space" id="[0x78]">', '<connections>',
+                 '<connection connection="room">'] if walks else [])
         lines += (['<component class="station" macro="station_macro" owner="argon" id="[0x77]">'] + room + p1.splitlines()
-                  + (['</connection>', '</connections>', '</component>', '</connection>', '</connections>'] if p1_last else []) + ['</component>'])
+                  + (['</connection>', '</connections>', '</component>', '</connection>', '</connections>'] if walks else []) + ['</component>'])
     lines += ['</connection>', '</connections>', '</component>'] * 4 + ['</universe>', '<md>',
               '<script id="312" name="X4LAN_PlayerIdentity">', '<cue id="7" name="State" state="complete">', '<vars>',
               '<value name="$ordinal" type="largefloat" value="38"/>', '</vars>', '</cue>', '</script>',
@@ -768,6 +772,23 @@ class ContinueTests(unittest.TestCase):
             text = f.read()
         self.assertIn('<component class="room" macro="room_ter_corridor_01_macro" connection="space" id="[0x78]">', text)
         self.assertIn('id="[0x69539]"', text)   # X4's own player stays in the room: never moved into its ship
+
+    def test_player1_walking_on_a_dock_pad_continues(self):
+        """The owner's save of 10 Dec after a view bug: X4's player walking (first person) on a station's M dock pad, under
+        the dockingbay's player connection, its ship out in space. The session starts with it where it stood; without a
+        lastcontrolled ship the sidecar's slot 1 ship is slot 1's."""
+        for last in ('[0x69534]', None):
+            said = []
+            self.setUp()
+            self.prepare(self.milestone(save_text(2, p1_in_ship=False, p1_last=last,
+                                                  p1_place=('dockingbay', 'dockingbay_arg_m_01_hightech_macro'))), log=said.append)
+            session = json.loads((self.root / 'new/session.json').read_text())
+            self.assertEqual((session['player_ship'], session['player_macro']), ('0000000000069534', 'ship_arg_s_scout_01_a_macro'))
+            self.assertTrue(any('slot 1 walks where it stood (dockingbay 0000000000000078 (dockingbay_arg_m_01_hightech_macro))'
+                                in line for line in said), said)
+            with gzip.open(self.root / 'new' / milestone.SESSION_SAVE, 'rt', encoding='utf-8') as f:
+                self.assertIn('<component class="dockingbay" macro="dockingbay_arg_m_01_hightech_macro" connection="space" id="[0x78]">'
+                              '\n<connections>\n<connection connection="room">\n<component class="player"', f.read())   # not moved
 
     def test_what_cannot_continue_is_refused(self):
         with self.assertRaisesRegex(SystemExit, 'has no ship there'):

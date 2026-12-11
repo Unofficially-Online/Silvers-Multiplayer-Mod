@@ -126,6 +126,23 @@ class DropBarrierTests(unittest.TestCase):
         run_ticks(b, range(6, 41), 5.0, slots=(1, 2))
         self.assertTrue(b.done and not b.failed and not b.mismatches)
 
+    def test_the_next_session_once_everyone_left(self):
+        b = make()
+        run_ticks(b, range(0, 5), 0.0)
+        self.assertFalse(relay.everyone_left(b))
+        for s in (1, 2):
+            b.receive(f'NGLEAVE|1|{TOKEN}|{s}|6'.encode(), addr(s), 1.0)
+        self.assertFalse(relay.everyone_left(b))
+        b.dropped[3] = 5
+        self.assertTrue(relay.everyone_left(b))
+        self.assertFalse(relay.everyone_left(make()))
+        first = ['relay', '--report', 'run/barrier.json', '--sessions', '3', '--input-journal', 'run/in.jsonl']
+        second = relay.next_session(first, 1)
+        third = relay.next_session(second, 2)
+        for argv, k in ((second, 2), (third, 3)):
+            self.assertEqual([Path(argv[2]).name, Path(argv[6]).name, argv[-2:]], [f'barrier-{k}.json', f'in-{k}.jsonl', ['--session-index', str(k)]])
+            self.assertEqual(len(argv), len(first)+2)
+
     def test_a_slow_client_is_not_dropped_with_the_one_that_left(self):
         b = make()
         run_ticks(b, range(0, 5), 0.0)

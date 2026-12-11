@@ -89,6 +89,20 @@ static void sclock_frame(void) {
     if(!ok) {sclock_stage="past_value";InterlockedIncrement64(&sclock_failures);return;}
     sclock_set=1;sclock_set_tick=stats.issued;sclock_stage="set";
 }
+/* A second session in the same X4 (native_gate_again, test only). The clock ran on through the first session, so the next
+ * copy's set (forward only) refused it (E1a 10 Dec: stop 196 at the save's UI start). At the start menu, before the next
+ * copy's session starts (its UI thread, its gate unused), the clock goes back to 0 under the engine's lock, as in an X4
+ * that has just started: the menu and the load then add their own frames before the set, as there. Answers the value it
+ * had, -1 refused. */
+static double sclock_again_reset(int gate_used) {
+    if(gate_used || stats.active || sclock_armed || !sclock_pins()) return -1;
+    CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(X4P(SCLOCK_LOCK));
+    EnterCriticalSection(lock);
+    const double before=*(volatile double*)(X4P(SCLOCK_CLOCK));
+    *(volatile double*)(X4P(SCLOCK_CLOCK))=0.0;
+    LeaveCriticalSection(lock);
+    return isfinite(before)?before:-1;
+}
 static int sclock_status(char *out,size_t capacity) {
     double now=sclock_read();uint64_t bits;memcpy(&bits,&now,8);
     int n=snprintf(out,capacity,"armed=%d set=%d set_tick=%llu before=%016llx clock=%016llx stage=%s failures=%lld",sclock_armed,sclock_set,

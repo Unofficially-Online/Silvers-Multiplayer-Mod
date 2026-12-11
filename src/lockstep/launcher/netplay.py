@@ -45,7 +45,9 @@ RETRY_KINDS = ('HOST', 'JOIN', 'JOINCODE', 'JOINGAME', 'JOINLAN')   # a failed o
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE')
+                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART')
+# RESTART: the host's /restart after the session ended or Restart from the last save (rejoin.Watch.restart): every
+# player back in the newest save; RESTART|back=N (parse_request): /restart -N, the N-th save of the game, newest first
 # REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
 # the players' chat names in it, why is what prompted it (REPORT_KINDS), note the player's few words. COPYREPORT puts
 # the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game, on by
@@ -108,7 +110,7 @@ class Request:
     seta: str = ''          # HOST|...: SETA by vote, the session's rule ('all', 'majority', 'host', 'off'); '' the default (all)
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
-    index: int = 0          # JOINLAN: the row of the state's lan list, from 1
+    index: int = 0          # JOINLAN: the row of the state's lan list, from 1; RESTART: /restart -N's N (0: the newest)
     slot: int = 0           # JOINSLOT (the page sends JOIN<k>): a start of a kit server's running game; KICK: the player;
                             # SLOT: the free slot a joiner takes before the start (9 Dec, slot select);
                             # CONTINUE: the player this PC plays (0: its own in that game, savedgames.own_slot)
@@ -248,6 +250,11 @@ def parse_request(text):
         return Request('RESYNC', on=text == 'RESYNC')
     if text == 'RESYNC|offer':   # the host's 'Restart from that save' while X4 refuses the resync's save (rejoin.py)
         return Request('RESYNC', on=True, text='offer')
+    if text == 'RESYNC|restart':   # the host's bare /restart in a running game: the resync's steps, told as a restart
+        return Request('RESYNC', on=True, text='restart')
+    back = re.fullmatch(r'RESTART\|back=([1-9][0-9]{0,3})', text)   # the host's /restart -N: the N-th save, newest first
+    if back:
+        return Request('RESTART', index=int(back.group(1)))
     if text in SIMPLE_REQUESTS:
         return Request(text)
     kick = re.fullmatch(r'KICK\|([1-8])', text)   # the host's Remove of a player (its page: lobby or session; never its own slot)
@@ -334,7 +341,11 @@ def request_text(request):
     if request.kind == 'SLOT':
         return f'SLOT|{request.slot}'
     if request.kind == 'RESYNC':
-        return 'RESYNC|offer' if request.text == 'offer' else 'RESYNC' if request.on else 'RESYNC|cancel'
+        if request.text in ('offer', 'restart'):
+            return f'RESYNC|{request.text}'
+        return 'RESYNC' if request.on else 'RESYNC|cancel'
+    if request.kind == 'RESTART':
+        return f'RESTART|back={request.index}' if request.index else 'RESTART'
     if request.kind == 'STEAMPLAY':
         return f'STEAMPLAY|{1 if request.on else 0}'
     if request.kind == 'REPORT':
@@ -1438,9 +1449,16 @@ class Flow:
                 if not watch.take_offer():
                     self.log('netplay: RESYNC|offer without an offer')
             elif watch is not None:
-                watch.request(request.on)
+                watch.request(request.on, restart=request.text == 'restart')
             else:
                 self.log('netplay: RESYNC without a running session')
+            return
+        if request.kind == 'RESTART':   # the host's restart from the newest save (rejoin.Watch.restart), also after a stop
+            watch = self.session_info.get('rejoin_watch')
+            if watch is not None:
+                watch.restart(request.index or None)
+            else:
+                self.log('netplay: RESTART without a running session')
             return
         if request.kind in ('STEAMPLAY', 'STEAMRESTART', 'SINGLEPLAYER'):
             self.steam_request(request, job)

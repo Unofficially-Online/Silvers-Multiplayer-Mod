@@ -732,18 +732,161 @@ class HudTests(unittest.TestCase):
         self.assertIn('This game cannot be resynced from inside it', ' '.join(x.plain()))
         x = FakeX4(self, slot=1)
         x.run(stub + '; host = true; rstate = {flagged = false}')
-        x.run("X4LAN_CHAT.submit('/resync')")                  # in sync: nothing
+        x.run("X4LAN_CHAT.submit('/resync')")                  # in sync (10 Dec, the owner): resyncs as well
         x.run("rstate = {flagged = true}; X4LAN_CHAT.submit('/resync')")
         x.run("rstate = {flagged = true, running = true}; X4LAN_CHAT.submit('/resync')")
         x.run("X4LAN_CHAT.submit('/resync earlier')")          # nothing offered yet
         x.run("rstate = {flagged = true, running = true, offer = {label = 'autosave', tick = 1800}}; X4LAN_CHAT.submit('/resync earlier')")
         x.update()
-        self.assertEqual(list(x.g.calls.values()), ['start', 'offer'])
+        self.assertEqual(list(x.g.calls.values()), ['start', 'start', 'offer'])
         texts = ' '.join(x.plain())
-        for said in ('The game is in sync: nothing to resync.', 'Resync: the game is saved and restarted for everyone, about 4 minutes.',
+        self.assertNotIn('nothing to resync', texts)
+        for said in ('Resync: the game is saved and restarted for everyone, about 3 minutes.',
                      'A resync is under way already.', 'No earlier save is offered now.',
                      'Resync from the last save: the game restarts for everyone from it.'):
             self.assertIn(said, texts)
+
+    def test_restart_the_host_only_at_once(self):
+        """10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back a
+        save, no confirm step. The host's /restart acts on the first typing: a running session saves now through the
+        resync's own steps (X4LAN_RESYNC_UI.start('restart')); a session that cannot save (ended, or saves nothing) takes
+        the newest save there is (X4LAN_RESTART_UI.start()); /restart -N the N-th save (start(N)); the host's chat tells
+        every player once (a /me line). A player is told to ask the host; anything but /restart or /restart -<digits>
+        changes nothing and gets the help with the newest three saves; an N beyond the list names it."""
+        from urllib.parse import unquote
+        stub = '''rstate = {}; calls = {}; rsync = {slot = 1}; nosave = false
+          X4LAN_RESTART_UI = {state = function() return rstate end,
+            when = function(e) return e.hhmm .. ' (step ' .. e.tick .. ')' end,
+            start = function(back) calls[#calls + 1] = 'restart:' .. tostring(back) return true end}
+          X4LAN_RESYNC_UI = {state = function() return rsync end,
+            start = function(f) calls[#calls + 1] = 'resync:' .. tostring(f)
+              if nosave then return false, 'no_save' end return true, 'restart', 1998 end}'''
+        saves = ("saves = {{hhmm = '19:42', tick = 1998, at = 1}, {hhmm = '19:30', tick = 1640, at = 1}, "
+                 "{hhmm = '19:10', tick = 900, at = 1}}, count = 3")
+
+        def said(x):
+            return ' '.join(unquote(line) for line in x.logs() if 'RESTART_SAID' in line or 'CHAT_LOCAL' in line)
+
+        x = FakeX4(self, slot=2)
+        x.run(stub + "; rstate = {host = false, kind = 'chat'}")
+        x.run("X4LAN_CHAT.submit('/restart'); X4LAN_CHAT.submit('/restart -2')")
+        x.update()
+        self.assertIn('Only the host can restart the game: ask the host.', x.plain()[-1])
+        self.assertEqual(list(x.g.calls.values()), [])
+        x = FakeX4(self, slot=1)   # a launch whose launcher cannot continue a save
+        x.run(stub + '; rstate = {host = true}')
+        x.run("X4LAN_CHAT.submit('/restart')")
+        self.assertIn('This game cannot be restarted from inside it', said(x))
+        self.assertEqual(list(x.g.calls.values()), [])
+        x = FakeX4(self, slot=1)   # running: saved now, at once (no second typing), one line for every player
+        x.run(stub + "; rstate = {host = true, kind = 'chat', " + saves + '}')
+        x.run("X4LAN_CHAT.submit('/restart')")
+        self.assertEqual(list(x.g.calls.values()), ['resync:restart'])
+        self.assertIn('RESTART_SAID text=restarts the game for everyone from a save taken now (step 1998): X4 closes and '
+                      'comes back by itself, about 3 minutes.', said(x))
+        x.run("rsync.flagged = true; rstate.running = true; X4LAN_CHAT.submit('/restart')")   # under way: ignored
+        self.assertEqual(list(x.g.calls.values()), ['resync:restart'])
+        self.assertIn('A restart is under way already.', said(x))
+        x.run("rstate.running = false; X4LAN_CHAT.submit('/restart')")   # out of sync: the host's save, said so
+        self.assertIn("a save taken now (step 1998; the games differ, so the host's game is kept)", said(x))
+        x = FakeX4(self, slot=1)   # /restart -2: the second save, no save now; -4 of 3 and other forms change nothing
+        x.run(stub + "; rstate = {host = true, kind = 'chat', " + saves + '}')
+        for typed in ('/restart -4', '/restart 2', '/restart -x', '/restart -0', '/restart -1 -2', '/restart --1',
+                      '/restart -12345'):
+            x.run(f"X4LAN_CHAT.submit('{typed}')")
+        self.assertEqual(list(x.g.calls.values()), [])
+        self.assertIn('Only 3 saves of this game: /restart -1 .. -3 (-1: 19:42 (step 1998); -2: 19:30 (step 1640); -3: 19:10 '
+                      '(step 900)). Nothing was restarted.', said(x))
+        self.assertIn('/restart -N goes back N saves (-1 the newest save there is). Saves: -1: 19:42 (step 1998); -2: 19:30 '
+                      '(step 1640); -3: 19:10 (step 900). Nothing was restarted.', said(x))
+        x.run("X4LAN_CHAT.submit('/restart  -2 ')")
+        self.assertEqual(list(x.g.calls.values()), ['restart:2'])
+        self.assertIn('restarts the game for everyone from the save of 19:30 (step 1640): X4 closes', said(x))
+        x = FakeX4(self, slot=1)   # nothing saved yet: -1 refused with the reason
+        x.run(stub + "; rstate = {host = true, kind = 'chat', saves = {}, count = 0}")
+        x.run("X4LAN_CHAT.submit('/restart -1')")
+        self.assertIn('There is no save of this game to go back to yet.', said(x))
+        self.assertEqual(list(x.g.calls.values()), [])
+        x = FakeX4(self, slot=1)   # the session ended (a stop): the newest save there is, at once (the launcher says which)
+        x.run(stub + "; rstate = {host = true, kind = 'chat', ended = true, " + saves + '}')
+        x.run("X4LAN_CHAT.submit('/restart')")
+        self.assertEqual(list(x.g.calls.values()), ['restart:nil'])
+        x = FakeX4(self, slot=1)   # running but nothing can be saved (the probe's save ask is off): the newest save
+        x.run(stub + "; nosave = true; rstate = {host = true, kind = 'chat', save = {hhmm = '19:42', tick = 1998, at = 1}, "
+              + saves + '}')
+        x.run("X4LAN_CHAT.submit('/restart')")
+        self.assertEqual(list(x.g.calls.values()), ['resync:restart', 'restart:nil'])
+        self.assertIn('from the save of 19:42 (step 1998) (this game cannot be saved now)', said(x))
+
+    def test_the_hosts_restart_line_in_a_game_that_changes_in_place(self):
+        """The host's /restart line says X4 stays open when the game changes in place (native_gate_inplace_left, as
+        the probe's mp_menu.inplace_words); without it, the words as before."""
+        from urllib.parse import unquote
+        stub = '''rstate = {host = true, kind = 'chat', saves = {{hhmm = '19:42', tick = 1998, at = 1}}, count = 1}
+          calls = {}; rsync = {slot = 1}
+          X4LAN_RESTART_UI = {state = function() return rstate end,
+            when = function(e) return e.hhmm .. ' (step ' .. e.tick .. ')' end,
+            start = function(back) calls[#calls + 1] = 'restart:' .. tostring(back) return true end}
+          X4LAN_RESYNC_UI = {state = function() return rsync end,
+            start = function(f) calls[#calls + 1] = 'resync:' .. tostring(f) return true, 'restart', 1998 end}'''
+        for left, words in ((None, 'X4 closes and comes back by itself, about 3 minutes.'),
+                            (1, 'X4 stays open and loads the game again by itself, about 3 minutes.')):
+            cfg = {'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}}
+            if left is not None:
+                cfg['native_gate_inplace_left'] = left
+            x = FakeX4(self, slot=1, cfg=cfg)
+            x.run(stub)
+            x.run("X4LAN_CHAT.submit('/restart')")
+            self.assertEqual(list(x.g.calls.values()), ['resync:restart'])
+            lines = ' '.join(unquote(line) for line in x.logs() if 'RESTART_SAID' in line or 'CHAT_LOCAL' in line)
+            self.assertIn(words, lines)
+            self.assertNotIn('closes' if left else 'stays open', lines)
+
+    def test_the_hosts_restart_line_leaves_the_probes_notices_out(self):
+        """Every client hears the host's /restart line at the same step (the chat's wire); the probe's own notices of that
+        restart are left out for a minute (M.restart_said). The same words from another player do not count."""
+        x = FakeX4(self, slot=2)
+        x.run("X4LAN_RESYNC_UI = {state = function() return {slot = 1} end}; clock = 50")
+        x.lines_from(2, 'me', 'Bob', 'restarts the game for everyone from a save taken now (step 5)', tick=10)
+        self.assertFalse(x.run('return X4LAN_CHAT.restart_said()'))
+        x.lines_from(1, 'me', 'Host', 'restarts the game for everyone from a save taken now (step 5)', tick=20, message_id=2)
+        self.assertTrue(x.run('return X4LAN_CHAT.restart_said()'))
+        x.run('clock = 111')
+        self.assertFalse(x.run('return X4LAN_CHAT.restart_said()'))
+
+    def test_resync_in_sync_the_host_only_once(self):
+        """10 Dec, the owner (stuck by a view bug in a game in sync) asked for /resync to work in a game in sync too. The
+        host's /resync in sync starts the resync and says what happens; a player's is refused; a second one while the
+        first is under way (the probe's start says running) is ignored with a short text; a launch without resync says so."""
+        stub = '''rstate = {}; calls = {}
+          X4LAN_RESYNC_UI = {state = function() return rstate end,
+            start = function() calls[#calls + 1] = 'start' if not host then return false, 'host_only' end
+              if why then return false, why end rstate = {running = true} return true end}'''
+        x = FakeX4(self, slot=2)
+        x.run(stub + '; host = false')
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.update()
+        self.assertIn('Only the host can resync the game: ask the host to resync.', x.plain()[-1])
+        x = FakeX4(self, slot=1)
+        x.run(stub + '; host = true')
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.run("X4LAN_CHAT.submit('/resync')")                   # the second: under way already, start not called again
+        x.update()
+        self.assertEqual(list(x.g.calls.values()), ['start'])
+        texts = x.plain()
+        self.assertIn('Resync: the game is saved and restarted for everyone, about 3 minutes.', texts[-2])
+        self.assertIn('A resync is under way already.', texts[-1])
+        x = FakeX4(self, slot=1)
+        x.run(stub + "; host = true; why = 'running'")          # the probe's own guard (a press just made)
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.update()
+        self.assertIn('A resync is under way already.', x.plain()[-1])
+        x = FakeX4(self, slot=1)
+        x.run(stub + "; host = true; why = 'no_resync'")
+        x.run("X4LAN_CHAT.submit('/resync')")
+        x.update()
+        self.assertIn('last save.', x.plain()[-1])
+        self.assertIn('This game cannot be resynced from inside it', ' '.join(x.plain()))
         kinds = x.lua.eval("(function() local o={} for _,p in ipairs(section.pending) do o[#o+1]=p.kind end return table.concat(o,',') end)()")
         self.assertEqual(kinds, '')                              # no chat line goes out
 

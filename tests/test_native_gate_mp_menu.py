@@ -129,7 +129,8 @@ class MpMenu(unittest.TestCase):
 
         def spelled(text):   # begin, one open per hex digit of the request's bytes, end
             return [pipe + 'tbegin'] + [pipe + 't' + digit for digit in text.encode().hex()] + [pipe + 'tend']
-        self.assertEqual(self.opened(g), [pipe + 'state'] + spelled('COPY') + spelled('LEAVE'))
+        # (the ended page then reads the state once: the host's restart and the newest save, X4LAN_RESTART_UI)
+        self.assertEqual(self.opened(g), [pipe + 'state'] + spelled('COPY') + spelled('LEAVE') + [pipe + 'state'])
         # no helper: a request stops at its begin (tried a few times at once)
         g.files[pipe + 'tbegin'] = None
         count = len(self.opened(g))
@@ -294,10 +295,12 @@ class SessionEnd(unittest.TestCase):
         self.assertEqual([g.menus_opened[i] for i in range(1, len(g.menus_opened) + 1)], ['OptionsMenu:x4lan_mp'])
         self.assertIn('SESSION_ENDED_MENUS shown=TopLevelMenu', self.logs(g))
         rows = [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
-        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit',
+        self.assertEqual([r.id for r in rows], ['header', 'header', 'header', 'header', 'line', 'x4lan_mp_page', 'x4lan_mp_quit',
                                                 'header', 'x4lan_mp_report_names', 'x4lan_mp_report'])
         self.assertEqual([rows[0].name, rows[1].name], ['The multiplayer session has ended.',
                                                         'Your game did not keep up with the others, so the session went on without it.'])
+        # 10 Dec: who can restart everyone (a player: wait for the host's /restart)
+        self.assertEqual(rows[3].name(), 'Nothing can be saved now. Waiting for the host to restart (the host types /restart).')
         for _ in range(MP_CHECK):
             end_tick()
         self.assertIn('SESSION_PAUSED paused=true', self.logs(g))
@@ -328,6 +331,108 @@ class SessionEnd(unittest.TestCase):
         self.assertIn('SESSION_LEAVE slot=p2 to=quit', self.logs(g))
         rows['x4lan_mp_page'].callback()
         self.assertIn('SESSION_LEAVE slot=p2 to=page', self.logs(g))
+
+    def test_after_a_stop_the_host_restarts_everyone_from_the_newest_save(self):
+        """10 Dec, the owner (a double click on the pilot seat stopped the session with reason 155 on both games; nothing
+        could be saved, the save said "(not local)") asked for a /restart-like command for the times a
+        game breaks. The ended page of an x4ls play game names the newest save the launcher has and gives the
+        host Restart from the last save (one press: the session is over already); a save asked now gets plain words; the
+        launcher's restart notice reaches every client once."""
+        state = 'return {phase="play",text="",save={label="Autosave",tick=18000,hhmm="16:12",at=1000}}'
+        lua, install, mp, end_tick = self.run_block(
+            "; cfg.slot = 'p1'; cfg.native_gate_play_resync = true; cfg.native_gate_play_restart = 'C:/run/restart-state.lua'"
+            "; utcnow = 1000 + 10 * 60 + 5; files['C:/run/restart-state.lua'] = " + repr(state).replace("'", "'"))
+        g = lua.globals()
+        install()
+        g.ticklog.session_ended('stop', 155)
+        self.assertIn('a check of who flies the ship failed', mp.ended.text)
+        end_tick()
+        rows = {g.drawn[i].id: g.drawn[i] for i in range(1, len(g.drawn) + 1)}
+        lines = [g.drawn[i].name for i in range(1, len(g.drawn) + 1) if g.drawn[i].id == 'header']
+        self.assertEqual(lines[3](), 'Nothing can be saved now. You are the host: restart everyone from the save of 16:12 '
+                                     '(step 18000, 10 minutes ago) with Restart from the last save below, or type /restart in the chat.')
+        self.assertEqual(rows['x4lan_mp_restart'].name(), 'Restart everyone from the save of 16:12 (step 18000, 10 minutes ago)')
+        self.assertEqual(g.X4LAN_ENDED_SAVE(),
+                         'The session has ended (This game stopped taking part: a check of who flies the ship failed (a seat '
+                         'or pilot change it could not follow)). Nothing can be saved now. You are the host: restart everyone '
+                         'from the save of 16:12 (step 18000, 10 minutes ago): type /restart in the chat, or Escape, Multiplayer session, '
+                         'Restart from the last save.')
+        rows['x4lan_mp_restart'].callback()
+        rows['x4lan_mp_restart'].callback()   # a double press: ignored while the first is under way
+        requests = [g.requests[i] for i in range(1, len(g.requests) + 1)]
+        self.assertEqual(requests, ['[X4LAN] LOBBY REQUEST LEAVE', '[X4LAN] LOBBY REQUEST RESTART'])
+        self.assertIn('RESTART_PRESSED slot=1 ended=true save=18000 back=- at=1830', self.logs(g))
+        self.assertIn('RESTART_IGNORED slot=1 why=running', self.logs(g))
+        # the launcher's restart: every client's notice once, and the ended page says it
+        g.files['C:/run/restart-state.lua'] = ('return {phase="restarting",text="The host restarts the game from the save '
+                                               'of 16:12: about 3 minutes; X4 closes and comes back by itself.",save={}}')
+        lua.execute('mp_menu_restart_read_at = nil')
+        mp.restart.read_at = None
+        g.X4LAN_RESTART_UI.watch()
+        g.X4LAN_RESTART_UI.watch()
+        told = [n for n in (g.notices[i] for i in range(1, len(g.notices) + 1)) if 'The host restarts the game' in n]
+        self.assertEqual(len(told), 1)
+        self.assertEqual((mp.ended.title, mp.ended.text), ('Restart.', 'The host restarts the game from the save of 16:12: '
+                                                           'about 3 minutes; X4 closes and comes back by itself.'))
+
+
+    def test_restart_now_is_the_resyncs_save_and_back_n_its_own_row(self):
+        """10 Dec, the owner: /restart saves now (the resync's own save ask, row RESYNC|restart), /restart -N goes back
+        (row RESTART|back=N); a session whose save asks are off refuses the save so the chat takes the newest save."""
+        state = 'return {phase="play",text="",save={label="Autosave",tick=18000,hhmm="16:12",at=1000},count=1}'
+        block = ("; cfg.slot = 'p1'; cfg.native_gate_play_resync = true; cfg.native_gate_play_restart = 'C:/run/restart-state.lua'"
+                 "; utcnow = 1000 + 10 * 60 + 5; files['C:/run/restart-state.lua'] = " + repr(state)
+                 + "; asked = {}; ticklog.desync_save = function(step, tick, why) asked[#asked+1] = tostring(why) return can end")
+        lua, install, mp, end_tick = self.run_block(block + '; can = true')
+        g = lua.globals()
+        install()
+        self.assertEqual(g.X4LAN_RESTART_UI.state().count, 1)
+        self.assertTrue(g.X4LAN_RESTART_UI.start(2))
+        self.assertEqual([g.requests[i] for i in range(1, len(g.requests) + 1)], ['[X4LAN] LOBBY REQUEST RESTART|back=2'])
+        self.assertEqual(tuple(g.X4LAN_RESTART_UI.start(0))[:2], (False, 'back'))
+        lua, install, mp, end_tick = self.run_block(block + '; can = true')
+        g = lua.globals()
+        install()
+        done, flavour, tick = g.X4LAN_RESYNC_UI.start('restart')
+        self.assertEqual((done, flavour, tick, list(g.asked.values())), (True, 'restart', 1830, ['resync']))
+        lua, install, mp, end_tick = self.run_block(block + '; can = false')
+        g = lua.globals()
+        install()
+        self.assertEqual(tuple(g.X4LAN_RESYNC_UI.start('restart'))[:2], (False, 'no_save'))
+        self.assertTrue(g.X4LAN_RESYNC_UI.start())   # /resync: as before, whatever the save ask says
+        requests = [g.requests[i] for i in range(1, len(g.requests) + 1)]
+        self.assertEqual(requests, ['[X4LAN] LOBBY REQUEST RESYNC'])
+        self.assertIn('RESTART_NO_SAVE slot=1 at=1830', self.logs(g))
+
+    def test_a_player_and_a_launch_that_cannot_restart(self):
+        lua, install, mp, end_tick = self.run_block("; cfg.native_gate_play_resync = true; cfg.native_gate_play_restart = 'R'")
+        g = lua.globals()
+        install()
+        self.assertEqual(tuple(g.X4LAN_RESTART_UI.start()), (False, 'host_only'))   # player 2
+        lua, install, mp, end_tick = self.run_block("; cfg.slot = 'p1'")            # no launcher that continues a save
+        g = lua.globals()
+        install()
+        self.assertEqual(tuple(g.X4LAN_RESTART_UI.start()), (False, 'no_restart'))
+        g.ticklog.session_ended('stop', 155)
+        end_tick()
+        self.assertEqual([g.drawn[i].id for i in range(1, len(g.drawn) + 1)], ['header', 'header', 'header', 'line', 'x4lan_mp_quit'])
+        self.assertEqual(g.X4LAN_ENDED_SAVE().split('). ')[1], 'Nothing can be saved now.')
+        self.assertEqual(len(g.requests), 1)   # LEAVE only
+
+    def test_the_in_place_steps_row_only_in_a_game_that_can_change_in_place(self):
+        """The ended page's row for the steps of a resync in place: without native_gate_inplace_left (the installed
+        app's games) the page has exactly the rows it had before the in-place pages; with a copy left, one row more."""
+        before = ['header', 'header', 'header', 'line', 'x4lan_mp_quit']   # the rows of 92c62e5a7 for this end
+        for extra, ids in (('', before), ("; cfg.native_gate_inplace_left = 0", before),
+                           ("; cfg.native_gate_inplace_left = 1", before[:3] + ['header'] + before[3:])):
+            lua, install, mp, end_tick = self.run_block("; cfg.slot = 'p1'" + extra)
+            g = lua.globals()
+            install()
+            g.ticklog.session_ended('stop', 155)
+            end_tick()
+            self.assertEqual([g.drawn[i].id for i in range(1, len(g.drawn) + 1)], ids, extra)
+            if extra.endswith('1'):
+                self.assertEqual(g.drawn[4].name(), '')   # no step written by the launcher: an empty line
 
     def test_back_in_the_start_menu_after_the_game_the_entry_leads_back_to_the_page(self):
         """3 Dec 2026: a player left the game by X4's own Exit to the main menu; the UI state X4 built there runs the

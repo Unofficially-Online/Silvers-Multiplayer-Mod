@@ -1,0 +1,234 @@
+"""The host's resync IN PLACE for x4ls play (test only: X4LS_PLAY_INPLACE=1, an overlay with native_gate_again and its
+gate DLL copies native/x4lan_gate_64_<n>.dll): the save of the press is continued as today (rejoin.play_continue), but
+the X4s stay open. Each client's extension files are brought to the continued session's (every file X4 reads at a
+load: md, aiscripts, libraries, ui; the in-place study of 26 Nov measured that X4 reads them again at every load) and
+its snapshot slot gets the continued save; then x4lan-menu-now.txt tells each probe to leave for X4's start menu as
+Exit to main menu does (QuitModule). There the next gate DLL copy takes over (native_gate_again: the read-only sections
+put back, the ID table, the extra players, the speech clock, the Gravidar time) and logs 'AGAIN arm_at=inf' while it
+waits; once every client did, x4lan-arm-again.txt names the common second at which they all load. The relay
+(--sessions) serves the continued game as its next session on the same port.
+
+Refused (the caller falls back to closing X4): no copy left, a file that X4 reads only at its start would change
+(content.xml: the extension's load order), a gate DLL that differs from the running one."""
+import os
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from . import extension, profile
+
+SWITCH = 'X4LS_PLAY_INPLACE'
+AGAIN_ROW = 'NATIVE_GATE AGAIN arm_at=inf'
+MENU_FILE, ARM_FILE = 'x4lan-menu-now.txt', 'x4lan-arm-again.txt'
+FAR = 4000000000          # the files' second field: the probe's "arm second" of these files (gate.arm_early)
+MENU_WAIT_S = 300         # every client at its start menu with its next copy waiting, from the menu word
+LEAD_S = 5                # the common load second, after the last client is ready
+ARM_KEEP_S = 30           # the load second's file stays this long after it
+
+
+def on(environ=None):
+    return str((os.environ if environ is None else environ).get(SWITCH, '0')).strip() == '1'
+
+
+def copies(live):
+    """The gate DLL copies beside the extension's first one (x4lan_gate_64_2.dll, ...)."""
+    return sorted((Path(live) / 'native').glob('x4lan_gate_64_*.dll'))
+
+
+def rows(path, text=AGAIN_ROW):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return sum(1 for line in f if text in line)
+    except OSError:
+        return 0
+
+
+def sync(staged, live):
+    """Bring the running extension `live` to `staged` (a composed copy): changed and new files copied, nothing removed
+    (the DLL copies stay). Returns the changed paths; raises SystemExit for a change X4 cannot take in place."""
+    staged, live, changed = Path(staged), Path(live), []
+    for src in sorted(p for p in staged.rglob('*') if p.is_file()):
+        rel = src.relative_to(staged)
+        dst = live / rel
+        data = src.read_bytes()
+        if dst.is_file() and dst.read_bytes() == data:
+            continue
+        if rel.as_posix() == 'content.xml':
+            raise SystemExit('the continued game needs another content.xml (load order): X4 must start again')
+        if rel.parts[0] == 'native' and rel.suffix.lower() in ('.dll', '.so'):
+            raise SystemExit(f'the continued game has another gate DLL ({rel.as_posix()}): X4 must start again')
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        part = dst.with_name(dst.name + '.part')
+        part.write_bytes(data)
+        part.replace(dst)
+        changed.append(rel.as_posix())
+    return changed
+
+
+def stage(overlay, save, clients, views, port, token, n_clients, tails, log):
+    """Every local client's extension and snapshot slot for the continued game (X4 still in the old one)."""
+    for k, profile_id, _ in clients:
+        view = Path(views[k])
+        live = view / 'extensions' / extension.EXTENSION_ID
+        if not copies(live):
+            raise SystemExit(f'client {k}: no gate DLL copy left')
+        temp = view / '.x4ls-next'
+        if temp.exists():
+            shutil.rmtree(temp)
+        try:
+            staged = extension.compose(overlay, temp, k, port, token, n_clients, profile_id=profile_id,
+                                       config_tail=tails.get(k, ''))
+            changed = sync(staged, live)
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+        profile.stage(profile_id, save)
+        log(f'resync in place: client {k}: {len(changed)} extension file(s) changed '
+            f'({", ".join(changed[:6])}{" ..." if len(changed) > 6 else ""}), the continued save staged')
+
+
+def to_menu_and_arm(clients, log, wait_s=MENU_WAIT_S, lead=LEAD_S, clock=time.time, sleep=time.sleep, on_due=None):
+    """The menu word to every client, then the common load second once every client's next copy waits at its start
+    menu. Returns the second, or None (a client did not get there: its X4 exited or wait_s went by)."""
+    logs = {k: profile.profile_dir(pid) / f'x4ls-c{k}.log' for k, pid, _ in clients}
+    dirs = {k: profile.profile_dir(pid) for k, pid, _ in clients}
+    before = {k: rows(path) for k, path in logs.items()}
+    for k, d in dirs.items():
+        (d / ARM_FILE).unlink(missing_ok=True)
+        (d / MENU_FILE).write_text(f'{int(clock())} {FAR}\n', encoding='ascii')
+    log('resync in place: every client leaves for its start menu (Exit to main menu), X4 stays open')
+    end, ready = clock() + wait_s, set()
+    try:
+        while len(ready) < len(logs):
+            for k, path in logs.items():
+                if k not in ready and rows(path) > before[k]:
+                    ready.add(k)
+                    log(f'resync in place: client {k} waits at its start menu with its next gate copy')
+            gone = [k for k, _, proc in clients if proc.poll() is not None]
+            if gone:
+                log(f'resync in place: X4 of client(s) {gone} exited at the menu change')
+                return None
+            if clock() > end:
+                log(f'resync in place: client(s) {sorted(set(logs) - ready)} not at the start menu after {wait_s} s')
+                return None
+            sleep(1)
+    finally:
+        for d in dirs.values():
+            (d / MENU_FILE).unlink(missing_ok=True)
+    due = int(clock()) + lead
+    if on_due is not None:
+        on_due(due)   # the pages' 'loading in N s' first: the start menu's page reads it before the second
+    for d in dirs.values():
+        part = d / (ARM_FILE + '.part')
+        part.write_text(f'{due} {FAR}\n', encoding='ascii')
+        part.replace(d / ARM_FILE)
+    log(f'resync in place: every client loads the continued game at {time.strftime("%H:%M:%S", time.localtime(due))}')
+    timer = threading.Timer(max(0.0, due + ARM_KEEP_S - clock()), clear, (clients,))
+    timer.daemon = True
+    timer.start()
+    return due
+
+
+def clear(clients):
+    for _, pid, _ in clients:
+        for name in (MENU_FILE, ARM_FILE):
+            (profile.profile_dir(pid) / name).unlink(missing_ok=True)
+
+
+# The continued games left in these X4s (gate DLL copies not used yet), in each client's config: the probe's pages and
+# notices then say that X4 stays open (mp_menu.inplace_words); the launcher's restart words likewise (rejoin.Watch.inplace).
+LEFT_LINE = re.compile(r'^X4LAN_CONFIG\.native_gate_inplace_left = \d+\n', re.M)
+
+
+def with_left(tail, left):
+    """A client's config tail with the number of continued games left in place (none: no line)."""
+    tail = LEFT_LINE.sub('', tail)
+    return tail + (f'X4LAN_CONFIG.native_gate_inplace_left = {int(left)}\n' if left > 0 else '')
+
+
+# a periodic save in RUN/saves itself (saves.Collector: c<K>-t<T>.xml, .xml.gz and the sidecar .json)
+PERIODIC_SAVE = re.compile(r'^c\d+-t\d+\.(?:xml(?:\.gz)?|json)$')
+
+
+def archive_saves(run_dir, log=print):
+    """The earlier game's saves out of the next game's way: every save file of RUN/saves/<kind>/ moves to
+    RUN/saves/earlier-<n>/<kind>/ (n: the first free number). The next game's steps count from 0 again, and the resync
+    watch takes the newest save by its step (rejoin.desync_save, fallback_save, newest_save over saves/*/*.json): the
+    earlier game's later steps would win over every save of the new game (10 Dec nr5a4: game 2's desync-t2055 was
+    'older' than game 1's desync-t2070, so the second resync found no save). Folders stay where they are (a continued
+    session folder resync-t<T> may lie beside the save). The periodic saves in RUN/saves itself (c<K>-t<T>.xml.gz and
+    .json, which the /restart's search reads: rejoin.run_saves) move to RUN/saves/earlier-<n>/; the Collector's list
+    saves.jsonl stays. Returns {old path: new path} of the files moved."""
+    saves = Path(run_dir) / 'saves'
+    if not saves.is_dir():
+        return {}
+    n = 1
+    while (saves / f'earlier-{n}').exists():
+        n += 1
+    dest = saves / f'earlier-{n}'
+    moved = {}
+    for f in sorted(p for p in saves.iterdir() if p.is_file() and PERIODIC_SAVE.match(p.name)):
+        target = dest / f.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        f.replace(target)
+        moved[f] = target
+    for kind in sorted(p for p in saves.iterdir() if p.is_dir() and not p.name.startswith('earlier-')):
+        for f in sorted(p for p in kind.iterdir() if p.is_file()):
+            target = dest / kind.name / f.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            f.replace(target)
+            moved[f] = target
+    if moved:
+        log(f'resync in place: the earlier game\'s {len(moved)} save file(s) moved to {dest}')
+    return moved
+
+
+# The players' pages show each step of the change (rejoin.Watch.progress -> RUN/restart-state.lua inplace={...}); the
+# preparing step's bar runs against the last measured preparation in this launcher, else PREPARE_S_PER_MB of the save.
+PREPARE_S_PER_MB, PREPARE_MIN_S = 1.4, 30
+LAST_PREPARE = {}   # {'s': seconds, 'mb': save size} of the last continued game made here
+
+
+def expect_s(save, last=LAST_PREPARE):
+    """The expected seconds to make the continued game of save (its size against the last measured one)."""
+    try:
+        mb = Path(save).stat().st_size / 2 ** 20
+    except (OSError, TypeError):
+        mb = 0
+    if last.get('s') and last.get('mb'):
+        return max(PREPARE_MIN_S, int(last['s'] * (mb / last['mb'] if mb else 1) + 0.5))
+    return max(PREPARE_MIN_S, int(mb * PREPARE_S_PER_MB + 0.5))
+
+
+def next_game(result, gate_dll, clients, views, port, token, n_clients, tails, log, prepare=None, step=None,
+              clock=time.time):
+    """The continued game of a resync in place: (overlay, snapshot), or None (refused: the caller ends the session as
+    before, X4 closes and the continued game starts in new X4s from the same save). step(name, **fields): each step
+    for the players' pages (preparing, menu, loading)."""
+    from . import rejoin
+    step = step or (lambda *_a, **_k: None)
+    saved = (result.get('rejoin') or {}) if isinstance(result, dict) else {}
+    since = int(clock())
+    step('preparing', since=since, expect=expect_s(saved.get('save')), tick=saved.get('tick'))
+    try:
+        made = rejoin.play_continue(result, gate_dll, log=log, prepare=prepare)
+    except SystemExit as error:
+        log(f'resync in place: the continued game could not be made: {error}')
+        return None
+    if not made:
+        return None
+    try:
+        stage(made[0], made[1], clients, views, port, token, n_clients, tails, log)
+    except (SystemExit, OSError) as error:
+        log(f'resync in place refused: {error}')
+        return None
+    try:
+        mb = Path(saved.get('save')).stat().st_size / 2 ** 20
+    except (OSError, TypeError):
+        mb = 0
+    LAST_PREPARE.update(s=max(1, int(clock()) - since), mb=mb)
+    step('menu')
+    if to_menu_and_arm(clients, log, on_due=lambda due: step('loading', load_at=due)) is None:
+        return None
+    return made

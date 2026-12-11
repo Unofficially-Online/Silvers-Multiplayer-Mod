@@ -182,6 +182,13 @@ D.ON={
  {'native_gate_tempzone_order','order','native_gate_world_identities native_gate_serial_pathing native_gate_travel_determinism','temporary zones in a fixed order'},
  {'native_gate_build_rng',true,'native_gate_world_identities','build storage reschedules keyed'},
  {'native_gate_economy_load_rng',true,'native_gate_world_identities','economy schedule keyed at the load'},
+ -- The steering behaviours a save builds drew from the loading thread's own word: a loaded dogfighter strafed to the other
+ -- side on one PC (10 Dec, a continued game split at step 2).
+ {'native_gate_load_steer',true,'native_gate_world_identities','the ships a save puts in a dogfight, spiral or evasion fly the same way on every PC from the first step'},
+ -- Every object a save loads drew from the loading thread's own word (import and activation): a crewman's first greeting
+ -- test fell on another tick on each PC, his greeting much later split the game (10 Dec, the owner's get-up from the chair).
+ {'native_gate_load_keys',true,'native_gate_world_identities','what a save loads (people, stations, ships) starts out the same on every PC'},
+ {'native_gate_anim_load','sync','','an animated part loads its animation file before the simulation reads it, on every PC (the bay platform of a docked ship one step apart after a continue, 10 Dec; costs short hitches in the first steps)'},
  {'native_gate_loadout_order','canonical','','restock wishes in macro-id order'},
  {'native_gate_order_canon','canonical','','generated loadouts and script tables in id order'},
  {'native_gate_pick_order','canonical','','weighted library picks in file order'},
@@ -215,6 +222,7 @@ D.ON={
  {'native_gate_runtime_ids_caller_rows','delta','native_gate_runtime_ids','log thinning: a RUNTIME_IDS_CALLER row only for a stack whose count moved since its last row (60% fewer bytes; census_runtime_callers.py rebuilds every table)'},
  {'native_gate_runtime_ids_local',true,'native_gate_runtime_ids native_gate_created_identities','client-local objects take local runtime IDs'},
  {'native_gate_runtime_ids_ui_elements',true,'native_gate_runtime_ids_local','a UI element attention change (part animations) takes local runtime IDs'},
+ {'native_gate_runtime_ids_recycle',true,'native_gate_runtime_ids @wire3','freed shared runtime IDs come back once every playing client freed them, agreed through the ids input section (lockstep_runtime_ids.h rrc_*): sessions without a length limit (live 10 Dec, kit p5u: two clients in sync past 1.66x a 300,000 test limit); with hot join the package carries its state (RRCS)'},
  {'native_gate_render_rng_split',true,'','the render runs on its own RNG word'},
  {'native_gate_bullet_cadence','every','native_gate_bullet_rng','every bullet tested every frame (camera-independent)'},
  {'native_gate_nav_cadence','far','native_gate_nav_rng','navigation refresh cadence camera-independent'},
@@ -287,6 +295,7 @@ D.ON={
  {'native_gate_mining_camera','view','native_gate_view_points','mining from the view points'},
  {'native_gate_xs_camera','view','native_gate_view_points','XS ships from the view points'},
  {'native_gate_traffic_views','view','native_gate_view_points','traffic views from the view points'},
+ {'native_gate_traffic_keep',true,'native_gate_traffic_views=view','a real mass traffic ship stays while it is near any player of its sector, not only player 1: two players in one sector no longer make and remove the traffic of the others every step'},
  {'native_gate_sound_rng','split','native_gate_view_points','sounds on their own RNG word'},
  {'native_gate_viewpoint_policy','sector','native_gate_mass_traffic_camera','view point stand-ins per sector'},
  {'native_gate_viewpoint_standins',8,'native_gate_viewpoint_policy','eight covered sectors (one per player)'},
@@ -459,6 +468,7 @@ D.ON={
  {'native_gate_shared_kinds',true,'native_gate_shared_listeners','a signal, an inventory change or a relation change of player 2+ reaches the scripts no player owns, and their event.object is that player'},
  {'native_gate_faction_notices',true,'native_gate_shared_listeners','a company notice about the ship of player 2+ (a trade, a kill, a collection) or, in factions mode, about its own company goes to that player'},
  {'native_gate_computer_forward',true,'native_gate_shared_listeners native_gate_notices_per_player','a player 2+ ship computer says Autopilot engaged and disengaged to that player (its signals reached no script)'},
+ {'native_gate_ui_plan_events',true,'native_gate_ui_replay','a module put into or taken out of a station plan reaches the scripts (the HQ and station building tutorials) on every client at the same tick: it made a cue instance on the editing client alone'},
  {'native_gate_ui_reload_hold',true,'native_gate_ui_guard','a window resize, a UI scale change or a controller-mode switch no longer ends a player session: X4 reloads its UI after the session'},
  {'native_gate_ui_compslot',true,'native_gate_ui_guard native_gate_pilot_foot_slots','on foot a click works: the pilot seat (sit down) and the transporter terminal (its menu, Use Spacesuit) for every player'},
  {'native_gate_ui_compslot_parts',true,'native_gate_ui_compslot','a ship lift, a locker, a hatch or a press-to-open door moves when a player presses it, for every player, and the next press sends it the other way'},
@@ -522,6 +532,7 @@ D.ON={
  {'native_gate_own_predict_hud',true,'native_gate_own_predict=present','the HUD brackets and lead marks placed for the camera the picture is drawn with'},
  {'native_gate_own_throttle',true,'native_gate_own_predict=present','the own set speed, boost and travel drive show on the HUD in the frame of the key, and the drawn ship answers a wheel step or a stop at once (display only)'},
  {'native_gate_render_radar',true,'native_gate_render_rng_split','the HUD radar turns with the drawn own ship in every frame, not in steps behind it (display only)'},
+ {'native_gate_render_radar_bars','observe','native_gate_render_radar','the HUD radar hull and shield bars measured against the radar camera the picture is drawn with (true: made with it; display only)'},
  {'native_gate_render_shots',true,'native_gate_render_motion native_gate_bullet_rng','bullets drawn moving between the steps, own shots leaving the drawn guns (display only)'},
  {'native_gate_render_foot','carry','native_gate_render_motion native_gate_render_camera','the other players on foot drawn at their own place and height (their jumps, a lift of a ship carrying them) and the own walking camera moving between the steps (display only)'},
  -- The live 3-player game of 3 Dec (relay, 133 ms input delay): walking answered the keys and the mouse that late.
@@ -905,7 +916,10 @@ D.DIAGNOSTIC={
 }
 -- Neither a feature default nor a diagnostic: fixtures, experiments, alternatives and cross-platform keys. {'key','why'}.
 D.EXCLUDED={
- {'native_gate_runtime_ids_recycle','freed shared runtime IDs come back once every playing client freed them, agreed through the ids input section (lockstep_runtime_ids.h rrc_*): sessions without a length limit; off until its live runs (the recipe in reports), then a session default; with hot join the package carries its state (RRCS)'},
+ {'native_gate_again','a second session in the same X4 from the gate DLL copy n (x4lan_gate_64_<n>.dll; test only, experiment E1a/E1b of norestart-1): off'},
+ {'native_gate_again_evict','with native_gate_again: objects of the first session still alive in the ID table taken out of it instead of refusing (test only, experiment E1a of norestart-3; not a fix): off'},
+ {'native_gate_again_release_players','with native_gate_again: the extra players of the first session released to X4 at the start menu after its teardown (test only, norestart-3): off'},
+ {'native_gate_inplace_left','the continued games that can still load in these X4s (the launcher writes it in a resync-in-place game; the pages then say X4 stays open): words only, not a session default'},
  {'native_gate_cpu_core','a core of its own for the simulation thread (lockstep_cpu_home.h; wall-clock only): a candidate, off until measured in a session'},
  {'native_gate_gravidar_turn','the radar scans a 20th or 40th of the sectors without a player in a pass, not a tenth (lockstep_gravidar_turn.h; every client alike): off, with native_gate_gravidar_scanned it parted a battle (6 Dec)'},
  {'native_gate_gravidar_players','every player has its sector scanned in every radar pass, as X4 does for player 1 (lockstep_gravidar_players.h; every client alike): proven in sync, off until the other sectors cost less (6 Dec, a busy save: +1.3 ms a step)'},
@@ -963,7 +977,6 @@ D.EXCLUDED={
  {'native_gate_virtual_players','virtual players spikes (observe/construct)'},
  {'native_gate_player_orders','scripted player orders (wire runs; the UI replay orders family carries orders)'},
  {'native_gate_fork_save','non-blocking save (Linux gate only)'},
- {'native_gate_anim_load','opt-in (sync, or observe for rows only): an animated part loads its animation file synchronously before the simulation reads it; no run needed it and the loads cost frame hitches (up to 265 ms)'},
  {'native_gate_plot_debug','signals the debug cue of a plot at a tick, in the stock script or in the copy of a slot (plot copies tests)'},
  {'native_gate_save_every','every client saves the world every N ticks and plays on (Windows gate; set by build_play_overlay.py --save-every)'},
  {'native_gate_save_p1_foot','false: no save while player 1 is on foot (the rule before 7 Dec); default: such a save starts its session with player 1 walking'},
@@ -1028,6 +1041,7 @@ D.TUNING={
  {'native_gate_own_predict_zones','own-ship prediction: the lead kept over a zone border, no lurch back (probe: on; false: as before 6 Dec)'},
  {'native_gate_own_predict_smooth','own-ship prediction: the drawn speed does not jump when the prediction moves (probe: on; false: as before 6 Dec)'},
  {'native_gate_own_predict_ramp','own-ship prediction: the small correction of a step eased in over the pictures of the step, not shown at once at the step (probe: on; false: as before 9 Dec)'},
+ {'native_gate_own_predict_suit','own-ship prediction in a space suit: lead (probe: drawn ahead like a ship, as before 10 Dec), off (no lead in a suit) or refit (the suit fitted on its own steps, the ship models kept for its return)'},
  {'native_gate_own_predict_others','own-ship prediction of the other stock slots (probe: on)'},
  {'native_gate_pilot_early','flight inputs applied in the step they arrive in, one step less input delay (the launcher sets it in adaptive sessions; X4LS_PILOT_EARLY=0 turns it off)'},
  {'native_gate_render_pacing','how the extra frames are capped and placed (gate: even; classic: as before 4 Dec, the A/B; frames: the midstep also on the PC that holds the session back, a measurement; front: even plus the midstep of the window in front on that PC while it is cheap, an option: it costs steps)'},
@@ -1054,7 +1068,7 @@ D.TUNING={
 D.SESSION={'native_gate_test','native_gate_clients','native_gate_player_identity_plan','native_gate_relay_host','native_gate_arm_timeout_ms',
  'native_gate_arm_at','native_gate_story','native_gate_plot_first','native_gate_plot_ready','native_gate_milestones','native_gate_continue','native_gate_plot_owned',
  'native_gate_input_priority','native_gate_defaults','native_gate_seta_skip','native_gate_server_slot','native_gate_late_slots',
- 'native_gate_play_resync'}
+ 'native_gate_play_resync','native_gate_play_restart'}
 -- Stop reasons the probe names in its info line (docs/LOCKSTEP-REGISTRY.txt, section 4; tests check them).
 D.STOP_REASONS={[1]='the relay stopped the session',[2]='not the main thread or loading at start',[3]='load or state mismatch',
  [4]='dt or report tick error',[5]='clock drift',[6]='window closed',[7]='relay timeout',[8]='socket error',[10]='start refused',
@@ -1070,7 +1084,7 @@ D.STOP_REASONS={[1]='the relay stopped the session',[2]='not the main thread or 
  [169]='region camera (highway rows)',[170]='UI lazy',[171]='supply wants',[172]='loadout order',[173]='order canon',[174]='pick order',
  [175]='macro arena',[176]='path budget',[177]='economy load',[178]='cutscene ready',[179]='fp redirect',[180]='path transforms',
  [181]='body pose',[182]='render frames',[183]='render display',[184]='own-ship prediction',[185]='on foot',[186]='nav mesh',
- [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[247]='fpc base',[264]='fpc seat',[265]='talk look',[243]='SETA',[252]='nav search',[253]='hazard check',[254]='solver init',[255]='map specs',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep',[242]='path parallel',[244]='ui frames',[245]='parked host',[232]='tick rate'}
+ [187]='hybrid sectors',[188]='character play',[189]='flight limits',[190]='adaptive plan',[191]='adaptive source',[192]='adaptive quiet',[193]='adaptive dropped',[194]='adaptive pilot',[195]='UI write guard',[196]='speech clock',[197]='safe pos order',[198]='nav refresh watch',[199]='spline calc watch',[247]='fpc base',[264]='fpc seat',[265]='talk look',[127]='load steer',[128]='load keys',[243]='SETA',[252]='nav search',[253]='hazard check',[254]='solver init',[255]='map specs',[204]='body1 mass',[205]='body step',[206]='impulse',[207]='impulse',[208]='ik step',[209]='ik wrap',[210]='steer roll',[212]='avoid angle',[213]='pursuit speed',[216]='weave phase',[211]='shape refresh',[219]='contact orient',[221]='player sound',[223]='player sound context',[224]='worker layout',[222]='pilot teleport',[225]='pilot helm',[226]='pilot chair',[230]='render radar',[231]='render shots',[234]='render foot',[240]='player attack',[241]='render midstep',[242]='path parallel',[244]='ui frames',[245]='parked host',[232]='tick rate'}
 
 local function on(v) return v~=nil and v~=false end
 -- Keys outside D.ON that only mean something with the extra frames: off on a parked host as well (D.apply).

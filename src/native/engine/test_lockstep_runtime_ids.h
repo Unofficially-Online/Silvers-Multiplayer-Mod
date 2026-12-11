@@ -755,6 +755,11 @@ static uint32_t test_rrc_die(uint32_t i,uint32_t born,unsigned c,unsigned client
  * steps late on client 2. test_rrc_live 2: a load's batch of 6,000 (every object of the first 150 steps, freed at 160-162), far more
  * than one round's table peels, so the load level must split it up. */
 static unsigned test_rrc_live;
+static uint32_t test_rrc_wait;   /* rrc wait in the sessions (0: the sessions written before RRC_WAIT, their numbers) */
+/* A key is offered only RRC_WAIT rounds after its free: every key flagged offered in the pool froze at least wait rounds after it. */
+static void test_rrc_waited(const rrc_t *r) {
+    for(uint32_t i=0;i<r->pool_n;i++) if(r->pool[i].flags&RRC_OFFERED) assert(r->pool[i].round+r->wait<=r->round);
+}
 static uint32_t test_rrc_die_live(uint32_t i,uint32_t born,unsigned c,unsigned clients,uint32_t per_step,uint32_t burst) {
     const uint64_t h=lockstep_mix((uint64_t)i*0x9e3779b97f4a7c15ULL+1u),g=lockstep_mix(((uint64_t)i<<8)^c^0x11feULL),w=lockstep_mix((uint64_t)i*0xc2b2ae3d27d4eb4fULL^0x57a7ULL);
     if(test_rrc_live==2u && i<150u*per_step) {                             /* a load's batch too big for one table */
@@ -797,7 +802,7 @@ static void test_rrc_session_join(unsigned clients,unsigned simulated,int recycl
     const uint32_t burst=2000u*per_step,stray=1000u*per_step+7u;
     for(unsigned k=0;k<simulated;k++) {
         c[k]=(test_rrc_client*)calloc(1,sizeof(test_rrc_client));assert(c[k]);c[k]->p=test_rid_new();
-        if(recycle) {rid_mode=RID_SET;rid_sealed=0;assert(rrc_arm(&c[k]->r,k+1u) && c[k]->r.forget==RRC_FORGET);if(!test_rrc_live) c[k]->r.forget=8u;}
+        if(recycle) {rid_mode=RID_SET;rid_sealed=0;assert(rrc_arm(&c[k]->r,k+1u) && c[k]->r.forget==RRC_FORGET && c[k]->r.wait==RRC_WAIT);if(!test_rrc_live) c[k]->r.forget=8u;c[k]->r.wait=test_rrc_wait;}
     }
     char receipt[TEST_RRC_SLOTS][160],payloads[TEST_RRC_SLOTS*(2*(RRC_HEAD_BYTES+RRC_PER_STEP*RRC_CELL_BYTES)+1)+8];
     uint64_t refusals=0;unsigned joiner=0,level_peak=0;
@@ -849,7 +854,8 @@ static void test_rrc_session_join(unsigned clients,unsigned simulated,int recycl
             EnterCriticalSection(lock);assert(rrc_join_export(&c[0]->r,c[0]->p.map,&state));LeaveCriticalSection(lock);
             assert(!rrc_join_import(&j->r,j->p.map,state.b,state.n-1u,simulated+1u) && !strcmp(j->r.stage,"join_list"));   /* torn */
             {uint32_t blocks=0,high=0;assert(rrc_join_peek(state.b,state.n,&blocks,&high) && blocks==c[0]->p.blocks && !rrc_join_peek(state.b,3,&blocks,&high));}
-            assert(rrc_join_import(&j->r,j->p.map,state.b,state.n,simulated+1u) && !strcmp(j->r.stage,"joined") && j->r.own_slot==simulated+1u);
+            assert(rrc_join_import(&j->r,j->p.map,state.b,state.n,simulated+1u) && !strcmp(j->r.stage,"joined") && j->r.own_slot==simulated+1u && j->r.wait==RRC_WAIT);
+            j->r.wait=test_rrc_wait;   /* as the session's clients */
             free(state.b);
             assert(j->r.join_open==(handover_after?1u:0u) && j->r.join_t==c[0]->r.join_t);
             assert(j->r.round==c[0]->r.round && j->r.phase==c[0]->r.phase && j->r.pool_n==c[0]->r.pool_n);
@@ -906,11 +912,13 @@ static void test_rrc_session_join(unsigned clients,unsigned simulated,int recycl
         uint32_t high1=0,high2=0;
         for(uint64_t i=total/4u;i<total;i++) {const uint32_t slot=(uint32_t)ids[i]&0x1ffffffu;if(i<total/2u) {if(slot>high1) high1=slot;} else if(slot>high2) high2=slot;}
         const double share=eligible?(double)c[0]->r.released/(double)eligible:0.0;
-        printf("runtime IDs recycling, run A's frees%s: released %llu of %llu freed everywhere (%.1f %%), highest slot %u at half time, %u at the end (set mode alone: +%llu); "
-               "groups %llu/%llu, disputes %llu, set aside for good %u, highest load level %u\n",test_rrc_live==2u?" (a batch of 6,000)":"",
+        for(unsigned k=0;k<simulated;k++) test_rrc_waited(&c[k]->r);
+        printf("runtime IDs recycling, run A's frees%s%s: released %llu of %llu freed everywhere (%.1f %%), highest slot %u at half time, %u at the end (set mode alone: +%llu); "
+               "groups %llu/%llu, disputes %llu, set aside for good %u, highest load level %u\n",test_rrc_live==2u?" (a batch of 6,000)":"",test_rrc_wait?" (each key offered RRC_WAIT rounds after its free)":"",
                (unsigned long long)c[0]->r.released,(unsigned long long)eligible,100.0*share,high1,high2,(unsigned long long)(total/2u),
                (unsigned long long)c[0]->r.groups_ok,(unsigned long long)c[0]->r.groups_failed,(unsigned long long)c[0]->r.disputes,c[0]->r.banned,level_peak);
-        assert(share>=0.90 && high2<high1+total/2u/8u);
+        /* what froze in the last wait rounds has not come back yet */
+        assert(share>=0.90-(double)test_rrc_wait*RRC_ROUND/(double)steps && high2<high1+total/2u/8u);
         if(start>1) assert(c[0]->r.disputes && c[0]->r.banned);   /* the load's batch and the strays set aside, for good where never freed */
         if(start>1 && test_rrc_live==2u) assert(level_peak>0u);   /* a batch too big for one table raised the load level */
         {char row[1000];assert(rrc_status_text(&c[0]->r,row,sizeof(row))>0 && strstr(row," last=") && strstr(row," level="));if(start==2u && test_rrc_live==1u) printf("  %s\n",row);}
@@ -1037,7 +1045,93 @@ static void test_runtime_ids_recycle(void) {
     test_rrc_live=2;
     test_rrc_session(2,2,1,24000u,40u);
     test_rrc_session(8,8,1,24000u,40u);
+    /* RRC_WAIT (the session default): a key comes back only RRC_WAIT rounds after its free, so the slots that cycle are spread
+     * over more rounds (the generation's wrap: ~2,000 hours instead of ~550 at any pace); the same pattern, with joins */
+    test_rrc_live=1;test_rrc_wait=RRC_WAIT;
+    test_rrc_session(2,2,1,24000u,40u);
+    test_rrc_session(8,8,1,24000u,40u);
+    test_rrc_session_join(3,2,1,24000u,40u,6111u,1500u);
+    test_rrc_wait=0;
     test_rrc_live=0;
     InterlockedExchange(&rid_active,0);rid_remove_native=NULL;rid_base=saved_base;rrc=saved_rrc;rid_mode=RID_OFF;rid_sealed=0;
     *(void**)(X4P(RID_MAP))=saved_map;
+}
+/* A second session in the same X4: the first one's stop gives the skipped slots back, the start menu's objects take them, and
+ * the set after that hands out what a fresh X4 hands out. */
+static void test_rid_all_gone(test_rid_process *p,uint32_t from) {
+    for(uint32_t slot=from;slot<=p->blocks*0x100000u;slot++)
+        if(rid_slot_used(p->map,slot)) assert(test_rid_remove_native(p->map,((uint64_t)rid_slot_generation(p->map,slot)<<25)|slot));
+}
+static void test_runtime_ids_again(void) {
+    void *saved_map=*(void**)(X4P(RID_MAP));test_rid_process a=test_rid_new(),b=test_rid_new();uint64_t old[40],menu[200];
+    test_rid_preload(&a,old,40,300);test_rid_preload(&b,old,40,900);
+    static uint64_t keep_a[512],keep_b[512];
+    rid_remove_native=test_rid_remove_native;InterlockedExchange(&rid_active,1);InterlockedExchange(&rid_local_on,0);rid_failures=0;
+    /* The fresh X4's load. */
+    rid_base=0x10000;rid_again_on=0;assert(rid_apply(b.map,0x10000));*(void**)(X4P(RID_MAP))=b.map;
+    const uint64_t fresh=test_rid_load(&b,old,0,1100000,keep_b,512);
+    /* The other X4's first session, then its stop: the skipped slots first, the rest of the list behind them. */
+    assert(rid_apply(a.map,0x10000));*(void**)(X4P(RID_MAP))=a.map;rid_mode=RID_SET;
+    test_rid_load(&a,old,0,1200000,keep_a,512);
+    assert(!rid_give_low(a.map));   /* off by default */
+    rid_again_on=1;const rid_counts_t before=rid_counts(a.map);
+    assert(rid_give_low(a.map) && !rid_give_low(a.map));
+    {const rid_counts_t now=rid_counts(a.map);assert(now.head==341 && now.tail==before.tail && now.free==before.free+rid_skipped && rid_low_given==0x10000-341);}
+    InterlockedExchange(&rid_active,0);
+    for(unsigned i=0;i<200;i++) {menu[i]=test_rid_insert(&a);assert(menu[i]==341+i);}   /* the start menu's */
+    /* Set while the first session's objects are there: refused, the table as it was. */
+    {const rid_counts_t x=rid_counts(a.map);assert(!rid_apply(a.map,0x10000) && !strcmp(rid_stage,"again_used") && rid_again_used && rid_again_blocks==1);
+     const rid_counts_t y=rid_counts(a.map);assert(!memcmp(&x,&y,sizeof(x)));}
+    test_rid_all_gone(&a,0x10000);
+    assert(test_rid_remove_native(a.map,menu[3]));
+    assert(rid_apply(a.map,0x10000) && !strcmp(rid_stage,"set") && rid_head_before==541 && !rid_again_used && a.map);
+    {void *one;memcpy(&one,a.map+0x60,8);assert(!one);}
+    for(uint32_t slot=0x10000;slot<=RID_BLOCK_LAST;slot+=4097) assert(!rid_slot_used(a.map,slot) && !rid_slot_generation(a.map,slot));
+    a.blocks=1;InterlockedExchange(&rid_active,1);rid_below_base=0;assert(rid_walk(a.map));
+    const uint64_t second=test_rid_load(&a,old,0,1100000,keep_a,512);
+    assert(second==fresh && !memcmp(keep_a,keep_b,sizeof(keep_a)) && !rid_failures);
+    for(unsigned i=0;i<200;i++) if(i!=3) assert(rid_slot_used(a.map,(uint32_t)menu[i]));
+    /* A start menu that used the low slots up: refused. */
+    *(uint32_t*)(a.map+0x50)=0x10001;assert(!rid_apply(a.map,0x10000) && !strcmp(rid_stage,"again_head"));
+    InterlockedExchange(&rid_active,0);rid_remove_native=NULL;rid_again_on=0;rid_low_given=rid_again_used=rid_again_blocks=0;rid_mode=RID_OFF;rid_base=0;
+    rid_head_before=rid_cut=rid_skipped=rid_below_base=0;rid_dropped=rid_failures=0;rid_stage="idle";*(void**)(X4P(RID_MAP))=saved_map;
+    test_rid_free_process(&a);test_rid_free_process(&b);
+    puts("runtime IDs again: the skipped slots for the start menu, a second session's IDs as a fresh X4's, refusals PASS");
+}
+/* native_gate_again_evict (test only): the first session's objects left alive are taken out of the table instead of
+ * refusing; the second session's IDs are then a fresh X4's all the same, the left objects keep their old IDs. */
+static void test_runtime_ids_again_evict(void) {
+    void *saved_map=*(void**)(X4P(RID_MAP));test_rid_process a=test_rid_new(),b=test_rid_new();uint64_t old[40];
+    test_rid_preload(&a,old,40,300);test_rid_preload(&b,old,40,900);
+    static uint64_t keep_a[512],keep_b[512];
+    rid_remove_native=test_rid_remove_native;InterlockedExchange(&rid_active,1);InterlockedExchange(&rid_local_on,0);rid_failures=0;
+    rid_base=0x10000;rid_again_on=0;rid_again_evict=0;rid_again_evicted=0;assert(rid_apply(b.map,0x10000));*(void**)(X4P(RID_MAP))=b.map;
+    const uint64_t fresh=test_rid_load(&b,old,0,1100000,keep_b,512);
+    assert(rid_apply(a.map,0x10000));*(void**)(X4P(RID_MAP))=a.map;rid_mode=RID_SET;
+    test_rid_load(&a,old,0,1200000,keep_a,512);
+    rid_again_on=1;assert(rid_give_low(a.map));InterlockedExchange(&rid_active,0);
+    for(unsigned i=0;i<200;i++) assert(test_rid_insert(&a)==341+i);   /* the start menu's */
+    /* Left alive: three of block 0 past the agreed slot (the first is the oldest of the session) and one of block 1. */
+    uint64_t left[4]={0};unsigned n=0;
+    for(uint32_t slot=0x10000;slot<=RID_BLOCK_LAST && n<3;slot+=0x3001) if(rid_slot_used(a.map,slot)) left[n++]=((uint64_t)rid_slot_generation(a.map,slot)<<25)|slot;
+    for(uint32_t slot=RID_BLOCK_LAST+1;slot<=2u*RID_BLOCK_LAST && n<4;slot++) if(rid_slot_used(a.map,slot)) left[n++]=((uint64_t)rid_slot_generation(a.map,slot)<<25)|slot;
+    assert(n==4);
+    for(uint32_t slot=0x10000;slot<=2u*RID_BLOCK_LAST;slot++) if(rid_slot_used(a.map,slot)) {
+        const uint64_t id=((uint64_t)rid_slot_generation(a.map,slot)<<25)|slot;
+        if(id!=left[0] && id!=left[1] && id!=left[2] && id!=left[3]) assert(test_rid_remove_native(a.map,id));
+    }
+    const uint32_t live=*(uint32_t*)(a.map+0x40);
+    {const rid_counts_t x=rid_counts(a.map);assert(!rid_apply(a.map,0x10000) && !strcmp(rid_stage,"again_used") && rid_again_used==4 && !rid_again_evicted);
+     const rid_counts_t y=rid_counts(a.map);assert(!memcmp(&x,&y,sizeof(x)));}
+    rid_again_evict=1;
+    assert(rid_apply(a.map,0x10000) && rid_again_used==4 && rid_again_evicted==4 && *(uint32_t*)(a.map+0x40)==live-4u && !strcmp(rid_stage,"set"));
+    for(unsigned i=0;i<3;i++) assert(!rid_slot_used(a.map,(uint32_t)left[i]&0x1ffffffu));
+    {char s[1024];assert(rid_status(s,sizeof(s)) && strstr(s,"again=1/low:")&&strstr(s,"/used:4/kept:1/evicted:4"));}
+    a.blocks=1;InterlockedExchange(&rid_active,1);rid_below_base=0;assert(rid_walk(a.map));
+    const uint64_t second=test_rid_load(&a,old,0,1100000,keep_a,512);
+    assert(second==fresh && !memcmp(keep_a,keep_b,sizeof(keep_a)) && !rid_failures);
+    InterlockedExchange(&rid_active,0);rid_remove_native=NULL;rid_again_on=0;rid_again_evict=0;rid_low_given=rid_again_used=rid_again_blocks=rid_again_evicted=0;rid_mode=RID_OFF;rid_base=0;
+    rid_head_before=rid_cut=rid_skipped=rid_below_base=0;rid_dropped=rid_failures=0;rid_stage="idle";*(void**)(X4P(RID_MAP))=saved_map;
+    test_rid_free_process(&a);test_rid_free_process(&b);
+    puts("runtime IDs again, evict (test only): the first session's left objects out of the table, a second session's IDs as a fresh X4's PASS");
 }

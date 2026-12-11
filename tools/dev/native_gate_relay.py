@@ -1136,6 +1136,72 @@ def is_permit(packet):
     return isinstance(packet, (bytes, bytearray)) and packet.startswith(b'NGGO|')
 
 
+class RelayTiming:
+    """The relay's own timing (10 Dec: a hand test froze for 1-15 s and the logs could not say whether the relay or a
+    client held the steps). Every EVERY released ticks one row:
+
+      NATIVE_GATE RELAY_TIMING tick=T ticks=N loop_gap_max_ms=G loop_gaps_slow=K recv_late_max_ms=R send_late_max_ms=S
+                               release_wait_max_ms=W slow=0|1
+        loop_gap: the longest time between two rounds of the relay's loop (a starved relay, one that waited on a write
+                  or the PC paused it shows a long gap; idle without an emulated link a round waits up to 100 ms for a
+                  datagram), loop_gaps_slow the rounds over SLOW_GAP_S;
+        recv_late / send_late: with an emulated link (--latency-ms), how much later than due a datagram was taken in
+                  or sent ('-' without one);
+        release_wait: the longest time from the arrival of the report that completed a tick to its release (the
+                  permits it unlocks leave in the same round, through the emulated link's delay if any);
+        slow=1:   any of them over its SLOW_ limit: this window's step gaps were (also) the relay's. The launcher copies
+                  those rows into its own log (play.log); the others stay in relay.log.
+    A pure accumulator: the loop tells it its rounds, its delayed datagrams and the released ticks."""
+    EVERY = 60
+    SLOW_GAP_S = 0.25
+    SLOW_LATE_S = 0.05
+    SLOW_WAIT_S = 0.1
+
+    def __init__(self, every=EVERY):
+        self.every = every
+        self.next = every
+        self.last = None                      # the previous round's start
+        self._clear()
+
+    def _clear(self):
+        self.gap = self.recv_late = self.send_late = self.wait = 0.0
+        self.gaps_slow = self.ticks = 0
+
+    def loop(self, now):
+        if self.last is not None:
+            gap = now - self.last
+            self.gap = max(self.gap, gap)
+            self.gaps_slow += gap >= self.SLOW_GAP_S
+        self.last = now
+
+    def received(self, due, now):
+        self.recv_late = max(self.recv_late, now - due)
+
+    def sent(self, due, now):
+        self.send_late = max(self.send_late, now - due)
+
+    def released(self, released_at, arrived):
+        """One released tick: its release time and when each slot's report of it arrived (the relay's clock)."""
+        self.ticks += 1
+        if released_at is not None and arrived:
+            self.wait = max(self.wait, released_at - max(arrived.values()))
+
+    def row(self, tick, delayed):
+        """The row once tick reached the next multiple of EVERY (then a new window starts), else None."""
+        if tick < self.next:
+            return None
+        def ms(value):
+            return f'{1000*value:.0f}' if delayed else '-'
+        slow = (self.gap >= self.SLOW_GAP_S or self.wait >= self.SLOW_WAIT_S
+                or delayed and max(self.recv_late, self.send_late) >= self.SLOW_LATE_S)
+        out = (f'NATIVE_GATE RELAY_TIMING tick={tick} ticks={self.ticks} loop_gap_max_ms={1000*self.gap:.0f} '
+               f'loop_gaps_slow={self.gaps_slow} recv_late_max_ms={ms(self.recv_late)} send_late_max_ms={ms(self.send_late)} '
+               f'release_wait_max_ms={1000*self.wait:.0f} slow={int(slow)}')
+        self.next = (tick//self.every+1)*self.every
+        self._clear()
+        return out
+
+
 class PaceWatch:
     """Who held the steps (docs/NETPLAY.md "Hitches"). Fed each released tick in order (its release time and when each
     slot's report of it arrived, the relay's clock), it notes:
@@ -1320,6 +1386,31 @@ def never_dont_fragment(sock):
     return True
 
 
+def everyone_left(barrier):
+    """Every client still in the session said it left (NGLEAVE)."""
+    here = [s for s in barrier.peers if s not in (getattr(barrier, 'dropped', None) or {})]
+    return bool(here) and all(s in barrier.left for s in here)
+
+
+# --sessions: the control file's lines already acted on carry over to the next session (its 'resync' words are the old
+# session's: read again, they would end the new one at once).
+CONTROL_DONE = [0]
+
+
+def next_session(argv, index):
+    """--sessions: the arguments of session index+1 (its own report and journal)."""
+    out = list(argv)
+    if '--session-index' in out:
+        at = out.index('--session-index')
+        del out[at:at+2]
+    for option in ('--report', '--input-journal'):
+        if option in out:
+            path = Path(out[out.index(option)+1])
+            stem = path.stem[:-len(f'-{index}')] if index > 1 else path.stem
+            out[out.index(option)+1] = str(path.with_name(f'{stem}-{index+1}{path.suffix}'))
+    return out+['--session-index', str(index+1)]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bind', default='127.0.0.1')
@@ -1340,6 +1431,10 @@ def main():
     p.add_argument('--sync-status', action='store_true',
                    help='once a second every client gets NGSYNC|1 (the last compared tick, the mismatches, the digests, the '
                         'round trips): the in-session sync view, presentation only (not with --wire-crypto)')
+    p.add_argument('--sessions', type=int, default=0, metavar='N',
+                   help='test only (a second session in the same X4): when every client has left (NGLEAVE), serve a new session on the same '
+                        'port, N in all, then end. The report and the journal of session k get -k before their suffix')
+    p.add_argument('--session-index', type=int, default=1, help=argparse.SUPPRESS)
     p.add_argument('--keep-going', action='store_true',
                    help='play sessions (x4ls play): --observe, and a timestep or clock split is a CLOCK_SPLIT notice and a '
                         'clock_splits row instead of the end of the session')
@@ -1736,6 +1831,7 @@ def main():
         print(f'NATIVE_GATE RENDEZVOUS ports={args.rendezvous_port},{args.rendezvous_port+1}', flush=True)
     if wire: print(f'NATIVE_GATE RELAY WIRE_CRYPTO relay_key={wire.relay_public.hex()} clients={args.clients}', flush=True)
     print('NATIVE_GATE RELAY READY', flush=True)
+    all_left = False
     def report_text(light=False):
         summary = barrier.summary(light)
         if wire: summary['wire_crypto'] = wire.summary()
@@ -1783,6 +1879,7 @@ def main():
     # REPORT_LIGHT_S (its cost does not grow with the game) and the full report at the end.
     checkpoint = REPORT_LIGHT_S if journal else 1
     fed = -1
+    timing = RelayTiming()   # the relay's own round gaps and delays (RELAY_TIMING rows)
     # --latency-ms (and jitter, spikes): datagrams wait in each direction, ordered by their due time.
     slot_ms = {int(k): float(v) for k, _, v in (item.partition('=') for item in args.latency_slot_ms.split(',') if item.strip())}
 
@@ -1798,7 +1895,7 @@ def main():
     if args.latency_loss: print(f'NATIVE_GATE RELAY LOSS percent={args.latency_loss:g}', flush=True)
     if args.permit_copies > 1: print(f'NATIVE_GATE RELAY PERMIT_COPIES copies={args.permit_copies}', flush=True)
 
-    control = {'next': 0.0, 'mtime': None, 'done': 0}
+    control = {'next': 0.0, 'mtime': None, 'done': CONTROL_DONE[0]}
 
     def read_control(now):
         """New lines of --control-file: 'kick K' (protocol 5's barrier.kick), 'resync W' (the restart after a desync:
@@ -1825,7 +1922,7 @@ def main():
                 out += barrier.resync_word(words[1], now)
             elif words:
                 print(f'NATIVE_GATE RELAY CONTROL refused line={line[:40]!r}', flush=True)
-        control['done'] = len(lines)
+        control['done'] = CONTROL_DONE[0] = len(lines)
         return out
 
     def deliver(packet, dest):
@@ -1840,10 +1937,12 @@ def main():
         heapq.heappush(outbound, (time.perf_counter()+delay(time.perf_counter(), dest), order, packet, dest))
     try:
         while True:
+            timing.loop(time.perf_counter())
             if delay or poll:
                 now = time.perf_counter()
                 while outbound and outbound[0][0] <= now:
-                    _, _, packet, dest = heapq.heappop(outbound)
+                    due, _, packet, dest = heapq.heappop(outbound)
+                    timing.sent(due, now)
                     try: s.sendto(packet, dest)
                     except ConnectionResetError: pass
                 # Protocol 5: pings, the plan once measured, stalls and the session policy run between datagrams.
@@ -1873,7 +1972,8 @@ def main():
                     heapq.heappush(inbound, (time.perf_counter()+delay(time.perf_counter(), address), order, data, address))
                 data = None
                 if inbound and inbound[0][0] <= time.perf_counter():
-                    _, _, data, address = heapq.heappop(inbound)
+                    due, _, data, address = heapq.heappop(inbound)
+                    timing.received(due, time.perf_counter())
             direct = []
             if wire and data is not None:
                 # Handshakes and key requests are answered here; reports reach the barrier opened and
@@ -1921,9 +2021,13 @@ def main():
             if barrier.released > fed:   # who held the steps: HITCH and PACE rows
                 for tick in range(fed+1, barrier.released+1):
                     pace.feed(tick, barrier.released_at.get(tick), barrier.slot_arrivals.get(tick, {}))
+                    timing.released(barrier.released_at.get(tick), barrier.slot_arrivals.get(tick, {}))
                 fed = barrier.released
                 for notice in pace.take_notices():
                     print(notice, flush=True)
+                timing_row = timing.row(barrier.released, bool(delay))
+                if timing_row:
+                    print(timing_row, flush=True)
             if args.sync_status and not wire:   # the sync view (presentation only): once a second
                 replies += barrier.sync_packets(time.perf_counter())
             if wire:
@@ -1965,6 +2069,11 @@ def main():
             if args.status_file and (notices or (final and not final_written) or now-last_status >= 1):
                 write_status(now)
                 last_status, final_written = now, final
+            # The host's resync with --sessions (the resync in place, test only): its end (RESYNC_END, every client left
+            # or stopped) serves the next session on the same port, the continued game the same X4s load.
+            if args.sessions and ((barrier.left and everyone_left(barrier)) or str(barrier.failed or '').startswith('resync_tick_')):
+                all_left = True
+                break
     finally:
         s.close()
         if journal:
@@ -1976,6 +2085,11 @@ def main():
             rendezvous[1].set()
             rendezvous[0].join(1)
             for r in rendezvous[3]: r.close()
+    if all_left:
+        print(f'NATIVE_GATE RELAY SESSION_OVER index={args.session_index} of={args.sessions} tick={barrier.released}', flush=True)
+        if args.session_index < args.sessions:
+            sys.argv = next_session(sys.argv, args.session_index)
+            main()
 
 
 if __name__ == '__main__': main()

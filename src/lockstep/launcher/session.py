@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import chatlog, extension, game, hangstacks, instance, ownsettings, profile, steam, timelines
+from . import chatlog, extension, game, hangstacks, instance, ownsettings, priority, profile, steam, timelines
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -71,6 +71,8 @@ RELAY_FAILED = re.compile(r'^NATIVE_GATE tick=\d+ failure=(?!none\b)\S+')
 # paused on the ended page until its player chooses Quit X4 or Back to the Multiplayer page (SESSION_LEAVE to=page).
 SESSION_ENDED = re.compile(r'NATIVE_GATE SESSION_ENDED slot=\S+ cause=(\w+) reason=(\d+)')
 SESSION_LEAVE = re.compile(r'NATIVE_GATE SESSION_LEAVE slot=\S+ to=(page|quit)')
+# The relay's RELAY_TIMING rows with slow=1 (its loop or emulated link late): copied into the launcher's log.
+RELAY_TIMING_SLOW = ('NATIVE_GATE RELAY_TIMING ', ' slow=1')
 PLAY_STALL_DROP_S = 15.0  # a client the others waited for this long is dropped (its gate stopped, it froze or it exited)
 # A netplay game ends with its host (relay --end-with-host, protocol 5; docs/NETPLAY.md "When the host leaves"): once
 # player 1 is dropped the others have this long to save the game (their probe's host-left save) and leave, then the
@@ -143,6 +145,11 @@ class Options:
     # x4ls play: the host's resync (the chat's /resync) restarts this PC's game from the save of that moment
     # (rejoin.play_watch; every player on this PC: no --remote-slots, --open or --solo); X4LS_PLAY_RESYNC=0 turns it off
     resync: bool = False
+    # x4ls play, test only (inplace.py, X4LS_PLAY_INPLACE=1, an overlay with gate DLL copies): the host's resync loads the
+    # continued game in the same running X4s (no restart); the relay serves it as its next session (--sessions)
+    inplace: bool = False
+    # x4ls play: the save this round continued (the host's /restart takes it while the run has no save of its own)
+    restart_origin: object = None
     # monitor_play hands it (client k, line) for every line of its clients' X4 logs (netlobby: netplay.Flow.client_line,
     # the sync view's SYNCVIEW_OUT row starts the automatic desync report at once on every player's PC)
     client_hook: object = None
@@ -595,6 +602,13 @@ IPV4 = re.compile(r'(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|
 PLAY_RESYNC_LINE = 'X4LAN_CONFIG.native_gate_play_resync = true\n'   # the probe: the host's /resync is acted on (rejoin.play_watch)
 
 
+def play_restart_line(run_dir):
+    """The probe's restart state file (rejoin.PLAY_STATE: the newest save, a restart under way), read by loadfile."""
+    from . import rejoin
+    path = str(Path(run_dir).resolve() / rejoin.PLAY_STATE).replace('\\', '/')
+    return f'X4LAN_CONFIG.native_gate_play_restart = {rejoin.lua_text(path)}\n'
+
+
 def play_resync(o, remote=(), opened=()):
     """True when this x4ls play game is resynced by its own launcher (rejoin.play_watch): every player on this PC, the
     relay's control file there (an adaptive game), a save to start from, X4LS_PLAY_RESYNC not 0."""
@@ -622,7 +636,7 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
         tail += adaptive_tail()
     elif window:
         tail += window_tail(window)
-    return tail + test_desync_tail() + test_script_tail() + parked_tail()
+    return tail + test_desync_tail() + test_script_tail() + test_restart_tail() + parked_tail()
 
 
 def log_rows_line(overlay):
@@ -685,6 +699,15 @@ def test_script_tail(text=None):
     if not (script.startswith('{') and script.endswith('}')) or '\n' in script:
         raise SystemExit('X4LS_TEST_SCRIPT names a file with one Lua table on one line')
     return f'X4LAN_CONFIG.native_gate_ui_replay_script = {script}\n'
+
+
+def test_restart_tail(text=None):
+    """Test only: X4LS_TEST_RESTART_AFTER_STOP='T:S' (rejoin.test_restart_after): every client's gate stops at step T
+    (native_gate_stop_test kind 'stop', every slot) and the host's restart is asked S s after the stop
+    (monitor_play). '' without it."""
+    from . import rejoin
+    found = rejoin.test_restart_after(text)
+    return f"X4LAN_CONFIG.native_gate_stop_test = {{tick = {found[0]}, kind = 'stop'}}\n" if found else ''
 
 
 def remote_config(host, port, token, slot, clients, arm_at, adaptive=False, window=None):
@@ -1154,6 +1177,7 @@ def run(o: Options, log=print):
     state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
     save_state(o, state)
     clients, relay, relay_log, files, save_dirs = [], None, None, None, {}
+    config_tails = {}   # each client's ui/config.lua tail (a resync in place composes the continued game's with it)
     # Every client arms and loads at the same UTC second (native_gate_arm_at in the probe): after the load the
     # gate adopts X4's new UI thread only once the first tick is issued, which needs all clients.
     arm_at = int(time.time()) + o.startup * len(local) + 20 + (o.join_wait if remote else 0) if o.snapshot else None
@@ -1173,17 +1197,31 @@ def run(o: Options, log=print):
         if o.play and o.adaptive and o.control_file is None:   # the host's word to its relay (a kick: 'kick K' lines)
             o.control_file = run_dir / RELAY_CONTROL
             o.control_file.write_text('', encoding='ascii')
+        if play_resync(o, remote, opened):
+            from . import inplace
+            n = len(list((Path(o.overlay) / 'native').glob('x4lan_gate_64_*.dll')))
+            o.inplace = inplace.on() and n > 0
+            o.inplace_left = n   # one gate DLL copy per continued game in these X4s
+            if o.inplace and '--sessions' not in [str(a) for a in o.relay_args]:
+                o.relay_args = [*o.relay_args, '--sessions', str(n + 1)]
+            if o.inplace:
+                log(f'resync in place (test): up to {n} resync(s) load the continued game in the running X4s')
+        priority.raise_own(log=log)   # the launcher and its relay ahead of builds and other programs (priority.py)
         relay = subprocess.Popen(relay_command(o, port, token, run_dir), cwd=ROOT, stdout=relay_log,
-                                 stderr=subprocess.STDOUT)
+                                 stderr=subprocess.STDOUT, creationflags=priority.relay_flags())
         state['relay_pid'] = relay.pid
         resync = play_resync(o, remote, opened)
+        hooks = (o.client_hook, o.relay_hook)   # before the resync's: a resync in place wraps them again for its next game
         if resync:   # the host's /resync: this launcher saves, ends and continues the game (rejoin.play_watch)
             from . import rejoin
-            o.rejoin = rejoin.play_watch(run_dir, o.control_file, arm_at, log)
+            o.rejoin = rejoin.play_watch(run_dir, o.control_file, arm_at, log, origin=o.restart_origin or o.snapshot)
+            o.rejoin.tell_clients('play')   # every client's page names the save a /restart would take
+            o.rejoin.after_stop = rejoin.AfterStop.from_env(log)   # a rig's restart after a stop (tests only)
+            o.rejoin.inplace = bool(o.inplace and o.inplace_left > 0)   # its words: X4 stays open
             o.client_hook = rejoin.play_hook(o.rejoin, None, o.client_hook)
             o.relay_hook = rejoin.play_relay_hook(o.rejoin, o.relay_hook)
             log('resync: the host resyncs with /resync in the chat (the game is saved, X4 closes and the continued game '
-                'starts by itself)')
+                'starts by itself); /restart brings everyone back in the newest save, also after the session stopped')
         save_state(o, state)
         if o.solo is not None:
             log(f'solo: client {o.solo} alone; the relay stands in for slot(s) {",".join(map(str, solo_stand_ins(o)))} from tick 0 '
@@ -1220,7 +1258,10 @@ def run(o: Options, log=print):
             tail = client_tail(arm_at, o.checkpoint_at, o.bind if remote else None, o.adaptive, o.window)
             tail += timelines.test_line(k, log)   # a test client's Timelines progress (X4LS_TEST_TIMELINES), else none
             if resync:
-                tail += PLAY_RESYNC_LINE
+                tail += PLAY_RESYNC_LINE + play_restart_line(run_dir)
+            if o.inplace:   # the pages say X4 stays open while a continued game can load in place
+                tail = inplace.with_left(tail, o.inplace_left)
+            config_tails[k] = tail
             target = extension.compose(o.overlay, view / 'extensions', k, port, token, o.clients, profile_id=profile_id,
                                        config_tail=tail)
             installed = run_dir / f'client{k}' / 'installed'  # the census tools read the installed config here
@@ -1264,6 +1305,34 @@ def run(o: Options, log=print):
         if o.alive_to is None:   # this PC's clients say to the relay while their X4 lives (Alive), as their gates reach it
             o.alive_to = (o.bind if remote else '127.0.0.1', port, token, {k: k for k, _, _ in clients})
         result = (monitor_play if o.play else monitor)(o, run_dir, relay, clients, log)
+        while o.play and o.inplace and isinstance(result, dict) and result.get('inplace'):
+            from . import inplace, rejoin
+            if getattr(o, 'inplace_left', 0) < 1:
+                log('resync in place: every gate DLL copy of these X4s is used: X4 closes and starts again with the continued game')
+                break
+            o.inplace_left -= 1
+            stop_line = test_restart_tail()   # the rig's stop is the first game's only (as its restart: AfterStop)
+            if stop_line:
+                config_tails = {k: t.replace(stop_line, '') for k, t in config_tails.items()}
+            config_tails = {k: inplace.with_left(t, o.inplace_left) for k, t in config_tails.items()}
+            made = inplace.next_game(result, Path(o.overlay) / 'native' / 'x4lan_gate_64.dll', clients,
+                                     {k: lanes / f'c{k}' for k, _, _ in clients}, port, token, o.clients, config_tails, log,
+                                     step=getattr(o.rejoin, 'progress', None))
+            if not made:   # as before: these X4s close, the launcher's next round starts the continued game in new ones
+                log('resync in place: not possible this time: X4 closes and starts again with the continued game')
+                break
+            o.overlay, o.snapshot = str(made[0]), str(made[1])
+            o.client_hook, o.relay_hook = hooks
+            o.restart_origin = (result.get('rejoin') or {}).get('save') or o.restart_origin   # the save this game continued (/restart)
+            moved = inplace.archive_saves(run_dir, log)   # the next game's steps count from 0: its saves alone are compared
+            if o.restart_origin and Path(o.restart_origin) in moved:
+                o.restart_origin = moved[Path(o.restart_origin)]
+            o.rejoin = rejoin.play_watch(run_dir, o.control_file, int(time.time()), log, origin=o.restart_origin or o.snapshot)
+            o.rejoin.inplace = o.inplace_left > 0
+            o.rejoin.tell_clients('play')   # the steps of the change off every page; the save a /restart would take
+            o.client_hook = rejoin.play_hook(o.rejoin, None, o.client_hook)
+            o.relay_hook = rejoin.play_relay_hook(o.rejoin, o.relay_hook)
+            result = monitor_play(o, run_dir, relay, clients, log, from_end=True)
         if o.checkpoint_at:  # a save may still be writing when the relay ends
             result['checkpoints'] = {f'client{k}': checkpoint_results(profile.profile_dir(profile_id) / f'x4ls-c{k}.log', proc)
                                      for k, profile_id, proc in clients}
@@ -1801,7 +1870,7 @@ def alive_for(o, clients, stopped, ended, exited, environ=None):
                  notes).start()
 
 
-def monitor_play(o, run_dir, relay, clients, log):
+def monitor_play(o, run_dir, relay, clients, log, from_end=False):
     """x4ls play: nothing a client logs ends the session. Every row a test session fails on goes to errors.log (the
     console shows the first of each kind per client), the relay's DESYNC/RESYNC/CLOCK_SPLIT/STALL/DROP notices go to
     desyncs.log and the console only (the clients never see them). A client whose gate stops or whose X4 exits is logged;
@@ -1814,6 +1883,12 @@ def monitor_play(o, run_dir, relay, clients, log):
     tick_hz, armed_at = o.tick_hz or overlay_tick_hz(o.overlay), None
     tails = {k: LogTail(profile.profile_dir(profile_id) / f'x4ls-c{k}.log') for k, profile_id, _ in clients}
     relay_tail = LogTail(run_dir / 'relay.log')
+    if from_end:   # the next game of a resync in place (inplace.py): the earlier game's rows are read already
+        for tail in [*tails.values(), relay_tail]:
+            try:
+                tail.offset = tail.path.stat().st_size
+            except OSError:
+                pass
     counts, seen, stopped, exited, over, armed = {}, set(), {}, {}, False, set()
     ended, to_page = {}, set()   # the probe's session end per client (its cause), and who asked for the Multiplayer page
     # Periodic saves (the overlay's native_gate_save_every): each client's saves go from its profile to RUN/saves.
@@ -1905,6 +1980,8 @@ def monitor_play(o, run_dir, relay, clients, log):
                         host_left['at'] = time.time()
                     elif line.startswith('NATIVE_GATE HOST_LEFT_END ') or RELAY_FAILED.match(line):
                         host_left['over'] = True
+                    if line.startswith(RELAY_TIMING_SLOW[0]) and line.endswith(RELAY_TIMING_SLOW[1]):
+                        log(f'relay: {line}')   # the relay's own rounds or delays held steps (native_gate_relay.RelayTiming)
                     notice = PLAY_NOTICE.match(line)
                     if notice:
                         desyncs.write(f'{stamp} {line}\n')
@@ -1970,6 +2047,14 @@ def monitor_play(o, run_dir, relay, clients, log):
                         log(f'client {k}: X4 exited ({proc.returncode})' + ('' if over else '; the others play on'))
                 if keeper.pending or keeper.milestone_pending or keeper.zipping() or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
                     keeper.poll(first_desync())
+                after_stop = getattr(o.rejoin, 'after_stop', None) if o.rejoin is not None else None
+                if after_stop is not None and after_stop.due(after_stop.session_over(ended, stopped)):
+                    log(f'test: the host asks the restart {after_stop.seconds:g} s after the stop (its request row, as '
+                        "the ended page's button and the chat's /restart write it)")
+                    try:
+                        o.client_hook(min(k for k, _, _ in clients), after_stop.LINE)
+                    except Exception as error:   # noqa: BLE001 - a watcher's failure never ends the session
+                        log(f'test: the restart request failed: {type(error).__name__}: {error}')
                 if o.rejoin is not None:   # the restart after a desync: the session ends here once its part is done
                     try:
                         o.rejoin.poll(keeper)
@@ -1979,10 +2064,16 @@ def monitor_play(o, run_dir, relay, clients, log):
                     if o.rejoin is not None and o.rejoin.over():
                         done = result('restart after a desync')
                         done['rejoin'] = o.rejoin.result()
+                        if getattr(o, 'inplace', False):   # the continued game in these X4s (session.run, inplace.py)
+                            done['inplace'] = True
                         return done
                 # a client paused on its ended page stays open for its player's choice (o.ended_waits)
                 waiting = [k for k, _, _ in clients if k in ended and k not in exited] if o.ended_waits and o.close_when_over else []
-                if len(exited) == len(clients):
+                # a restart under way holds the session until the Watch is over (10 Dec live a2: the host's restart after a
+                # stop was taken, the Watch waited RESTART_TELL_S in 'ending', and the over session returned 'session
+                # over' in between: no 'rejoin' in the result, so no continued round)
+                restarting = o.rejoin is not None and o.rejoin.busy()
+                if len(exited) == len(clients) and not restarting:
                     if serving_the_others():
                         continue
                     return result('session over' if over and o.close_when_over else 'every X4 window closed')
@@ -1993,7 +2084,7 @@ def monitor_play(o, run_dir, relay, clients, log):
                             'Multiplayer page)')
                     elif not o.close_when_over:
                         log('the session is over: close the X4 windows (or Ctrl+C) to collect the logs')
-                if over and o.close_when_over and not waiting:
+                if over and o.close_when_over and not waiting and not restarting and not (after_stop is not None and after_stop.held()):
                     return result('session over')
                 if o.timeout and time.time() - started > o.timeout:
                     return result(f'timeout {o.timeout} s')

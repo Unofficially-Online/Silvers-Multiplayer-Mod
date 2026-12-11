@@ -222,6 +222,7 @@ static int view_pins(void) {
     for(unsigned f=0;f<VIEW_FUNCS;f++) {
         unsigned rva=view_funcs[f].rva,size=view_funcs[f].size;
         if(size>sizeof(copy) || !read_local(X4P(rva),copy,size)) return 0;
+        lkey_unpatch_rva(rva,copy,size);   /* lockstep_load_keys.h: its entry patch read as X4's bytes (if it armed first) */
         for(unsigned i=0;i<VIEW_SITES;i++) {
             unsigned at=view_sites[i].rva;if(at<rva || at+7>rva+size) continue;
             if(view_site_state(i)<0) return 0;
@@ -240,6 +241,7 @@ static int view_pins(void) {
  * displacements are image-relative, the same for any base holding X4's bytes. */
 static int view_as_original(const unsigned char *base,unsigned rva,unsigned size,unsigned char *copy) {
     if(!base || !read_local(X4B(base,rva),copy,size)) return 0;
+    if(base==image) lkey_unpatch_rva(rva,copy,size);   /* lockstep_load_keys.h: its entry patches as X4's bytes */
     for(unsigned i=0;i<VIEW_SITES;i++) {
         const unsigned at=view_sites[i].rva;
         unsigned char orig[4],mine[4];

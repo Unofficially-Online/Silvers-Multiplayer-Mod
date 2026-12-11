@@ -79,9 +79,43 @@ def collected_time(data, path):
         return 0.0
 
 
-def entry(sidecar):
+_SHA_CACHE = {}
+
+
+def file_sha(path):
+    """sha256 of a file's bytes (cached by path, size and time)."""
+    path = Path(path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        h = hashlib.sha256()
+        with path.open('rb') as f:
+            for block in iter(lambda: f.read(1 << 20), b''):
+                h.update(block)
+        _SHA_CACHE[key] = h.hexdigest()
+    return _SHA_CACHE[key]
+
+
+def renamed_copy(sidecar, sha, save=None):
+    """The save of a sidecar whose named file is missing: a renamed copy (10 Dec: the kept saves
+    kept-<date>-t<T>.xml.gz + .json whose sidecar still says file=c1-t<T>.xml.gz). save: the file a continue recorded
+    (continued-from.json), else the file with the sidecar's own stem (<stem>.xml.gz, <stem>.xml). Taken only when its
+    bytes have the sidecar's sha256: the same save, not just any file. None otherwise."""
+    sidecar = Path(sidecar)
+    stem = sidecar.name[:-len('.json')] if sidecar.name.endswith('.json') else sidecar.stem
+    for candidate in ([Path(save)] if save else []) + [sidecar.with_name(stem + '.xml.gz'), sidecar.with_name(stem + '.xml')]:
+        if candidate.is_file() and file_sha(candidate) == sha:
+            return candidate
+    return None
+
+
+def entry(sidecar, save=None):
     """One save as the list shows it, from its sidecar; None when it is not one that can be continued (no file, another
-    format, a session with open slots, player 1 on foot)."""
+    format, a session with open slots, player 1 on foot). The file is the one the sidecar names beside it, else a
+    renamed copy with the sidecar's hash (renamed_copy; save: the file a continue recorded)."""
     sidecar = Path(sidecar)
     try:
         data = json.loads(sidecar.read_text(encoding='utf-8'))
@@ -93,8 +127,9 @@ def entry(sidecar):
     file = Path(str(data.get('file') or '')).name
     if not (isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{64}', sha)) or not file:
         return None
-    save = sidecar.with_name(file)
-    if not save.is_file():
+    named = sidecar.with_name(file)
+    save = named if named.is_file() and (save is None or Path(save) == named) else renamed_copy(sidecar, sha, save)
+    if save is None:
         return None
     session = data.get('session') if isinstance(data.get('session'), dict) else {}
     recipe = data.get('recipe') if isinstance(data.get('recipe'), dict) else {}

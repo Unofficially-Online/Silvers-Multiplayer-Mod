@@ -168,6 +168,23 @@ class LongSession(unittest.TestCase):
         self.assertEqual(list(self.g.saves.values()), ['1830@1830:resync'])
         self.assertIn('[X4LAN] LOBBY REQUEST RESYNC', list(self.g.requests.values()))
 
+    def test_a_test_limit_counts_from_the_seal(self):
+        """native_gate_runtime_ids_limit = N puts the limit N slots past the seal's head: the share counts the budget left
+        at the seal (live-8, 10 Dec: a 1.56 M load showed 84 % of a 300,000 test limit at the first read, and the 85 %
+        notice came at once). The real limit still counts from 0 (the other tests)."""
+        self.lua.execute("cfg.native_gate_runtime_ids_limit = 300000")
+        self.g.ids.limit = 1560000 + 300000
+        self.g.ids.head = 1560000
+        self.assertFalse(self.watch(100, 10))
+        self.assertEqual((self.g.mp_menu.ids.pct, self.g.mp_menu.ids['from']), (0, 1560000))
+        self.g.ids.head = 1560000 + 150000
+        self.assertFalse(self.watch(400, 20))
+        self.assertEqual(self.chat(), [])
+        self.g.ids.head = 1560000 + 258000
+        self.assertTrue(self.watch(700, 30))
+        self.assertTrue(self.rows('IDS_NOTICE pct=86.0 level=1 count=1 '), list(self.g.logs.values())[-5:])
+        self.assertTrue([r for r in self.rows('IDS_BUDGET pct=86.0 ') if r.endswith(' from=1560000')])
+
     def test_the_session_watch_runs_it_on_every_client(self):
         self.g.ids.head = math.ceil(LIMIT * 0.9)
         self.g.mp_menu.session_watch()
@@ -239,8 +256,13 @@ class LongSessionPage(unittest.TestCase):
         self.assertIn('A long game: 86 % of the object IDs one session can hand out are used. '
                       'The host can resync at a convenient moment (about 4 minutes for everyone).', drawn.texts())
         self.assertNotIn('Resync', drawn.buttons())
-        g, drawn = self.page(1, "{flagged = false}")   # not long, in sync: no section
+        g, drawn = self.page(2, "{flagged = false}")   # not long, in sync: no section for a player
         self.assertNotIn('Resync', list(drawn.texts()) + list(drawn.buttons()))
+        g, drawn = self.page(1, "{flagged = false}")   # the host's (10 Dec): its way out of a stuck game, asked once
+        drawn.press('Resync')
+        self.assertEqual(g.started, 0)
+        drawn.press('Yes, restart')
+        self.assertEqual(g.started, 1)
 
 
 if __name__ == '__main__':

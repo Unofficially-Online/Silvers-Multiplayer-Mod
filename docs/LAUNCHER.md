@@ -962,7 +962,10 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     X4 loads its own player in the room it stood in; slot 1's ship is the one the player object names as
     `lastcontrolled` (`native_gate_scenarios.snapshot_header`: `aboard` false, `room`), and the gate starts walking
     (`pfoot_walking_start` needs a room only). The console says `slot 1 walks where it stood (room <id>), its ship ...`.
-    A player with neither a ship around it nor a `lastcontrolled` ship is refused (`X4's own player has no ship there`).
+    A station's dock pad counts as such a place too (`WALKABLE`: X4's player walking under a `dockingbay`'s player
+    connection, a save of 10 Dec after a view bug; the console then says `(dockingbay <id> (<macro>))`), and without a
+    `lastcontrolled` ship the save's sidecar names slot 1's ship (`slots.1.ship`). A player with no such place, or with
+    no ship at all, is refused (`X4's own player has no ship there`).
   - **Every player's active mission comes back** (25 Nov; live rk15: player 2 had no course and Shift+A did nothing
     until the player chose the mission again). The save holds the mission manager's active mission, which is slot 1's;
     slot k's (2..N) is the gate's (lockstep_mission_owners.h 'active': client k's HUD course and Shift+A's target). Each
@@ -1011,7 +1014,12 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     objects (a target, a station of the world): one gone for 3 checks in a row without the library noticing makes the
     step take the library's own failure path (its failure cue signalled, the step cancelled; the story's failure
     handling follows, as for player 1 when the object is destroyed; a step without one is only named), row
-    `STEP_LOST slot= script= cue= param= object= failure=`. What the copies hold of objects they did not make, and
+    `STEP_LOST slot= script= cue= param= object= failure=`. The same cue also re-arms the copy's own cues that listen on the player's
+    objects (an event on `player.entity`, `player.ship`, ...): X4 makes a waiting cue's listeners again at every load,
+    outside every player's scope, so in a continued game they heard player 1 (10 Dec: player 2's Terran wingmate left
+    when player 1 flew into a non-Terran sector). Once per player object (a load makes slot k's new), every such cue that
+    is still waiting is reset in the slot's frame, row `PLAYER_RELISTEN slot= script= cues= was= now=`; instantiating
+    cues are left out (a reset would end their instances; the tests keep the known list). What the copies hold of objects they did not make, and
     which of them the watch looks after: `python tools/dev/native_gate_plot_copies.py held <overlay> --gamedata <dir>`
     (`!`: nothing does; the tests keep the cadet story's list, so a new one fails). Sessions made before have
     copies without it: the continue makes their entries again from this PC's game data when that makes the session's

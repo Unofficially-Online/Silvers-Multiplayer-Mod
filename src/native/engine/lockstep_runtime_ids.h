@@ -355,7 +355,59 @@ static uint64_t rid_next(unsigned char *map) {
     return head?((uint64_t)(rid_slot_generation(map,head)&0xffffu)<<25)|head:0;
 }
 /* Under the critical section: head and tail end up identical on every client. 0 with rid_stage set: nothing changed. */
+/* A second session in the same X4 (native_gate_again, test only, default off). The table outlives X4's main menu; rid_apply
+ * wants a fresh one. rid_give_low, at the stop of a session: the slots the set skipped (head_before..base-1, never used) come
+ * first in the list again, so what X4 makes until the next load, its start menu's world, lies below the agreed slot.
+ * rid_again, at the next set: once nothing is alive from the agreed slot on, block 0 from the head is made fresh (in order,
+ * generation 0) and the later blocks leave the table (EnsureFreeSlots then makes new ones in the same order; the old ones,
+ * 11 MB each, stay allocated: again= kept). Something still alive there refuses (again_used, again= used): its slot would be
+ * skipped on this client alone. An ID of the first session kept somewhere may name an object of the second: in a fresh X4 it
+ * would name nothing. */
+static int rid_again_on;
+static uint32_t rid_low_given,rid_again_used,rid_again_blocks;
+/* Test only (native_gate_again_evict, E1a 10 Dec): what the first session left alive from the agreed slot on (measured:
+ * player 2's U::Player, a small ship, a satellite, a resource probe and animation state listeners, 8 on one client and 17
+ * on the other) is taken out of the table instead of refusing: the slot is free again (its flags cleared, in the rebuilt
+ * list), the object keeps its old ID. Safe only while nothing destroys such an object later (its Remove would hit the
+ * generation of the slot's new owner). An experiment to see what else a second session meets, not a fix. */
+static int rid_again_evict;
+static uint32_t rid_again_evicted;
+static int rid_give_low(unsigned char *map) {
+    if(!rid_again_on || rid_mode!=RID_SET || !rid_skipped || rid_low_given) return 0;
+    const uint32_t low=rid_head_before,high=rid_base-1u,head=*(volatile uint32_t *)(map+RID_F_HEAD);
+    volatile uint64_t *l=rid_slot(map,low),*h=rid_slot(map,high),*n=head>high?rid_slot(map,head):NULL;
+    if(!l || !h || !n || rid_slot_used(map,low) || rid_slot_used(map,high) || (uint32_t)*l || (uint32_t)(*h>>32)!=rid_base || (uint32_t)*n) return 0;
+    *h=(*h&0xffffffffULL)|((uint64_t)head<<32);*n=(*n&0xffffffff00000000ULL)|high;
+    *(volatile uint32_t *)(map+RID_F_HEAD)=low;*(volatile uint32_t *)(map+RID_F_FREE)+=rid_skipped;
+    rid_low_given=rid_skipped;return 1;
+}
+static int rid_again(unsigned char *map,uint32_t base) {
+    const rid_counts_t c=rid_counts(map);const uint32_t last=RID_BLOCK_LAST;
+    rid_stage="again_head";if(!c.head || c.head>base || !rid_slot(map,c.head)) return 0;
+    rid_stage="again_used";rid_again_used=rid_again_blocks=0;
+    for(uint32_t slot=c.head;slot<=last;slot++) if(rid_slot_used(map,slot)) ++rid_again_used;
+    for(unsigned b=1;b<32u;b++) {
+        const unsigned char *at=*(unsigned char *volatile *)(map+RID_F_BLOCKS+b*8u);if(!at) continue;
+        ++rid_again_blocks;
+        for(uint32_t k=0;k<RID_BLOCK_BYTES/0x20u;k++) {const uint32_t f=*(const volatile uint32_t *)(at+k*0x20u+0x1cu)>>16;rid_again_used+=(f&1u)+((f>>4)&1u)+((f>>8)&1u);}
+    }
+    if(rid_again_used && !rid_again_evict) return 0;
+    if(rid_again_used) {
+        for(uint32_t slot=c.head;slot<=last;slot++) if(rid_slot_used(map,slot)) {
+            unsigned entry;unsigned char *b=rid_bucket(map,slot,&entry);*(volatile uint32_t *)(b+0x1c)&=~(0xfu<<(entry*4u+16u));
+        }
+        *(volatile uint32_t *)(map+RID_F_LIVE)-=rid_again_used;rid_again_evicted=rid_again_used;rid_stage="again_evicted";
+    }
+    void *none=NULL;for(unsigned b=1;b<32u;b++) memcpy(map+RID_F_BLOCKS+b*8u,&none,8);
+    for(uint32_t slot=c.head;slot<=last;slot++) {
+        unsigned entry;unsigned char *b=rid_bucket(map,slot,&entry);
+        *(uint64_t *)(b+entry*8u)=(slot==c.head?0ULL:(uint64_t)(slot-1u))|((uint64_t)(slot<last?slot+1u:0u)<<32);
+        *(volatile uint32_t *)(b+0x18+(entry>>1)*4u)&=~(0xffffu<<((entry&1u)*16u));   /* the generation */
+    }
+    *(volatile uint32_t *)(map+RID_F_TAIL)=last;*(volatile uint32_t *)(map+RID_F_FREE)=last-c.head+1u;return 1;
+}
 static int rid_apply(unsigned char *map,uint32_t base) {
+    if(rid_again_on && *(void *volatile *)(map+RID_F_BLOCKS) && *(void *volatile *)(map+RID_F_BLOCK1) && !rid_again(map,base)) return 0;
     const rid_counts_t c=rid_counts(map);const uint32_t last=RID_BLOCK_LAST;
     rid_stage="head_past_base";if(!c.head || c.head>base) return 0;
     rid_stage="block_layout";if(!*(void *volatile *)(map+RID_F_BLOCKS) || *(void *volatile *)(map+RID_F_BLOCK1)) return 0;
@@ -531,6 +583,14 @@ static void rid_free_close(uint64_t tick) {
 #define RRC_CLIENTS 8u
 #define RRC_UNION_MAX (RRC_CLIENTS*RRC_TOTAL)
 #define RRC_POOL_MAX (1u<<22)
+/* Rounds a freed key waits before its first offer. Agreed keys go back in front of the head, so the slots that cycle are the ones
+ * in flight: a slot comes back every (its object's life + RRC_WAIT + about 1.5 rounds), whatever the pace, and its 16-bit
+ * generation wraps after 65,536 of those (as in single player: Remove counts generations modulo 2^16; a stale ID then finds the
+ * slot's new object). With 0 that was ~900 steps a turn: the first wrap after ~59 M steps = ~550 hours at 30 steps/s; with 4,
+ * 65,536 x 600 x 5.5 steps = ~2,000 hours (the owner's target, 10 Dec: a 1000-hour game). Cost: the pool holds 4 more rounds of
+ * frees (12 bytes each: 15 MB at 234 a step) and high= rises by as many slots (~100 k at 43 a step, ~560 k at 234). Every
+ * client counts it from its own free; a client that freed later offers later: a difference like any late free (disputes). */
+#define RRC_WAIT 4u
 #define RRC_FORGET 64u                      /* rounds a key stays pending before this client forgets it (a backstop: disputes do it) */
 #define RRC_AGE 4u                          /* rounds a disputed key is not offered; twice as long after its second difference */
 #define RRC_STRIKES 3u                      /* differences after which a key is set aside for good */
@@ -546,7 +606,7 @@ typedef struct {uint32_t slot,round;uint16_t gen,flags;} rrc_item;   /* round: t
 typedef struct {uint64_t key;uint32_t until;uint16_t strikes,pad;} rrc_dispute;   /* until: the first round it is offered again (RRC_BANNED: never) */
 typedef struct {
     int on;unsigned own_slot;                       /* this client's wire slot, 1-based */
-    uint32_t round,phase,cursor,last_first,last_count,ok_mask,uni_n,pool_n,pool_cap,take_cap,forget;
+    uint32_t round,phase,cursor,last_first,last_count,ok_mask,uni_n,pool_n,pool_cap,take_cap,forget,wait;  /* wait: RRC_WAIT */
     uint64_t frozen_tick,sent_tick,last_tick,decided_tick,link_at,hold_until;
     uint64_t join_t,join_end;uint32_t join_open;    /* a hot join under way: no freeze after its save step join_t (rrc_join_open) */
     rrc_cell own[RRC_TOTAL],recv[RRC_CLIENTS][RRC_TOTAL];
@@ -630,7 +690,7 @@ static void rrc_freeze(rrc_t *r,uint64_t tick) {
         const rrc_dispute *d=r->disp_n?rrc_dispute_of(r,key):NULL;
         if(d && d->until==RRC_BANNED) {++r->dropped;continue;}
         it.flags=0;
-        if((!d || d->until<=r->round) && rrc_share(key,r->round,r->level)) {rrc_toggle(r->own+rrc_group(key,r->round)*RRC_CELLS,key,1);it.flags=RRC_OFFERED;++offered;}
+        if(it.round+r->wait<=r->round && (!d || d->until<=r->round) && rrc_share(key,r->round,r->level)) {rrc_toggle(r->own+rrc_group(key,r->round)*RRC_CELLS,key,1);it.flags=RRC_OFFERED;++offered;}
         r->pool[keep++]=it;
     }
     r->pool_n=keep;r->offered=offered;
@@ -817,7 +877,7 @@ __attribute__((unused)) static int rrc_agree_text(rrc_t *r,unsigned char *map,ui
 __attribute__((unused)) static int rrc_arm(rrc_t *r,unsigned own_slot) {
     if(r->on) return r->own_slot==own_slot;
     if(rid_mode!=RID_SET || rid_sealed || !own_slot || own_slot>RRC_CLIENTS) {r->stage="recycle_phase";return 0;}
-    r->own_slot=own_slot;r->forget=RRC_FORGET;r->stage="on";r->on=1;return 1;
+    r->own_slot=own_slot;r->forget=RRC_FORGET;r->wait=RRC_WAIT;r->stage="on";r->on=1;return 1;
 }
 /* A new session in this process (a second load): nothing pending carries over. */
 __attribute__((unused)) static void rrc_reset(rrc_t *r) {
@@ -954,7 +1014,7 @@ __attribute__((unused)) static int rrc_join_import(rrc_t *r,unsigned char *map,c
     }
     *(volatile uint32_t *)(map+RID_F_TAIL)=prev;*(volatile uint32_t *)(map+RID_F_FREE)=count;
     rrc_reset(r);memcpy(r,t,sizeof(*r));free(t);
-    r->on=1;r->own_slot=own_slot;r->forget=RRC_FORGET;r->stage="joined";r->cursor=0;r->sent_tick=r->last_tick=0;r->last_first=r->last_count=0;
+    r->on=1;r->own_slot=own_slot;r->forget=RRC_FORGET;r->wait=RRC_WAIT;r->stage="joined";r->cursor=0;r->sent_tick=r->last_tick=0;r->last_first=r->last_count=0;
     if(r->pool_n>r->pool_peak) r->pool_peak=r->pool_n;
     if(high>rid_high) rid_high=high;
     return 1;
@@ -1586,6 +1646,10 @@ __attribute__((unused)) static int rid_limit_set(uint32_t after) {
     rid_limit_after=after;return 1;
 }
 static void rid_restore(void) {
+    if(rid_again_on && rid_mode==RID_SET && rid_map()) {
+        unsigned char *map=rid_map();CRITICAL_SECTION *lock=(CRITICAL_SECTION*)(map+0x10);
+        EnterCriticalSection(lock);rid_give_low(map);LeaveCriticalSection(lock);
+    }
     InterlockedExchange(&rid_active,0);
     if(rid_installed && rid_swap(rid_patched_word,rid_original_word)) {rid_installed=0;rid_restored=1;}
 }
@@ -1597,7 +1661,7 @@ static int rid_status(char *out,size_t capacity) {
                   (unsigned long long)rrc->kept,(unsigned long long)rrc->groups_failed);
     int n=snprintf(out,capacity,"mode=%s base=%u installed=%d restored=%d stage=%s failures=%lld frame=%llu head_before=%u cut=%u skipped=%u "
         "next=%016llx allocs=%llu head=%u tail=%u free=%u live=%u inserts=%llu generation=%u dropped=%lld digest=%016llx map=%u,%016llx,%llx,%llx,gen:%u load=%u,%016llx below_base=%u callers=%u caller_overflow=%lld "
-        "local=%d,ui:%llu/%llu/%u,view:%llu/%llu/%u limit=%u frees=%llu fepoch=%llu:%u fdigest=%016llx high=%u recycle=%s",
+        "local=%d,ui:%llu/%llu/%u,view:%llu/%llu/%u limit=%u frees=%llu fepoch=%llu:%u fdigest=%016llx high=%u recycle=%s again=%d/low:%u/used:%u/kept:%u/evicted:%u",
         rid_mode==RID_SET?"set":rid_mode==RID_OBSERVE?"observe":"off",rid_base,rid_installed,rid_restored,rid_stage,(long long)rid_failures,(unsigned long long)rid_frames_done,
         rid_head_before,rid_cut,rid_skipped,(unsigned long long)rid_next_id,(unsigned long long)(rid_mode?rid_now.inserts-rid_before.inserts-rid_local_now[RID_ROUTE_UI].allocs-rid_local_now[RID_ROUTE_VIEW].allocs-RID_JOIN_ALLOCS:0),rid_now.head,rid_now.tail,rid_now.free,rid_now.live,(unsigned long long)rid_now.inserts,rid_now.generation,(long long)rid_dropped,
         (unsigned long long)rid_digest,rid_map_count,(unsigned long long)rid_map_sum,(unsigned long long)(rid_map_count?rid_map_min:0),(unsigned long long)rid_map_max,rid_map_generations,
@@ -1606,7 +1670,7 @@ static int rid_status(char *out,size_t capacity) {
         (unsigned long long)rid_local_now[RID_ROUTE_VIEW].allocs,(unsigned long long)rid_local_now[RID_ROUTE_VIEW].frees,rid_local_now[RID_ROUTE_VIEW].free,
         rid_mode==RID_SET?rid_limit:0u,    /* limit=: the last shared slot (0: no limit, not set mode); head/limit is the share used */
         (unsigned long long)rid_free_total,(unsigned long long)rid_free_epoch,rid_free_last,(unsigned long long)rid_free_digest,
-        rid_mode==RID_SET?rid_high:0u,recycle);   /* high=: the highest shared slot the head stood on; the probe's share used is high/limit */
+        rid_mode==RID_SET?rid_high:0u,recycle,rid_again_on,rid_low_given,rid_again_used,rid_again_blocks,rid_again_evicted);   /* high=: the highest shared slot the head stood on; the probe's share used is high/limit */
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int rid_map_row(char *out,size_t capacity) {

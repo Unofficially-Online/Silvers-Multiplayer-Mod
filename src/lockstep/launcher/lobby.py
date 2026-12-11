@@ -35,7 +35,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import extension, game, instance, profile, session, steam, timelines
+from . import extension, game, instance, priority, profile, session, steam, timelines
 
 LOBBY_LUA = session.ROOT / 'tools/dev/native_gate_lobby.lua'
 LOBBY_UI = 'ui/native_gate_lobby.lua'
@@ -1031,8 +1031,9 @@ def lobby_run(o: LobbyOptions, log=print):
                     play.remote_slots, play.bind = tuple(range(2, clients + 1)), host.address
                     play.allow_from = host.start(arm_at)
                     relay_log = (run_dir / 'relay.log').open('w')
+                    priority.raise_own(log=log)   # priority.py: ahead of other programs on this PC
                     relay = subprocess.Popen(session.relay_command(play, o.port, host.token, run_dir), cwd=session.ROOT,
-                                             stdout=relay_log, stderr=subprocess.STDOUT)
+                                             stdout=relay_log, stderr=subprocess.STDOUT, creationflags=priority.relay_flags())
                     record['relay_pid'] = relay.pid
                     state_file.write_text(json.dumps(record, indent=2) + '\n')
                     chosen = (1, host.token, o.port, arm_at, host.address)
