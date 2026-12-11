@@ -547,6 +547,24 @@ mod hot {
         crate::os::processors()
     }
 
+    /// Batch R13: guard::FrameWalk::from_c(context) then `steps` step_by_table: out[0..3] = rip, rsp, rbx; -1 when
+    /// the CONTEXT is unreadable, else the steps taken.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn x4_test_frame_walk_from_c(context: crate::Address, steps: i32, out: *mut u64) -> i32 {
+        let Some(mut walk) = crate::guard::FrameWalk::from_c(context) else {
+            return -1;
+        };
+        let mut taken = 0;
+        while taken < steps && walk.step_by_table() {
+            taken += 1;
+        }
+        let out = crate::ffi::slice_mut(out, 3);
+        if out.len() == 3 {
+            out.copy_from_slice(&[walk.rip(), walk.rsp(), walk.register(crate::Register::Rbx)]);
+        }
+        taken
+    }
+
     /// stack::capture_rvas_below(0, window, end900, out[capacity]): the count.
     #[unsafe(no_mangle)]
     pub extern "C" fn x4_test_frames_below(

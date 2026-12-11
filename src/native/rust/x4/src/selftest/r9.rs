@@ -54,6 +54,56 @@ extern "C" fn return_body8(
 }
 crate::return_address_hook!(x4_test_return_entry8, return_body8, 8);
 
+/// 1 when the last `return_body10` found its own return address in a stack walk from inside it, else 0.
+static WALKED10: AtomicU32 = AtomicU32::new(0);
+
+/// Nine arguments (InitializeShip's count): then a word.
+#[allow(clippy::too_many_arguments)]
+extern "C" fn return_body9(
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    e: f32,
+    f: u64,
+    g: u8,
+    h: f64,
+    i: u64,
+    ret: Address,
+) -> u64 {
+    return_body7(a, b, c, d, e, f, g, ret) ^ h.to_bits().rotate_left(28) ^ i.rotate_left(36)
+}
+crate::return_address_hook!(x4_test_return_entry9, return_body9, 9);
+
+/// Ten arguments (Generate's count): then a 32-bit word; walks the stack from inside.
+#[allow(clippy::too_many_arguments)]
+extern "C" fn return_body10(
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    e: f32,
+    f: u64,
+    g: u8,
+    h: f64,
+    i: u64,
+    j: u32,
+    ret: Address,
+) -> u64 {
+    let mut frames = [core::ptr::null_mut::<c_void>(); 8];
+    let found = crate::os::capture_rtl(0, &mut frames);
+    let walked = frames[..found].iter().any(|&frame| frame as usize == ret.value());
+    WALKED10.store(u32::from(walked), Ordering::Relaxed);
+    return_body9(a, b, c, d, e, f, g, h, i, ret) ^ (u64::from(j) << 40)
+}
+crate::return_address_hook!(x4_test_return_entry10, return_body10, 10);
+
+/// Whether the last ten-argument body's stack walk passed through the entry's frame to its caller.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_return_walked10() -> c_int {
+    WALKED10.load(Ordering::Relaxed) as c_int
+}
+
 /// Whether the last eight-argument body's stack walk passed through the entry's frame to its caller.
 #[unsafe(no_mangle)]
 pub extern "C" fn x4_test_return_walked8() -> c_int {

@@ -194,6 +194,8 @@ unsafe impl SameLayout<*mut u64> for Address {}
 unsafe impl SameLayout<*mut CRITICAL_SECTION> for Address {}
 // SAFETY: as above (C's `unsigned char **`: a pointer cell C reads and writes through it).
 unsafe impl SameLayout<*mut *mut u8> for Address {}
+// SAFETY: as above (C's `void **`: a pointer cell or a table of pointers C reads through it).
+unsafe impl SameLayout<*mut *mut c_void> for Address {}
 // SAFETY: CText is a transparent C string pointer.
 unsafe impl SameLayout<*const c_char> for CText {}
 // SAFETY: Opaque is a transparent void pointer.

@@ -2795,6 +2795,7 @@ static void test_region_camera(void) {
         rc_page = saved_page;
     }
     if (!saved_stubs) {
+        unwind_page_free(rc_stubs, RC_STUB_SIZE); /* its "region_camera thunk" unwind entries go with it */
         VirtualFree(rc_stubs, 0, MEM_RELEASE);
         rc_stubs = NULL;
     } else {
@@ -5698,6 +5699,7 @@ static void test_region_camera_native_image(const char *path) {
     mt_worker_waits = saved_waits;
     mt_worker_wakes = saved_wakes;
     VirtualFree(rc_page, 0, MEM_RELEASE);
+    unwind_page_free(rc_stubs, RC_STUB_SIZE); /* its "region_camera thunk" unwind entries go with it */
     VirtualFree(rc_stubs, 0, MEM_RELEASE);
     rc_page = saved_page;
     rc_stubs = saved_stubs;

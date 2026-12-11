@@ -499,6 +499,65 @@ static void test_xr_r9(void) {
            "PASS\n");
 }
 
+/* Batch R17: return_address_hook! of 9 and 10 arguments (creation_trace_forward's InitializeShip, Generate):
+ * a word and a 32-bit word more on the stack; the 10-argument body walks the stack through the frame. */
+uint64_t x4_test_return_entry9(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e, uint64_t f, uint8_t g,
+                               double h, uint64_t i);
+uint64_t x4_test_return_entry10(uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e, uint64_t f,
+                                uint8_t g, double h, uint64_t i, uint32_t j);
+int x4_test_return_walked10(void);
+typedef uint64_t (*test_xr_10_fn)(uint64_t, uint64_t, uint64_t, uint64_t, float, uint64_t, uint8_t, double,
+                                  uint64_t, uint32_t);
+__attribute__((noinline)) static uint64_t test_xr_c_return10(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                                                             float e, uint64_t f, uint8_t g, double h,
+                                                             uint64_t i, uint32_t j) {
+    return (uint64_t)(uintptr_t)__builtin_return_address(0) ^ a ^ (b << 4) ^ (c << 8) ^ (d << 12) ^
+           test_xr_bits(e, h, 1) ^ (f << 20) ^ ((uint64_t)g << 24) ^ (i << 36 | i >> 28) ^
+           ((uint64_t)j << 40);
+}
+__attribute__((noinline)) static uint64_t test_xr_call_10(test_xr_10_fn volatile *f) {
+    const uint64_t answer =
+            (*f)(0x11, 0x22, 0x33, 0x44, 2.5f, 0x1234567, 0xa5, -1.0e100, 0x0123456789abcdefull, 0xfedcba98u);
+    __asm__ volatile("" ::: "memory");
+    return answer;
+}
+static void test_xr_r17(void) {
+    test_xr_10_fn volatile f = test_xr_c_return10;
+    const uint64_t c10 = test_xr_call_10(&f);
+    f = (test_xr_10_fn)(void *)x4_test_return_entry10;
+    assert(test_xr_call_10(&f) == c10 && x4_test_return_walked10() == 1);
+    f = (test_xr_10_fn)(void *)x4_test_return_entry9;
+    assert(test_xr_call_10(&f) == (c10 ^ ((uint64_t)0xfedcba98u << 40)));
+    printf("x4 near: R17 return-address entries of 9 and 10 arguments (a word and a 32-bit word more on the "
+           "stack; the return address as C's at the same call; frame unwound through) PASS\n");
+}
+
+/* Batch R19: texture_find's page (code first page + read-write data pages) and its checked switch write. */
+int x4_test_r19(unsigned char *region, unsigned char *back, unsigned char *code, const unsigned char *bytes,
+                uint64_t *out);
+static void test_xr_r19(void) {
+    unsigned char *region = VirtualAlloc(NULL, 8 * 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    unsigned char *code = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READ);
+    static const unsigned char swap[5] = {0xe9, 1, 2, 3, 4};
+    uint64_t out[3] = {0};
+    assert(region && code && x4_test_r19(region, region + 0x1234, code, swap, out) == 1);
+    /* the gate's code_protect may keep a page it has seen run code writable (RWX), as it does for the C */
+    MEMORY_BASIC_INFORMATION first, data;
+    assert(VirtualQuery(region, &first, sizeof(first)) &&
+           (first.Protect == PAGE_EXECUTE_READ || first.Protect == PAGE_EXECUTE_READWRITE) &&
+           VirtualQuery(region + 4096, &data, sizeof(data)) && data.Protect == PAGE_READWRITE);
+    assert(out[0] == 8 * 4096 && out[1] == (uint64_t)(uintptr_t)(region + 0x1234) && out[2] == 1);
+    assert(((int (*)(void))(void *)region)() == 0x19 && region[6] == 0xcc && region[0xff] == 0xcc &&
+           region[0x100] == 0 && region[0x1000] == 0xff && region[0x4fff] == 0xff && region[0x5000] == 0);
+    MEMORY_BASIC_INFORMATION back;
+    assert(!memcmp(code, swap, 5) && VirtualQuery(code, &back, sizeof(back)) &&
+           (back.Protect == PAGE_EXECUTE_READ || back.Protect == PAGE_EXECUTE_READWRITE));
+    assert(VirtualFree(region, 0, MEM_RELEASE) && VirtualFree(code, 0, MEM_RELEASE));
+    printf("x4 near: R19 texture_find's page (first page code by its own session, the data pages read-write: "
+           "fill, words, the size across both) and the checked write of a site (protection back, flush) "
+           "PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
@@ -507,6 +566,8 @@ static void test_xn_regions(void) {
     test_xr_r6();
     test_xr_r7();
     test_xr_r9();
+    test_xr_r17();
+    test_xr_r19();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }

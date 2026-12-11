@@ -329,6 +329,13 @@ impl FrameWalk {
         FrameWalk { context: *context }
     }
 
+    /// A walk from a C `CONTEXT` C hands over by pointer (C's `CONTEXT walk = *context`): its CONTEXT_SIZE bytes
+    /// copied by a guarded read; None when any of them is unreadable (where C's copy would fault).
+    pub fn from_c(context: crate::Address) -> Option<FrameWalk> {
+        let mut walk = FrameWalk { context: [0; CONTEXT_SIZE] };
+        context.read_into(&mut walk.context).then_some(walk)
+    }
+
     /// Go on from another place (C's `c.Rip = resume` before walking on).
     #[inline]
     pub fn set_rip(&mut self, rip: u64) {
@@ -389,6 +396,88 @@ impl FrameWalk {
         self.put(CONTEXT_RSP, rsp.wrapping_add(8));
         true
     }
+}
+
+/// An exception filter or vectored handler of a module (C's `LONG WINAPI f(EXCEPTION_POINTERS *)`: an
+/// LPTOP_LEVEL_EXCEPTION_FILTER or a PVECTORED_EXCEPTION_HANDLER), made by `x4::exception_handler!`. A state field
+/// `Option<Handler>` is C's LPTOP_LEVEL_EXCEPTION_FILTER; two are equal when they are the same function (C's
+/// `now == crash_note_filter`).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug)]
+pub struct Handler(extern "system" fn(*mut c_void) -> i32);
+
+impl PartialEq for Handler {
+    fn eq(&self, other: &Handler) -> bool {
+        self.0 as usize == other.0 as usize
+    }
+}
+impl Eq for Handler {}
+
+impl Handler {
+    /// The entry `exception_handler!` defined, as a handler to install or compare.
+    pub const fn new(entry: extern "system" fn(*mut c_void) -> i32) -> Handler {
+        Handler(entry)
+    }
+
+    /// Call it with the exception in hand (C's `crash_note_previous(info)`; None = C's NULL): its answer.
+    pub fn call(self, info: Option<&ExceptionInfo>) -> i32 {
+        (self.0)(info.map_or(core::ptr::null_mut(), |info| info.0))
+    }
+}
+
+/// C's `SetUnhandledExceptionFilter(filter)` (None = NULL): the last-chance filter before it (None for NULL).
+pub fn set_unhandled_filter(filter: Option<Handler>) -> Option<Handler> {
+    // SAFETY: a nullable function pointer of Windows' filter type (Handler is a transparent extern "system" fn).
+    unsafe { crate::os::SetUnhandledExceptionFilter(filter) }
+}
+
+/// A vectored handler's registration (C's PVOID from AddVectoredExceptionHandler); a state field
+/// `Option<Vectored>` is C's `PVOID`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Vectored(core::ptr::NonNull<c_void>);
+
+// SAFETY: a transparent non-null pointer, so its Option is C's PVOID with None as NULL.
+unsafe impl crate::c::SameLayout<*mut c_void> for Option<Vectored> {}
+
+/// C's `AddVectoredExceptionHandler(first ? 1 : 0, handler)`: its registration, None when Windows refused.
+pub fn add_vectored(first: bool, handler: Handler) -> Option<Vectored> {
+    // SAFETY: a handler function that lives for the process (a module's static function).
+    let added = unsafe { AddVectoredExceptionHandler(u32::from(first), handler.0 as *const c_void) };
+    core::ptr::NonNull::new(added).map(Vectored)
+}
+
+/// The exception a C filter would see at the caller (crash_note's EXIT_NOTE line): C's `RtlCaptureContext(&c)`, an
+/// EXCEPTION_RECORD zeroed but for ExceptionAddress = c.Rip, and `EXCEPTION_POINTERS info = {&r, &c}`; `body` gets
+/// it as a filter gets its own. Always inlined, so the context is the caller's.
+#[inline(always)]
+pub fn with_exception_here<R>(body: impl FnOnce(&ExceptionInfo) -> R) -> R {
+    let walk = FrameWalk::here();
+    let record = Record {
+        code: 0,
+        flags: 0,
+        next: core::ptr::null(),
+        address: walk.rip() as *mut c_void,
+        count: 0,
+        parameters: [0; 15],
+    };
+    let pointers = Pointers { record: &record, context: walk.context.as_ptr() };
+    body(&ExceptionInfo((&raw const pointers).cast_mut().cast()))
+}
+
+/// Define a module's exception filter or vectored handler for Windows:
+/// `x4::exception_handler!(fn crash_note_filter_entry = filter);` makes
+/// `extern "system" fn crash_note_filter_entry(EXCEPTION_POINTERS *) -> LONG` that answers
+/// `filter(Option<&ExceptionInfo>) -> i32` (None for C's NULL pointers); install it as
+/// `Handler::new(crash_note_filter_entry)`.
+#[macro_export]
+macro_rules! exception_handler {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident = $body:path) => {
+        $(#[$meta])*
+        $vis extern "system" fn $name(info: *mut core::ffi::c_void) -> i32 {
+            $body($crate::guard::ExceptionInfo::from_c(info).as_ref())
+        }
+    };
 }
 
 /// Which exceptions a guard takes (the C `__except` filters of the gate's modules).

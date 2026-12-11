@@ -195,6 +195,44 @@ pub extern "C" fn x4_test_run_table(count: usize, room: *mut usize) -> *mut u64 
     table.as_ptr()
 }
 
+/// own::RunTable's noted rooms into out[0..5]: the bytes allocate(1000) noted for a u64 table (0 = not listed), its
+/// room asked of Windows (records), record 1023 read back after set_at, the noted bytes after release (0 =
+/// forgotten), the bytes noted for a u32 table of 3 records.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_run_rooms(out: *mut u64) {
+    let out = ffi::slice_mut(out, 5);
+    let Some(table) = crate::RunTable::<u64>::allocate(1000).filter(|_| out.len() == 5) else {
+        return;
+    };
+    let base = Address::new(table.as_ptr() as usize);
+    out[0] = crate::own::rooms_find(base).unwrap_or(0) as u64;
+    out[1] = table.room() as u64;
+    table.set_at(1023, 0x5eed);
+    out[2] = table.at(1023);
+    table.release();
+    out[3] = crate::own::rooms_find(base).unwrap_or(0) as u64;
+    if let Some(small) = crate::RunTable::<u32>::allocate(3) {
+        out[4] = crate::own::rooms_find(Address::new(small.as_ptr() as usize)).unwrap_or(0) as u64;
+        small.release();
+    }
+}
+
+/// world_hash's four root handles as one state field (C's `BCRYPT_HASH_HANDLE world_sha_roots[4]`).
+static TEST_SHA_ROOTS: crate::Cell<[Option<crate::crypto::Sha256Hash>; 4]> = crate::Cell::new([None; 4]);
+
+/// The state field above as C sees it (its CField pointer): roots[2] a fresh reusable hash, the others NULL; the
+/// provider into `algorithm` (the test hashes with roots[2], then destroys it and closes the provider).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_sha_roots(algorithm: *mut *mut c_void) -> *mut [*mut c_void; 4] {
+    use crate::c::CField;
+    let provider = Sha256Algorithm::open();
+    let mut roots = [None; 4];
+    roots[2] = provider.and_then(Sha256Algorithm::create_hash);
+    TEST_SHA_ROOTS.set(roots);
+    ffi::put(algorithm.cast::<Option<Sha256Algorithm>>(), provider);
+    TEST_SHA_ROOTS.c_pointer()
+}
+
 /// step_watch's process figures by x4::os, into out[0..16]: process_memory (faults, peak, working set, pagefile),
 /// memory_status (available, load), io_counters (read bytes, reads), process_times (kernel, user), this thread's
 /// times (kernel + user), utc_now (year, month), the module count and the first module's base. The answer's bits:
@@ -286,4 +324,74 @@ pub extern "C" fn x4_test_unicode_in(
 ) -> i64 {
     crate::os::unicode_string_in(ffi::slice(buffer, length), ffi::slice_mut(out, capacity))
         .map_or(-1, |n| n as i64)
+}
+
+/// Batch R16's raised code (the vectored handler continues it).
+const R16_CODE: u32 = 0xe016_1616;
+/// What the R16 handlers saw: bit 1 the raise reached the vectored handler, bit 2 the filter got the caller's
+/// address with a step up.
+static R16_SEEN: crate::AtomicU32 = crate::AtomicU32::new(0);
+
+/// The R16 filter: the exception at hand is the caller's own (address = Rip) and its walk steps up.
+fn r16_filter(info: Option<&crate::guard::ExceptionInfo>) -> i32 {
+    if let Some(info) = info.filter(|info| info.address().value() as u64 == info.rip()) {
+        let mut walk = info.frames();
+        if walk.step() && walk.rip() != info.rip() {
+            R16_SEEN.fetch_or(2, crate::Ordering::AcqRel);
+        }
+    }
+    0
+}
+crate::exception_handler!(fn r16_filter_entry = r16_filter);
+
+/// The R16 vectored handler: our raised code is noted and continued, anything else searched on.
+fn r16_vectored(info: Option<&crate::guard::ExceptionInfo>) -> i32 {
+    match info {
+        Some(info) if info.has_record() && info.code() == R16_CODE => {
+            R16_SEEN.fetch_or(1, crate::Ordering::AcqRel);
+            -1
+        }
+        _ => 0,
+    }
+}
+crate::exception_handler!(fn r16_vectored_entry = r16_vectored);
+
+/// Batch R16 (crash_note's calls): out[0] the module base of `at` (os::module_of; 0 = None), out[1] the length of
+/// its file name in `name` (module_file_name), out[2] os::exit_code (u64::MAX = None); `path` gets "ab" and "cd"
+/// by two open_append files. The answer's bits: 1 our filter read back as set, 2 the vectored handler continued a
+/// raise, 4 with_exception_here reached our filter through Handler::call.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r16(
+    at: *const c_void,
+    name: *mut u16,
+    capacity: usize,
+    path: *const u16,
+    units: usize,
+    out: *mut u64,
+) -> u32 {
+    use crate::guard::{self, Handler};
+    let out = ffi::slice_mut(out, 3);
+    if out.len() != 3 {
+        return 0;
+    }
+    out[0] = crate::os::module_of(Address::new(at as usize)).map_or(0, |m| m.value() as u64);
+    out[1] =
+        crate::os::module_file_name(Address::new(out[0] as usize), ffi::slice_mut(name, capacity)) as u64;
+    out[2] = crate::os::exit_code().map_or(u64::MAX, u64::from);
+    for text in [b"ab", b"cd"] {
+        if let Some(mut file) = crate::os::File::open_append(ffi::slice(path, units)) {
+            let _ = file.write_some(text);
+            let _ = file.flush();
+        }
+    }
+    let ours = Handler::new(r16_filter_entry);
+    let before = guard::set_unhandled_filter(Some(ours));
+    let mut bits = u32::from(guard::set_unhandled_filter(before) == Some(ours));
+    if guard::add_vectored(true, Handler::new(r16_vectored_entry)).is_some() {
+        guard::raise(R16_CODE);
+    }
+    guard::with_exception_here(|info| ours.call(Some(info)));
+    let seen = R16_SEEN.load(crate::Ordering::Acquire);
+    bits |= ((seen & 1) << 1) | ((seen & 2) << 1);
+    bits
 }

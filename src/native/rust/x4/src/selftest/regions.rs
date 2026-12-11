@@ -268,3 +268,36 @@ pub extern "C" fn x4_test_router_hits() -> i64 {
     use crate::Ordering::SeqCst;
     ROUTE_TEST.hits[1].load(SeqCst) + 1000 * ROUTE_TEST.hits[0].load(SeqCst)
 }
+
+/// Batch R19 (texture_find's page, read back by test_xr_r19): on `region` (8 pages C allocated read-write), the
+/// data part set as txf_page_write sets it (0x4000 bytes 0xff from 0x1000, counters at 0x5000 and 0x5008 = 0,
+/// the way back at 0x5010 = `back`), then write_first over the first page (0x100 bytes int3, `mov eax, 0x19;
+/// ret` at 0); out[0] the region's size after (whole: 8 pages), out[1] the word at 0x5010 read back; 1 when
+/// every step answered true. Then write_code_checked swaps `code`'s first 5 bytes for `bytes` (answer in out[2]).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r19(
+    region: *mut u8,
+    back: *mut u8,
+    code: *mut u8,
+    bytes: *const u8,
+    out: *mut u64,
+) -> c_int {
+    let (Some(region), out) = (CodeRegion::from_c(region), ffi::slice_mut(out, 3)) else {
+        return 0;
+    };
+    if out.len() != 3 {
+        return 0;
+    }
+    let mut ok = region.fill(0x1000, 0x4000, 0xff);
+    for (offset, value) in [(0x5000, 0), (0x5008, 0), (0x5010, back as u64)] {
+        ok &= region.word(offset).inspect(|word| word.set(value)).is_some();
+    }
+    ok &= region.word(0x5004).is_none() && !region.fill(0x7ff0, 0x20, 0);
+    ok &= region.write_first(0x1000, 0x100, 0xcc, |w| w.copy(0, &[0xb8, 0x19, 0, 0, 0, 0xc3]));
+    out[0] = region.size() as u64;
+    out[1] = region.word(0x5010).map_or(0, |word| word.get());
+    let bytes = ffi::slice(bytes, 5);
+    out[2] =
+        u64::from(bytes.len() == 5 && crate::patch::write_code_checked(Address::new(code as usize), bytes));
+    c_int::from(ok)
+}

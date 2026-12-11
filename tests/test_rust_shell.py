@@ -258,6 +258,16 @@ class SectionTests(WrapTests):
         self.assertEqual(rust_shell.top_volatile('[Volatile<u64>; 4]'), (True, '[u64; 4]'))
         self.assertEqual(rust_shell.top_volatile('*mut Volatile<u64>'), (False, '*mut Volatile<u64>'))
 
+    def test_own_imports_of_a_standalone_program(self):
+        # test_creation_forward.c brings its own stand-ins: the module's traps go, its wrappers come from rust_imports.h
+        api = self.api()
+        api.prefix, api.structs = 'mx', {}
+        rust_shell.parse_entry(api, 'imports', 'fn begin(n: u32) -> u32 = "spawn_rng_begin(n)"', 'c_api.rs')
+        self.assertIn('#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_H)\n'
+                      'X4_API uint32_t mx_c_begin(uint32_t n);', rust_shell.imports([api]))
+        trap = 'void mx_c_begin(void);\nvoid mx_c_begin(void) {\n    __builtin_trap();\n}\n'
+        self.assertEqual(rust_shell.own_imports_guarded(trap, [api]), f'#ifndef X4_RUST_OWN_IMPORTS_H\n{trap}#endif\n')
+
     def test_raw_identifiers_are_c_names(self):
         api = self.api()
         rust_shell.parse_entry(api, 'layouts', 'type gpost_item_t = Item { r#type: class_rva, slot: slot }',
@@ -289,6 +299,9 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.declare('Option<CBlock<c_char>>', 'key', {}), 'char *key')
         self.assertEqual(rust_shell.declare('Option<x4::crt::CBlock<*mut c_char>>', 'keys', {}), 'char **keys')
         self.assertEqual(rust_shell.declare('Option<RunTable<u64>>', 'items', {}), 'uint64_t *items')
+        self.assertEqual(rust_shell.declare('Option<x4::guard::Handler>', 'previous', {}),
+                         'LPTOP_LEVEL_EXCEPTION_FILTER previous')
+        self.assertEqual(rust_shell.declare('Option<Vectored>', 'vectored', {}), 'void *vectored')
         self.assertEqual(rust_shell.declare('[Option<ExportEntry>; 3]', 'udv_entries', {}),
                          'uint32_t *udv_entries[3]')
         # x4::Needs<N> (core B3i): C's `const x4_function *const name[N]`, its getter a pointer to that array.

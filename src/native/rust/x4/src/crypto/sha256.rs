@@ -45,6 +45,8 @@ pub struct Sha256Hash(NonNull<c_void>);
 unsafe impl crate::c::SameLayout<*mut c_void> for Option<Sha256Algorithm> {}
 // SAFETY: as above.
 unsafe impl crate::c::SameLayout<*mut c_void> for Option<Sha256Hash> {}
+// SAFETY: an array of those is C's array of handles (world_hash's `BCRYPT_HASH_HANDLE world_sha_roots[4]`).
+unsafe impl<const N: usize> crate::c::SameLayout<[*mut c_void; N]> for [Option<Sha256Hash>; N] {}
 
 impl Sha256Algorithm {
     /// C's `BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0) >= 0`: the provider, None

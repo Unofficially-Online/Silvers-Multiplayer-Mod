@@ -15,6 +15,9 @@ src/native/rust/engine/<module>/c_api.rs (the x4::c_api! block) this tool writes
                                            the test program's start
   src/native/engine/x4/rust_standalone.h   for a test program that includes a module without core/gate.c: a trap
                                            for every C symbol the Rust library asks for
+A standalone test program with its OWN stand-ins of a module's C neighbours (test_creation_forward.c) defines
+X4_RUST_OWN_IMPORTS_<NAME> (own_imports_of) before the module's shell, so rust_standalone.h leaves that module's
+import traps out, and includes x4/rust_imports.h after its stand-ins: it then holds that module's wrappers only.
 
 Usage:
   python tools/dev/rust_shell.py --write            write every file
@@ -60,6 +63,11 @@ def read_modules():
 def define_of(module):
     """The C define that selects the Rust module: X4MP_RUST_<file name in capitals>."""
     return 'X4MP_RUST_' + Path(module).name.upper()
+
+
+def own_imports_of(module):
+    """The C define a standalone test program sets to bring its own stand-ins to the module's imports."""
+    return 'X4_RUST_OWN_IMPORTS_' + Path(module).name.upper()
 
 
 # ---- c_api.rs ----
@@ -294,6 +302,7 @@ PRIMITIVES = {
     'SRWLOCK': 'SRWLOCK', 'lua_State': 'lua_State', 'Opaque': 'void *', 'Address': 'unsigned char *',
     'CText': 'const char *', 'Flag': 'int', 'bool': None, 'LargeInteger': 'LARGE_INTEGER',
     'CRITICAL_SECTION': 'CRITICAL_SECTION', 'Site': 'x4_patch_site', 'LuaState': 'lua_State *',
+    'LPTOP_LEVEL_EXCEPTION_FILTER': 'LPTOP_LEVEL_EXCEPTION_FILTER',
 }
 NEEDS = re.compile(r'Needs<\s*(\w+)\s*>')   # x4::Needs<N>: an array of N `const x4_function *`
 OWN_PAGE = re.compile(r'Option<\s*(?:(?:OwnPage|Stub|CodePage)\s*<[^<>]*>|CodeRegion)\s*>')   # our page/stub/region: `unsigned char *`
@@ -310,6 +319,10 @@ def declare(kind, declarator, structs, const=False, volatile=False):
         return declare(f'*mut {m.group(1)}', declarator, structs, const, volatile)
     if re.fullmatch(r'Option<\s*ExportEntry\s*>', kind):   # x4::exports::ExportEntry: C's `uint32_t *`
         return declare('*mut u32', declarator, structs, const, volatile)
+    if re.fullmatch(r'Option<\s*Handler\s*>', kind):   # x4::guard::Handler: C's exception filter pointer
+        kind = 'LPTOP_LEVEL_EXCEPTION_FILTER'
+    if re.fullmatch(r'Option<\s*Vectored\s*>', kind):   # x4::guard::Vectored: AddVectoredExceptionHandler's PVOID
+        kind = 'Opaque'
     m = re.fullmatch(r'Volatile<\s*(.+)\s*>', kind)
     if m:
         return declare(m.group(1), declarator, structs, const, volatile=True)
@@ -481,12 +494,16 @@ def name_c_text(lvalue):
 def imports(apis):
     lines = [GENERATED.format(source="every module's c_api.rs (imports)"),
              '/* What the Rust modules ask of C code, one wrapper each; included at the end of core/gate.c in Rust',
-             ' * builds, after every module, so a wrapper reaches its neighbour whether it is C or Rust. */',
-             '#ifndef X4_RUST_IMPORTS_H', '#define X4_RUST_IMPORTS_H']
+             ' * builds, after every module, so a wrapper reaches its neighbour whether it is C or Rust. A standalone',
+             ' * test program that defines X4_RUST_OWN_IMPORTS_<NAME> gets that module\'s wrappers only, over its own',
+             ' * stand-ins. */',
+             '#ifndef X4_RUST_IMPORTS_H', '#define X4_RUST_IMPORTS_H', '#ifndef X4_API',
+             '#define X4_API __attribute__((used))', '#endif']
     for api in apis:
         if not api.imports and not api.c_vars:
             continue
-        lines += ['', f'/* ---- {api.module} ---- */', '']
+        lines += ['', f'/* ---- {api.module} ---- */', '',
+                  f'#if defined(X4_GATE_UNIT) || defined({own_imports_of(api.module)})']
         structs = api.structs
         for name, args, result, expression in api.imports:
             export = f'{api.prefix}_c_{name}'
@@ -518,6 +535,7 @@ def imports(apis):
             else:
                 lines.append(f'    return (void *)&({lvalue});')
             lines.append('}')
+        lines.append('#endif')
     lines.append('#endif')
     return '\n'.join(lines) + '\n'
 
@@ -578,6 +596,17 @@ def rust_symbols():
 # Getters every Rust module may ask in a standalone test program: C's answer there instead of a trap
 # (x4::Row asks x4c_row_widest on every row; rust_bridge.h answers 0 outside test_wide_snprintf.h).
 STANDALONE_ANSWERS = {'x4c_row_widest': ('int', '0')}
+# Calls the C makes itself in such a program: there a module's VirtualProtect is Windows' own (the gate's
+# code_protect macro comes with core/gate.c), so the Rust core's protection changes (x4::patch::protect_code and
+# the swaps built on it) reach Windows' VirtualProtect, as that C would.
+# Each: Windows' declaration in plain C types (a program may include windows.h after this file, or never), our
+# function, its call.
+STANDALONE_FORWARDS = {
+    'x4c_code_protect': (
+        '__declspec(dllimport) int VirtualProtect(void *, unsigned long long, unsigned long, unsigned long *)',
+        'int x4c_code_protect(void *address, unsigned long long size, unsigned long protect, unsigned long *old)',
+        'VirtualProtect(address, size, protect, old)'),
+}
 
 
 def standalone(apis):
@@ -592,6 +621,14 @@ def standalone(apis):
              ' * every C symbol it asks for is here as a trap (never called by such a program). */',
              '#ifndef X4_RUST_STANDALONE_H', '#define X4_RUST_STANDALONE_H']
     for name in sorted(names):
+        if name in STANDALONE_FORWARDS:
+            declaration, signature, call = STANDALONE_FORWARDS[name]
+            lines.append(f'{declaration};')
+            lines.append(f'{signature};')
+            lines.append(f'{signature} {{')
+            lines.append(f'    return {call};')
+            lines.append('}')
+            continue
         if name in STANDALONE_ANSWERS:
             kind, value = STANDALONE_ANSWERS[name]
             lines.append(f'{kind} {name}(void);')
@@ -604,7 +641,20 @@ def standalone(apis):
         lines.append('    __builtin_trap();')
         lines.append('}')
     lines.append('#endif')
-    return '\n'.join(lines) + '\n'
+    return own_imports_guarded('\n'.join(lines) + '\n', apis)
+
+
+def own_imports_guarded(text, apis):
+    """rust_standalone.h with each module's import traps inside `#ifndef X4_RUST_OWN_IMPORTS_<NAME>`: a standalone
+    test program that brings its own stand-ins takes that module's wrappers from x4/rust_imports.h instead."""
+    for api in apis:
+        own = own_imports_of(api.module)
+        names = [f'{api.prefix}_c_{name}' for name, _, _, _ in api.imports]
+        names += [f'{api.prefix}_c_{name}_at' for name, _, _, _ in api.c_vars]
+        for name in names:
+            trap = f'void {name}(void);\nvoid {name}(void) {{\n    __builtin_trap();\n}}\n'
+            text = text.replace(trap, f'#ifndef {own}\n{trap}#endif\n', 1)
+    return text
 
 
 def record_type(kind):

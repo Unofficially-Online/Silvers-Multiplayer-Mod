@@ -29,7 +29,7 @@ mod unwind;
 pub use block::{
     CodeWord, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, call_bytes, cas_block, flush_code,
     jump_bytes, protect_code, rel32, swap_block, swap_code, swap_code_flushing, swap_entry,
-    swap_entry_unprotected, write_code, write_jump,
+    swap_entry_unprotected, write_code, write_code_checked, write_jump,
 };
 pub use code::{CodePage, CodeWriter};
 pub use freeze::{Frozen, MAX_THREADS, freeze};

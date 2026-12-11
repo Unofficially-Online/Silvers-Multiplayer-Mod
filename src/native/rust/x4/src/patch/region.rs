@@ -14,7 +14,7 @@ use super::code::{ABSOLUTE_JUMP, absolute_jump};
 use crate::address::Address;
 use crate::hook::Code;
 use crate::image;
-use crate::os::{self, FlushInstructionCache, GetCurrentProcess, VirtualAlloc, VirtualProtect};
+use crate::os::{self, FlushInstructionCache, GetCurrentProcess, VirtualAlloc};
 
 /// The step of the search above the image and the rounding of its start (the allocation granularity).
 const ABOVE_STEP: usize = 0x1_0000;
@@ -68,10 +68,11 @@ impl CodeRegion {
         None
     }
 
-    /// The region's size: its allocation's committed bytes (what the module asked for, in whole pages).
+    /// The region's size: its allocation's committed bytes (what the module asked for, in whole pages), whatever
+    /// each page's protection.
     #[inline]
     pub fn size(self) -> usize {
-        os::committed_bytes(self.start())
+        os::allocation_bytes(self.start())
     }
 
     /// Where the region starts.
@@ -86,16 +87,15 @@ impl CodeRegion {
     pub fn write(self, fill: u8, body: impl FnOnce(&mut RegionWriter) -> bool) -> bool {
         let size = self.size();
         let p = self.0.as_ptr();
-        let (mut old, mut ignored) = (0u32, 0u32);
-        // SAFETY: Windows checks the range and answers failure; the region is ours (or a C test's stand-in).
-        if unsafe { VirtualProtect(p.cast(), size, os::PAGE_READWRITE, &mut old) } == 0 {
+        let at = Address::new(p as usize);
+        // C's VirtualProtect = the gate's code_protect in the gate's unit (x4/code_protect.h's macro).
+        if super::protect_code(at, size, os::PAGE_READWRITE).is_none() {
             return false;
         }
         // SAFETY: the whole region is ours and now writable (the protection change above covered it).
         unsafe { core::ptr::write_bytes(p, fill, size) };
         let ok = body(&mut RegionWriter { start: self.0, size });
-        // SAFETY: as the first protection change.
-        if unsafe { VirtualProtect(p.cast(), size, os::PAGE_EXECUTE_READ, &mut ignored) } == 0 || !ok {
+        if super::protect_code(at, size, os::PAGE_EXECUTE_READ).is_none() || !ok {
             return false;
         }
         // SAFETY: flushing our own region.
@@ -118,6 +118,51 @@ impl CodeRegion {
         let here =
             unsafe { core::slice::from_raw_parts(self.0.as_ptr().add(offset).cast_const(), bytes.len()) };
         here == bytes
+    }
+
+    /// texture_find's session over the region's first `bytes` only (its code page; the pages after it stay
+    /// read-write data): code_protect(start, bytes, PAGE_READWRITE) [refused: false, nothing written]; the first
+    /// `filled` bytes set to `fill`; `body` (writes inside the first `bytes`); code_protect(start, bytes,
+    /// PAGE_EXECUTE_READ) [refused: false]; false when `body` refused; FlushInstructionCache(start, filled); true.
+    pub fn write_first(
+        self,
+        bytes: usize,
+        filled: usize,
+        fill: u8,
+        body: impl FnOnce(&mut RegionWriter) -> bool,
+    ) -> bool {
+        let size = bytes.min(self.size());
+        let at = self.start();
+        if super::protect_code(at, size, os::PAGE_READWRITE).is_none() {
+            return false;
+        }
+        // SAFETY: the first `size` bytes are ours and now writable (the protection change above covered them).
+        unsafe { core::ptr::write_bytes(self.0.as_ptr(), fill, filled.min(size)) };
+        let ok = body(&mut RegionWriter { start: self.0, size });
+        if super::protect_code(at, size, os::PAGE_EXECUTE_READ).is_none() || !ok {
+            return false;
+        }
+        super::flush_code(at, filled.min(size));
+        true
+    }
+
+    /// The 8-aligned word at `offset` of a data part of the region (a counter a stub increments, a way back a stub
+    /// jumps through); None when unaligned or past the region. Never on a part `write_first` made code.
+    pub fn word(self, offset: usize) -> Option<super::Word> {
+        let inside = offset.is_multiple_of(8) && offset.checked_add(8).is_some_and(|end| end <= self.size());
+        // SAFETY: inside the region (checked), so the pointer is non-null and in bounds.
+        inside.then(|| super::Word::at(unsafe { NonNull::new_unchecked(self.0.as_ptr().add(offset).cast()) }))
+    }
+
+    /// Set `length` bytes from `offset` of a data part of the region to `byte` (C's memset of the page's data);
+    /// false (nothing set) past the region. Never on a part `write_first` made code.
+    pub fn fill(self, offset: usize, length: usize, byte: u8) -> bool {
+        if offset.checked_add(length).is_none_or(|end| end > self.size()) {
+            return false;
+        }
+        // SAFETY: inside our region (checked), in its read-write data part (the caller's rule above).
+        unsafe { core::ptr::write_bytes(self.0.as_ptr().add(offset), byte, length) };
+        true
     }
 
     /// The region holds `jmp [rip+0]; dq target` at `offset` (C's 14-byte compare with pview_abs_jump's bytes).

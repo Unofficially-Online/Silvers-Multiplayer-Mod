@@ -14,7 +14,6 @@ unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     pub(crate) fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
     pub(crate) fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
-    pub(crate) fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
     pub(crate) fn FlushInstructionCache(process: *mut c_void, address: *const c_void, size: usize) -> i32;
     pub(crate) fn GetCurrentProcess() -> *mut c_void;
     pub(crate) fn RtlCaptureStackBackTrace(
@@ -28,6 +27,9 @@ unsafe extern "system" {
     pub(crate) fn LeaveCriticalSection(section: *mut c_void);
     pub(crate) fn TryEnterCriticalSection(section: *mut c_void) -> i32;
     pub(crate) fn AddVectoredExceptionHandler(first: u32, handler: *const c_void) -> *mut c_void;
+    pub(crate) fn SetUnhandledExceptionFilter(
+        filter: Option<crate::guard::Handler>,
+    ) -> Option<crate::guard::Handler>;
     pub(crate) fn QueryPerformanceCounter(count: *mut i64) -> i32;
     pub(crate) fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
     fn GetLastError() -> u32;
@@ -219,6 +221,10 @@ const MOVEFILE_WRITE_THROUGH: u32 = 0x08;
 const FILE_BEGIN: u32 = 0;
 const ERROR_ALREADY_EXISTS: u32 = 183;
 const FILE_SHARE_WRITE: u32 = 0x02;
+const FILE_APPEND_DATA: u32 = 0x04;
+const OPEN_ALWAYS: u32 = 4;
+const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x02;
+const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x04;
 /// CTL_CODE(IOCTL_STORAGE_BASE, 0x500, METHOD_BUFFERED, FILE_ANY_ACCESS).
 const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002d_1400;
 /// STORAGE_PROPERTY_ID's StorageDeviceSeekPenaltyProperty.
@@ -431,6 +437,14 @@ impl File {
     pub fn open_read(path: &[u16], sequential: bool) -> Option<File> {
         let scan = if sequential { FILE_FLAG_SEQUENTIAL_SCAN } else { 0 };
         File::open_with(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | scan)
+    }
+
+    /// C's `CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+    /// OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)` (crash_note's note file, opened per line): writes go to the end;
+    /// None when it failed or `path` has no terminating 0. No heap is used.
+    pub fn open_append(path: &[u16]) -> Option<File> {
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        File::open_with(path, FILE_APPEND_DATA, share, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL)
     }
 
     /// CreateFileW with the given access, share mode, disposition and attributes (no security, no template).
@@ -658,6 +672,37 @@ unsafe extern "system" {
     fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, length: usize) -> usize;
 }
 
+/// The committed bytes from `at` to the end of its allocation, whatever each page's protection (VirtualQuery region
+/// by region while the allocation base stays the same and the pages are committed): a region of ours whose first
+/// page became code (texture_find's) still counts its data pages.
+pub fn allocation_bytes(at: crate::Address) -> usize {
+    let mut info = MemoryBasicInformation {
+        base: 0,
+        allocation_base: 0,
+        allocation_protect: 0,
+        partition: 0,
+        region: 0,
+        state: 0,
+        protect: 0,
+        kind: 0,
+    };
+    let (mut total, mut next, mut allocation) = (0usize, at.value(), None);
+    loop {
+        // SAFETY: a query of an address; Windows writes the record on the stack.
+        let n =
+            unsafe { VirtualQuery(next as *const c_void, &mut info, size_of::<MemoryBasicInformation>()) };
+        if n == 0
+            || info.state != MEM_COMMIT
+            || *allocation.get_or_insert(info.allocation_base) != info.allocation_base
+        {
+            return total;
+        }
+        let end = info.base + info.region;
+        total += end.saturating_sub(next);
+        next = end;
+    }
+}
+
 /// The committed bytes from `at` on (VirtualQuery's RegionSize when the region at `at` is committed; 0 otherwise).
 pub fn committed_bytes(at: crate::Address) -> usize {
     let mut info = MemoryBasicInformation {
@@ -753,6 +798,9 @@ unsafe extern "system" {
     fn FileTimeToSystemTime(time: *const u64, system: *mut [u16; 8]) -> i32;
     fn K32EnumProcessModules(process: *mut c_void, modules: *mut usize, bytes: u32, needed: *mut u32) -> i32;
     fn K32GetModuleBaseNameA(process: *mut c_void, module: usize, name: *mut u8, size: u32) -> u32;
+    fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut usize) -> i32;
+    fn GetModuleFileNameW(module: usize, name: *mut u16, size: u32) -> u32;
+    fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
 }
 
 /// A little-endian u64 of a Windows record.
@@ -868,6 +916,33 @@ pub fn module_base_name(module: crate::Address, out: &mut [u8]) -> usize {
     let size = u32::try_from(out.len()).unwrap_or(u32::MAX);
     // SAFETY: a buffer of `size` bytes; Windows writes within it.
     unsafe { K32GetModuleBaseNameA(GetCurrentProcess(), module.value(), out.as_mut_ptr(), size) as usize }
+}
+
+/// C's `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+/// (LPCWSTR)at, &module)`: the base of the module holding `at`, None when it failed or gave NULL.
+pub fn module_of(at: crate::Address) -> Option<crate::Address> {
+    let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    let mut module = 0usize;
+    // SAFETY: with FROM_ADDRESS the "name" is only an address Windows looks up; it writes one HMODULE.
+    let ok = unsafe { GetModuleHandleExW(flags, at.value() as *const u16, &mut module) };
+    (ok != 0 && module != 0).then(|| crate::Address::new(module))
+}
+
+/// C's `GetModuleFileNameW(module, name, capacity)` into `out` (Windows cuts the path to fit and 0-terminates
+/// it): the length Windows answers, 0 when it failed.
+pub fn module_file_name(module: crate::Address, out: &mut [u16]) -> usize {
+    let size = u32::try_from(out.len()).unwrap_or(u32::MAX);
+    // SAFETY: a buffer of `size` UTF-16 units; Windows writes within it.
+    unsafe { GetModuleFileNameW(module.value(), out.as_mut_ptr(), size) as usize }
+}
+
+/// C's `GetExitCodeProcess(GetCurrentProcess(), &code)`: Some(code) (STILL_ACTIVE, 259, while the process runs),
+/// None when it failed (C's code then stays as it was).
+pub fn exit_code() -> Option<u32> {
+    let mut code = 0u32;
+    // SAFETY: the pseudo handle of this process and one DWORD of ours.
+    let ok = unsafe { GetExitCodeProcess(GetCurrentProcess(), &mut code) };
+    (ok != 0).then_some(code)
 }
 
 /// C's call of NtQuerySystemInformation (resolved by `export` from ntdll.dll) as step_watch makes it:

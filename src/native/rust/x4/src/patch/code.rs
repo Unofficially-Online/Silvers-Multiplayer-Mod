@@ -11,7 +11,7 @@ use super::page::{Anchor, Word, alloc_near};
 use crate::address::Address;
 use crate::hook::Code;
 use crate::image;
-use crate::os::{self, FlushInstructionCache, GetCurrentProcess, VirtualProtect};
+use crate::os::{self, FlushInstructionCache, GetCurrentProcess};
 
 /// `jmp [rip+0]` followed by the 8-byte target (C's pview_abs_jump).
 pub const ABSOLUTE_JUMP: usize = 14;
@@ -94,21 +94,20 @@ impl<const SIZE: usize> CodePage<SIZE> {
     }
 
     /// The session of the modules that write a page whose other stubs may run meanwhile (pilot_aim_present's stub
-    /// on the slots' page): Windows' VirtualProtect(page, SIZE, PAGE_EXECUTE_READWRITE) (not the gate's
-    /// code_protect; refused: false, nothing written); `body` [false: false, the page left read-write-execute];
+    /// on the slots' page): VirtualProtect(page, SIZE, PAGE_EXECUTE_READWRITE) (the gate's code_protect, as every
+    /// C VirtualProtect in the gate's unit; refused: false, nothing written); `body` [false: false, the page left
+    /// read-write-execute];
     /// VirtualProtect(page, SIZE, PAGE_EXECUTE_READ) [refused: false, no flush]; FlushInstructionCache; true.
     pub fn write_executable(self, body: impl FnOnce(&mut CodeWriter<SIZE>) -> bool) -> bool {
         let page = self.0.as_ptr();
-        let (mut old, mut ignored) = (0u32, 0u32);
-        // SAFETY: Windows checks the range and answers failure; the page is ours (or C's).
-        if unsafe { VirtualProtect(page.cast(), SIZE, os::PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        let at = Address::new(page as usize);
+        if super::protect_code(at, SIZE, os::PAGE_EXECUTE_READWRITE).is_none() {
             return false;
         }
         if !body(&mut CodeWriter { page: self.0 }) {
             return false;
         }
-        // SAFETY: as above.
-        if unsafe { VirtualProtect(page.cast(), SIZE, os::PAGE_EXECUTE_READ, &mut ignored) } == 0 {
+        if super::protect_code(at, SIZE, os::PAGE_EXECUTE_READ).is_none() {
             return false;
         }
         // SAFETY: flushing our own page.

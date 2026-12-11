@@ -6,7 +6,7 @@ use core::ffi::{CStr, c_char};
 use core::ptr::NonNull;
 
 use crate::address::Address;
-use crate::os::{self, VirtualProtect};
+use crate::os;
 
 /// IMAGE_DOS_SIGNATURE ("MZ").
 const DOS_SIGNATURE: u16 = 0x5a4d;
@@ -156,21 +156,21 @@ impl ExportEntry {
         load::<u32>(self.0.as_ptr() as usize)
     }
 
-    /// ux_set_entry(entry, value): VirtualProtect(entry, 4, PAGE_READWRITE) [refused: false, nothing changed];
+    /// ux_set_entry(entry, value): VirtualProtect(entry, 4, PAGE_READWRITE) (the gate's code_protect in the gate's
+    /// unit) [refused: false, nothing changed];
     /// InterlockedExchange of `value`; the old protection back (its answer ignored); true.
     pub fn set(self, value: u32) -> bool {
         let p = self.0.as_ptr();
-        let mut old = 0u32;
-        // SAFETY: Windows checks the range and answers failure.
-        if unsafe { VirtualProtect(p.cast(), 4, os::PAGE_READWRITE, &mut old) } == 0 {
+        let at = Address::new(p as usize);
+        let Some(old) = crate::patch::protect_code(at, 4, os::PAGE_READWRITE) else {
             return false;
-        }
-        // SAFETY: the entry is mapped (VirtualProtect accepted it) and now writable: C's interlocked exchange there.
+        };
+        // SAFETY: the entry is mapped (the protection change accepted it) and now writable: C's interlocked exchange
+        // there.
         unsafe { core::sync::atomic::AtomicU32::from_ptr(p) }
             .swap(value, core::sync::atomic::Ordering::SeqCst);
-        let mut ignored = 0u32;
-        // SAFETY: the protection the entry had, back (C ignores the answer).
-        unsafe { VirtualProtect(p.cast(), 4, old, &mut ignored) };
+        // The protection the entry had, back (C ignores the answer).
+        let _ = crate::patch::protect_code(at, 4, old);
         true
     }
 

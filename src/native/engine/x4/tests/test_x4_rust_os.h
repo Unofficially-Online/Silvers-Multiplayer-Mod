@@ -28,6 +28,10 @@ uint32_t x4_test_volume(const uint16_t *path, size_t units, uint16_t *root, size
                         const uint16_t *device, size_t device_units, uint64_t *free_bytes, int *penalty);
 int x4_test_lua_text(lua_State *L, size_t capacity, const unsigned char *text, size_t length);
 uint64_t *x4_test_run_table(size_t count, size_t *room);
+void x4_test_run_rooms(uint64_t *out);
+void *(*x4_test_sha_roots(void **algorithm))[4];
+uint32_t x4_test_r16(const void *at, uint16_t *name, size_t capacity, const uint16_t *path, size_t units,
+                     uint64_t *out);
 size_t x4_test_walk_thread(uint32_t id, uint64_t lo, uint64_t hi, uint64_t *pcs, size_t capacity);
 
 static void test_ro_wait_any(void) {
@@ -159,6 +163,27 @@ static void test_ro_sha256(void) {
     }
     printf("rust os: the BCrypt SHA-256 stream hashes as C's (\"abc\", 6 lengths in two parts, the object "
            "reused) PASS\n");
+}
+
+/* Batch R15: RunTable's noted room (at / set_at ask Windows nothing) and world_hash's roots array state. */
+static void test_ro_r15(void) {
+    uint64_t rooms[5] = {0};
+    x4_test_run_rooms(rooms);
+    assert(rooms[0] == 8192 && rooms[1] == 1024 && rooms[2] == 0x5eed && rooms[3] == 0 && rooms[4] == 4096);
+    static const unsigned char abc_digest[32] = {
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+            0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad};
+    BCRYPT_ALG_HANDLE algorithm = NULL;
+    BCRYPT_HASH_HANDLE(*roots)[4] = x4_test_sha_roots(&algorithm);
+    assert(algorithm && roots && !(*roots)[0] && !(*roots)[1] && (*roots)[2] && !(*roots)[3]);
+    unsigned char out[32];
+    assert(BCryptHashData((*roots)[2], (unsigned char *)"abc", 3, 0) >= 0 &&
+           BCryptFinishHash((*roots)[2], out, 32, 0) >= 0 && !memcmp(out, abc_digest, 32));
+    assert(BCryptDestroyHash((*roots)[2]) >= 0 && BCryptCloseAlgorithmProvider(algorithm, 0) >= 0);
+    memset(*roots, 0, sizeof(*roots));
+    printf("rust os: RunTable notes its room at allocate (8 KiB for 1000 u64, 1024 records, forgotten at "
+           "release) and [Option<Sha256Hash>; 4] is C's BCRYPT_HASH_HANDLE[4] (roots[2] hashes \"abc\") "
+           "PASS\n");
 }
 
 /* Batch R8: the join's file write, read and SHA-256 written with os::File (x4/src/selftest/files.rs). */
@@ -535,14 +560,45 @@ static void test_ro_nt(void) {
            "its buffer) as C's PASS\n");
 }
 
+/* Batch R16: crash_note's calls (filter, vectored handler, a context here, module of an address, append,
+ * exit code). */
+static void test_ro_r16(void) {
+    wchar_t path[MAX_PATH];
+    test_ro_files_path(path, L"x4_test_rust_r16.txt");
+    DeleteFileW(path);
+    uint16_t name[MAX_PATH];
+    uint64_t out[3] = {0};
+    const uint32_t bits = x4_test_r16((const void *)(uintptr_t)test_ro_r16, name, MAX_PATH,
+                                      (const uint16_t *)path, wcslen(path) + 1, out);
+    HMODULE module = NULL;
+    WCHAR c_name[MAX_PATH];
+    assert(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                      GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              (LPCWSTR)(uintptr_t)test_ro_r16, &module));
+    const DWORD c_length = GetModuleFileNameW(module, c_name, MAX_PATH);
+    assert(out[0] == (uint64_t)(uintptr_t)module && out[1] == c_length &&
+           !memcmp(name, c_name, c_length * 2));
+    assert(out[2] == STILL_ACTIVE && bits == 7);
+    unsigned char back[16];
+    assert(test_ro_read_back(path, back, sizeof(back)) == 4 && !memcmp(back, "abcd", 4));
+    DeleteFileW(path);
+    printf("rust os: R16 crash_note calls as C's (module of an address + its file name, exit code %llu, "
+           "two appends, "
+           "our filter read back, a raise continued by the vectored handler, the caller's exception through "
+           "Handler::call with a step up) PASS\n",
+           (unsigned long long)out[2]);
+}
+
 static void test_rs_os(void) {
     test_ro_wait_any();
     test_ro_heap_and_pages();
     test_ro_utf16();
     test_ro_file();
     test_ro_sha256();
+    test_ro_r15();
     test_ro_files();
     test_ro_files_r9();
+    test_ro_r16();
     test_ro_r10();
     test_ro_lua_text();
     test_ro_walk();

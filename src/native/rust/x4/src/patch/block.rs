@@ -4,7 +4,7 @@
 //! fingerprint sees what it saw before).
 use crate::address::Address;
 use crate::image;
-use crate::os::{self, FlushInstructionCache, GetCurrentProcess, VirtualProtect};
+use crate::os::{self, FlushInstructionCache, GetCurrentProcess};
 
 /// The bytes of `call rel32` / `jmp rel32`.
 pub(crate) const REL32_INSTRUCTION: usize = 5;
@@ -102,8 +102,9 @@ pub fn cas_bytes(rva900: u32, expected: &[u8], value: &[u8]) -> bool {
     unsafe { super::x4c_code_cas(rva900, expected.as_ptr(), value.as_ptr(), expected.len() as u32) != 0 }
 }
 
-/// A word of X4's code swapped as the modules' own C sequence does it with Windows' VirtualProtect (not the gate's
-/// code_protect): pilot_foot's look site and runtime_ids' Remove entry (u64), find_order's call displacement (u32),
+/// A word of X4's code swapped as the modules' own C sequence does it with VirtualProtect, which in the gate's unit
+/// is the gate's code_protect (x4/code_protect.h's macro; a test program without core/gate.c: Windows' own):
+/// pilot_foot's look site and runtime_ids' Remove entry (u64), find_order's call displacement (u32),
 /// cutscene_ready's site (u16), swarm_seed's prefix byte (u8). VirtualProtect(at, size, PAGE_EXECUTE_READWRITE)
 /// (refused: false, nothing changed); ONE interlocked compare-and-swap of `value` for `expected` (`lock cmpxchg`, at
 /// any alignment as C's InterlockedCompareExchange64 / InterlockedCompareExchange / 16 / _InterlockedCompareExchange8);
@@ -126,39 +127,32 @@ pub fn swap_code_flushing<T: CodeWord>(
 ) -> bool {
     let p = at.as_c();
     let size = size_of::<T>();
-    let mut old = 0u32;
-    // SAFETY: Windows checks the range and answers failure (an unmapped or NULL address is refused).
-    if unsafe { VirtualProtect(p.cast(), size, os::PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+    let Some(old) = protect_code(at, size, os::PAGE_EXECUTE_READWRITE) else {
         return false;
-    }
-    // SAFETY: the word is mapped (VirtualProtect accepted it) and now writable: C's interlocked access there.
+    };
+    // SAFETY: the word is mapped (the protection change accepted it) and now writable: C's interlocked access there.
     let actual = unsafe { T::compare_exchange(p, expected, value) };
-    let mut ignored = 0u32;
-    // SAFETY: the protection the word had, back (C ignores the answer); then C's flush of the word.
-    unsafe {
-        VirtualProtect(p.cast(), size, old, &mut ignored);
-        FlushInstructionCache(GetCurrentProcess(), flush.as_c().cast_const().cast(), flush_size);
-    }
+    // The protection the word had, back (C ignores the answer); then C's flush of the word.
+    let _ = protect_code(at, size, old);
+    flush_code(flush, flush_size);
     actual == expected
 }
 
 /// An entry of one of X4's vtables (or another pointer X4 calls through) swapped as script_rng_slot_swap, vsc_swap,
-/// mdp_slot_swap, fpcb_ui_swap and pnat_swap8(.., 1) do it: VirtualProtect(entry, 8, PAGE_READWRITE) (refused: false,
+/// mdp_slot_swap, fpcb_ui_swap and pnat_swap8(.., 1) do it (their VirtualProtect = the gate's code_protect, as for
+/// swap_code): VirtualProtect(entry, 8, PAGE_READWRITE) (refused: false,
 /// nothing changed); ONE InterlockedCompareExchangePointer of `value` for `expected`; the old protection back (its
 /// answer ignored); no flush (data, not code); whether the entry held `expected`. pnat_swap8 refuses an entry that
 /// is not 8-aligned before anything: its callers check `entry` first.
 pub fn swap_entry(entry: Address, expected: Address, value: Address) -> bool {
     let p = entry.as_c();
-    let mut old = 0u32;
-    // SAFETY: Windows checks the range and answers failure (an unmapped or NULL address is refused).
-    if unsafe { VirtualProtect(p.cast(), 8, os::PAGE_READWRITE, &mut old) } == 0 {
+    let Some(old) = protect_code(entry, 8, os::PAGE_READWRITE) else {
         return false;
-    }
-    // SAFETY: the entry is mapped (VirtualProtect accepted it) and now writable: C's interlocked access there.
+    };
+    // SAFETY: the entry is mapped (the protection change accepted it) and now writable: C's interlocked access there.
     let actual = unsafe { u64::compare_exchange(p, expected.value() as u64, value.value() as u64) };
-    let mut ignored = 0u32;
-    // SAFETY: the protection the entry had, back (C ignores the answer).
-    unsafe { VirtualProtect(p.cast(), 8, old, &mut ignored) };
+    // The protection the entry had, back (C ignores the answer).
+    let _ = protect_code(entry, 8, old);
     actual == expected.value() as u64
 }
 
@@ -325,4 +319,21 @@ pub fn write_code(at: Address, bytes: &[u8]) -> bool {
         FlushInstructionCache(GetCurrentProcess(), p.cast_const().cast(), bytes.len());
     }
     true
+}
+
+/// texture_find's switch of a site (txf_switch, every other thread frozen and none inside the site):
+/// code_protect(at, len, PAGE_EXECUTE_READWRITE) (refused: false, nothing written); copy `bytes`; then C's `ok =
+/// VirtualProtect(at, len, old, &ignored) && FlushInstructionCache(..)`: true only when the old protection came
+/// back and the flush answered (no flush when the protection change back was refused).
+pub fn write_code_checked(at: Address, bytes: &[u8]) -> bool {
+    let Some(old) = protect_code(at, bytes.len(), os::PAGE_EXECUTE_READWRITE) else {
+        return false;
+    };
+    // SAFETY: the range is mapped and now writable (C's contract: X4's code or a C test's stand-in there).
+    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.as_c(), bytes.len()) };
+    if protect_code(at, bytes.len(), old).is_none() {
+        return false;
+    }
+    // SAFETY: a flush of any range is harmless; Windows checks it.
+    unsafe { FlushInstructionCache(GetCurrentProcess(), at.as_c().cast_const().cast(), bytes.len()) != 0 }
 }

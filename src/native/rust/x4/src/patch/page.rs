@@ -78,6 +78,12 @@ impl Reach for Word {
 pub struct Word(NonNull<u64>);
 
 impl Word {
+    /// The word at `at` of a page or region of ours (its caller checked alignment and bounds).
+    #[inline]
+    pub(super) fn at(at: NonNull<u64>) -> Word {
+        Word(at)
+    }
+
     /// Store our code's address (what a rewritten call-through calls).
     #[inline]
     pub fn store_code(self, code: Code) {

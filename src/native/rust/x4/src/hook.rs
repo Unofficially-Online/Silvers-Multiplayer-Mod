@@ -151,7 +151,7 @@ targets!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 /// A hook entry that knows where X4's call returns to (C's `__builtin_return_address(0)` in a noinline hook):
 /// `x4::return_address_hook!(entry, body, N)` makes the function `entry` (exported under that name, so C tests
 /// compare it as `(void *)entry`) that X4's site or vtable entry is aimed at as
-/// `Code::of::<unsafe extern "C" fn()>(entry)`. `body` is an `extern "C" fn` of X4's N arguments (N = 0 to 8) plus
+/// `Code::of::<unsafe extern "C" fn()>(entry)`. `body` is an `extern "C" fn` of X4's N arguments (N = 0 to 10) plus
 /// `ret: Address` last:
 /// - N = 0 to 3: a naked entry loads the return address at [rsp] into argument N + 1's register and jumps to
 ///   `body`, which returns straight to X4 with X4's stack as the call left it;
@@ -162,6 +162,7 @@ targets!(A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P);
 /// - N = 5 to 8 (nav_search's eight-argument search): the same frame (0x38 for 5 and 6, 0x48 for 7 and 8), X4's
 ///   stack arguments 5..N copied slot by slot (8 bytes each, whatever their type: a float, a byte or a double
 ///   arrives as X4 passed it) to the body's slots, the return address in slot N + 1.
+/// - N = 9 and 10 (creation_trace_forward's InitializeShip and Generate): the same with a frame of 0x58.
 /// ```ignore
 /// /// X4's aim getter (one controller argument) answered by the call site it came from.
 /// pub extern "C" fn player_get(controller: Address, ret: Address) -> CInt { ... }
@@ -219,6 +220,28 @@ macro_rules! return_address_hook {
             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x30], rax",
             "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x38], rax",
             "mov rax, qword ptr [rsp + 0x48]", "mov qword ptr [rsp + 0x40], rax");
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    // N = 9 and 10 (creation_trace_forward's InitializeShip and Generate): a frame of 0x58 for both.
+    ($entry:ident, $body:path, 9) => {
+        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x58",
+            "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x20], rax",
+            "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x28], rax",
+            "mov rax, qword ptr [rsp + 0x90]", "mov qword ptr [rsp + 0x30], rax",
+            "mov rax, qword ptr [rsp + 0x98]", "mov qword ptr [rsp + 0x38], rax",
+            "mov rax, qword ptr [rsp + 0xa0]", "mov qword ptr [rsp + 0x40], rax",
+            "mov rax, qword ptr [rsp + 0x58]", "mov qword ptr [rsp + 0x48], rax");
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    ($entry:ident, $body:path, 10) => {
+        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x58",
+            "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x20], rax",
+            "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x28], rax",
+            "mov rax, qword ptr [rsp + 0x90]", "mov qword ptr [rsp + 0x30], rax",
+            "mov rax, qword ptr [rsp + 0x98]", "mov qword ptr [rsp + 0x38], rax",
+            "mov rax, qword ptr [rsp + 0xa0]", "mov qword ptr [rsp + 0x40], rax",
+            "mov rax, qword ptr [rsp + 0xa8]", "mov qword ptr [rsp + 0x48], rax",
+            "mov rax, qword ptr [rsp + 0x58]", "mov qword ptr [rsp + 0x50], rax");
         $crate::return_address_hook!(@declare $entry, $body);
     };
     // The framed entry's Rust name (it is defined in global_asm).

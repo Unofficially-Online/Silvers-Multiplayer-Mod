@@ -56,6 +56,7 @@ uint64_t x4_test_rva900_in(uint64_t pointer, uint32_t end900);
 uint64_t x4_test_long(uintptr_t at, int32_t expected, int32_t value);
 uint64_t x4_test_exchange(uintptr_t at, uint64_t value, uintptr_t back);
 uint32_t x4_test_processors(void);
+int x4_test_frame_walk_from_c(const CONTEXT *context, int steps, uint64_t *out);
 size_t x4_test_frames_below(size_t window, uint32_t end900, uint32_t *out, size_t capacity);
 uintptr_t x4_test_expect(uint32_t rva900, const unsigned char *bytes, size_t length);
 uint32_t x4_test_catch_copy(uintptr_t source);
@@ -1125,6 +1126,32 @@ static void test_rs_hot_words(void) {
         assert(x4_test_processors() == (uint32_t)si.dwNumberOfProcessors && si.dwNumberOfProcessors >= 1);
     }
 }
+static void test_rs_r13_frame_walk(void) {
+    /* Batch R13: guard::FrameWalk::from_c = C's `CONTEXT walk = *context`; its steps = C's table unwind. */
+    {
+        CONTEXT here, walk;
+        uint64_t got[3] = {0};
+        RtlCaptureContext(&here);
+        assert(x4_test_frame_walk_from_c(&here, 0, got) == 0);
+        assert(got[0] == here.Rip && got[1] == here.Rsp && got[2] == here.Rbx);
+        walk = here;
+        int steps = 0;
+        for (; steps < 2; steps++) {
+            DWORD64 module = 0;
+            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(walk.Rip, &module, NULL);
+            if (!fn) {
+                break;
+            }
+            PVOID handler = NULL;
+            DWORD64 frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, module, walk.Rip, fn, &walk, &handler, &frame, NULL);
+        }
+        assert(steps >= 1 && x4_test_frame_walk_from_c(&here, 2, got) == steps);
+        assert(got[0] == walk.Rip && got[1] == walk.Rsp && got[2] == walk.Rbx);
+        assert(x4_test_frame_walk_from_c(NULL, 0, got) == -1);
+        printf("x4 rust: FrameWalk::from_c = C's CONTEXT copy, %d table steps as C's\n", steps);
+    }
+}
 static void test_rs_hot_frames(void) {
     /* stack::capture_rvas_below: no image, no frames; with this program as the image, its frames below the
      * end. */
@@ -1202,6 +1229,7 @@ static void test_rs_hot_rva(void) {
 }
 static void test_rs_hot_reads(void) {
     test_rs_hot_words();
+    test_rs_r13_frame_walk();
     test_rs_hot_frames();
     test_rs_hot_rva();
     /* guard::catch_copy (one C call) answers as catch_scope's copy: readable, unreadable, NULL, page edge. */
