@@ -728,6 +728,42 @@ function M.poll_key()
  return M.open_input('key')
 end
 
+-- The answer key of the target monitor's question (11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed
+-- "Press F" on the host and F did nothing: no action reached X4's dispatch, no answer reached the gate). A mission's
+-- picture with a question is the simulation's (lockstep_md_media.h): its answer travels as the notification's sequence
+-- (RaisePlayerInteractionEvent, captured by the conversation family, raised on every client at the apply). Here the key
+-- itself (X4's INPUT_ACTION_EXECUTE_NOTIFICATION, F in every default profile; native_gate_chat.answer_key, false: off)
+-- answers the question this client's monitor shows (gate.md_media_question(1): its own player's or everybody's, never
+-- another player's hidden call), as X4's key would: in the window that has the focus, no menu open, the chat box shut,
+-- without Ctrl or Alt, once per question. When X4's own key works too, the apply raises one answer only (mdv_answer).
+-- Row CHAT_ANSWER.
+M.ANSWER_KEY=0x46            -- 'F'
+function M.poll_answer()
+ local g=M.gate
+ if not M.answer_key or type(g)~='table' or type(g.md_media_question)~='function' then return false end
+ local s=key_state(M.answer_key)
+ local down=s<0 or (s%65536)>=32768
+ local tapped=s%2==1
+ local was=M.answer_down
+ M.answer_down=down
+ if was==nil then return false end   -- the first read only primes the state
+ if not ((down and not was) or (tapped and not down and not was)) then return false end
+ if M.input or a_menu_open() then return false end   -- typing in the box; a menu's own F (the map's context menu)
+ if not (M.keys or M.key_api=='gate' or focused()) then return false end
+ local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
+ if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
+ local ok,id,owner=pcall(g.md_media_question,1)
+ id=ok and tonumber(id) or 0
+ if id<=0 or id==M.answered then return false end
+ local raise=M.raise or RaisePlayerInteractionEvent
+ if type(raise)~='function' then log('CHAT_ANSWER id='..id..' ok=false why=no_function');M.answered=id;return false end
+ M.answered=id
+ local done,err=pcall(raise,id)
+ log('CHAT_ANSWER id='..id..' owner='..tostring(tonumber(owner) or '-')..' ok='..tostring(done)..
+  (done and '' or ' why='..K.pct(tostring(err))))
+ return done
+end
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- System lines from the session
 
@@ -1110,6 +1146,7 @@ function M.update()
   if M.hint then M.notice('Press '..M.key_name(M.key)..' to chat with the other players.') end
  end
  M.poll_key()
+ M.poll_answer()
  M.poll_foreground()
  if M.frames%M.DROP_FRAMES==0 then
   M.poll_drops()
@@ -1177,6 +1214,9 @@ function M.start(o)
  end
  M.key_api=key_api()
  M.key=M.key_code(spec.key)
+ M.answer_key=spec.answer_key~=false and M.key_code(spec.answer_key or M.ANSWER_KEY) or nil
+ if M.answer_key==M.key then M.answer_key=nil end   -- the chat key opens the box
+ M.answer_down,M.answered=nil,nil
  log('CHAT_KEY_API '..M.key_api..' key=0x'..string.format('%02x',M.key)..' name='..K.pct(M.key_name(M.key)))
  watch_edit_boxes()
  watch_view()

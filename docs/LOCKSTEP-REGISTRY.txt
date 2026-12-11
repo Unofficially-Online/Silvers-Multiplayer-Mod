@@ -738,7 +738,9 @@ Modules (define, owner):
                                 page_far, page_protect, post_write; status AREA_JOBS defer=)
   263 HOWN_STOP_REASON          lockstep_head_own.h (native_gate_head_own, a default: X4 makes the camera's cockpit head
                                 only for this client's own slot and a controller's end drops its own head; the entry
-                                of 0xd895a0 or 0xd89840 no longer jumps to the module. The arming refuses: mode, late,
+                                of 0xd895a0 or 0xd89840 no longer jumps to the module; also a player's Move judges this
+                                client's camera and sets its speed blur (0x6adfb74) only for this client's own player:
+                                the judge's site 0x713085 or the blur's 0x71148a lost. The arming refuses: mode, late,
                                 no_image, pins, page, protect, make_entry, drop_entry; status HEAD_OWN)
   264 FPCS_STOP_REASON          lockstep_fpc_seat.h (native_gate_fpc_seat, a default: a walking player's controller is not
                                 seated by this client's own camera (X4's 0xd7d2e0 asked at 0xd813af and 0xd7ceb4); a

@@ -3,8 +3,8 @@
 - The project is deterministic lockstep for X4 9.00. Read README.md, then
   docs/ARCHITECTURE.md; read docs/LAUNCHER.md before running X4.
 - Never load, write or delete the player's normal X4 profile, saves or settings.
-  (The launcher's own-settings import only reads its config.xml and inputmap*.xml
-  at a player's start, docs/LAUNCHER.md "Own settings"; tests use synthetic files.)
+  (The launcher's own-settings import only reads its config.xml, inputmap*.xml,
+  uidata.xml and loadouts.xml at a player's start, docs/LAUNCHER.md "Own settings"; tests use synthetic files.)
   Use the launcher's disposable profiles. Never modify or redistribute Egosoft
   files; the gate patches memory only and must keep failing closed on any other
   build.

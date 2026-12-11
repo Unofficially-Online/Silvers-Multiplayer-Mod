@@ -173,6 +173,7 @@ LAUNCHER_FILES = frozenset(('play-recipe.json', 'session.json', 'player-identity
 NOT_COPIED = frozenset(('x4lane-manifest.json', 'ui.xml.files', 'ui/config.lua.append'))   # as extension.compose
 
 
+PLOT_COPY_PREFIX = 'md/x4lan_plot_'   # the per-player copies of stock plots (extension.plot_copies) a form writes
 PLACEHOLDER = '<?xml version="1.0" encoding="utf-8"?>\n<diff/>\n'   # a patch that changes nothing
 ROOT_TAG = re.compile(rb'<([A-Za-z_][\w.-]*)')
 
@@ -346,8 +347,8 @@ class LobbyGame:
                 why = self.refusal(overlay, form.seed())
                 if why is None and self.leave_out(form) != self.leave:   # the DLCs X4 runs are fixed at its start
                     why = 'the session\'s save was made with other DLCs than this X4 runs'
-            except (OSError, ValueError, SystemExit) as error:
-                why = f'the session could not be read ({error})'
+            except Exception as error:   # noqa: BLE001 - any failure: X4 starts again with the session, said
+                why = f'the session could not be read ({type(error).__name__}: {error})'
             if why is not None:
                 self.log(f'lobby: X4 starts again for the session {overlay.name}: {why}')
                 return False
@@ -357,8 +358,8 @@ class LobbyGame:
                                    lobby.lobby_config(files, self.o.show, False, netplay=True, single=self.single()))
                 if form.snapshot:
                     self.stage(form.snapshot)
-            except (OSError, SystemExit) as error:   # a file X4 holds open (a loaded DLL), a seed not taken
-                self.log(f'lobby: X4 starts again for the session {overlay.name}: {error}')
+            except Exception as error:   # noqa: BLE001 - a file X4 holds open (a loaded DLL), a seed not taken, any other
+                self.log(f'lobby: X4 starts again for the session {overlay.name}: {type(error).__name__}: {error}')
                 return False
             self.files = files
             self.form = form
@@ -396,7 +397,16 @@ class LobbyGame:
                 continue
             installed.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, installed)
-        generated = {Path(path).resolve().relative_to(self.target.resolve()).as_posix()
+        # The running form's plot copies out before the new ones are written (copies.write never writes over a file): two
+        # story sessions one after the other have the same copy names, so without this every take between them (the
+        # host's and a joiner's resync in place, a Continue after a story game) was refused and X4 started again (11 Dec,
+        # the owner's Continue: 25 s). An MD file is listed live at every load (starts_late_ok).
+        for name in sorted(self.form_files):
+            if name.startswith(PLOT_COPY_PREFIX) and name not in wanted:
+                (self.target / name).unlink(missing_ok=True)
+        # extension.plot_copies names its files relative to the extension (copies.write): resolved, they were the
+        # launcher's working folder's (a ValueError out of take, hidden until now behind the refusal above)
+        generated = {(Path(path).resolve().relative_to(self.target.resolve()) if Path(path).is_absolute() else Path(path)).as_posix()
                      for path in extension.plot_copies(overlay, self.target, self.view) or ()}
         new_form = wanted | generated
         for name in sorted(self.form_files - new_form):
@@ -433,8 +443,8 @@ class LobbyGame:
             overlay = Path(overlay)
             try:
                 why = self.refusal(overlay, seed)
-            except (OSError, ValueError, SystemExit) as error:
-                why = f'the joiner\'s overlay could not be read ({error})'
+            except Exception as error:   # noqa: BLE001 - any failure: the hot join's own X4, said
+                why = f'the joiner\'s overlay could not be read ({type(error).__name__}: {error})'
             if why is not None:
                 self.log(f'lobby: the drop-in join starts X4 again: {why}')
                 return False
@@ -445,8 +455,8 @@ class LobbyGame:
                                               chat_name=player_name(self.o, self.profile_id)[0] or None,
                                               timelines=timelines.own_line(self.log), hosted_rows=self.hosted_rows)
                 lobby.write_atomic(self.target / 'ui' / 'config.lua', config)
-            except (OSError, SystemExit) as error:
-                self.log(f'lobby: the drop-in join starts X4 again: {error}')
+            except Exception as error:   # noqa: BLE001 - any failure: the hot join's own X4, said
+                self.log(f'lobby: the drop-in join starts X4 again: {type(error).__name__}: {error}')
                 return False
             self.files = files
             self.form = Form(overlay, None, clients)
@@ -490,7 +500,7 @@ class LobbyGame:
         except (OSError, ValueError, SystemExit):   # a save without a readable header: unknown, told before a take
             self.seed = None
         own = overlay_install_files(form.overlay) if form.overlay else set()
-        plots = {name for name in self.start_files if name.startswith('md/x4lan_plot_')}
+        plots = {name for name in self.start_files if name.startswith(PLOT_COPY_PREFIX)}
         self.form_files = own | plots
 
     def launch(self, form):

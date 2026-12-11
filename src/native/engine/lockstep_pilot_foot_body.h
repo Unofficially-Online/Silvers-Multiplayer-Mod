@@ -613,6 +613,9 @@ static void pftr_install(int on);
 static int pfdoor_installed;
 static volatile LONG64 pfdoor_asks,pfdoor_slot_asks,pfdoor_opened,pfdoor_other_room,pfdoor_far;
 static void pfdoor_install(int on);
+/* ...and a slot's player's door locks follow X4's own player's (the same header). */
+static int pflock_installed;
+static volatile LONG64 pflock_updates,pflock_changed,pflock_faults;
 /* lockstep_pilot_foot_agent.h: a slot's player keeps its own crowd agent (its index follows the gate's room changes). */
 static int pfagent_installed;
 static volatile LONG64 pfagent_checks,pfagent_kept,pfagent_stale,pfagent_foreign,pfagent_removed,pfagent_none,pfagent_faults;
@@ -685,7 +688,7 @@ static int pfbody_arm(void) {
     return pfbody_arm_using();
 }
 static int pfbody_status(char *out,size_t capacity) {
-    int n=snprintf(out,capacity," bodies=%s bodies_why=%s bodies_mask=%x connects=%lld/%lld body_checks=%lld parks=%lld/%lld returns=%lld kill=%d/%lld/%lld/%lld roomless=%lld held=%lld placed=%lld/%lld moves=%lld/%lld/%lld drive=%d/%lld/%lld room=%lld/%lld/%lld/%lld/%lld attn=%d travel=%d/%lld/%lld/%lld/%lld doors=%d/%lld/%lld/%lld/%lld/%lld park_attn=%d/%d/%d/%lld agent=%d/%lld/%lld/%lld/%lld/%lld/%lld/%lld people=%d/%d/%lld",
+    int n=snprintf(out,capacity," bodies=%s bodies_why=%s bodies_mask=%x connects=%lld/%lld body_checks=%lld parks=%lld/%lld returns=%lld kill=%d/%lld/%lld/%lld roomless=%lld held=%lld placed=%lld/%lld moves=%lld/%lld/%lld drive=%d/%lld/%lld room=%lld/%lld/%lld/%lld/%lld attn=%d travel=%d/%lld/%lld/%lld/%lld doors=%d/%lld/%lld/%lld/%lld/%lld park_attn=%d/%d/%d/%lld agent=%d/%lld/%lld/%lld/%lld/%lld/%lld/%lld people=%d/%d/%lld door_locks=%d/%lld/%lld/%lld",
         pfbody_stage,pfbody_why,pfbody_mask,(long long)pfbody_connects,(long long)pfbody_disconnects,(long long)pfbody_checks,(long long)pfbody_parks,
         (long long)pfbody_unparks,(long long)pfbody_returns,pfbody_kill_installed,(long long)pfbody_kill_off,(long long)pfbody_kill_spared,(long long)pfbody_kill_late,(long long)pfbody_roomless,
         (long long)pfbody_held,(long long)pfbody_marks,(long long)pfbody_unmarks,
@@ -696,6 +699,6 @@ static int pfbody_status(char *out,size_t capacity) {
         pfdoor_installed,(long long)pfdoor_asks,(long long)pfdoor_slot_asks,(long long)pfdoor_opened,(long long)pfdoor_other_room,(long long)pfdoor_far,
         pfbody_park_levels[0],pfbody_park_levels[1],pfbody_park_levels[2],(long long)pfbody_park_attentions,
         pfagent_installed,(long long)pfagent_checks,(long long)pfagent_kept,(long long)pfagent_stale,(long long)pfagent_foreign,(long long)pfagent_removed,(long long)pfagent_none,(long long)pfagent_faults,
-        pfppl_installed,(int)pfppl_cell,(long long)pfppl_changes);
+        pfppl_installed,(int)pfppl_cell,(long long)pfppl_changes,pflock_installed,(long long)pflock_updates,(long long)pflock_changed,(long long)pflock_faults);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -13377,6 +13377,21 @@ local MP_END_NOTICE_FRAMES=600   -- without the page (no options menu): the info
 local MP_END_CONNECTION={[7]=true,[8]=true,[104]=true,[106]=true,[107]=true,[108]=true}
 local MP_END_TITLE='The multiplayer session has ended.'
 local MP_END_PAUSED='The game is paused: this world cannot go on without the other players.'
+-- Which check failed, short, for the ended page: ' (161 pilot slots: owner_scope)', '' without a why. 11 Dec: player 2's
+-- game stopped with 161 and its page said only "one of the multiplayer checks failed"; the check's why was in its X4 log
+-- alone, which its player had not sent. Now the player can read it out. The module's own why for its reasons, else the
+-- failed pass's (fail=).
+local MP_END_WHY_KEYS={[161]='slots_why',[162]='present_why',[163]='death_why',[164]='replay_why',[222]='teleport_why'}
+local function mp_menu_end_check(reason)
+ local ok,why=pcall(function() return gate.pilot_why and gate.pilot_why() end)
+ if not ok or type(why)~='string' then return '' end
+ local site=why:match(' '..(MP_END_WHY_KEYS[reason] or 'fail')..'=([^ ]+)')
+ if not site or site=='-' then site=why:match(' fail=([^ ]+)') end
+ if not site or site=='-' then return '' end
+ local D=X4LAN_NATIVE_GATE_DEFAULTS
+ local name=D and D.STOP_REASONS and D.STOP_REASONS[reason]
+ return ' ('..tostring(reason)..(name and ' '..name or '')..': '..site:sub(1,60)..')'
+end
 -- What happened, in plain words (the page's and the info line's); the reason's name and why are in the log.
 local function mp_menu_end_words(cause,reason)
  if cause=='left' then
@@ -13429,7 +13444,7 @@ local function mp_menu_end_words(cause,reason)
  if reason==155 then   -- the pilot stock (lockstep_pilot_stock.h): who flies the ship changed in a way it cannot follow
   return MP_END_TITLE,'This game stopped taking part: a check of who flies the ship failed (a seat or pilot change it could not follow).'
  end
- return MP_END_TITLE,'This game stopped taking part: one of the multiplayer checks failed.'
+ return MP_END_TITLE,'This game stopped taking part: one of the multiplayer checks failed'..mp_menu_end_check(reason)..'.'
 end
 local function mp_menu_ffi()
  if mp_menu.ffi_lib==nil then

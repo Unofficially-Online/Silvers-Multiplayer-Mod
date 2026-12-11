@@ -395,6 +395,29 @@ class StarterTests(Base):
         _, snap, started, _, _ = self.play(self.kit2(), alive=lambda pid: False)
         self.assertEqual(len(started), 1)
 
+    def test_a_click_while_the_last_game_is_still_closing_waits_for_it(self):
+        """startbtn-1 (11 Dec): a click 2 s after Quit X4 found the last game's launcher still sending its report (its X4
+        gone) and was told "already starting"; nothing came and the owner clicked again. Now the click waits for it."""
+        kit = self.kit()
+        self.lobby_record(kit, [49], launcher=4321)   # its X4 (49) is not running any more
+        polls = []
+
+        def alive(pid):   # the old launcher ends after a few looks
+            polls.append(pid)
+            return pid == 4321 and len(polls) < 4
+        with mock.patch.object(steamplay, 'FINISH_POLL_S', 0):
+            code, snap, started, _, _ = self.play(kit, alive=alive)
+        self.assertEqual((code, len(started)), (0, 1))
+        self.assertNotEqual(snap['state'], 'failed')
+        log = (kit / 'repo' / '.local' / 'helper.log').read_text(encoding='utf-8')
+        self.assertIn("the last game's launcher is still finishing", log)
+        self.assertIn("the last game's launcher ended", log)
+        # a launcher whose X4 runs, or that started none yet, is not finishing
+        self.assertFalse(steamplay.lobby_finishing([{'launcher': 1, 'pids': [49]}], [(49, 'x', '')], lambda pid: True))
+        self.assertFalse(steamplay.lobby_finishing([{'launcher': 1, 'pids': []}], [], lambda pid: True))
+        self.assertTrue(steamplay.lobby_finishing([{'launcher': 1, 'pids': [49]}], [], lambda pid: True))
+        self.assertFalse(steamplay.lobby_finishing([{'launcher': 1, 'pids': [49]}], [], lambda pid: False))
+
     def test_x4_not_found_offers_choose_the_x4_folder(self):
         def missing():
             raise steamplay.game.NotFound('none')

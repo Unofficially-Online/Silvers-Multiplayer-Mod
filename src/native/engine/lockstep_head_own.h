@@ -68,7 +68,32 @@
  * there: rax is not read again, r11 is volatile across the call) and the flags (not read before the call). The camera is
  * this client's only; the reset's event and context are this client's presentation (each client's camera differs anyway).
  * Pinned with the whole check (0x71301f, 0x7a bytes). Status judge=<installed>/<skipped>/<kept> (resets skipped: another
- * player's Move; kept: this client's own player's). */
+ * player's Move; kept: this client's own player's).
+ *
+ * The speed blur in a player's Move is this client's own player's too (the blur; 11 Dec, the owner's 0.26.5.1 game as
+ * player 1, player 2 over the internet: "when player 2 is on a highway it affects player 1's camera with the same
+ * effect"; the host's log: slot 2's ship in a highway with its scene from tick ~21645 to ~23410, the report in that time).
+ * What X4 does [F, X4 9.00 read in the image]: the screen's speed motion blur is ONE global float, 0x6adfb74, read only by
+ * the render (VideoBase::RenderView 0xf874c0 at 0xf87531 and its pass 0xf827a0 at 0xf8299f, a pass left out while it is
+ * not above 0). U::Player's Move (0x7113e0, r15 the player) sets it on every frame, 0x71148a..0x71178f: when the player's
+ * ancestors hold a highway (class 0x33) with a scene (+0x680), the highway's motion blur (libraries/highwayconfigurations
+ * .xml: playerspeedfactor 1, highwayspeedfactor 2) by the player's ship's speed (0x9fc6f0) plus the highway's own
+ * (0x5ef060), stored at 0x71177b; else, with this client's camera in its cockpit mode (Universe+0x3d0 +0x868 zero) and
+ * X4's player's controller boosting (0x9fc550 on 0x3d196f0, 0xea7600), the boost's blur by its speed (the curves at
+ * config +0x608 / +0x638), stored at 0x7115d0; else 0, stored at 0x711785. In a game of one that is the one player.
+ * In a session X4 runs the Move of every slot's player (P_k in slot k's scope, where X4's player, its controller and its
+ * ship are slot k's) on every client, and the last Move of the frame leaves its value: on client 1 player 2's Move in its
+ * highway (or with its boost) blurred player 1's screen, and in the other order one player's Move zeroed the other's own
+ * blur (client k the same with slot 1's and every other slot's). Travel has no term here (its camera push is the head's,
+ * above). Here: the first five bytes of that block (mov rbx,[r15+0x70] and the first byte of test rbx,rbx; one 16-byte
+ * block, 0x71148a) become a call of a stub on this module's page, which does those two instructions and returns past them
+ * (to the je at 0x711491) when the Move's player is this client's own (the judge's cell, the same player), and otherwise
+ * goes on at 0x71178f, the block's end, where X4's own jump of a paused game (0x711484) goes with the same registers: the
+ * global keeps what this client's own player's Move left. The block's calls are lookups (0x9fc550, 0xea7600, 0x14e0180,
+ * 0x5f2180, 0x9fc6f0, 0x5ef060, the controller's speed, the scene's player test) and an error line for a bad highway
+ * configuration: nothing of the simulation is skipped. Checked at the arm by bytes and targets (the site, the je, the
+ * three stores reaching 0x6adfb74, the pause's jump to 0x71178f, the instruction there), no hash: no build table row.
+ * Status blur=<installed>/<skipped>/<kept> blur_why= blur_now=<the global as the render reads it now, - unarmed>. */
 #define HOWN_STOP_REASON 263u
 #define HOWN_MAKE 0xd895a0u             /* (controller): a cockpit head on the camera for it, when the camera has none */
 #define HOWN_MAKE_PIN 0x40u             /* its first bytes (0x40 of 0x29a; a pinned allocation site lies further in) */
@@ -99,12 +124,25 @@
 #define HOWN_JUDGE_RESET 0x9f9fe0u      /* the cockpit view's setter */
 #define HOWN_JUDGE_STUB 0x60u
 #define HOWN_JUDGE_STUB_SIZE 47u
+#define HOWN_BLUR_SITE 0x71148au        /* Player::Move: mov rbx,[r15+0x70]; test rbx,rbx; je 0x7114b5 (the blur's block) */
+#define HOWN_BLUR_SITE_SIZE 5u          /* the call written: the mov and the test's first byte */
+#define HOWN_BLUR_RESUME_SKIP 2u        /* the stub's return goes past the test's last two bytes, to the je */
+#define HOWN_BLUR_PAST 0x71178fu        /* the block's end: movaps xmm6,xmm9 (the pause's jump target, 0x711484) */
+#define HOWN_BLUR_GLOBAL 0x6adfb74u     /* float: the render's speed motion blur */
+#define HOWN_BLUR_STUB 0xa0u
+#define HOWN_BLUR_STUB_SIZE 64u
 enum {HOWN_OFF=0,HOWN_ON=1,HOWN_OBSERVE=2};
 static const unsigned char hown_judge_head[HOWN_JUDGE_SITE_SIZE]={0x41,0xb0,0x01,0x41,0x0f,0xb6,0xd0};
 static unsigned char hown_judge_patched[HOWN_JUDGE_SITE_SIZE];
 /* The stub's cell: this client's own player (NULL: every Move judges), resets skipped, resets kept. */
 static volatile struct {void *own;LONG64 skipped,kept;} __attribute__((aligned(16))) hown_judge;
 static int hown_judge_installed;static const char *hown_judge_why="-";
+/* The blur's (header, the blur): the same player; blocks skipped (another player's Move), blocks kept. */
+static const unsigned char hown_blur_head[9]={0x49,0x8b,0x5f,0x70,0x48,0x85,0xdb,0x74,0x22};   /* site + test's rest + je 0x7114b5 */
+static unsigned char hown_blur_patched[HOWN_BLUR_SITE_SIZE];
+static volatile struct {void *own;LONG64 skipped,kept;} __attribute__((aligned(16))) hown_blur;
+static int hown_blur_installed;static const char *hown_blur_why="-";
+static const float *hown_blur_global;   /* the render's blur value, for the row (set at the arm) */
 typedef void (*hown_make_fn)(void *controller);
 typedef void *(*hown_unlink_fn)(void *camera,void *link);
 typedef unsigned char (*hown_isa_fn)(void *link,int cls);
@@ -209,16 +247,45 @@ static unsigned hown_judge_write(unsigned char *p,volatile void *cell) {
     memcpy(p+n,tail,sizeof(tail));n+=(unsigned)sizeof(tail);
     return n;
 }
-/* Every gate tick (frame thread, no scope open): the judge's cell is this client's own player, client 1 X4's own (outside
- * the scopes Universe+0x230 is slot 1's), client k its slot's P_k; NULL while there is none or the module observes. */
+/* The blur's stub (header, the blur) at p for the cell; `past` the address of the block's end (0x71178f). The site's
+ * call returns to the je (+2 past the test's rest) with the test's flags when the Move's player is this client's own or
+ * nobody is named; otherwise the call's return address is dropped and the block is left at its end. Uses rax and r11
+ * (rax is written again before any read on both ways on, r11 is not read there) and the flags (set again before a read). */
+static unsigned hown_blur_write(unsigned char *p,volatile void *cell,const void *past) {
+    static const unsigned char tail[]={
+        0x49,0x8b,0x03,                 /* mov rax,[r11]: this client's own player */
+        0x48,0x85,0xc0,                 /* test rax,rax */
+        0x74,0x1c,                      /* je keep: nobody named, X4's block */
+        0x4c,0x39,0xf8,                 /* cmp rax,r15: the Move's player */
+        0x74,0x17,                      /* je keep */
+        0xf0,0x49,0xff,0x43,0x08,       /* lock inc qword [r11+8]: skipped */
+        0x48,0x83,0xc4,0x08,            /* add rsp,8: the call's return address off */
+        0xff,0x25,0x00,0x00,0x00,0x00}; /* jmp [rip]: the block's end (the address follows) */
+    static const unsigned char keep[]={
+        0xf0,0x49,0xff,0x43,0x10,       /* keep: lock inc qword [r11+16] */
+        0x48,0x83,0x04,0x24,HOWN_BLUR_RESUME_SKIP,   /* add qword [rsp],2: back at the je */
+        0x48,0x85,0xdb,                 /* test rbx,rbx: X4's test, its flags for the je */
+        0xc3};                          /* ret */
+    const uint64_t at=(uint64_t)(uintptr_t)cell,to=(uint64_t)(uintptr_t)past;unsigned n=0;
+    memcpy(p+n,hown_blur_head,4);n+=4;                  /* mov rbx,[r15+0x70] */
+    p[n++]=0x49;p[n++]=0xbb;memcpy(p+n,&at,8);n+=8;   /* mov r11,&cell */
+    memcpy(p+n,tail,sizeof(tail));n+=(unsigned)sizeof(tail);
+    memcpy(p+n,&to,8);n+=8;
+    memcpy(p+n,keep,sizeof(keep));n+=(unsigned)sizeof(keep);
+    return n;
+}
+/* Every gate tick (frame thread, no scope open): the judge's and the blur's cell is this client's own player, client 1 X4's
+ * own (outside the scopes Universe+0x230 is slot 1's), client k its slot's P_k; NULL while there is none or the module
+ * observes. */
 static void hown_judge_refresh(void) {
     unsigned char *universe=hown_universe?*hown_universe:NULL;void *own=NULL;const unsigned k=hown_own();
-    if(!hown_judge_installed || pstk_scope_slot || GetCurrentThreadId()!=ui_thread) return;
+    if((!hown_judge_installed && !hown_blur_installed) || pstk_scope_slot || GetCurrentThreadId()!=ui_thread) return;
     if(hown_mode==HOWN_ON) {
         if(k==1) {if(!universe || !read_local(universe+0x230,&own,8)) own=NULL;}
         else if(k<=PILOT_SLOTS) own=pslots[k].player;
     }
-    hown_judge.own=own;
+    hown_judge.own=hown_judge_installed?own:NULL;
+    hown_blur.own=hown_blur_installed?own:NULL;
 }
 /* A pin of d895a0 or 0xd89840 by another module (lockstep_pilot_walk_camera.h pins 0xd89840; armed earlier, asked again at a
  * UI reload) sees X4's own bytes through these hooks. 1: answered into *ok. */
@@ -234,6 +301,7 @@ static int hown_entry(unsigned rva,unsigned stub,const unsigned char head[5],uns
     return pview_cas(rva,head,patched,5);
 }
 static int hown_judge_arm(void);
+static int hown_blur_arm(void);
 /* gate.head_own(1) on, (2) observe: before the first tick, on the frame thread. */
 static int hown_arm(int mode) {
     DWORD old,ignored;
@@ -250,6 +318,7 @@ static int hown_arm(int mode) {
     pview_abs_jump(hown_page+HOWN_MAKE_TRAMPOLINE+5,X4B(pnat_base,HOWN_MAKE)+5);
     pview_abs_jump(hown_page+HOWN_DROP_STUB,(void*)hown_drop);
     (void)hown_judge_write(hown_page+HOWN_JUDGE_STUB,&hown_judge);
+    (void)hown_blur_write(hown_page+HOWN_BLUR_STUB,&hown_blur,X4B(pnat_base,HOWN_BLUR_PAST));
     if(!VirtualProtect(hown_page,PVIEW_PAGE,PAGE_EXECUTE_READ,&ignored)) {hown_why="protect";return 0;}
     FlushInstructionCache(GetCurrentProcess(),hown_page,PVIEW_PAGE);
     hown_make_original=(hown_make_fn)(void*)(hown_page+HOWN_MAKE_TRAMPOLINE);
@@ -263,7 +332,40 @@ static int hown_arm(int mode) {
     }
     hown_installed=1;hown_why="-";
     (void)hown_judge_arm();   /* the camera's check (header, the judge): without its pin the heads alone, as before */
+    (void)hown_blur_arm();    /* the speed blur (header, the blur): refused, X4's blur as before */
     return 1;
+}
+/* The blur's checks on an image (header, the blur): 1 when the block is as read. Named in blur_why otherwise. */
+static int hown_blur_image_ok(const unsigned char *base) {
+    int32_t rel;
+    if(memcmp(X4B(base,HOWN_BLUR_SITE),hown_blur_head,sizeof(hown_blur_head)) ||
+       ((HOWN_BLUR_SITE+HOWN_BLUR_SITE_SIZE-1u)&~15u)!=(HOWN_BLUR_SITE&~15u)) {hown_blur_why="site";return 0;}
+    if(memcmp(X4B(base,0x711442u),"\x4c\x8b\xf9",3)) {hown_blur_why="r15";return 0;}   /* mov r15,rcx: the Move's player */
+    /* the pause's jump (jne rel32 at 0x711484) goes to the block's end, which holds movaps xmm6,xmm9 */
+    memcpy(&rel,X4B(base,0x711486u),4);
+    if(memcmp(X4B(base,0x711482u),"\x84\xc0\x0f\x85",4) || X4REL(0x71148au,rel)!=HOWN_BLUR_PAST ||
+       memcmp(X4B(base,HOWN_BLUR_PAST),"\x41\x0f\x28\xf1",4)) {hown_blur_why="past";return 0;}
+    /* the three stores: movss [blur],xmm0 at 0x7115d0 and 0x71177b, mov dword [blur],0 at 0x711785 */
+    static const struct {unsigned at,disp,end;const char *bytes;unsigned length;} stores[3]={
+        {0x7115d0u,4u,0x7115d8u,"\xf3\x0f\x11\x05",4},{0x71177bu,4u,0x711783u,"\xf3\x0f\x11\x05",4},{0x711785u,2u,0x71178fu,"\xc7\x05",2}};
+    for(unsigned i=0;i<3;i++) {
+        memcpy(&rel,X4B(base,stores[i].at+stores[i].disp),4);
+        if(memcmp(X4B(base,stores[i].at),stores[i].bytes,stores[i].length) || X4REL(stores[i].end,rel)!=HOWN_BLUR_GLOBAL) {hown_blur_why="stores";return 0;}
+    }
+    if(memcmp(X4B(base,0x711785u+6u),"\x00\x00\x00\x00",4)) {hown_blur_why="stores";return 0;}
+    return 1;
+}
+/* The blur's site (header, the blur), after the entries: 1 installed. */
+static int hown_blur_arm(void) {
+    if(hown_blur_installed) return 1;
+    if(!hown_blur_image_ok(pnat_base)) return 0;
+    const intptr_t d=(intptr_t)(hown_page+HOWN_BLUR_STUB)-(intptr_t)(X4B(pnat_base,HOWN_BLUR_SITE)+5);
+    if(d<=INT32_MIN || d>=INT32_MAX) {hown_blur_why="reach";return 0;}
+    const int32_t rel=(int32_t)d;
+    hown_blur_patched[0]=0xe8;memcpy(hown_blur_patched+1,&rel,4);
+    hown_blur.own=NULL;hown_blur.skipped=hown_blur.kept=0;
+    if(!pview_cas(HOWN_BLUR_SITE,hown_blur_head,hown_blur_patched,HOWN_BLUR_SITE_SIZE)) {hown_blur_why="cas";return 0;}
+    hown_blur_installed=1;hown_blur_why="-";hown_blur_global=(const float*)(const void*)X4B(pnat_base,HOWN_BLUR_GLOBAL);return 1;
 }
 /* The judge's site (header, the judge), after the entries: 1 installed. Refused (named in judge_why): another build's bytes,
  * a page out of a call's reach, a site that changed under the swap. */
@@ -283,12 +385,14 @@ static int hown_judge_arm(void) {
 /* Every gate tick: both entries (and the judge's site) still jump to us (0: lost, stop 263). */
 static int hown_intact(void) {
     return !hown_installed || (!memcmp(X4B(pnat_base,HOWN_MAKE),hown_make_patched,5) && !memcmp(X4B(pnat_base,HOWN_DROP),hown_drop_patched,5) &&
-                               (!hown_judge_installed || !memcmp(X4B(pnat_base,HOWN_JUDGE_SITE),hown_judge_patched,HOWN_JUDGE_SITE_SIZE)));
+                               (!hown_judge_installed || !memcmp(X4B(pnat_base,HOWN_JUDGE_SITE),hown_judge_patched,HOWN_JUDGE_SITE_SIZE)) &&
+                               (!hown_blur_installed || !memcmp(X4B(pnat_base,HOWN_BLUR_SITE),hown_blur_patched,HOWN_BLUR_SITE_SIZE)));
 }
 static void hown_restore(void) {
-    hown_judge.own=NULL;
+    hown_judge.own=NULL;hown_blur.own=NULL;
+    if(hown_blur_installed && pview_cas(HOWN_BLUR_SITE,hown_blur_patched,hown_blur_head,HOWN_BLUR_SITE_SIZE)) {hown_blur_installed=0;hown_blur_global=NULL;}
     if(hown_judge_installed && pview_cas(HOWN_JUDGE_SITE,hown_judge_patched,hown_judge_head,HOWN_JUDGE_SITE_SIZE)) hown_judge_installed=0;
-    if(hown_installed && !hown_judge_installed && pview_cas(HOWN_DROP,hown_drop_patched,hown_drop_head,5) &&
+    if(hown_installed && !hown_judge_installed && !hown_blur_installed && pview_cas(HOWN_DROP,hown_drop_patched,hown_drop_head,5) &&
        pview_cas(HOWN_MAKE,hown_make_patched,hown_make_head,5))
         hown_installed=0;
     hown_mode=HOWN_OFF;
@@ -315,13 +419,15 @@ static int hown_heads_now(char *out,size_t capacity) {
     return foreign;
 }
 static int hown_status(char *out,size_t capacity) {
-    char heads[40];
+    char heads[40],blur[24];float blur_now=0.0f;
     if(hown_heads_now(heads,sizeof(heads))) InterlockedIncrement64(&hown_foreign);
+    if(hown_blur_global && read_local(hown_blur_global,&blur_now,4)) snprintf(blur,sizeof(blur),"%.3f",(double)blur_now);
+    else snprintf(blur,sizeof(blur),"-");
     const int n=snprintf(out,capacity,"installed=%d on=%d mode=%s asked=%lld made=%lld skipped=%lld dropped=%lld kept=%lld plain=%lld "
-        "swept=%lld head=%s foreign=%lld own=%u why=%s judge=%d/%lld/%lld judge_why=%s",hown_installed,hown_mode!=HOWN_OFF,
+        "swept=%lld head=%s foreign=%lld own=%u why=%s judge=%d/%lld/%lld judge_why=%s blur=%d/%lld/%lld blur_why=%s blur_now=%s",hown_installed,hown_mode!=HOWN_OFF,
         hown_mode==HOWN_ON?"on":hown_mode==HOWN_OBSERVE?"observe":"off",
         (long long)hown_asked,(long long)hown_made,(long long)hown_skipped,(long long)hown_dropped,(long long)hown_kept,(long long)hown_plain,
         (long long)hown_swept,heads,(long long)hown_foreign,hown_own(),hown_why,hown_judge_installed,(long long)hown_judge.skipped,
-        (long long)hown_judge.kept,hown_judge_why);
+        (long long)hown_judge.kept,hown_judge_why,hown_blur_installed,(long long)hown_blur.skipped,(long long)hown_blur.kept,hown_blur_why,blur);
     return n>0 && (size_t)n<capacity?n:0;
 }

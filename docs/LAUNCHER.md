@@ -205,6 +205,13 @@ orders one, menu layouts, map filters; `profile.UI_MEMORY`) is kept from one sta
 it went with the profile at every start, so those windows came back, most visibly after each install). A profile that
 has none takes the player's own once (only read). Test lanes keep none.
 
+The player's saved ship loadouts (`loadouts.xml`, X4's "Save loadout" in the ship configuration menu; `profile.LIBRARIES`,
+11 Dec: they were missing in every game and the ones saved in a game went at the next start, resync or rejoin) come
+over at every start of a player path: the own profile's file (only read) with the loadouts made in multiplayer (the
+multiplayer profile's entries whose id the own file lacks) inserted before its closing tag. They are local UI: the
+menu fills its plan from one, and Confirm sends the concrete plan as the build record. An own loadout changed or
+deleted in multiplayer is the own one again at the next start. Test lanes keep none.
+
 - **Which profile.** `X4LS_OWN_PROFILE=DIR` if set; else the logged-on Steam user's folder (Steam's `ActiveUser` is
   X4's personal folder id); else the numeric folder under `Egosoft\X4` with the newest `config.xml`/`inputmap*.xml`,
   searched in the shell's Documents, `%USERPROFILE%\Documents` and `%USERPROFILE%\OneDrive\Documents`. Folders

@@ -207,6 +207,18 @@ def remove_tree(path):
 # takes the player's own once (read only), as config.xml and the inputmaps.
 UI_MEMORY = ('uidata.xml',)
 
+# The player's saved ship loadouts (11 Dec, a player's 0.26.5.1 report a hand-test report that saved loadouts did not work for a second player):
+# X4's "Save loadout" in the ship configuration menu (SaveLoadout2, source "local") writes loadouts.xml in the PROFILE
+# folder at once, and X4 reads it once at its start (its library load); it is not part of a save. A multiplayer profile
+# had none: the player's own loadouts were never listed in a multiplayer game, and one saved there went with the wipe at
+# the next prepare (every new session, resync, rejoin), for every player. Now a player's multiplayer profile gets the own
+# profile's loadouts (only read) and keeps those it made itself (entries whose id the own profile lacks; ids are
+# "player_<save time>"), at every prepare. Local UI only: the menu lists them and fills its plan from one; Confirm sends
+# the concrete plan as the AddBuildTask6 record, and the simulation looks loadouts up only by the ids that jobs and
+# scripts name (never a player's), so players with different lists stay in sync. Known limits: an own loadout
+# overwritten or deleted in multiplayer is the own profile's again at the next start (the own profile is never written).
+LIBRARIES = ('loadouts.xml',)
+LIBRARY_BYTES = 32 << 20     # a larger file is not taken
 FIND_OWN = 'find'   # prepare(own=FIND_OWN): the player's own profile (ownsettings.own_profile), for the real profiles only
 last_note = ''      # what the last prepare() imported (ownsettings.apply's note), for the caller's log
 
@@ -239,6 +251,7 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     source = own_source(own, root)
     kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
     ui_memory = kept_ui_memory(path, source) if own is not None else {}
+    libraries, library_notes = kept_libraries(path, source) if own is not None else ({}, [])
     if path.exists():
         remove_tree(path)
     (path / 'save').mkdir(parents=True)
@@ -252,6 +265,10 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     (path / 'content.xml').write_text(content_xml(extension_ids))
     for name, data in ui_memory.items():
         (path / name).write_bytes(data)
+    for name, data in libraries.items():
+        (path / name).write_bytes(data)
+    if library_notes:
+        last_note = '; '.join(filter(None, [last_note] + library_notes))
     if snapshot:
         shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)
     global speech_lines
@@ -276,6 +293,71 @@ def kept_ui_memory(path, source):
             except OSError:
                 continue
     return out
+
+
+def read_library(path):
+    """A library file's bytes, None when it is missing, unreadable or larger than LIBRARY_BYTES."""
+    try:
+        if path.stat().st_size > LIBRARY_BYTES:
+            return None
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def library_entries(data):
+    """(root tag, [(id, element)]) of a library file's bytes; None when they do not parse."""
+    from xml.etree import ElementTree
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    return root.tag, [(child.get('id'), child) for child in root]
+
+
+def merge_library(own, mp):
+    """(bytes or None, own count, multiplayer count) of LIBRARIES' file: the own profile's file (own) unchanged with the
+    multiplayer profile's (mp) entries whose id it lacks inserted before its closing tag, in the multiplayer file's
+    order. A file that does not parse, or another root, leaves the other as it is."""
+    from xml.etree import ElementTree
+    own_entries = library_entries(own) if own is not None else None
+    mp_entries = library_entries(mp) if mp is not None else None
+    if own_entries is None:
+        return (mp, 0, len(mp_entries[1])) if mp_entries is not None else (None, 0, 0)
+    tag, entries = own_entries
+    if mp_entries is None or mp_entries[0] != tag:
+        return own, len(entries), 0
+    ids = {entry_id for entry_id, _ in entries}
+    extra = [element for entry_id, element in mp_entries[1] if entry_id and entry_id not in ids]
+    if not extra:
+        return own, len(entries), 0
+    if not entries:
+        return mp, 0, len(mp_entries[1])
+    close = own.rfind(b'</' + tag.encode('utf-8'))
+    if close < 0:
+        return own, len(entries), 0
+    text = b''
+    for element in extra:
+        element.tail = None
+        text += b'  ' + ElementTree.tostring(element, encoding='unicode').encode('utf-8') + b'\n'
+    start = own.rfind(b'\n', 0, close) + 1
+    if own[start:close].strip():
+        start = close           # the closing tag shares its line: insert right before it
+        text = b'\n' + text
+    return own[:start] + text + own[start:], len(entries), len(extra)
+
+
+def kept_libraries(path, source):
+    """({name: bytes}, notes) of LIBRARIES for a player's profile about to be made again: the own profile's entries
+    (source, only read) with those made in multiplayer (the profile's own, path) after them. Notes give counts only."""
+    out, notes = {}, []
+    for name in LIBRARIES:
+        own = read_library(Path(source) / name) if source is not None else None
+        data, from_own, from_mp = merge_library(own, read_library(Path(path) / name))
+        if data is not None:
+            out[name] = data
+            notes.append(f'{name} ({from_own} from the own profile, {from_mp} made in multiplayer)')
+    return out, notes
 
 
 def stage(profile, snapshot, root=None):

@@ -9,7 +9,8 @@ static void test_pdl_listener(void *cue,void *source,double now,unsigned type,vo
     ++test_pdl_calls;
 }
 static unsigned char *test_pdl_lookup(void *source,unsigned type) {(void)source;assert(type==77u);return test_pdl_entry;}
-static unsigned test_pdl_owner(const unsigned char *cue) {(void)cue;return 0;}
+static unsigned test_pdl_owner_is;
+static unsigned test_pdl_owner(const unsigned char *cue) {(void)cue;return test_pdl_owner_is;}
 /* The listeners of player 1's object and of the slot's player, as the due pass asks for them. */
 static unsigned char *test_pdl_first,*test_pdl_first_entry,*test_pdl_own_entry;
 static unsigned char *test_pdl_lookup_due(void *source,unsigned type) {(void)type;return source==test_pdl_first?test_pdl_first_entry:test_pdl_own_entry;}
@@ -51,6 +52,29 @@ static void test_pilot_deliver(void) {
         owned_event[0]=owned_vt;test_pdl_calls=0;pvehk_deliver_forward(2,owned_event,1.0);
         assert(test_pdl_calls==1 && test_pdl_sources[0]==p2);
         memcpy(X4P(PVEHK_FWD_OWNED_ATTACK_EVENT)+8,&type_was,8);test_pdl_calls=4;
+    }
+    /* A target monitor question's answer (11 Dec hand test: player 2 answered md.Story_Hyperion's sighting call, its own
+     * by the place tree, and the story never heard it): once, as the slot's player's, to a cue nobody owns and to a cue
+     * of the answering slot's own that listens on player 1's object; never to another slot's cue. Any other event still
+     * skips every owned cue. */
+    {
+        static void *answer_event[8];void *answer_vt=X4P(PVEHK_FWD_ANSWER_EVENT),*type_was=NULL;
+        const LONG64 owned=pvehk_forward_owned,answers=pvehk_forward_answers;
+        memcpy(&type_was,X4P(PVEHK_FWD_ANSWER_EVENT)+8,8);
+        {void *fn=(void*)test_pdl_type;memcpy(X4P(PVEHK_FWD_ANSWER_EVENT)+8,&fn,8);}
+        answer_event[0]=answer_vt;
+        test_pdl_owner_is=0;test_pdl_calls=0;pvehk_deliver_forward(2,answer_event,1.0);
+        assert(test_pdl_calls==1 && test_pdl_sources[0]==p2 && pvehk_forward_answers==answers);
+        test_pdl_owner_is=2;test_pdl_calls=0;pvehk_deliver_forward(2,answer_event,1.0);
+        assert(test_pdl_calls==1 && test_pdl_sources[0]==p2 && pvehk_forward_answers==answers+1 && pvehk_forward_owned==owned);
+        for(unsigned o=1;o<=3;o+=2) {   /* player 1's cue, player 3's cue: not player 2's answer */
+            test_pdl_owner_is=o;test_pdl_calls=0;pvehk_deliver_forward(2,answer_event,1.0);assert(test_pdl_calls==0);
+        }
+        assert(pvehk_forward_owned==owned+2);
+        test_pdl_owner_is=2;test_pdl_calls=0;pvehk_deliver_forward(2,event,1.0);   /* another event: slot 2's cue is skipped */
+        assert(test_pdl_calls==0 && pvehk_forward_owned==owned+3 && pvehk_forward_answers==answers+1);
+        test_pdl_owner_is=0;memcpy(X4P(PVEHK_FWD_ANSWER_EVENT)+8,&type_was,8);test_pdl_calls=4;
+        InterlockedExchange64(&pvehk_forward_owned,owned);InterlockedExchange64(&pvehk_forward_answers,answers);
     }
     /* The due pass's question about a slot's player: nobody on it listens and player 1's object has listeners of
      * the type: an entry that is not empty, with nothing behind it; counted. Everything else is X4's answer. */

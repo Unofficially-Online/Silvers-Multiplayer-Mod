@@ -2772,7 +2772,7 @@ static int lua_head_own(lua_State *L) {
     p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && hown_arm((int)mode));return 1;
 }
 static int lua_head_own_status(lua_State *L) {
-    char out[384];out[0]=0;int n=srow_done("head_own_status",out,sizeof(out),accept_ui()?hown_status(out,sizeof(out)):0);
+    char out[512];out[0]=0;int n=srow_done("head_own_status",out,sizeof(out),accept_ui()?hown_status(out,sizeof(out)):0);
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.fpc_base(1) on, (2) observe: the canonical player's eye base is its seat on every client (lockstep_fpc_base.h). */
@@ -3608,12 +3608,19 @@ static int lua_md_fullscreen(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,
 static int lua_md_fullscreen_owner(lua_State *L) {p_lua_pushnumber(L,accept_ui()?mfs_live_owner():0);return 1;}
 static int lua_md_fullscreen_status(lua_State *L) {char out[1600];out[0]=0;int n=srow_done("md_fullscreen_status",out,sizeof(out),mfs_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* gate.md_media_answer(sequence): the apply of a captured answer (1 raised, 0 gone); gate.md_media_question(): the
- * interaction ID of the live notification that asks something on this client, 0 none (the scripted tests' click). */
+ * interaction ID of the live notification that asks something on this client, 0 none (the scripted tests' click), and
+ * its owner slot (0 everybody's); gate.md_media_question(1): only a question this client's monitor shows (the chat's
+ * answer key, native_gate_chat.lua M.poll_answer). */
 static int lua_md_media_answer(lua_State *L) {
     const double seq=p_lua_tonumber(L,1);
     p_lua_pushnumber(L,accept_ui() && seq>=1.0 && seq<=4294967295.0 && floor(seq)==seq?mdv_answer((unsigned)seq):0);return 1;
 }
-static int lua_md_media_question(lua_State *L) {p_lua_pushnumber(L,accept_ui()?mdv_question():0);return 1;}
+static int lua_md_media_question(lua_State *L) {
+    unsigned owner=0;const int here=p_lua_tonumber(L,1)==1.0;
+    const int id=!accept_ui()?0:here?mdv_question_of(1,&owner):mdv_question();
+    if(id && !here) (void)mdv_question_of(0,&owner);
+    p_lua_pushnumber(L,id);p_lua_pushnumber(L,(double)owner);return 2;
+}
 static int lua_md_media_status(lua_State *L) {char out[1600];out[0]=0;int n=srow_done("md_media_status",out,sizeof(out),mdv_status(out,sizeof(out)));p_lua_pushlstring(L,out,(size_t)(n>0?n:0));return 1;}
 /* gate.md_menu_state(1): MD's player.isinfullscreenmenu answers false on every client while the session runs. */
 static int lua_md_menu_state(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && mdm_arm());return 1;}

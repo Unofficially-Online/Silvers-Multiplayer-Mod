@@ -1591,6 +1591,17 @@ see "Waiting for the host to start." once everybody is ready. The release regist
 so hosts of an older release behave as before. Test rigs keep the old behaviour on purpose: `FlowConfig.auto_start`,
 set by `x4ls lobby --auto ...` and by `x4ls host` / `x4ls join` (`netcli`, `LobbyOptions.auto_start`).
 
+**A press shows that it took (startbtn-1, 11 Dec).** The owner pressed Start twice, 0.8 s apart: the first press had
+taken, but the page showed nothing until the launcher's next state about 1 s later. Start is now always pressable on
+the host's page (grey text while not everyone is ready). A press sends START once and at once reads "Starting..."
+with "Starting the game: every player loads it in a few seconds." under it, both read every frame, so no page rebuild
+is needed. Another press while that lasts (until the phase changes, at most `lobby.START_HOLD_S`, 20 s) sends nothing
+(`START_AGAIN` in X4's log). A press before everyone is ready sends nothing and says "Not yet: every player must be
+ready first. Waiting for players: K of N ready." for `lobby.START_REFUSED_S` (`START_REFUSED` in the log). The icon:
+a click while the last game's launcher is only finishing (its X4 closed, its report still being sent:
+`steamplay.lobby_finishing`) now waits up to `FINISH_WAIT_S` (60 s) for it to end and then starts X4. Before this it
+said "already starting" and started nothing.
+
 **Joiner steps on the host's page.** A joiner's launcher says what it does (`netplay.StepSender`: a new kind of step at
 once, the same step moving on at most every 1.5 s, in its own thread for the master, inline for a LAN host):
 `lookup`, `download` (`done`, `bytes` [done, total]), `overlay`, `x4`, `ready`, `restart` (the Steam X4 hands over and

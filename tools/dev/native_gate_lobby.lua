@@ -1273,6 +1273,33 @@ local function now()
 end
 lobby.now = now
 
+-- The host's Start (startbtn-1, 11 Dec: the owner pressed it twice, 0.8 s apart; the first press had taken but the page
+-- showed nothing until the launcher's next state). A press shows at once that it took: "Starting..." on the button and a
+-- line under it (native.start_line); another press while it is under way sends nothing. A press before every player is
+-- ready sends nothing and says why under the button for START_REFUSED_S. (Fields of lobby: the main chunk is at Lua's
+-- 200 locals.)
+lobby.START_HOLD_S = 20       -- a START without the launcher's next phase this long: the button is pressable again
+lobby.START_REFUSED_S = 8
+function lobby.start_pending()
+  return lobby.start_asked_at ~= nil and now() - lobby.start_asked_at < lobby.START_HOLD_S
+    and lobby.state.phase == 'hosting'
+end
+function lobby.start_press()
+  if lobby.state.can_start ~= true then
+    lobby.start_refused_at = now()
+    note('START_REFUSED not every player is ready')
+    return false
+  end
+  lobby.start_refused_at = nil
+  if lobby.start_pending() then
+    note('START_AGAIN ignored: the first press is under way')
+    return true
+  end
+  lobby.start_asked_at = now()
+  request('START')
+  return true
+end
+
 -- Lines made from the state ------------------------------------------------------------------------------------------------
 
 local MAPPING_NAMES = {upnp = 'UPnP', natpmp = 'NAT-PMP', pcp = 'PCP', manual = 'forwarded port'}
@@ -2341,9 +2368,7 @@ local function game_rows(rows)
       return lobby.state.can_start == true
     end
     local function start()
-      if can_start() then
-        request('START')
-      end
+      lobby.start_press()
     end
     rows[#rows + 1] = button('x4lan_lobby_startgame', 'Start the game', 'Start', start, can_start,
       'Load the game now with the players who are ready')
@@ -3870,13 +3895,30 @@ function native.game_view(options, frame, head)
       action_error('x4lan_lobby_cancel'))
   end
   if state.host then
-    UI.button(row, 4, 2, 'Start the game', function()
-      if lobby.state.can_start == true then
-        request('START')
-      end
-    end, state.can_start == true, state.can_start == true and 'Load the game now with the players who are ready'
-      or 'Every player must be ready first; the game starts only when you press it', action_error('x4lan_lobby_startgame'))
+    -- always pressable (startbtn-1): a press before every player is ready says why below instead of doing nothing
+    local can = state.can_start == true
+    UI.button(row, 4, 2, native.start_label, lobby.start_press, true,
+      can and 'Load the game now with the players who are ready'
+      or 'Every player must be ready first; the game starts only when you press it', action_error('x4lan_lobby_startgame'),
+      not can and 'text_inactive' or nil)
+    row = head:addRow(false, {interactive = false})
+    UI.text(row, 2, 4, native.start_line, 'info')
   end
+end
+
+-- The host's Start button's text and the line under it, read every frame (no rebuild needed to show that a press took).
+function native.start_label()
+  return lobby.start_pending() and 'Starting...' or 'Start the game'
+end
+function native.start_line()
+  if lobby.start_pending() then
+    return 'Starting the game: every player loads it in a few seconds.'
+  end
+  local refused = lobby.start_refused_at
+  if refused and now() - refused < lobby.START_REFUSED_S and lobby.state.can_start ~= true then
+    return 'Not yet: every player must be ready first. ' .. game_status()
+  end
+  return ''
 end
 
 -- The error view ------------------------------------------------------------------------------------------------------
@@ -4381,6 +4423,7 @@ local function apply_state(state)
   end
   if changed then
     note('PHASE ' .. tostring(state.phase))
+    lobby.start_asked_at, lobby.start_refused_at = nil, nil   -- the host's Start press belongs to its hosting phase
   end
   if state.phase == 'session' and not PIPE then
     pcall(try_install)   -- the menu, if it came this frame: the page shows the join's state until the game loads

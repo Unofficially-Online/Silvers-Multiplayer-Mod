@@ -1011,6 +1011,93 @@ class HudTests(unittest.TestCase):
         self.assertTrue(x.M.input)
         self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
 
+    def answer_x4(self, slot=1, cfg=None):
+        x = FakeX4(self, slot=slot, cfg=cfg)
+        x.run('''
+          raised={} asked={}
+          question,question_owner=0,0
+          gate.md_media_question=function(here) asked[#asked+1]=tostring(here) return question,question_owner end
+          X4LAN_CHAT.raise=function(id) raised[#raised+1]=id end''')
+        return x
+
+    def press(self, x, vk=0x46):
+        x.g.keystate[vk] = -32768
+        x.update()
+        x.g.keystate[vk] = 0
+        x.update()
+
+    def test_f_answers_the_question_this_monitor_shows_once(self):
+        # 11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed "Press F" on the host and F did nothing
+        x = self.answer_x4()
+        self.assertEqual(x.M.answer_key, 0x46)
+        x.update()                          # the first read primes the key
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [])   # no question: nothing
+        x.run('question,question_owner=0x5001,1')
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [0x5001])
+        self.assertIn('1', items(x.g.asked))      # only a question this client's monitor shows
+        self.assertTrue(any('CHAT_ANSWER id=20481 owner=1 ok=true' in line for line in x.logs()))
+        x.g.keystate[0x46] = -32768
+        for _ in range(5):
+            x.update()                      # held: one press
+        x.g.keystate[0x46] = 0
+        x.update()
+        self.press(x)                       # the same question again: answered once
+        self.assertEqual(items(x.g.raised), [0x5001])
+        x.run('question,question_owner=0x5002,0')
+        x.g.keystate[0x46] = 1              # a tap between two frames (the low bit)
+        x.update()
+        self.assertEqual(items(x.g.raised), [0x5001, 0x5002])
+        self.assertFalse(x.M.input)         # F is not the chat key
+
+    def test_f_answers_nothing_in_a_menu_in_the_chat_box_or_with_ctrl_or_alt(self):
+        x = self.answer_x4()
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        x.run("Menus={{name='MapMenu',shown=true}}")   # the map's own F (its context menu)
+        self.press(x)
+        x.run("Menus={{name='TopLevelMenu',shown=true}}")   # the HUD's menus do not count
+        x.M.open_input('test')
+        self.press(x)                       # typing 'f' in the chat box
+        x.M.close_input('test')
+        for vk in (0x11, 0x12):
+            x.g.keystate[vk] = -32768
+            self.press(x)
+            x.g.keystate[vk] = 0
+        self.assertEqual(items(x.g.raised), [])
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [0x5001])
+
+    def test_f_off_by_config_and_never_the_chat_key(self):
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': False}})
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        self.press(x)
+        self.assertIsNone(x.M.answer_key)
+        self.assertEqual(items(x.g.raised), [])
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'key': 'G', 'answer_key': 'G'}})
+        self.assertIsNone(x.M.answer_key)
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': 'H'}})
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        self.press(x, 0x48)
+        self.assertEqual(items(x.g.raised), [0x5001])
+
+    def test_f_without_the_gate_question_or_the_function(self):
+        x = FakeX4(self, slot=1)
+        x.update()
+        self.press(x)                       # a gate without md_media_question: nothing, no error
+        x.run('''gate.md_media_question=function() return 7 end
+          X4LAN_CHAT.raise=nil RaisePlayerInteractionEvent=nil''')
+        x.update()                          # the first read primes the key
+        self.press(x)
+        self.assertTrue(any('CHAT_ANSWER id=7 ok=false why=no_function' in line for line in x.logs()))
+        x.run('RaisePlayerInteractionEvent=function(id) error("boom") end')
+        x.run('X4LAN_CHAT.answered=nil')
+        self.press(x)
+        self.assertTrue(any('CHAT_ANSWER id=7 owner=- ok=false why=' in line for line in x.logs()))
+
     def test_a_notice_while_the_window_is_not_the_active_one(self):
         x = FakeX4(self)
         x.run('''

@@ -807,3 +807,98 @@ class SpeakTargetNameTests(unittest.TestCase):
         root = ElementTree.fromstring(text)
         self.assertEqual(root.findtext('speaktargetname'), 'false')
         self.assertEqual(root.findtext('volumevoice'), '0.50')
+
+
+OWN_LOADOUTS = b'''<?xml version="1.0" encoding="UTF-8"?>
+<loadouts>
+  <loadout id="player_1000" name="Own &amp; old" description="" macro="ship_test_s_a_macro" player="1">
+    <macros>
+      <engine macro="engine_test_mk1_macro" path="../con_engine_01"/>
+    </macros>
+  </loadout>
+</loadouts>
+'''
+
+MP_LOADOUT = '''  <loadout id="player_2000" name="Made in multiplayer" description="" macro="ship_test_m_b_macro" player="1">
+    <macros>
+      <shield macro="shield_test_mk2_macro" path="../con_shield_01"/>
+    </macros>
+  </loadout>
+'''
+
+
+def loadout_ids(path):
+    return [el.get('id') for el in ElementTree.parse(path).getroot()]
+
+
+class SavedLoadoutsTests(unittest.TestCase):
+    """11 Dec, 0.26.5.1 report "saved loadouts aren't working for player 2": X4 keeps the ship loadouts a player saves
+    in loadouts.xml of the PROFILE (read at X4's start); the multiplayer profile had none and lost the ones saved in a
+    game at every prepare (new session, resync, rejoin)."""
+    setUp = OwnSettingsTest.setUp
+    tearDown = OwnSettingsTest.tearDown
+    prepare = OwnSettingsTest.prepare
+    snapshot = OwnSettingsTest.snapshot
+
+    def test_the_players_own_loadouts_come_over_unchanged_and_the_own_profile_is_only_read(self):
+        (self.own / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
+        before = self.snapshot()
+        path = self.prepare()
+        self.assertEqual((path / 'loadouts.xml').read_bytes(), OWN_LOADOUTS)
+        self.assertIn('loadouts.xml (1 from the own profile, 0 made in multiplayer)', profile.last_note)
+        self.assertNotIn(str(self.tmp), profile.last_note)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_loadout_saved_in_multiplayer_survives_the_next_prepare_beside_the_own_ones(self):
+        (self.own / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
+        before = self.snapshot()
+        path = self.prepare()
+        # X4's SaveLoadout2 in the game: the whole file again, the own entry and the new one
+        saved = OWN_LOADOUTS.replace(b'</loadouts>', MP_LOADOUT.encode() + b'</loadouts>')
+        (path / 'loadouts.xml').write_bytes(saved)
+        for _ in range(2):                                            # resync, then the next session
+            path = self.prepare()
+            self.assertEqual(loadout_ids(path / 'loadouts.xml'), ['player_1000', 'player_2000'])
+        root = ElementTree.parse(path / 'loadouts.xml').getroot()
+        self.assertEqual(root[0].get('name'), 'Own & old')
+        self.assertEqual(root[1].find('macros/shield').get('macro'), 'shield_test_mk2_macro')
+        self.assertIn('loadouts.xml (1 from the own profile, 1 made in multiplayer)', profile.last_note)
+        self.assertEqual(self.snapshot(), before)                     # nothing written to the own profile
+
+    def test_a_new_own_loadout_from_single_player_joins_at_the_next_start(self):
+        path = self.prepare()
+        (path / 'loadouts.xml').write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<loadouts>\n' + MP_LOADOUT.encode()
+                                            + b'</loadouts>\n')
+        (self.own / 'loadouts.xml').write_bytes(OWN_LOADOUTS)        # saved in single player since
+        path = self.prepare()
+        self.assertEqual(loadout_ids(path / 'loadouts.xml'), ['player_1000', 'player_2000'])
+
+    def test_without_an_own_file_the_multiplayer_ones_stay(self):
+        path = self.prepare()
+        self.assertFalse((path / 'loadouts.xml').exists())
+        data = b'<?xml version="1.0" encoding="UTF-8"?>\n<loadouts>\n' + MP_LOADOUT.encode() + b'</loadouts>\n'
+        (path / 'loadouts.xml').write_bytes(data)
+        self.assertEqual((self.prepare() / 'loadouts.xml').read_bytes(), data)
+        with mock.patch.dict(os.environ, {'X4LS_OWN_SETTINGS': '0'}):  # the import off: still the player's profile
+            self.assertEqual((self.prepare() / 'loadouts.xml').read_bytes(), data)
+
+    def test_a_damaged_file_never_takes_the_other_with_it(self):
+        (self.own / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
+        path = self.prepare()
+        (path / 'loadouts.xml').write_bytes(b'<loadouts><loadout id="player_3"')   # cut off
+        self.assertEqual((self.prepare() / 'loadouts.xml').read_bytes(), OWN_LOADOUTS)
+        self.assertEqual(profile.merge_library(b'<loadouts', OWN_LOADOUTS)[0], OWN_LOADOUTS)
+        self.assertEqual(profile.merge_library(OWN_LOADOUTS, b'<plans><plan id="x"/></plans>')[0], OWN_LOADOUTS)
+
+    def test_a_closing_tag_on_the_last_entrys_line(self):
+        own = b'<loadouts><loadout id="a"/></loadouts>'
+        data, n_own, n_mp = profile.merge_library(own, b'<loadouts><loadout id="a"/><loadout id="b" name="x"/></loadouts>')
+        self.assertEqual((n_own, n_mp), (1, 1))
+        self.assertEqual([el.get('id') for el in ElementTree.fromstring(data)], ['a', 'b'])
+        self.assertEqual(profile.merge_library(b'<loadouts/>', own)[0], own)
+
+    def test_a_test_clients_profile_keeps_no_loadouts(self):
+        path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
+        (path / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
+        path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
+        self.assertFalse((path / 'loadouts.xml').exists())

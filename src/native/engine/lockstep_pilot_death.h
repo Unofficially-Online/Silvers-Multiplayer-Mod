@@ -704,15 +704,26 @@ static void pvehk_deliver_leave(int scope) {if(scope>=2 && scope<=(int)PILOT_SLO
  * handlers take them from any source as well (live 25 Nov: "Travel Mode charging" and "activated" twice for player 2). */
 static const unsigned pvehk_fwd_once_events[]={0x2baaf50u,0x2b48e40u,0x2b48dd0u,0x2b48e08u};   /* charge started, started,
                                                                                                     charge aborted, stopped */
+/* U::PlayerInteractionEvent::vftable: a target monitor question's answer (lockstep_md_media.h mdv_answer; X4 posts it at
+ * once on the universe's player, P_k in slot k's scope). Its MD form is a player condition (event_player_interaction):
+ * handed over once, as the slot's player's. And it may reach a cue of slot k's own: a world story's call that slot k's
+ * sector change started is slot k's by its tree (lockstep_mission_owners.h, place trees), but the cue that waits for the
+ * answer began to listen outside every scope, on player 1's object (11 Dec hand test of 0.26.5.1: player 2 answered
+ * md.Story_Hyperion's sighting call 14 times, every answer applied, and the story never heard one; player 1's own call
+ * is heard on player 1's object). Another slot's cue still never hears it. */
+#define PVEHK_FWD_ANSWER_EVENT 0x2ba90e8u
+static int pvehk_fwd_answer(void **vtable) {return vtable && vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_ANSWER_EVENT));}
 static int pvehk_fwd_once(void **vtable) {
-    if(vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_UI_EVENT)) || vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_OWNED_ATTACK_EVENT))) return 1;
+    if(vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_UI_EVENT)) || vtable==(void**)(void*)(X4B(pnat_base,PVEHK_FWD_OWNED_ATTACK_EVENT)) ||
+       pvehk_fwd_answer(vtable)) return 1;
     for(unsigned i=0;i<sizeof(pvehk_fwd_once_events)/sizeof(*pvehk_fwd_once_events);i++)
         if(vtable==(void**)(void*)(X4B(pnat_base,pvehk_fwd_once_events[i]))) return 1;
     return 0;
 }
 static int pvehk_forward_on;
 static int pvehk_chains_on;   /* what a forwarded event starts in a script nobody owns is slot k's (gate.shared_chains) */
-static volatile LONG64 pvehk_forward_events,pvehk_forward_calls,pvehk_forward_owned,pvehk_forward_over,pvehk_chain_calls;
+static volatile LONG64 pvehk_forward_events,pvehk_forward_calls,pvehk_forward_owned,pvehk_forward_over,pvehk_chain_calls,
+    pvehk_forward_answers;   /* an answer handed to a cue of the answering slot's own (PVEHK_FWD_ANSWER_EVENT) */
 static unsigned pvehk_forward_slot;   /* the slot whose event is being handed to player 1's listeners now, else 0 (lockstep_mission_owners.h's notices) */
 static unsigned pvehk_place1_open;    /* X4's own place post on player 1 runs now (pvehk_place_post; lockstep_mission_owners.h's place trees) */
 static unsigned mpp_slot_of(const unsigned char *cue);   /* lockstep_mission_owners.h */
@@ -764,6 +775,7 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
          * live, 17 Nov: two rows for each ping of player 2, one for player 1's). It is handed over once, as the
          * slot's player's. */
         const int once=own && read_local(event,&vtable,8) && pvehk_fwd_once(vtable);
+        const int answer=own && pvehk_fwd_answer(vtable);
         if(read_local(event,&vtable,8) && vtable) {
             type=((unsigned(*)(void*))vtable[1])(event);
             if(!rsch_event_private(k,type))
@@ -788,8 +800,11 @@ static void pvehk_forward_from(unsigned k,unsigned char *first,unsigned char *ow
              * (mpp_once_check), but an owned cue is never called here, so another player's event never reached it (a
              * world trigger player 1 fired and its script reset: lockstep_mission_owners.h, place trees) */
             if(!pvehk_forward_owner_test) mpp_once_check(cue);
-            if(pvehk_forward_owner_test?pvehk_forward_owner_test(cue):mpp_slot_of(cue) || mpp_script_is_first(cue)) {
-                InterlockedIncrement64(&pvehk_forward_owned);continue;
+            {   const unsigned owner=pvehk_forward_owner_test?pvehk_forward_owner_test(cue):mpp_slot_of(cue);
+                if(owner || (!pvehk_forward_owner_test && mpp_script_is_first(cue))) {
+                    if(!(answer && owner==k)) {InterlockedIncrement64(&pvehk_forward_owned);continue;}
+                    InterlockedIncrement64(&pvehk_forward_answers);   /* slot k's own cue hears slot k's answer */
+                }
             }
             if(pvehk_place_mode && mpp_place_denied(cue)) {InterlockedIncrement64(&pvehk_place_denied);continue;}
             InterlockedIncrement64(&pvehk_forward_calls);
@@ -1798,7 +1813,8 @@ static int pvehk_place_status(char *out,size_t capacity) {
  * source's own listeners, never through the due events that the gate's delivery forwards, so a post on P_k reached P_k's
  * listeners alone (slot k's missions and copies). PostEvent's immediate path ends in one call, 0x99a514:
  * 0x99c740(source, event, entry, time, 1), which hands the event to the source's observers and frees it. That call is
- * answered (stub on the slots' near page): on the frame thread, for an event of these four kinds whose source is slot
+ * answered (stub on the slots' near page): on the frame thread, for an event of these four kinds (and, since 11 Dec, a
+ * target monitor question's answer, U::PlayerInteractionEvent: PVEHK_FWD_ANSWER_EVENT above) whose source is slot
  * k's player (k = 2..N), the event goes to player 1's listeners nobody owns first (pvehk_forward: both forms, the chains
  * of pvehk_forward_from), inside slot k's scope (opened when none is open and P_k is where its seat or walk says, as
  * the place forward does; another slot's scope open: not handed over, counted), then X4's call runs unchanged. X4's own
@@ -1819,9 +1835,9 @@ static int pvehk_place_status(char *out,size_t capacity) {
 #define PVEHK_NOW_PIN 0x99a3f0u         /* EventSource::PostEvent */
 #define PVEHK_NOW_PIN_SIZE 0x327u
 #define PVEHK_NOW_PIN_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
-#define PVEHK_NOW_KINDS 4u
-static const unsigned pvehk_now_kinds[PVEHK_NOW_KINDS]={0x2ba7018u,0x2ba6d40u,0x2ba7328u,0x2ba8198u};   /* ObjectSignalled,
-                                                                    InventoryWaresAdded, InventoryWaresRemoved, RelationChanged */
+#define PVEHK_NOW_KINDS 5u
+static const unsigned pvehk_now_kinds[PVEHK_NOW_KINDS]={0x2ba7018u,0x2ba6d40u,0x2ba7328u,0x2ba8198u,PVEHK_FWD_ANSWER_EVENT};
+                     /* ObjectSignalled, InventoryWaresAdded, InventoryWaresRemoved, RelationChanged, PlayerInteraction */
 #define PVEHK_OBJCOND_VT 0x2c09c50u     /* Scripts::ObjectEventCondition::vftable */
 #define PVEHK_OBJCOND_SLOT 3u
 #define PVEHK_OBJCOND_CHECK 0xc51c00u   /* its check(condition, cue's event, values, context) */

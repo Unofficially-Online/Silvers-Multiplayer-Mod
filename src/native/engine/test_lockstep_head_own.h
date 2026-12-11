@@ -164,10 +164,88 @@ static void test_head_own_native_image(const char *path) {
     /* the check reads the camera's mode, the cutscene's camera, the anchor, then the rule 0x9fa960 */
     {int32_t rel;assert(X4B(m,0x71306eu)[0]==0xe8);memcpy(&rel,X4B(m,0x71306eu)+1,4);assert(X4REL(0x713073u,rel)==0x9fa960u);}
     assert(!memcmp(X4B(m,0x713037u),"\x41\x83\xb8\x68\x08\x00\x00\x00",8) && !memcmp(X4B(m,0x713062u),"\x49\x8b\x90\x70\x07\x00\x00",7));
+    /* The blur (header): the site in one block, r15, the pause's jump to the block's end, the three stores to 0x6adfb74;
+     * and the block's calls are the lookups the header names (the highway's motion blur 0x5ef060, the ship's 0x9fc6f0, the
+     * boost test 0xea7600, the controller 0x9fc550). */
+    hown_blur_why="-";assert(hown_blur_image_ok(m) && !strcmp(hown_blur_why,"-"));
+    {   static const uint32_t calls[4][2]={{0x7114e1u,0x9fc550u},{0x71151bu,0xea7600u},{0x711639u,0x9fc6f0u},{0x711772u,0x5ef060u}};
+        for(unsigned i=0;i<4;i++) {int32_t rel;assert(X4B(m,calls[i][0])[0]==0xe8);memcpy(&rel,X4B(m,calls[i][0])+1,4);assert(X4REL(calls[i][0]+5u,rel)==calls[i][1]);}
+    }
+    /* a changed site or store is refused (a copy of the bytes, put back) */
+    {   unsigned char was=X4B(m,0x71177bu)[3];X4B(m,0x71177bu)[3]=0x0d;assert(!hown_blur_image_ok(m) && !strcmp(hown_blur_why,"stores"));
+        X4B(m,0x71177bu)[3]=was;was=X4B(m,HOWN_BLUR_SITE)[0];X4B(m,HOWN_BLUR_SITE)[0]=0xe8;assert(!hown_blur_image_ok(m) && !strcmp(hown_blur_why,"site"));
+        X4B(m,HOWN_BLUR_SITE)[0]=was;assert(hown_blur_image_ok(m));hown_blur_why="-";}
     VirtualFree(m,0,MEM_RELEASE);
     puts("head own native image: the pins and the two entries' first instructions, 0xd89840's walk and unlink, the head's IsOfClass, "
          "the destructor's call and the two takes of control, the walk and seat cameras' pin through the hooks, the judge's check, "
-         "site, reset call and r15 PASS");
+         "site, reset call and r15; the blur's site, pause jump, three stores and lookups, a changed store or site refused PASS");
+}
+/* The blur's stub run as X4's code meets it (synthetic: a Move's block assembled here: r15 the Move's player, the call of the
+ * stub at the site, the test's two other bytes, the je on rbx (the player's +0x70), a count for each way through the block,
+ * the block's end). For client 1, 2, 3 and 8. */
+typedef void (*test_hown_blur_fn)(void *player,void *unused,volatile LONG *zero,volatile LONG *ran);
+static void test_head_own_blur(void) {
+    static unsigned char p[PILOT_SLOTS+1][0x80];
+    unsigned char *page=VirtualAlloc(NULL,0x1000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);DWORD old;assert(page);
+    unsigned char *f=page+0x80;
+    const unsigned n=hown_blur_write(page,&hown_blur,f+23);
+    assert(n==HOWN_BLUR_STUB_SIZE && HOWN_BLUR_STUB+HOWN_BLUR_STUB_SIZE<=PVIEW_PAGE && HOWN_BLUR_STUB>=HOWN_JUDGE_STUB+HOWN_JUDGE_STUB_SIZE);
+    assert(!memcmp(page,hown_blur_head,4));
+    /* push r15; push rbx; mov r15,rcx; call stub; [2 bytes the stub's return skips]; je +5; inc dword [r9]; jmp +3;
+     * inc dword [r8]; (the end:) pop rbx; pop r15; ret */
+    unsigned k=0;
+    f[k++]=0x41;f[k++]=0x57;f[k++]=0x53;f[k++]=0x49;f[k++]=0x89;f[k++]=0xcf;
+    {const int32_t rel=(int32_t)(page-(f+k+5));f[k++]=0xe8;memcpy(f+k,&rel,4);k+=4;}
+    f[k++]=0x0f;f[k++]=0x0b;                       /* ud2: never run (the test's rest) */
+    f[k++]=0x74;f[k++]=0x05;
+    f[k++]=0x41;f[k++]=0xff;f[k++]=0x01;f[k++]=0xeb;f[k++]=0x03;
+    f[k++]=0x41;f[k++]=0xff;f[k++]=0x00;
+    assert(k==23);
+    f[k++]=0x5b;f[k++]=0x41;f[k++]=0x5f;f[k++]=0xc3;
+    assert(VirtualProtect(page,0x1000,PAGE_EXECUTE_READ,&old));FlushInstructionCache(GetCurrentProcess(),page,0x1000);
+    const test_hown_blur_fn site=(test_hown_blur_fn)(void*)f;
+    /* odd slots' players have a parent (+0x70), even ones none: the je's flags are X4's test of rbx */
+    for(unsigned s=1;s<=PILOT_SLOTS;s++) {void *const parent=(s&1)?(void*)p[0]:NULL;memcpy(p[s]+0x70,&parent,8);}
+    volatile LONG zero=0,ran=0;
+    const unsigned clients[]={1,2,3,8};
+    for(unsigned c=0;c<sizeof(clients)/sizeof(*clients);c++) {
+        const unsigned own=clients[c];if(own>PILOT_SLOTS) continue;
+        hown_blur.own=p[own];hown_blur.skipped=hown_blur.kept=0;zero=ran=0;
+        /* every slot's Move: only this client's own player's runs the blur's block */
+        for(unsigned s=1;s<=PILOT_SLOTS;s++) site(p[s],NULL,&zero,&ran);
+        assert(hown_blur.kept==1 && hown_blur.skipped==(LONG64)(PILOT_SLOTS-1));
+        assert((own&1)?(ran==1 && zero==0):(ran==0 && zero==1));
+        /* nobody named (no player yet, observe, off): every Move runs it, as X4 does */
+        hown_blur.own=NULL;zero=ran=0;hown_blur.kept=hown_blur.skipped=0;
+        for(unsigned s=1;s<=PILOT_SLOTS;s++) site(p[s],NULL,&zero,&ran);
+        assert(ran==(LONG)((PILOT_SLOTS+1)/2) && zero==(LONG)(PILOT_SLOTS/2) && hown_blur.kept==(LONG64)PILOT_SLOTS && !hown_blur.skipped);
+    }
+    VirtualFree(page,0,MEM_RELEASE);
+    /* the cell follows the judge's: client 1 X4's own player, client k its P_k; empty when the blur is not installed */
+    {   static unsigned char universe[0x400];unsigned char *at=universe;unsigned char *const volatile *const was_universe=hown_universe;
+        const DWORD thread=ui_thread;const unsigned scope=pstk_scope_slot;const int mode=hown_mode,judge=hown_judge_installed,blur=hown_blur_installed;
+        static pslot_slot saved[PILOT_SLOTS+1];memcpy(saved,pslots,sizeof(pslots));
+        {unsigned char *const one=p[1];memcpy(universe+0x230,&one,8);}
+        for(unsigned s=2;s<=PILOT_SLOTS;s++) pslots[s].player=p[s];
+        hown_universe=(unsigned char *const volatile*)&at;ui_thread=GetCurrentThreadId();pstk_scope_slot=0;hown_mode=HOWN_ON;
+        hown_judge_installed=0;hown_blur_installed=1;
+        for(unsigned c=0;c<sizeof(clients)/sizeof(*clients);c++) {
+            if(clients[c]>PILOT_SLOTS) continue;
+            hown_own_test=clients[c];hown_blur.own=NULL;hown_judge_refresh();assert(hown_blur.own==(void*)p[clients[c]] && !hown_judge.own);
+        }
+        hown_own_test=2;pstk_scope_slot=2;hown_blur.own=NULL;hown_judge_refresh();assert(!hown_blur.own);pstk_scope_slot=0;
+        hown_mode=HOWN_OBSERVE;hown_blur.own=p[2];hown_judge_refresh();assert(!hown_blur.own);hown_mode=HOWN_ON;
+        hown_judge_installed=1;hown_blur_installed=0;hown_blur.own=p[2];hown_judge_refresh();assert(!hown_blur.own && hown_judge.own==(void*)p[2]);
+        {char row[512];hown_blur_installed=1;hown_blur.skipped=4;hown_blur.kept=2;hown_blur_why="-";
+         assert(hown_status(row,sizeof(row)) && strstr(row," blur=1/4/2 blur_why=-"));}
+        memcpy(pslots,saved,sizeof(pslots));hown_universe=was_universe;ui_thread=thread;pstk_scope_slot=scope;hown_mode=mode;
+        hown_judge_installed=judge;hown_blur_installed=blur;hown_own_test=0;hown_judge.own=hown_blur.own=NULL;
+        hown_blur.skipped=hown_blur.kept=0;hown_judge.skipped=hown_judge.kept=0;
+    }
+    puts("head own blur: the stub does X4's mov and test (the je follows the player's parent), then for clients 1, 2, 3 and 8 "
+         "only the own player's Move runs the speed blur's block, every other slot's leaves at the block's end; an empty cell "
+         "lets every Move run it as X4 does; the cell is client 1's X4 player and client k's P_k, empty in a scope, observing "
+         "or uninstalled; the row counts it PASS");
 }
 /* The judge's stub run as X4's code meets it (synthetic: a Move's site assembled here: r15 the Move's player, the call of
  * the stub, then five bytes that count a reset in place of the call of 0x9f9fe0). For client 1, 2, 3 and 8. */

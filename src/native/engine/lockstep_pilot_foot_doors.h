@@ -117,7 +117,120 @@ static uint64_t pfdoor_present(void *unused,void *entity,void *component,void *t
     if((answer&0xffu) || !pfdoor_installed) return answer;
     return pfdoor_slots_at(unused,component,trigger)?(answer&~(uint64_t)0xffu)|1u:answer;
 }
+/* ---- A slot's door locks as X4's own player's (installed with the doors) ----
+ * What X4 does [F, pinned 9.00]. Every player keeps its own memory of the triggers near it (Player+0x8a698: a list of
+ * nodes; node+0x20 points at a vector {begin, end} of entries 0x20 apart {component, records begin, records end}; the
+ * records 0x68 apart: +0 the trigger's connection, +8 its box, +0x10 its state, +0x1c 'locked'). 0x73a0f0 asks nobody
+ * about a locked record, it only closes it. A room's locks (MD set_triggers_locked: the NPC state machines lock a
+ * transporter's group for 2.5 s while an NPC rides it; story rooms; a room's default locks) are counted on the room
+ * (+0x2d0) and written into the memory of X4's player ALONE (Universe+0x230): lock 0x771c40 -> 0x73b8e0, unlock
+ * 0x771e30 -> 0x73ba50, a room's attention rise Room::vfunc701 -> 0x73b8e0. Inside slot k's scope X4's player is P_k
+ * (lockstep_pilot_slots.h), so a lock can reach P_k's record while its unlock reaches P_1's only; P_k's record then
+ * stays locked for good, and the save keeps it (locked="1" in that player's memory).
+ * Playtest of 11 Dec (v0.26.5.1): player 2 took the transporter to the Trader's Corner of a dock area
+ * (corner_arg_standard_inventorytrader_01, its proximity trigger connection12): player 2's record locked, player 1's
+ * not, so the corner's door never opened for player 2 (0 doors opened in ~1200 ticks) until X4's invalid-place check put
+ * it back on its ship's bridge; the same again on the second try. Two dock-bay booths (connection21) were locked for
+ * player 2 alone as well.
+ * Here the call of 0x739a80 (the memory's refresh) in U::Player's update (vfunc674, the call at 0x7130a4, right before
+ * the pass 0x73a0f0) points at a wrapper: X4's refresh, then, for a slot 2..N player, each record's 'locked' takes the
+ * value of X4's own player's record of the same component and connection (a record X4's player has no copy of stays as
+ * it is). X4's own player's memory hears every lock and unlock, so P_k's doors are locked exactly when P_1's are; a
+ * stale lock from a save is mended at the first update. Simulation state only (both memories belong to the players'
+ * objects), on every client at the same step. Status (PILOT_FOOT bodies row): door_locks=installed/updates/changed/faults. */
+#define PFLOCK_SITE 0x7130a4u                 /* U::Player::vfunc674: call 0x739a80 (inside one 16-byte block) */
+#define PFLOCK_REFRESH 0x739a80u
+#define PFLOCK_STUB 0xfe0u                    /* the slots' near page, the last 0x20 (0xfc0 is the view events' stub) */
+#define PFLOCK_MEMORY 0x8a698u
+#define PFLOCK_NODES 4096u                    /* bounds of a walk (X4's memories hold tens of rooms, a few triggers each) */
+#define PFLOCK_RECORDS 65536u
+#define PFLOCK_TABLE 4096u                    /* X4's own player's records kept for one update */
+typedef void (*pflock_refresh_fn)(void *player);
+static pflock_refresh_fn pflock_native;       /* X4's refresh at the arming, a test's */
+static unsigned char pflock_patched[5];
+static unsigned char *pflock_truth(void) {return pslot_p1;}
+static unsigned char *(*pflock_truth_of)(void)=pflock_truth;   /* X4's own player (a test may stand in its own) */
+typedef struct {unsigned char *component,*connection,locked;} pflock_record;
+static pflock_record pflock_table[PFLOCK_TABLE];
+static unsigned pflock_table_count;
+static SRWLOCK pflock_lock=SRWLOCK_INIT;
+/* Each record of a player's memory (header): f(context, component, record). The number walked, -1 when a bound cut it.
+ * Plain reads: the caller holds the fault guard. */
+typedef void (*pflock_record_fn)(void *context,unsigned char *component,unsigned char *record);
+static int pflock_walk(unsigned char *player,pflock_record_fn f,void *context) {
+    unsigned char *const head=*(unsigned char *const volatile*)(player+PFLOCK_MEMORY);
+    unsigned nodes=0,records=0;
+    if(!head) return 0;
+    for(unsigned char *node=*(unsigned char *const volatile*)head;node && node!=head;node=*(unsigned char *const volatile*)node) {
+        if(++nodes>PFLOCK_NODES) return -1;
+        unsigned char *const key=*(unsigned char *const volatile*)(node+0x10),*const vector=*(unsigned char *const volatile*)(node+0x20);
+        if(!key || !vector) continue;
+        unsigned char *const end=((unsigned char *const volatile*)vector)[1];
+        for(unsigned char *e=((unsigned char *const volatile*)vector)[0];e && e<end;e+=0x20) {
+            unsigned char *const component=((unsigned char *const volatile*)e)[0],*const last=((unsigned char *const volatile*)e)[2];
+            if(!component) continue;
+            for(unsigned char *r=((unsigned char *const volatile*)e)[1];r && r<last;r+=0x68) {
+                if(++records>PFLOCK_RECORDS) return -1;
+                f(context,component,r);
+            }
+        }
+    }
+    return (int)records;
+}
+static void pflock_keep(void *context,unsigned char *component,unsigned char *record) {
+    (void)context;
+    if(pflock_table_count>=PFLOCK_TABLE) return;
+    pflock_record *const kept=&pflock_table[pflock_table_count++];
+    kept->component=component;kept->connection=*(unsigned char *const volatile*)record;kept->locked=*(const volatile unsigned char*)(record+0x1c);
+}
+static void pflock_follow(void *context,unsigned char *component,unsigned char *record) {
+    long long *const changed=context;
+    unsigned char *const connection=*(unsigned char *const volatile*)record;
+    const unsigned char mine=*(const volatile unsigned char*)(record+0x1c);
+    if(!connection) return;
+    for(unsigned i=0;i<pflock_table_count;i++) {
+        if(pflock_table[i].component!=component || pflock_table[i].connection!=connection) continue;
+        if(pflock_table[i].locked!=mine) {*(volatile unsigned char*)(record+0x1c)=pflock_table[i].locked;++*changed;}
+        return;
+    }
+}
+/* A slot's player's records: 'locked' as X4's own player's record of the same component and connection. */
+static long long pflock_mirror(unsigned char *player,unsigned char *truth) {
+    long long changed=0;int fault=0;
+    AcquireSRWLockExclusive(&pflock_lock);
+    pflock_table_count=0;
+    __try {
+        if(pflock_walk(truth,pflock_keep,NULL)>0) (void)pflock_walk(player,pflock_follow,&changed);
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    ReleaseSRWLockExclusive(&pflock_lock);
+    if(fault) InterlockedIncrement64(&pflock_faults);   /* a memory changed under the walk: as X4 has it, next update again */
+    return changed;
+}
+/* The call in U::Player's update (header): X4's refresh, then a slot 2..N player's locks as X4's own player's. */
+static void pflock_refresh(void *player) {
+    pflock_native(player);
+    unsigned char *const truth=pflock_installed?pflock_truth_of():NULL;
+    if(!truth || !player || (unsigned char*)player==truth) return;
+    for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].player==(unsigned char*)player) {
+        InterlockedIncrement64(&pflock_updates);
+        const long long changed=pflock_mirror(player,truth);
+        if(changed) InterlockedExchangeAdd64(&pflock_changed,changed);
+        return;
+    }
+}
+static void pflock_install(int on) {
+    if(on && !pflock_installed) {
+        pflock_native=(pflock_refresh_fn)(void*)(X4P(PFLOCK_REFRESH));pflock_truth_of=pflock_truth;pflock_updates=pflock_changed=pflock_faults=0;
+        if(((PFLOCK_SITE+4u)&~15u)!=(PFLOCK_SITE&~15u) ||
+           !pres_site_install(PFLOCK_SITE,PFLOCK_REFRESH,PFLOCK_STUB,(void*)pflock_refresh,pflock_patched)) return;
+        pflock_installed=1;
+    } else if(!on && pflock_installed) {
+        if(pres_site_uninstall(PFLOCK_SITE,PFLOCK_REFRESH,pflock_patched)) pflock_installed=0;
+    }
+}
 static void pfdoor_install(int on) {
+    if(!on) pflock_install(0);
     if(on && !pfdoor_installed) {
         DWORD old,ignored;int32_t rel=0;
         if(!pnat_base || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return;
@@ -137,6 +250,7 @@ static void pfdoor_install(int on) {
         pfdoor_patched[0]=0xe9;memcpy(pfdoor_patched+1,&rel,4);
         if(!pview_cas(PFDOOR_PRESENT,pfdoor_head,pfdoor_patched,5)) return;
         pfdoor_installed=1;
+        pflock_install(1);   /* its own site; the doors work without it (as before) when it does not install */
     } else if(!on && pfdoor_installed) {
         if(pview_cas(PFDOOR_PRESENT,pfdoor_patched,pfdoor_head,5)) pfdoor_installed=0;
     }

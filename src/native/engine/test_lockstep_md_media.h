@@ -203,8 +203,21 @@ static void test_md_media(void) {
      assert(!mdv_question() && !mdv_interaction_seq(0x5001));          /* the planted descriptor is not in the handle table */
      memset(ask,0,sizeof(ask));memcpy(ask+8,&aid,4);memcpy(test_mdv_note[3]+0x80,&p,8);test_mdv_ask=ask;test_mdv_ask_id=aid;
      assert(mdv_interaction_seq(0x5001)==4 && !mdv_interaction_seq(0x5002) && !mdv_interaction_seq(0) && mdv_question()==0x5001);
+     /* The answer key (11 Dec hand test: the Hyperion sighting's "press F" on the host did nothing): the question this
+      * client's monitor shows, its own slot's or everybody's; another player's (hidden here) is not this client's to answer. */
+     {mdv_t *q=NULL;unsigned o=9;
+      for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==4) q=&mdv[i];
+      assert(q && !q->owner && !q->answered && mdv_question_of(1,&o)==0x5001 && o==0 && mdv_question_of(0,&o)==0x5001 && o==0);
+      q->owner=2;
+      assert(mdv_question_of(1,&o)==0 && o==0 && mdv_question_of(0,&o)==0x5001 && o==2);   /* client 1: player 2's call */
+      stats.slot=2;assert(mdv_question_of(1,&o)==0x5001 && o==2);stats.slot=1;                /* client 2: its own */
+      stats.slot=3;assert(mdv_question_of(1,&o)==0 && mdv_question_of(1,NULL)==0);stats.slot=1;
+      q->owner=0;
+      stats.active=0;assert(mdv_question_of(1,&o)==0 && o==0);stats.active=1;}
      assert(mdv_answer(4)==1 && test_mdv_raised==1 && test_mdv_raised_id==0x5001 && mdv_answers==1);
-     assert(!mdv_answer(3) && !mdv_answer(9) && !mdv_answer(0) && test_mdv_raised==1 && mdv_answers_gone==2);   /* no question; no such one */
+     /* One press answered twice (X4's key and the chat's): the second answer of the question raises nothing, everywhere. */
+     assert(!mdv_answer(4) && test_mdv_raised==1 && mdv_answers==1 && mdv_answers_gone==1 && mdv_question()==0x5001);
+     assert(!mdv_answer(3) && !mdv_answer(9) && !mdv_answer(0) && test_mdv_raised==1 && mdv_answers_gone==3);   /* no question; no such one */
      stats.active=0;assert(!mdv_interaction_seq(0x5001) && !mdv_answer(4) && !mdv_question());stats.active=1;}
     {int id=0x44;test_mdv_remove(test_mdv_notes,&id);}
     assert(!mdv_answer(4) && !mdv_question());                           /* the notification is gone: so is its question */

@@ -126,7 +126,7 @@ typedef struct {mdv_action_fn action;mdv_make_fn make;mdv_start_fn start;mdv_sto
     mdv_target_fn target;int (*now)(double *);mdv_interaction_fn interaction;mdv_raise_fn raise;mdv_add_fn add;} mdv_fns;
 static mdv_fns mdv_fn;                   /* the image's; tests set their own */
 static unsigned char *mdv_base;          /* the image, or a test region */
-typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,seq;unsigned char used;} mdv_t;
+typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,seq;unsigned char used,answered;} mdv_t;
 static mdv_t mdv[MDV_MAX];
 static unsigned mdv_seq;                 /* started notifications, in the simulation's order: the same on every client */
 static volatile LONG64 mdv_answers,mdv_answers_gone;
@@ -322,26 +322,33 @@ static unsigned mdv_interaction_seq(int id) {
     }
     return 0;
 }
-/* The interaction ID of the newest live notification that asks something; 0 none (gate.md_media_question). */
-static int mdv_question(void) {
-    int best=0;unsigned seq=0;
+/* The interaction ID of the newest live notification that asks something, 0 none; with `here` only one this client's
+ * monitor shows (its own slot's or everybody's: the question the person sees), and its owner in *owner (0 everybody's).
+ * gate.md_media_question([1]). */
+static int mdv_question_of(int here,unsigned *owner) {
+    int best=0;unsigned seq=0,best_owner=0;
+    if(owner) *owner=0;
     if(!mdv_live()) return 0;
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used) {
         const mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
-        if(id && e->seq>seq) {seq=e->seq;best=id;}
+        if(id && e->seq>seq && (!here || mdv_shown_here(e->owner))) {seq=e->seq;best=id;best_owner=e->owner;}
     }
+    if(owner) *owner=best_owner;
     return best;
 }
+static int mdv_question(void) {return mdv_question_of(0,NULL);}
 /* The apply, every client at one tick: the question of notification `seq` is answered as the UI's call answers it.
- * 1 the event is raised, 0 the notification or its question is gone (the same everywhere). */
+ * 1 the event is raised, 0 the notification or its question is gone, or it was answered already (two answers of one
+ * press: X4's own key and the chat's, native_gate_chat.lua M.poll_answer): the same everywhere. */
 static int mdv_answer(unsigned seq) {
     unsigned char *notes=NULL;
     if(!mdv_live() || !seq || !mdv_fn.raise || !read_local(X4B(mdv_base,MDV_NOTES),&notes,8) || !notes) return 0;
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==seq) {
-        const mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
-        if(!id) break;
+        mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
+        if(!id || e->answered) break;
         unsigned char text[32];memset(text,0,sizeof(text));   /* X4 builds its std::string answer here: empty when raised */
         (void)mdv_fn.raise(notes,text,id);
+        e->answered=1;
         InterlockedIncrement64(&mdv_answers);return 1;
     }
     InterlockedIncrement64(&mdv_answers_gone);return 0;

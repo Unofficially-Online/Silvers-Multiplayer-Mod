@@ -1502,9 +1502,11 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_talk_look();
     test_head_own();
     test_head_own_judge();
+    test_head_own_blur();
     test_foot_figure();
     test_pilot_foot_transport();
     test_pilot_foot_doors();
+    test_pilot_foot_door_locks();
     test_pilot_foot_people();
     test_pilot_foot_people_look();
     test_pilot_helm();

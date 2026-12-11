@@ -529,8 +529,11 @@ class Views(unittest.TestCase):
         self.clean(g)
         code = next(c for c in drawn.cells() if c.type == 'text' and c.text == 'K7QX-3FNA')
         self.assertEqual(g.props_of(code.properties).font, 'Zekton bold fixed')
-        self.assertFalse(drawn.active('Start the game'))
-        drawn.press('Start the game')                                  # inactive: nothing sent
+        # not every player ready: Start is pressable (startbtn-1), sends nothing and says why under it
+        self.assertTrue(drawn.active('Start the game'))
+        self.assertIn('', drawn.texts())
+        drawn.press('Start the game')
+        self.assertIn('Not yet: every player must be ready first. Waiting for players: 1 of 2 ready.', drawn.texts())
         drawn.press('Copy')
         self.assertEqual(drawn.buttons().keys() & {'Copied'}, {'Copied'})
         g.clock = 103
@@ -546,9 +549,16 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(state, 2))
         self.clean(g)
         self.assertTrue(drawn.active('Start the game'))
+        self.assertNotIn('Not yet', ' '.join(drawn.texts()))   # every player ready now: the refusal is not said
         drawn.press('Start the game')
+        # startbtn-1 (11 Dec): the press shows at once that it took, and a second press sends nothing more
+        self.assertIn('Starting...', drawn.buttons())
+        self.assertIn('Starting the game: every player loads it in a few seconds.', drawn.texts())
+        drawn.press('Starting...')
         drawn.press('Allow')
         self.assertEqual(self.requests(g)[-2:], ['START', 'FIREWALL'])
+        self.assertEqual(self.requests(g).count('START'), 1)
+        self.assertTrue(any('START_AGAIN ignored' in t for t in self.logs(g)))
         texts = drawn.texts()
         self.assertIn('Open', texts)                    # slot 3 of the common load
         self.assertIn('Joins later', texts)             # slot 4, a drop-in slot

@@ -299,7 +299,8 @@ Standard width, one column.
   Since 1 Dec a joiner's `players[].step` replaces Getting ready with its step ("Downloading the game 45% (12 of
   25 MB)", "Building the game files", "Starting X4", "Ready"; "(no progress for N minutes)" in `text_warning` after
   2 minutes), and `away` fills an empty slot with "X4 restarting" or "Join failed: <why>" (`text_error`) for a few
-  minutes (NETPLAY.md "Joiner steps and the host's Start"). Start the game is enabled once everyone is ready.
+  minutes (NETPLAY.md "Joiner steps and the host's Start"). Start the game starts the game once everyone is ready (grey text before
+  that; a press then says why under it). A press reads "Starting..." at once and a second press sends nothing.
 - **Connection** (`network`), one plain line, the details as mouse-over:
   - direct: "Direct connection" (mouse-over: "Your router opened the ports by itself (UPnP)", NAT-PMP, PCP, or "a
     forwarded port");

@@ -72,7 +72,7 @@ static void test_near_page(void) {
     NEAR_STUB("computer hazard",PVEHK_COMPUTER_HAZARD_STUB,PSND_STUB_ROOM);NEAR_STUB("computer atmosphere",PVEHK_COMPUTER_ATMOSPHERE_STUB,0x20);NEAR_STUB("hazard click",PVEHK_HAZARD_CLICK_STUB,0x20);
     NEAR_STUB("autopilot bar show",PVEHK_BAR_SHOW_STUB,0x20);NEAR_STUB("autopilot bar hide",PVEHK_BAR_HIDE_STUB,0x20);
     NEAR_STUB("autopilot hold release",PVEHK_HOLD_RELEASE_STUB,0x20);NEAR_STUB("autopilot hold take",PVEHK_HOLD_TAKE_STUB,0x20);
-    NEAR_STUB("weapon dots",PAIMP_DOT_STUB,0x20);
+    NEAR_STUB("weapon dots",PAIMP_DOT_STUB,0x20);NEAR_STUB("view events",VEV_STUB,0x20);NEAR_STUB("door locks",PFLOCK_STUB,0x20);
     #undef NEAR_STUB
     for(unsigned i=0;i<n;i++) {
         assert(used[i].at+used[i].size<=PVIEW_PAGE);

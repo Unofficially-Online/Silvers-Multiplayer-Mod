@@ -403,7 +403,8 @@ static void test_shared_kinds_native_image(const char *path) {
             PVEHK_NOW_SITE>=PVEHK_NOW_PIN && PVEHK_NOW_SITE+5u<=PVEHK_NOW_PIN+PVEHK_NOW_PIN_SIZE);}
     assert(!memcmp(X4P(0x99a506u),"\xc6\x44\x24\x20\x01",5));   /* mov byte [rsp+0x20],1: the immediate flag of that call */
     {   static const char *const names[PVEHK_NOW_KINDS+1]={".?AVObjectSignalledEvent@U@@",".?AVInventoryWaresAddedEvent@U@@",
-            ".?AVInventoryWaresRemovedEvent@U@@",".?AVRelationChangedEvent@U@@",".?AVObjectEventCondition@Scripts@@"};
+            ".?AVInventoryWaresRemovedEvent@U@@",".?AVRelationChangedEvent@U@@",".?AVPlayerInteractionEvent@U@@",
+            ".?AVObjectEventCondition@Scripts@@"};
         for(unsigned i=0;i<=PVEHK_NOW_KINDS;i++) {
             const unsigned vt=i<PVEHK_NOW_KINDS?pvehk_now_kinds[i]:PVEHK_OBJCOND_VT;
             unsigned char *col=NULL;memcpy(&col,X4P(vt)-8,8);uint32_t td=0;memcpy(&td,col+12,4);

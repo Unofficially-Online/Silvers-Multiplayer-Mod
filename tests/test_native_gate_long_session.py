@@ -154,6 +154,24 @@ class LongSession(unittest.TestCase):
         self.assertEqual(ended.text, 'This game stopped taking part: one of the multiplayer checks failed.')
         self.assertEqual(len(self.g.local_saves), 0)
 
+    def test_a_failed_check_names_itself_on_the_ended_page(self):
+        """11 Dec: player 2's game stopped with 161 and its page said only that a check failed; the why was in its X4 log
+        alone. The page now names the check (reason, name, the module's why) so the player can read it out."""
+        self.lua.execute("X4LAN_NATIVE_GATE_DEFAULTS.STOP_REASONS = {[161] = 'pilot slots'}")
+        self.lua.execute("gate.pilot_why = function() return 'reason=161 pilot=live native=failed fail=owner_scope arm_why=- "
+                         "foot=live foot_why=- slots=failed slots_why=owner_scope leave=- slot_switches=0/0 slot_refusals=1' end")
+        ended = self.g.mp_menu.end_session('stop', 161)
+        self.assertEqual(ended.text, 'This game stopped taking part: one of the multiplayer checks failed (161 pilot slots: owner_scope).')
+
+    def test_a_check_without_its_own_why_names_the_failed_pass(self):
+        self.lua.execute("gate.pilot_why = function() return 'reason=155 pilot=live native=failed fail=seat_moved arm_why=-' end")
+        ended = self.g.mp_menu.end_session('stop', 155 + 2)
+        self.assertEqual(ended.text, 'This game stopped taking part: one of the multiplayer checks failed (157: seat_moved).')
+        self.lua.execute("gate.pilot_why = function() return 'reason=157 pilot=live native=failed fail=- arm_why=-' end")
+        self.g.mp_menu.ended = None
+        ended = self.g.mp_menu.end_session('stop', 157)
+        self.assertEqual(ended.text, 'This game stopped taking part: one of the multiplayer checks failed.')
+
     def test_the_hosts_resync_ui_knows_the_long_session_and_a_press_in_sync_says_resync(self):
         ui = self.g.X4LAN_RESYNC_UI
         self.assertIsNone(ui.state().long)

@@ -594,6 +594,21 @@ def lobby_starting(lobbies, alive=None):
     return any(record.get('launcher') and alive(record['launcher']) for record in lobbies)
 
 
+FINISH_WAIT_S = 60     # a click waits this long at most for the last game's launcher to end
+FINISH_POLL_S = 1.0
+
+
+def lobby_finishing(lobbies, x4s, alive=None):
+    """True while this X4 Online's lobbies that run are all only finishing: the launcher alive, every X4 it started gone
+    (after Quit X4 it still writes the game's report). A lobby that started no X4 yet is starting, not finishing.
+    x4s: x4_list()'s rows (pid, path, command)."""
+    alive = alive or python_alive
+    running = {row[0] for row in x4s}
+    live = [record for record in lobbies if record.get('launcher') and alive(record['launcher'])]
+    return bool(live) and all(record.get('pids') and not any(pid in running for pid in record['pids'])
+                              for record in live)
+
+
 def python_alive(pid):
     """pid runs and is a Python (a lobby record left by a crash names a pid Windows may have given to anything since)."""
     if not lobby.pid_alive(pid) or sys.platform != 'win32':
@@ -711,6 +726,20 @@ def _play(kit, identity, stage, log, snapshot, owner, popen, start_second, first
         log(f'the running X4s could not be listed: {error}')
         listed = []
     lobbies = kit_lobbies(kit)
+    if not first and lobby_finishing(lobbies, listed, alive):
+        # startbtn-1 (11 Dec): a click right after Quit X4 found the last game's launcher still sending its report and
+        # was told "already starting" (nothing came; the owner clicked again). That click now waits for it to end.
+        log("the last game's launcher is still finishing (its X4 closed): this click waits for it")
+        progress.stage_step(stage, 'checking', 'The last game is still closing: X4 Online goes on as soon as it has.')
+        end = time.time() + FINISH_WAIT_S
+        while time.time() < end and lobby_finishing(lobbies, listed, alive):
+            time.sleep(FINISH_POLL_S)
+            try:
+                listed = (x4s or x4_list)()
+            except (OSError, subprocess.SubprocessError):
+                pass
+            lobbies = kit_lobbies(kit)
+        log("the last game's launcher " + ('ended' if not lobby_starting(lobbies, alive) else 'runs on'))
     ours, others, players = sort_x4s(listed, lobbies)
     log(f'X4s running: X4 Online\'s {ours}, other launchers\' {others}, the player\'s own {players}')
     if (ours or others or players) and first:
@@ -723,6 +752,7 @@ def _play(kit, identity, stage, log, snapshot, owner, popen, start_second, first
                               help=[], log_path=helper_log, retry=False)
         return 0
     if lobby_starting(lobbies, alive):   # a click a moment ago: its X4 is on its way
+        log('a lobby of this X4 Online is starting already: this click starts nothing')
         progress.stage_failed(stage, 'X4 Online is starting X4 already (from an earlier click): its window comes up '
                               'in a moment.', title='X4 Online is already starting.', tone='info', help=[],
                               log_path=helper_log, retry=False)

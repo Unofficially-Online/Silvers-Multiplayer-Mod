@@ -263,6 +263,33 @@ class InPlace(unittest.TestCase):
         self.assertIsNone(netlobby.request_start(self.game))
 
 
+class TakeFallsBack(unittest.TestCase):
+    """Any failure inside a take is the restart of before, said (never an exception out of take into the join's job)."""
+
+    def fake(self, error):
+        lines = []
+
+        def install(overlay, seed):
+            raise error
+        game = mock.Mock(lock=threading.RLock(), proc=Proc(), target=Path('t'), leave=(), log=lines.append,
+                         install_in_place=install)
+        game.refusal.return_value = None
+        game.leave_out.return_value = ()
+        return game, lines
+
+    def test_any_error_in_the_take_falls_back(self):
+        form = mock.Mock(overlay='overlay', snapshot=None)
+        form.seed.return_value = 1
+        for error in (ValueError('relative'), KeyError('x'), RuntimeError('y')):
+            game, lines = self.fake(error)
+            self.assertFalse(netlobby.LobbyGame.take(game, form))
+            self.assertIn('X4 starts again', lines[-1])
+            self.assertIn(type(error).__name__, lines[-1])
+            game, lines = self.fake(error)
+            self.assertFalse(netlobby.LobbyGame.take_join(game, 'overlay', 2, 47000, 'tok', 2, 'h', 1))
+            self.assertIn('the drop-in join starts X4 again', lines[-1])
+
+
 class Flow:
     """netplay.Flow's surface for wait_for_start: a join job that ends (a LEAVE took it) or brings a start."""
 
