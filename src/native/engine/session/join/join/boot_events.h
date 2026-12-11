@@ -24,8 +24,10 @@ static void (*join_bootev_fn)(void) = join_bootev_native; /* tests replace it */
 #define JOIN_BOOTEV_CLASSES 16u
 #define JOIN_BOOTEV_STANDIN_TYPE 0x7ffffff0
 #define JOIN_BOOTEV_FLUSH 0x99abe0u /* U::EventSystem_FlushCommandQueue */
+#ifndef X4MP_RUST_JOIN /* in Rust: events_hold.rs, dues_find.rs, attention_filter.rs */
 static uint32_t join_bootev_class[JOIN_BOOTEV_CLASSES];
 static unsigned join_bootev_nclasses;
+#endif /* X4MP_RUST_JOIN */
 typedef struct {
     unsigned char *source, *event;
     double time;
@@ -49,6 +51,7 @@ static void *join_bootev_standin_vt[8] = {(void *)join_bootev_standin_free, (voi
                                           (void *)join_bootev_standin_zero, (void *)join_bootev_standin_zero,
                                           (void *)join_bootev_standin_zero, (void *)join_bootev_standin_zero,
                                           (void *)join_bootev_standin_zero, (void *)join_bootev_standin_zero};
+#ifndef X4MP_RUST_JOIN /* in Rust: events_hold.rs, dues_find.rs, attention_filter.rs */
 /* The classes the session had due at T: its EVQT records at or before T's game time, the rebuilt classes
  * apart. */
 static void join_bootev_classes(void) {
@@ -131,6 +134,7 @@ static void join_bootev_stash(void) {
         }
     }
 }
+#endif /* X4MP_RUST_JOIN */
 /* Thunk slot 80: the boot event passes until the admission; during ATTN set's calls, SetAttention's PostEvent
  * sites, whose event is destroyed unheard (session/join/join_world.h join_attn_reconcile). */
 static __attribute__((noinline)) void join_boot_events(void *source, unsigned char *event) {
@@ -152,6 +156,7 @@ static __attribute__((noinline)) void join_boot_events(void *source, unsigned ch
     }
     join_bootev_fn();
 }
+#ifndef X4MP_RUST_JOIN /* in Rust: events_hold.rs, dues_find.rs, attention_filter.rs */
 /* WARP: the place-th kept warp event of a source, in the order the stash kept them; their count. */
 static unsigned char *join_bootev_warp(unsigned char *source, uint32_t place, uint32_t *n) {
     uint32_t seen = 0;
@@ -172,6 +177,7 @@ static unsigned char *join_bootev_warp(unsigned char *source, uint32_t place, ui
     }
     return hit;
 }
+#endif /* X4MP_RUST_JOIN */
 
 /* ---- The events' due checks: ATTN set, EVQT, NPC payloads ---- */
 
@@ -187,6 +193,7 @@ static int join_attn_ptr_cmp(const void *a, const void *b) {
     uintptr_t x = (uintptr_t)*(unsigned char *const *)a, y = (uintptr_t)*(unsigned char *const *)b;
     return x < y ? -1 : x > y;
 }
+#ifndef X4MP_RUST_JOIN /* in Rust: events_hold.rs, dues_find.rs, attention_filter.rs */
 static int join_attn_was_seen(unsigned char *ev) {
     uint32_t lo = 0, hi = join_attn_nseen;
     while (lo < hi) {
@@ -352,3 +359,4 @@ static uint64_t join_attn_events_drop(int count_only, uint64_t *kept) {
     }
     return out;
 }
+#endif /* X4MP_RUST_JOIN */

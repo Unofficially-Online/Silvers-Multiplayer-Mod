@@ -10,6 +10,7 @@ use x4::{Address, Cell};
 
 use super::c_api::{ThreadBlockFn, UpdateFn, update_native};
 use super::contexts_list::CtxCheck;
+use super::events_hold::HELD_CLASSES;
 use super::orders_walk::CLASSES;
 use super::types::{KeyCache, ROOTS, VECS, VecCache};
 use x4::crt::CBlock;
@@ -99,6 +100,12 @@ pub struct State {
     pub hold_bullets_on: Cell<c_int>,
     /// First references the last repost gave back.
     pub bootev_released: Cell<u32>,
+    /// The event classes (9.00 RVAs) the session had due at T: the boot event hold keeps theirs (the load sets them).
+    pub bootev_classes: Cell<[u32; HELD_CLASSES]>,
+    /// How many of them are set.
+    pub bootev_class_count: Cell<c_uint>,
+    /// native_gate_join_hold_all_events: the hold keeps every due event of any class (the UI thread sets it).
+    pub bootev_all: Cell<c_int>,
     /// The package's writer thread while it runs (C's join_writer_thread; the step boundary closes it).
     pub writer_thread: Cell<Option<Handle>>,
     /// The writer thread's whole job in microseconds: gzip, build, write and hash (status write_ms=).
@@ -157,6 +164,9 @@ pub static STATE: State = State {
     hold_fire_on: Cell::new(0),
     hold_bullets_on: Cell::new(0),
     bootev_released: Cell::new(0),
+    bootev_classes: Cell::new([0; HELD_CLASSES]),
+    bootev_class_count: Cell::new(0),
+    bootev_all: Cell::new(0),
     writer_thread: Cell::new(None),
     write_us: Cell::new(0),
     gzip_us: Cell::new(0),

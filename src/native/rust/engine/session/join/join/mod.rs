@@ -6,12 +6,14 @@
 //! CUEI capture; the saver's AI, MD, identity and gone-row capture; the file read, write and hash; the raw save's
 //! gzip and delete; the package's writer thread (its start, its work, the step boundary's take); the portable
 //! digest and the package's bytes; the package's read (hashes, sections, the records' order and shapes); the
-//! kept boot events' repost and the joiner's holds; the admission's AI contexts, timed wakes, wake vectors and MD
-//! heap; the deflate level of one save call and this thread's X4 block. Kept C: join_load, the refusal notes,
-//! CUEI's int3 at the table clear, the writer's job (it holds the tables by value), X4's save call (MSVC strings,
-//! __try / __finally) and every other part of session/join/join/ (types, state, pins, saver, jobs, boot events and
+//! boot event hold's classes and walk, the due checks by EVQT and ATTN set's drop; the kept boot events' repost and
+//! the joiner's holds; the admission's AI contexts, timed wakes, wake vectors and MD heap; the deflate level of one
+//! save call and this thread's X4 block. Kept C: join_load, the refusal notes, CUEI's int3 at the table clear, the
+//! writer's job (it holds the tables by value), X4's save call (MSVC strings, __try / __finally), the boot event
+//! pass's thunk target and stand-in, and every other part of session/join/join/ (types, state, pins, saver, jobs,
 //! the repost's hooks, the rest of the admission, status).
 //! History: docs/native/history/join.md
+mod attention_filter;
 mod c_api;
 mod contexts_admit;
 mod contexts_capture;
@@ -20,6 +22,8 @@ mod cues_admit;
 mod cues_capture;
 mod cues_name;
 mod cues_ordinal;
+mod dues_find;
+mod events_hold;
 mod events_repost;
 mod files_hash;
 mod files_read;

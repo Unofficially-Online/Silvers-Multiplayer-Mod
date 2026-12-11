@@ -1117,3 +1117,27 @@ pub struct BayfRecord {
     /// 0 (C's pad).
     pub pad: u32,
 }
+
+/// EVQT flag: a source without a portable ID, named by its runtime ID (C's JOIN_EVQT_RUNTIME).
+pub const EVQT_RUNTIME: u32 = 2;
+
+/// EVQT flag: a second record of an NPC created event, naming its NPC (C's JOIN_EVQT_PAYLOAD).
+pub const EVQT_PAYLOAD: u32 = 4;
+
+/// An EVQT record: one event waiting in its source at T (sorted by portable, class, time, place).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EvqtRecord {
+    /// The source's portable key (with RUNTIME its runtime ID; with PAYLOAD the NPC's).
+    pub portable: u64,
+    /// The event's class: its vtable's 9.00 RVA.
+    pub cls: u32,
+    /// The class's type ID (C's type).
+    pub event_type: u32,
+    /// Its place among the source's events.
+    pub index: u32,
+    /// EVQT_RUNTIME, EVQT_PAYLOAD and the unmapped flag.
+    pub flags: u32,
+    /// The event's time, as its bits.
+    pub time: u64,
+}

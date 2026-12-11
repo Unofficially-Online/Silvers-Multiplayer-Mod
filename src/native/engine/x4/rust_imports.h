@@ -18565,28 +18565,77 @@ X4_API uint64_t x4join_c_rx_game_c(void);
 X4_API uint64_t x4join_c_rx_game_c(void) {
     return join_rx.t.gate.game;
 }
-X4_API int x4join_c_session_due_c(uint64_t portable, uint32_t class, double now);
-X4_API int x4join_c_session_due_c(uint64_t portable, uint32_t class, double now) {
-    (void)portable;
+X4_API const join_evqt_rec *x4join_c_rx_evqt_c(uint32_t *count);
+X4_API const join_evqt_rec *x4join_c_rx_evqt_c(uint32_t *count) {
+    (void)count;
+    return (*count = join_rx.t.nevqt, join_rx.t.evqt);
+}
+X4_API int x4join_c_evqt_rebuilt_c(uint32_t class);
+X4_API int x4join_c_evqt_rebuilt_c(uint32_t class) {
     (void)class;
-    (void)now;
-    return join_evqt_session_due(portable, class, now);
+    return join_evqt_is_rebuilt(class);
 }
-X4_API uint32_t x4join_c_npc_payloads_c(double now);
-X4_API uint32_t x4join_c_npc_payloads_c(double now) {
-    (void)now;
-    return join_npc_payloads(now);
+X4_API unsigned char *x4join_c_schedule_count_at_c(void);
+X4_API unsigned char *x4join_c_schedule_count_at_c(void) {
+    return join_evq_at(JOIN_EVQ_COUNT);
 }
-X4_API int x4join_c_npc_event_is_c(unsigned char *event);
-X4_API int x4join_c_npc_event_is_c(unsigned char *event) {
+X4_API unsigned char *x4join_c_schedule_leftmost_at_c(void);
+X4_API unsigned char *x4join_c_schedule_leftmost_at_c(void) {
+    return join_evq_at(JOIN_EVQ_LEFT);
+}
+X4_API unsigned char *x4join_c_standin_vtable_c(void);
+X4_API unsigned char *x4join_c_standin_vtable_c(void) {
+    return (unsigned char *)join_bootev_standin_vt;
+}
+X4_API unsigned char *x4join_c_standin_new_c(void);
+X4_API unsigned char *x4join_c_standin_new_c(void) {
+    return ({ void **standin = calloc(1, 0x40); if (standin) { standin[0] = (void *)join_bootev_standin_vt; } (unsigned char *)standin; });
+}
+X4_API void x4join_c_standin_free_c(unsigned char *standin);
+X4_API void x4join_c_standin_free_c(unsigned char *standin) {
+    (void)standin;
+    free(standin);
+}
+X4_API int x4join_c_kept_push_c(unsigned char *source, unsigned char *event, double time);
+X4_API int x4join_c_kept_push_c(unsigned char *source, unsigned char *event, double time) {
+    (void)source;
     (void)event;
-    return join_npc_event_is(event);
+    (void)time;
+    return JOIN_PUSH(join_bootev_items, join_bootev_n, join_bootev_cap, ((join_bootev_item){source, event, time}));
 }
-X4_API int x4join_c_npc_event_session_c(unsigned char *event, double now);
-X4_API int x4join_c_npc_event_session_c(unsigned char *event, double now) {
+X4_API int x4join_c_bootev_native_c(void);
+X4_API int x4join_c_bootev_native_c(void) {
+    return join_bootev_fn == join_bootev_native;
+}
+X4_API void x4join_c_queue_flush_c(void);
+X4_API void x4join_c_queue_flush_c(void) {
+    ((void (*)(void))(void *)(X4P(JOIN_BOOTEV_FLUSH)))();
+}
+X4_API uint32_t x4join_c_attn_seen_count_c(void);
+X4_API uint32_t x4join_c_attn_seen_count_c(void) {
+    return join_attn_nseen;
+}
+X4_API unsigned char *x4join_c_attn_seen_at_c(uint32_t i);
+X4_API unsigned char *x4join_c_attn_seen_at_c(uint32_t i) {
+    (void)i;
+    return join_attn_seen[i];
+}
+X4_API void x4join_c_attn_seen_restart_c(void);
+X4_API void x4join_c_attn_seen_restart_c(void) {
+    (void)(join_attn_nseen = 0);
+}
+X4_API int x4join_c_attn_seen_push_c(unsigned char *event);
+X4_API int x4join_c_attn_seen_push_c(unsigned char *event) {
     (void)event;
-    (void)now;
-    return join_npc_event_session(event, now);
+    return JOIN_PUSH(join_attn_seen, join_attn_nseen, join_attn_seencap, event);
+}
+X4_API void x4join_c_attn_seen_sort_c(void);
+X4_API void x4join_c_attn_seen_sort_c(void) {
+    qsort(join_attn_seen, join_attn_nseen, sizeof(*join_attn_seen), join_attn_ptr_cmp);
+}
+X4_API void x4join_c_attn_seen_free_c(void);
+X4_API void x4join_c_attn_seen_free_c(void) {
+    (void)(free(join_attn_seen), join_attn_seen = NULL, join_attn_nseen = join_attn_seencap = 0);
 }
 X4_API void x4join_c_event_destroy_c(unsigned char *event);
 X4_API void x4join_c_event_destroy_c(unsigned char *event) {

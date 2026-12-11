@@ -74,6 +74,12 @@ int *x4join_state_join_hold_bullets_on(void);
 #define join_hold_bullets_on (*x4join_state_join_hold_bullets_on())
 uint32_t *x4join_state_join_bootev_released(void);
 #define join_bootev_released (*x4join_state_join_bootev_released())
+uint32_t (*x4join_state_join_bootev_class(void))[16];
+#define join_bootev_class (*x4join_state_join_bootev_class())
+unsigned *x4join_state_join_bootev_nclasses(void);
+#define join_bootev_nclasses (*x4join_state_join_bootev_nclasses())
+int *x4join_state_join_bootev_all(void);
+#define join_bootev_all (*x4join_state_join_bootev_all())
 uint64_t *x4join_state_join_write_us(void);
 #define join_write_us (*x4join_state_join_write_us())
 uint64_t *x4join_state_join_gzip_us(void);
@@ -308,6 +314,42 @@ static inline uint32_t join_rcnt_kept_refs(uint8_t *object, double now) {
 void x4join_join_bootev_repost(void);
 static inline void join_bootev_repost(void) {
     x4join_join_bootev_repost();
+}
+void x4join_join_bootev_classes(void);
+static inline void join_bootev_classes(void) {
+    x4join_join_bootev_classes();
+}
+int x4join_join_bootev_held_class(size_t vt);
+static inline int join_bootev_held_class(size_t vt) {
+    return x4join_join_bootev_held_class(vt);
+}
+void x4join_join_bootev_stash(void);
+static inline void join_bootev_stash(void) {
+    x4join_join_bootev_stash();
+}
+uint8_t *x4join_join_bootev_warp(uint8_t *source, uint32_t place, uint32_t *n);
+static inline uint8_t *join_bootev_warp(uint8_t *source, uint32_t place, uint32_t *n) {
+    return x4join_join_bootev_warp(source, place, n);
+}
+int x4join_join_evqt_session_due(uint64_t portable, uint32_t cls, double now);
+static inline int join_evqt_session_due(uint64_t portable, uint32_t cls, double now) {
+    return x4join_join_evqt_session_due(portable, cls, now);
+}
+uint32_t x4join_join_npc_payloads(double now);
+static inline uint32_t join_npc_payloads(double now) {
+    return x4join_join_npc_payloads(now);
+}
+int x4join_join_npc_event_is(const uint8_t *event);
+static inline int join_npc_event_is(const uint8_t *event) {
+    return x4join_join_npc_event_is(event);
+}
+int x4join_join_npc_event_session(const uint8_t *event, double now);
+static inline int join_npc_event_session(const uint8_t *event, double now) {
+    return x4join_join_npc_event_session(event, now);
+}
+uint64_t x4join_join_attn_events_drop(int count_only, uint64_t *kept);
+static inline uint64_t join_attn_events_drop(int count_only, uint64_t *kept) {
+    return x4join_join_attn_events_drop(count_only, kept);
 }
 int x4join_join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz);
 static inline int join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz) {

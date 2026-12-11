@@ -2747,6 +2747,9 @@ int64_t x4join_const_JOIN_PORD_LOCK(void);
 int64_t x4join_const_JOIN_PORD_LOCK_IAT(void);
 int64_t x4join_const_JOIN_PORD_UNLOCK_IAT(void);
 int64_t x4join_const_JOIN_SHAPE_UPDATE(void);
+int64_t x4join_const_JOIN_BOOTEV_CLASSES(void);
+int64_t x4join_const_JOIN_EVQT_RUNTIME(void);
+int64_t x4join_const_JOIN_EVQT_PAYLOAD(void);
 int64_t x4join_const_JOIN_IDMAP_BITS(void);
 int64_t x4join_const_JOIN_UNMAPPED_SET(void);
 int64_t x4join_const_JOIN_PACKAGE_VERSION(void);
@@ -2901,6 +2904,7 @@ uint64_t x4join_layout_join_bclk_rec(uint32_t index);
 uint64_t x4join_layout_join_turt_rec(uint32_t index);
 uint64_t x4join_layout_join_smov_rec(uint32_t index);
 uint64_t x4join_layout_join_bayf_rec(uint32_t index);
+uint64_t x4join_layout_join_evqt_rec(uint32_t index);
 int64_t x4rwalk_const_RWALK_CHECK_MAX(void);
 int64_t x4rwalk_const_RWALK_OFF(void);
 int64_t x4rwalk_const_RWALK_ON(void);
@@ -26697,6 +26701,21 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4join_const_JOIN_BOOTEV_CLASSES() != X4_RUST_CONST_BITS(JOIN_BOOTEV_CLASSES)) {
+        printf("rust shells: session/join/join: JOIN_BOOTEV_CLASSES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_EVQT_RUNTIME() != X4_RUST_CONST_BITS(JOIN_EVQT_RUNTIME)) {
+        printf("rust shells: session/join/join: JOIN_EVQT_RUNTIME differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_const_JOIN_EVQT_PAYLOAD() != X4_RUST_CONST_BITS(JOIN_EVQT_PAYLOAD)) {
+        printf("rust shells: session/join/join: JOIN_EVQT_PAYLOAD differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4join_const_JOIN_IDMAP_BITS() != X4_RUST_CONST_BITS(JOIN_IDMAP_BITS)) {
         printf("rust shells: session/join/join: JOIN_IDMAP_BITS differs from C's\n");
         abort();
@@ -29239,6 +29258,41 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4join_layout_join_bayf_rec(3u) != (uint64_t)(offsetof(join_bayf_rec, pad))) {
         printf("rust shells: session/join/join: join_bayf_rec: offsetof(join_bayf_rec, pad) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(0u) != (uint64_t)(sizeof(join_evqt_rec))) {
+        printf("rust shells: session/join/join: join_evqt_rec: sizeof(join_evqt_rec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(1u) != (uint64_t)(offsetof(join_evqt_rec, portable))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, portable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(2u) != (uint64_t)(offsetof(join_evqt_rec, cls))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, cls) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(3u) != (uint64_t)(offsetof(join_evqt_rec, type))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, type) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(4u) != (uint64_t)(offsetof(join_evqt_rec, index))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, index) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(5u) != (uint64_t)(offsetof(join_evqt_rec, flags))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4join_layout_join_evqt_rec(6u) != (uint64_t)(offsetof(join_evqt_rec, time))) {
+        printf("rust shells: session/join/join: join_evqt_rec: offsetof(join_evqt_rec, time) differs\n");
         abort();
     }
     ++checked;

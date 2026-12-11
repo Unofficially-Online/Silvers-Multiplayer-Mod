@@ -5,6 +5,7 @@ use x4::data::{component, component_handle, event};
 use x4::{Address, image};
 
 use super::c_api::{self, owner_key, reader};
+use super::dues_find;
 use super::state::STATE;
 
 /// C's join_bootev_session_keep: whether the session's EVQT names the source `source` (its portable key) with the
@@ -24,7 +25,7 @@ pub fn session_keep(source: Address, event: Address, now: f64) -> bool {
     };
     let mut klass: u32 = 0;
     let portable = if runtime != 0 { owner_key(runtime, &mut klass) } else { 0 };
-    portable != 0 && c_api::session_due(portable, image::rva900_of(vtable) as u32, now)
+    portable != 0 && dues_find::session_due(portable, image::rva900_of(vtable) as u32, now)
 }
 
 /// C's join_bootev_first_reference: the source's handle the event holds (its first reference), to give back after
@@ -69,12 +70,14 @@ pub fn repost() {
     STATE.bootev_session_dropped.set(0);
     STATE.bootev_released.set(0);
     STATE.npc_dropped.set(0);
-    let npc_payloads = if STATE.mute_load_npcs_on.get() != 0 { c_api::npc_payloads(now) } else { 0 };
+    let npc_payloads = if STATE.mute_load_npcs_on.get() != 0 { dues_find::npc_payloads(now) } else { 0 };
     let mut i: u32 = 0;
     while i < c_api::kept_count() {
         let item = c_api::kept_item(i);
         i += 1;
-        if npc_payloads != 0 && c_api::npc_event_is(item.event) && !c_api::npc_event_session(item.event, now)
+        if npc_payloads != 0
+            && dues_find::npc_event_is(item.event)
+            && !dues_find::npc_event_session(item.event, now)
         {
             c_api::event_destroy(item.event);
             STATE.npc_dropped.set(STATE.npc_dropped.get().wrapping_add(1));

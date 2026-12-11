@@ -20,11 +20,11 @@ use super::types::{
     CtxRecord, CueiRecord, GoneRecord, IdRecord, KeyCache, MdRecord, ROOTS, VecRecord, WakeRecord,
 };
 use super::{
-    Classes, contexts_admit, contexts_capture, contexts_list, cues_admit, cues_capture, cues_name,
-    cues_ordinal, events_repost, files_hash, files_read, files_write, handover_mark, identities_capture,
-    ids_map, imports_observe, jobs_write, keys_cache, levels_set, modules_audit, packages_build,
-    packages_read, packages_refuse, portables_digest, probe_keep, raws_delete, saves_compress, shapes_hold,
-    shapes_reset, walk_orders, write_classes,
+    Classes, attention_filter, contexts_admit, contexts_capture, contexts_list, cues_admit, cues_capture,
+    cues_name, cues_ordinal, dues_find, events_hold, events_repost, files_hash, files_read, files_write,
+    handover_mark, identities_capture, ids_map, imports_observe, jobs_write, keys_cache, levels_set,
+    modules_audit, packages_build, packages_read, packages_refuse, portables_digest, probe_keep, raws_delete,
+    saves_compress, shapes_hold, shapes_reset, walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -2617,24 +2617,86 @@ pub fn rx_game_bits() -> u64 {
     rx_game_c()
 }
 
-/// Whether the session's EVQT names `portable` with class `class` due at `now` (join_evqt_session_due).
-pub fn session_due(portable: u64, class: u32, now: f64) -> bool {
-    is(session_due_c(portable, class, now))
+/// The package's EVQT records (join_rx.t.evqt, join_rx.t.nevqt).
+pub fn rx_evqt() -> &'static [EvqtRecord] {
+    let mut count = 0;
+    let records = rx_evqt_c(&mut count);
+    slice(records, count as usize)
 }
 
-/// The NPCs the session's EVQT PAYLOAD records name due at `now` (join_npc_payloads; 0: a saver without them).
-pub fn npc_payloads(now: f64) -> u32 {
-    npc_payloads_c(now)
+/// Whether the load rebuilds the events of class `class` itself (join_world's join_evqt_is_rebuilt).
+pub fn evqt_rebuilt(class: u32) -> bool {
+    is(evqt_rebuilt_c(class))
 }
 
-/// Whether `event` is an NPC created event (join_npc_event_is).
-pub fn npc_event_is(event: Address) -> bool {
-    is(npc_event_is_c(event))
+/// Where X4's schedule of event sources keeps its count (join_evq_at: a test's header or X4's global).
+pub fn schedule_count_at() -> Address {
+    schedule_count_at_c()
 }
 
-/// Whether the session's EVQT names the NPC of the NPC created `event` due at `now` (join_npc_event_session).
-pub fn npc_event_session(event: Address, now: f64) -> bool {
-    is(npc_event_session_c(event, now))
+/// Where X4's schedule of event sources keeps its leftmost node (join_evq_at).
+pub fn schedule_leftmost_at() -> Address {
+    schedule_leftmost_at_c()
+}
+
+/// The stand-in events' vtable (join_bootev_standin_vt: its slots answer a type nobody listens to).
+pub fn standin_vtable() -> Address {
+    standin_vtable_c()
+}
+
+/// A new stand-in event on the C heap (calloc of its 64 bytes, the vtable set); NULL when the heap refuses.
+pub fn standin_new() -> Address {
+    standin_new_c()
+}
+
+/// A stand-in that was not placed freed (C's free; NULL: nothing).
+pub fn standin_free(standin: Address) {
+    standin_free_c(standin);
+}
+
+/// One more kept boot event (JOIN_PUSH on join_bootev_items); false when the list cannot grow.
+pub fn kept_push(source: Address, event: Address, time: f64) -> bool {
+    is(kept_push_c(source, event, time))
+}
+
+/// Whether the boot event pass is X4's own (join_bootev_fn: a test sets another, and then nothing is flushed).
+pub fn bootev_native() -> bool {
+    is(bootev_native_c())
+}
+
+/// X4's event command queue flushed: the queued posts reach their sources (EventSystem_FlushCommandQueue).
+pub fn queue_flush() {
+    queue_flush_c();
+}
+
+/// How many due events ATTN set's counting pass remembered (join_attn_nseen).
+pub fn attn_seen_count() -> u32 {
+    attn_seen_count_c()
+}
+
+/// Remembered event `i` (join_attn_seen[i]; sorted by address after the counting pass).
+pub fn attn_seen_at(i: u32) -> Address {
+    attn_seen_at_c(i)
+}
+
+/// The remembered events forgotten, the block kept (join_attn_nseen = 0).
+pub fn attn_seen_restart() {
+    attn_seen_restart_c();
+}
+
+/// One more remembered event (JOIN_PUSH on join_attn_seen); false when the list cannot grow.
+pub fn attn_seen_push(event: Address) -> bool {
+    is(attn_seen_push_c(event))
+}
+
+/// The remembered events sorted by address (UCRT's qsort with C's join_attn_ptr_cmp).
+pub fn attn_seen_sort() {
+    attn_seen_sort_c();
+}
+
+/// The remembered events freed and emptied.
+pub fn attn_seen_free() {
+    attn_seen_free_c();
 }
 
 /// `event` destroyed unheard (join_event_destroy: X4's destructor unless a test set another).
@@ -2645,6 +2707,21 @@ pub fn event_destroy(event: Address) {
 /// `event` posted to `source` at `time`, not immediate (join_evqt_post: X4's PostEvent unless a test set another).
 pub fn event_post(source: Address, event: Address, time: f64) {
     event_post_c(source, event, time);
+}
+
+/// join_bootev_warp for C: the kept warp event (NULL: none) and, when `n` is not NULL, the source's count into it.
+fn warp_c(source: *mut u8, place: u32, n: *mut u32) -> *mut u8 {
+    let (hit, seen) = events_hold::warp_find(address_of(source), place);
+    if !n.is_null() {
+        slice_mut(n, 1)[0] = seen;
+    }
+    hit.value() as *mut u8
+}
+
+/// join_attn_events_drop for C: `kept` raised only when not NULL.
+fn attn_drop_c(count_only: c_int, kept: *mut u64) -> u64 {
+    let kept = if kept.is_null() { None } else { Some(&mut slice_mut(kept, 1)[0]) };
+    attention_filter::events_drop(count_only != 0, kept)
 }
 
 /// The address C's `unsigned char *` names.
@@ -2851,6 +2928,9 @@ x4::c_api! {
         join_hold_fire_on: c_int = STATE.hold_fire_on;
         join_hold_bullets_on: c_int = STATE.hold_bullets_on;
         join_bootev_released: u32 = STATE.bootev_released;
+        join_bootev_class: [u32; 16] = STATE.bootev_classes;
+        join_bootev_nclasses: c_uint = STATE.bootev_class_count;
+        join_bootev_all: c_int = STATE.bootev_all;
         join_write_us: u64 = STATE.write_us;
         join_gzip_us: u64 = STATE.gzip_us;
         psave_level_test: Address = STATE.level_test;
@@ -2936,6 +3016,17 @@ x4::c_api! {
             events_repost::first_reference(address_of(event)).map_or(core::ptr::null_mut(), |h| h.value() as *mut u8);
         fn join_rcnt_kept_refs(object: *mut u8, now: f64) -> u32 = events_repost::kept_references(address_of(object), now);
         fn join_bootev_repost() = events_repost::repost();
+        fn join_bootev_classes() = events_hold::classes_compute();
+        fn join_bootev_held_class(vt: usize) -> c_int = flag(events_hold::held_class(Address::new(vt)));
+        fn join_bootev_stash() = events_hold::stash();
+        fn join_bootev_warp(source: *mut u8, place: u32, n: *mut u32) -> *mut u8 = warp_c(source, place, n);
+        fn join_evqt_session_due(portable: u64, cls: u32, now: f64) -> c_int =
+            flag(dues_find::session_due(portable, cls, now));
+        fn join_npc_payloads(now: f64) -> u32 = dues_find::npc_payloads(now);
+        fn join_npc_event_is(event: *const u8) -> c_int = flag(dues_find::npc_event_is(Address::new(event as usize)));
+        fn join_npc_event_session(event: *const u8, now: f64) -> c_int =
+            flag(dues_find::npc_event_session(Address::new(event as usize), now));
+        fn join_attn_events_drop(count_only: c_int, kept: *mut u64) -> u64 = attn_drop_c(count_only, kept);
         fn join_writer_start(path: *const u16, t: *mut JoinTables, raw: *const u16, gz: *const u16) -> c_int =
             writer_start_c(path, t, raw, gz);
         fn join_writer_poll() = jobs_write::write_poll();
@@ -3220,10 +3311,25 @@ x4::c_api! {
             "(void)(free(join_bootev_items), join_bootev_items = NULL, join_bootev_n = join_bootev_cap = 0)";
         fn reposted_bump_c() = "(void)++join_bootev_reposted";
         fn rx_game_c() -> u64 = "join_rx.t.gate.game";
-        fn session_due_c(portable: u64, class: u32, now: f64) -> c_int = "join_evqt_session_due(portable, class, now)";
-        fn npc_payloads_c(now: f64) -> u32 = "join_npc_payloads(now)";
-        fn npc_event_is_c(event: Address) -> c_int = "join_npc_event_is(event)";
-        fn npc_event_session_c(event: Address, now: f64) -> c_int = "join_npc_event_session(event, now)";
+        fn rx_evqt_c(count: &mut u32) -> *const EvqtRecord = "(*count = join_rx.t.nevqt, join_rx.t.evqt)";
+        fn evqt_rebuilt_c(class: u32) -> c_int = "join_evqt_is_rebuilt(class)";
+        fn schedule_count_at_c() -> Address = "join_evq_at(JOIN_EVQ_COUNT)";
+        fn schedule_leftmost_at_c() -> Address = "join_evq_at(JOIN_EVQ_LEFT)";
+        fn standin_vtable_c() -> Address = "(unsigned char *)join_bootev_standin_vt";
+        fn standin_new_c() -> Address =
+            "({ void **standin = calloc(1, 0x40); if (standin) { standin[0] = (void *)join_bootev_standin_vt; } (unsigned char *)standin; })";
+        fn standin_free_c(standin: Address) = "free(standin)";
+        fn kept_push_c(source: Address, event: Address, time: f64) -> c_int =
+            "JOIN_PUSH(join_bootev_items, join_bootev_n, join_bootev_cap, ((join_bootev_item){source, event, time}))";
+        fn bootev_native_c() -> c_int = "join_bootev_fn == join_bootev_native";
+        fn queue_flush_c() = "((void (*)(void))(void *)(X4P(JOIN_BOOTEV_FLUSH)))()";
+        fn attn_seen_count_c() -> u32 = "join_attn_nseen";
+        fn attn_seen_at_c(i: u32) -> Address = "join_attn_seen[i]";
+        fn attn_seen_restart_c() = "(void)(join_attn_nseen = 0)";
+        fn attn_seen_push_c(event: Address) -> c_int = "JOIN_PUSH(join_attn_seen, join_attn_nseen, join_attn_seencap, event)";
+        fn attn_seen_sort_c() = "qsort(join_attn_seen, join_attn_nseen, sizeof(*join_attn_seen), join_attn_ptr_cmp)";
+        fn attn_seen_free_c() =
+            "(void)(free(join_attn_seen), join_attn_seen = NULL, join_attn_nseen = join_attn_seencap = 0)";
         fn event_destroy_c(event: Address) = "join_event_destroy(event)";
         fn event_post_c(source: Address, event: Address, time: f64) = "join_evqt_post(source, event, time, 0)";
         fn writer_clear_c() = "(void)memset(&join_writer, 0, sizeof(join_writer))";
@@ -4057,6 +4163,9 @@ x4::c_api! {
         JOIN_PORD_LOCK_IAT = image::global::IMPORT_ENTER_CRITICAL_SECTION.rva;
         JOIN_PORD_UNLOCK_IAT = pathing_manager::global::ORDER_UNLOCK_IMPORT.rva;
         JOIN_SHAPE_UPDATE = body::function::UPDATE_SHAPE.rva;
+        JOIN_BOOTEV_CLASSES = events_hold::HELD_CLASSES;
+        JOIN_EVQT_RUNTIME = EVQT_RUNTIME;
+        JOIN_EVQT_PAYLOAD = EVQT_PAYLOAD;
         JOIN_IDMAP_BITS = ids_map::MAP_BITS;
         JOIN_UNMAPPED_SET = imports_observe::UNMAPPED_SET;
         JOIN_PACKAGE_VERSION = PACKAGE_VERSION;
@@ -4245,6 +4354,8 @@ x4::c_api! {
         type join_turt_rec = TurtRecord { portable: portable, next: next };
         type join_smov_rec = SmovRecord { portable: portable, xf: xf };
         type join_bayf_rec = BayfRecord { portable: portable, flag: flag, pad: pad };
+        type join_evqt_rec = EvqtRecord { portable: portable, cls: cls, type: event_type, index: index, flags: flags,
+                                          time: time };
     }
     opaque {
         type join_tables = JoinTables;
