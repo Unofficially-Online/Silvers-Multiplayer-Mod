@@ -201,8 +201,7 @@ pub fn is_zone(component: Address) -> bool {
     }
 }
 
-/// A connection's name out of X4's memory into `name`: its length; 0 unreadable, empty or longer than an event
-/// carries (uics_name).
+/// A connection's name read into `name`: its length; 0 unreadable, empty or longer than an event carries.
 pub fn name(from: Address, name: &mut [u8; NAME_MAX + 1]) -> usize {
     let mut length = 0;
     while !from.is_null() && length <= NAME_MAX {

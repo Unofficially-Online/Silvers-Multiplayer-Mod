@@ -1,8 +1,13 @@
 /* Region camera, part: the stand-ins' answers behind the call stubs (camera zone and sector, controllables, the
  * effects' camera, active camera, scenes, context events) and the effect deferral rows. */
+/* The C parts this part calls (views.h, thunks.h, poses.h): declared in both builds. */
+static void *rc_fv_highway_zone(void);
+static void *rc_ancestor(void *object, int klass);
+static void rc_gtr(void *self, float out[16], double time, void *ancestor);
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine (answers) */
+static void rc_hw_others(void *first); /* highway.h, C in this build too */
 
 /* Replacements reached through the stubs: the stand-in's answer while it is set. */
-static void *rc_fv_highway_zone(void);
 static int rc_is_class(void *object, int klass);
 /* field_fill 'views': every view point */
 static int rc_fill_views;
@@ -51,7 +56,6 @@ static void **rc_camera_sector(void *unused, void **out, void *object) {
 /* 0x9f9da0(unused, out) for the view point: its class-0x75 ancestor (itself included), then upwards every
  * class-0x6f parent that is also class 0x75 replaces it, until one is not (the native walk from the camera
  * anchor). */
-static void *rc_ancestor(void *object, int klass);
 static int rc_is_class(void *object, int klass) {
     void **vtable = NULL;
     rc_is_class_fn is_class = NULL;
@@ -88,7 +92,6 @@ static unsigned char *rc_controllable_of(void *camera) {
     }
     return found;
 }
-static void rc_hw_others(void *first);
 static void **rc_controllable(unsigned call, void *unused, void **out) {
     InterlockedIncrement64(&rc_stub_calls[call]);
     void *camera = rc_standin(rc_manager_camera());
@@ -108,20 +111,10 @@ static void **rc_controllable_a(void *unused, void **out) {
 static void **rc_controllable_b(void *unused, void **out) {
     return rc_controllable(5, unused, out);
 }
-/* EffectObject creation's camera position (0xd723e8, the policy's; 0x9fcb90's form: the 16 bytes of the
- * camera's GetOffset translation into out, out back). frame is 0xd717a0's rbp (the effect's position at
- * -0x80). */
-#define RC_EFFECT_CAMERA_CALL 56u
-#define RC_GET_OFFSET 0x97a300u
-/* 0x9fcb90's three rows for the PosRot it hands GetOffset (+0x10 apart) */
-#define RC_EFFECT_POSROT 0x2cc01d0u
-/* [rbp+0x3f0]: 0xd717a0's seventh argument, the effect's time (xmm15, xmm2 at the call) */
-#define RC_EFFECT_TIME 0x3f0u
 static volatile LONG64 rc_effect_policy_own, rc_effect_policy_standin, rc_effect_policy_near,
         rc_effect_policy_first;
 static void *(*rc_effect_native)(void *, void *, void *, void *); /* tests: in place of 0x9fcb90 */
 static void (*rc_get_offset_native)(void *, void *); /* tests: in place of 0x97a300 */
-static void rc_gtr(void *self, float out[16], double time, void *ancestor);
 static int rc_effect_own_ship(unsigned char *owner) {
     for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
         const unsigned char *ship = pslots[k].seated ? pslots[k].ship : NULL;
@@ -297,12 +290,6 @@ static void rc_context_events(void *camera, void *old_parent, void *new_parent) 
     (rc_context_native ? rc_context_native : (rc_context_fn)(void *)(X4P(rc_calls[RC_CONTEXT_CALL].target)))(
             camera, old_parent, new_parent);
 }
-/* Effect deferral rows (diagnostic). */
-typedef struct {
-    uint64_t tick, key, time, now, word;
-    uint32_t delay;
-    unsigned char deferred, klass, unreadable;
-} rc_effect_row_t;
 static rc_effect_row_t rc_effect_ring[RC_EFFECT_ROW_RING];
 static volatile LONG64 rc_effect_rows;
 static void rc_effect_note(uint64_t element, uint64_t context, uint64_t time) {
@@ -367,3 +354,4 @@ static int rc_effect_row(uint64_t index, char *out, size_t cap) {
     status_hex64(&row, "word", r->word);
     return status_end(&row);
 }
+#endif

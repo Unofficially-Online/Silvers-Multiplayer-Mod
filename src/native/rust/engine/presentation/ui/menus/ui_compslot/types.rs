@@ -4,8 +4,7 @@
 pub const NAME_MAX: usize = 60;
 /// The longest control panel type id an event carries ("hack_shieldgenerators") (UICS_TYPE_MAX).
 pub const TYPE_MAX: usize = 40;
-/// The vtable words copied for a seat's apply: the class has 14, what follows is copied and never called
-/// (UICS_SHADOW_SLOTS).
+/// The vtable words copied for a seat's apply: the class has 14, the rest never called.
 pub const SHADOW_SLOTS: usize = 16;
 /// The event's connection name for "Go to Ship" (UICS_TELEPORT_NAME).
 pub const TELEPORT_NAME: &[u8] = b"ship";

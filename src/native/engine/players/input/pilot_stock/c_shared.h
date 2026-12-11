@@ -45,6 +45,21 @@ static volatile LONG pstk_aim_on;
 static volatile LONG64 pstk_aim_calls, pstk_aim_replaced, pstk_aim_neutral, pstk_aim_samples,
         pstk_aim_sample_failures, pstk_aim_foreign, pstk_aim_scoped;
 
+/* ---- The held settings' names (settings.h; the tests read them, the Rust part through its import) ---- */
+
+/* The session's value of each option, held: one turned over in X4's options menu is put back as soon as X4's
+ * UI has run (pres_ui_move) and before every step's receipt and replay. Not held: the response curve's
+ * points. */
+static const char *const pstk_held_names[] = {
+        "Auto roll",           "Stop ship in menus", "Aim assist",          "Aim assist",
+        "Aim assist",          "Aim assist",         "Aim assist",          "Aim assist",
+        "Aim assist",          "Aim assist",         "Collision avoidance", "Toggle boost",
+        "Shoot at the cursor", "Throttle axis",      "Inverted steering",   "Inverted steering",
+        "Yaw into roll",       "Yaw into roll",      "Yaw into roll",       "Yaw into roll",
+        "Control settings",    "Control settings",   "Control settings",    "Control settings",
+        "Control settings",    "Control settings",   "Aim assist",          "Aim assist"};
+_Static_assert(sizeof(pstk_held_names) / sizeof(*pstk_held_names) == PSTK_HELD, "a name per held setting");
+
 /* ---- Declared here, defined in parts and modules included later ---- */
 
 /* SETA for every player armed (session/seta.h); its only declaration, C in both builds: ui_replay and

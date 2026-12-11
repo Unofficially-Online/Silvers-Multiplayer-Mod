@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use x4::c::*;
+use x4::hook::Code;
 use x4::{Address, CText, Ordering, Row, data};
 
 use super::components_describe::{Place, PosRot};
@@ -14,8 +15,9 @@ use super::state::{ActivityTellFn, MenuHoldFn, RouteFn, STATE};
 use super::types::*;
 use super::{
     activities_adapt, activities_capture, calls_capture, components_describe, events_push, frames_run,
-    natives_apply, queue_capture, queue_run, receipts_write, refs_encode, refusals_note, sections_stage,
-    sections_take, sections_verify, ships_check, status_write, targets_stub,
+    hooks_install, natives_apply, passes_run, pins_verify, queue_capture, queue_run, receipts_write,
+    refs_encode, refusals_note, replays_arm, sections_stage, sections_take, sections_verify, ships_check,
+    status_write, targets_stub,
 };
 
 /// X4's GetNumOrders(controllable) (C's uirep_num_orders_override in the tests).
@@ -49,9 +51,9 @@ impl Why {
     }
 }
 
-/// The replay's stop with the reason (uirep_fail, sites.h): always false.
+/// The replay's stop with the reason (uirep_fail): always false.
 pub fn fail(why: Why) -> bool {
-    is(fail_c(why.text()))
+    replays_arm::fail(CText::from_c(why.text()))
 }
 
 /// The object of a runtime ID (uirep_component, apply.h).
@@ -477,9 +479,150 @@ fn act_text_c(out: *mut c_char, capacity: usize) -> c_int {
     activities_capture::act_text(&mut row, capacity)
 }
 
+/// Site `i`'s stride into C's buffer of a stride's bytes (uirep_write_site, the tests); its length.
+fn write_site_c(i: c_uint, p: *mut u8) -> c_uint {
+    let (bytes, n) = hooks_install::site_bytes(i);
+    slice_mut(p, bytes.len()).copy_from_slice(&bytes);
+    n
+}
+
 /// The address C handed over.
 fn address_of<T>(pointer: *const T) -> Address {
     Address::new(pointer as usize)
+}
+
+/// The soft target set block's Rust function, as its stride calls it (uirep_target_set_stub).
+type TargetSetFn = extern "C" fn(*mut u8, *mut u8);
+/// The soft target clear block's Rust function (uirep_target_clear_stub).
+type TargetClearFn = extern "C" fn(*mut u8);
+
+/// The set block's function, for its stride's call.
+pub fn target_set_code() -> Address {
+    Code::of::<TargetSetFn>(c_functions::uirep_target_set_stub).address()
+}
+
+/// The clear block's function, for its stride's call.
+pub fn target_clear_code() -> Address {
+    Code::of::<TargetClearFn>(c_functions::uirep_target_clear_stub).address()
+}
+
+/// Hook `i`'s first bytes as its stride copies them (uirep_hooks[i].bytes; its prefix says how many count).
+pub fn hook_bytes(i: u32) -> [u8; 9] {
+    let mut bytes = [0u8; 9];
+    hook_bytes_c(i, bytes.as_mut_ptr());
+    bytes
+}
+
+/// Soft target site `i`'s five bytes (uirep_sites[i].bytes).
+pub fn site_bytes(i: u32) -> [u8; 5] {
+    let mut bytes = [0u8; 5];
+    site_bytes_c(i, bytes.as_mut_ptr());
+    bytes
+}
+
+/// Whether hook `i`'s function hashes as pinned (uirep_hooks[i].pin, .sha).
+pub fn hook_pin_holds(i: u32) -> bool {
+    is(hook_pin_holds_c(i))
+}
+
+/// Whether pin `i` of the pin table holds.
+pub fn pin_holds(i: u32) -> bool {
+    is(pin_holds_c(i))
+}
+
+/// Whether ui_compslot wants its two perform hooks (uics_hooks_wanted).
+pub fn compslot_hooks_wanted() -> bool {
+    is(compslot_hooks_wanted_c())
+}
+
+/// Whether X4's UI move is known (uirep_fn.ui_move: a test's, or the stride).
+pub fn fn_ui_move_known() -> bool {
+    is(fn_ui_move_known_c())
+}
+
+/// Whether X4's StartActivity is known (uirep_fn.start).
+pub fn fn_start_known() -> bool {
+    is(fn_start_known_c())
+}
+
+/// Whether X4's StopActivity is known (uirep_fn.stop).
+pub fn fn_stop_known() -> bool {
+    is(fn_stop_known_c())
+}
+
+/// Whether hook `i`'s way to X4's function is known (uirep_fn.forward[i]).
+pub fn fn_forward_known(i: u32) -> bool {
+    is(fn_forward_known_c(i))
+}
+
+/// The failed pin's text (uirep_arm's static pin_why).
+pub fn pin_why_text() -> CText {
+    CText::from_c(field_pointer::<[u8; 32], _>(&STATE.install.pin_why).cast::<c_char>())
+}
+
+/// Whether the replay failed (uirep_failed).
+pub fn failed() -> bool {
+    is(failed_c())
+}
+
+/// uirep_failed set or cleared.
+pub fn set_failed(failed: bool) {
+    set_failed_c(flag(failed));
+}
+
+/// uirep_armed set or cleared.
+pub fn set_armed(armed: bool) {
+    set_armed_c(flag(armed));
+}
+
+/// Whether the runtime IDs are set (rid_mode == RID_SET).
+pub fn runtime_ids_set() -> bool {
+    is(runtime_ids_set_c())
+}
+
+/// Whether pilot fire is armed (pfire_armed).
+pub fn fire_armed() -> bool {
+    is(fire_armed_c())
+}
+
+/// Whether the missions and conversation families are ready (uimis_ready).
+pub fn missions_ready() -> bool {
+    is(missions_ready_c())
+}
+
+/// Whether the faction family is ready (uifac_ready).
+pub fn faction_ready() -> bool {
+    is(faction_ready_c())
+}
+
+/// The trade family's part of the pass (uitrade_pass).
+pub fn trade_pass(tick: u64) -> bool {
+    is(trade_pass_c(tick))
+}
+
+/// The faction family's part of the pass (uifac_pass).
+pub fn faction_pass(tick: u64) -> bool {
+    is(faction_pass_c(tick))
+}
+
+/// The UI guard's part of the pass (uiguard_pass).
+pub fn guard_pass(tick: u64) -> bool {
+    is(guard_pass_c(tick))
+}
+
+/// Whether the native pilot is armed in stock mode (pnat_armed, pnat_mode).
+pub fn native_stock() -> bool {
+    is(native_stock_c())
+}
+
+/// Whether the slots of players 2..N are armed (pslot_armed).
+pub fn slots_armed() -> bool {
+    is(slots_armed_c())
+}
+
+/// Whether the present module is armed (pres_armed).
+pub fn present_armed() -> bool {
+    is(present_armed_c())
 }
 
 x4::c_api! {
@@ -562,8 +705,30 @@ x4::c_api! {
         uirep_other_ship_refused: Volatile<i64> = STATE.calls.other_ship_refused;
         uirep_other_ship_skipped: Volatile<i64> = STATE.calls.other_ship_skipped;
         uirep_target_swept: Volatile<i64> = STATE.receipt.target_swept;
+        uirep_page: *mut u8 = STATE.install.page;
+        uirep_patched: [[u8; 5]; 62] = STATE.install.patched;
+        uirep_site_patched: [[u8; 5]; 2] = STATE.install.site_patched;
+        uirep_arm_why: CText = STATE.install.arm_why;
     }
     functions {
+        fn uirep_alloc_page() -> *mut u8 = hooks_install::page_alloc().map_or(core::ptr::null_mut(), |page| page.as_c());
+        fn uirep_hook_used(i: c_uint) -> c_int = flag(hooks_install::hook_used(i));
+        fn uirep_stride(i: c_uint) -> *mut u8 = hooks_install::stride(i).as_c();
+        fn uirep_site_stride(i: c_uint) -> *mut u8 = hooks_install::site_stride(i).as_c();
+        fn uirep_write_site(i: c_uint, p: *mut u8) -> c_uint = write_site_c(i, p);
+        fn uirep_install() -> c_int = flag(hooks_install::install());
+        fn uirep_uninstall() = hooks_install::uninstall();
+        fn uirep_intact() -> c_int = flag(hooks_install::intact());
+        fn uirep_pins() -> c_int = flag(pins_verify::pins());
+        fn uirep_fail(why: *const c_char) -> c_int = flag(replays_arm::fail(CText::from_c(why)));
+        fn uirep_refuse(why: *const c_char) -> c_int = flag(replays_arm::refuse(CText::from_c(why)));
+        fn uirep_slot_player(slot: c_uint) -> *const u8 = replays_arm::player_of(slot).as_c().cast_const();
+        fn uirep_arm_using(families: c_uint) -> c_int = flag(replays_arm::arm_using(families));
+        fn uirep_arm(families: c_uint) -> c_int = flag(replays_arm::arm(families));
+        fn uirep_guard_pass(tick: u64) -> c_int = flag(passes_run::guard_pass(tick));
+        fn uirep_async_fail(why: *const c_char) = passes_run::async_fail(CText::from_c(why));
+        fn uirep_pass(tick: u64) -> c_int = flag(passes_run::pass(tick));
+        fn uirep_restore() = passes_run::restore();
         fn uirep_local_phase() -> c_int = flag(events_push::local_phase());
         fn uirep_capture_now() -> c_int = flag(events_push::capture_now());
         fn uirep_note_refusal_detail(what: *const c_char, why: *const c_char, detail: *const c_char) =
@@ -646,6 +811,64 @@ x4::c_api! {
             receipts_write::frame_text(slice_mut(out.cast::<u8>(), capacity));
     }
     imports {
+        fn hook_rva(i: c_uint) -> c_uint = "uirep_hooks[i].rva";
+        fn hook_prefix(i: c_uint) -> c_uint = "uirep_hooks[i].prefix";
+        fn hook_bytes_c(i: c_uint, out: *mut u8) = "memcpy(out, uirep_hooks[i].bytes, sizeof uirep_hooks[i].bytes)";
+        fn hook_wrapper(i: c_uint) -> Address = "(unsigned char *)uirep_hooks[i].wrapper";
+        fn hook_pin_holds_c(i: c_uint) -> c_int =
+            "hash_ok(X4P(uirep_hooks[i].rva), uirep_hooks[i].pin, uirep_hooks[i].sha)";
+        fn site_rva(i: c_uint) -> c_uint = "uirep_sites[i].rva";
+        fn site_bytes_c(i: c_uint, out: *mut u8) = "memcpy(out, uirep_sites[i].bytes, 5)";
+        fn pin_count() -> c_uint = "(unsigned)UIREP_PIN_COUNT";
+        fn pin_holds_c(i: c_uint) -> c_int =
+            "hash_ok(X4P(uirep_pin_table[i].rva), uirep_pin_table[i].size, uirep_pin_table[i].sha)";
+        fn pin_rva(i: c_uint) -> c_uint = "uirep_pin_table[i].rva";
+        fn pin_failed_rva() -> c_uint = "pin_failed_rva";
+        fn set_pin_failed_rva(rva: c_uint) = "(void)(pin_failed_rva = rva)";
+        fn md_set_vtable() -> c_uint = "UIREP_MD_SET_VTABLE";
+        fn md_set_fn() -> c_uint = "UIREP_MD_SET_FN";
+        fn md_clear_vtable() -> c_uint = "UIREP_MD_CLEAR_VTABLE";
+        fn md_clear_fn() -> c_uint = "UIREP_MD_CLEAR_FN";
+        fn md_run_entry(vtable: c_uint) -> Address = "(unsigned char *)((void **)(X4P(vtable)))[3]";
+        fn clear_error_rva() -> c_uint = "UIREP_CLEAR_ERROR";
+        fn page_near_rva() -> c_uint = "UIREP_PAGE_NEAR";
+        fn reach_low_rva() -> c_uint = "UIREP_REACH_LOW";
+        fn reach_high_rva() -> c_uint = "UIREP_REACH_HIGH";
+        fn compslot_hooks_wanted_c() -> c_int = "uics_hooks_wanted()";
+        fn fn_ui_move_known_c() -> c_int = "uirep_fn.ui_move != NULL";
+        fn set_fn_ui_move(code: Address) = "(void)(uirep_fn.ui_move = (void (*)(void *))code)";
+        fn fn_start_known_c() -> c_int = "uirep_fn.start != NULL";
+        fn set_fn_start(code: Address) = "(void)(uirep_fn.start = (uirep_activity_fn)code)";
+        fn fn_stop_known_c() -> c_int = "uirep_fn.stop != NULL";
+        fn set_fn_stop(code: Address) = "(void)(uirep_fn.stop = (uirep_activity_fn)code)";
+        fn fn_forward_known_c(i: c_uint) -> c_int = "uirep_fn.forward[i] != NULL";
+        fn set_fn_forward(i: c_uint, code: Address) = "(void)(uirep_fn.forward[i] = (uirep_forward_fn)code)";
+        fn use_image() = "uirep_use_image()";
+        fn native_async_fail(why: CText) = "pnat_async_fail(why)";
+        fn trade_pass_c(tick: u64) -> c_int = "uitrade_pass(tick)";
+        fn trade_why() -> CText = "uitrade_why_text";
+        fn faction_pass_c(tick: u64) -> c_int = "uifac_pass(tick)";
+        fn faction_why() -> CText = "uifac_why";
+        fn guard_pass_c(tick: u64) -> c_int = "uiguard_pass(tick)";
+        fn guard_why() -> CText = "uiguard_why_text";
+        fn missions_ready_c() -> c_int = "uimis_ready()";
+        fn missions_why() -> CText = "uimis_why";
+        fn faction_ready_c() -> c_int = "uifac_ready()";
+        fn failed_c() -> c_int = "uirep_failed";
+        fn set_failed_c(failed: c_int) = "(void)(uirep_failed = failed)";
+        fn set_armed_c(armed: c_int) = "(void)(uirep_armed = armed)";
+        fn set_families(families: c_uint) = "(void)(uirep_families = families)";
+        fn runtime_ids_set_c() -> c_int = "rid_mode == RID_SET";
+        fn fire_armed_c() -> c_int = "pfire_armed";
+        fn native_stock_c() -> c_int = "pnat_armed && pnat_mode == PNAT_MODE_STOCK";
+        fn slots_armed_c() -> c_int = "pslot_armed";
+        fn present_armed_c() -> c_int = "pres_armed";
+        fn research_restore() = "rsch_restore()";
+        fn mission_owners_restore() = "mpp_restore_hook()";
+        fn conversation_restore() = "cvo_restore()";
+        fn guard_restore() = "uiguard_restore()";
+        fn trade_restore() = "uitrade_restore()";
+        fn settings_restore() = "pss_restore()";
         fn stats_issued() -> u64 = "(uint64_t)stats.issued";
         fn own_slot_present_c(tick: u64) -> c_int = "pilot_slot_present(stats.slot, tick)";
         fn slot_present_c(slot: c_uint, tick: u64) -> c_int = "pilot_slot_present(slot, tick)";
@@ -748,7 +971,6 @@ x4::c_api! {
         fn death_mask() -> c_uint = "pdeath_dead";
         fn home_key_c(slot: c_uint, input: c_uint) -> c_int = "pvehk_home_key(slot, input)";
         fn compslot_run_c(slot: c_uint, data: *const u8, why: *mut *const c_char) -> c_int = "uics_run(slot, data, why)";
-        fn fail_c(why: *const c_char) -> c_int = "uirep_fail(why)";
         fn construct_ui(enter: c_int) = "uicons_cid_ui(enter)";
         fn frame_top() = "scf_frame_top()";
         fn ui_depth_enter() -> c_long = "InterlockedIncrement(&uirep_ui_depth)";
@@ -781,6 +1003,16 @@ x4::c_api! {
         UIREP_ROUTE_DEPTH = ROUTE_DEPTH;
         UIREP_ROUTE_OWN = ROUTE_OWN;
         UIREP_PAGE = PAGE;
+        UIREP_STRIDE = STRIDE;
+        UIREP_STUB = STUB;
+        UIREP_SITES = SITES;
+        UIREP_H_UI = hook::UI;
+        UIREP_H_START = hook::START;
+        UIREP_H_STOP = hook::STOP;
+        UIREP_H_CS_SINGLE = hook::CS_SINGLE;
+        UIREP_H_CS_MULTI = hook::CS_MULTI;
+        UIREP_FAMILY_MISSILES = family::MISSILES;
+        UIREP_FAMILIES = family::ALL;
         UIREP_S_TARGET_SET = site::TARGET_SET;
         UIREP_S_TARGET_CLEAR = site::TARGET_CLEAR;
         PILOT_SLOTS = PILOT_SLOTS;

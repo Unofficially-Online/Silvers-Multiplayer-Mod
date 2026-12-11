@@ -14151,6 +14151,16 @@ pub mod input_config {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the steering response curve: the player ship's update (0xd95180) evaluates it (0x14e0180) at the stick deflection's length, at most 1
+        pub const STEERING_CURVE: usize = 0x8;
+        /// unverified: double: yaw into roll mode 1 (input +0x912c == 1): full roll while the yaw has lasted less than this many seconds (0xd95180)
+        pub const YAW_ROLL_FADE_START_TIME: usize = 0x80;
+        /// unverified: double: yaw into roll mode 1: the roll fades to none at this many seconds of yaw (0xd95180)
+        pub const YAW_ROLL_FADE_END_TIME: usize = 0x88;
+        /// unverified: float: yaw into roll mode 2 (input +0x912c == 2): full roll below this yaw deflection (0xd95180)
+        pub const YAW_ROLL_FADE_START_DEFLECTION: usize = 0x90;
+        /// unverified: float: yaw into roll mode 2: the roll fades to none at this yaw deflection (0xd95180)
+        pub const YAW_ROLL_FADE_END_DEFLECTION: usize = 0x94;
         /// unverified: control settings fields 0x68, 0x6c, 0x80, 0x88, 0x90, 0x94 (hold / mix timings, wheel step)
         pub const SETTINGS: usize = 0x68;
         /// unverified: float: the mouse wheel's throttle step

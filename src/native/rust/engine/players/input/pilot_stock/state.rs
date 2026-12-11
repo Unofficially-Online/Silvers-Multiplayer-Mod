@@ -1,12 +1,13 @@
 //! What the ported parts keep (C's pstk_* statics under their C names in c_api.rs: pilot_native's arm clears them,
-//! pilot_join copies the held tables whole, the tests read them). The rest of the module's state is still C
-//! (players/input/pilot_stock/c_shared.h). Owner: the replay in path_release; the arm before the first tick.
+//! pilot_join copies the held tables whole, the tests read them; the held settings' values are Rust's own). The
+//! rest of the module's state is still C (players/input/pilot_stock/c_shared.h). Owner: the replay in
+//! path_release; the arm before the first tick.
 use core::ffi::c_int;
 
-use x4::{AtomicI64, Cell};
+use x4::{AtomicI64, CText, Cell};
 
 use super::c_api::PILOT_SLOTS;
-use super::types::{LOCAL_KEYS, LocalKey, PickState, REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT};
+use super::types::{HELD, LOCAL_KEYS, LocalKey, PickState, REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT};
 
 /// The ported parts' state.
 #[repr(C, align(16))]
@@ -37,6 +38,14 @@ pub struct State {
     pub local_ranges: AtomicI64,
     /// Scripted local presses (Interlocked; pstk_local_pressed; the scripted part counts them).
     pub local_pressed: AtomicI64,
+    /// The session's value of each held setting, noted at the first hold (pstk_held_values; the first bytes).
+    pub held_values: Cell<[[u8; 8]; HELD]>,
+    /// The values are noted (pstk_held_set; pilot_native's arm and the tests clear it).
+    pub held_set: Cell<c_int>,
+    /// Values put back (Interlocked; pstk_held_back).
+    pub held_back: AtomicI64,
+    /// The name of the last one put back (pstk_held_last; "-" before any).
+    pub held_last: Cell<CText>,
 }
 
 /// The one instance.
@@ -57,4 +66,8 @@ pub static STATE: State = State {
     local_key_count: Cell::new(0),
     local_ranges: AtomicI64::new(0),
     local_pressed: AtomicI64::new(0),
+    held_values: Cell::new([[0; 8]; HELD]),
+    held_set: Cell::new(0),
+    held_back: AtomicI64::new(0),
+    held_last: Cell::new(CText::of(c"-")),
 };

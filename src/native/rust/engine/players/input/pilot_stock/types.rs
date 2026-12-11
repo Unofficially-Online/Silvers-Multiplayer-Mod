@@ -54,6 +54,8 @@ pub const ACTION_STOP: u16 = 0x7b;
 pub const HITCH_MS: u64 = 1000;
 /// The local keys the status shows (PSTK_LOCAL_KEYS).
 pub const LOCAL_KEYS: usize = 8;
+/// The held control settings: option bytes, input object bytes, configuration fields (PSTK_HELD).
+pub const HELD: usize = 28;
 
 /// An event's kind: X4's action (PSTK_ACTION).
 pub const KIND_ACTION: u8 = 0;

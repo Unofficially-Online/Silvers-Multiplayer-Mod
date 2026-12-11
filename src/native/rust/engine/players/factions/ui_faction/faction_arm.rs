@@ -141,8 +141,7 @@ pub fn arm() -> bool {
     arm_using()
 }
 
-/// The replay's first pass (fail closed): the family named but never armed would leave its entries to the guard's
-/// groups (uifac_ready).
+/// The replay's first pass (fail closed): a family named but never armed leaves its entries to the guard.
 pub fn ready() -> bool {
     if c_api::families() & FAMILY_FACTION == 0 {
         return true;

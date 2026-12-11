@@ -13,8 +13,7 @@ use super::seats_resolve::{other_slot_seat, post_aboard_ok, seat_note, seat_term
 use super::state::{STATE, bump};
 use super::types::NAME_MAX;
 
-/// The guard's refusal where its group is armed (0: the guard writes its row), else refused here (1); `ret` 0
-/// (uics_refuse).
+/// Refused: 0 where the guard's group is armed (the guard writes its row), else 1; `ret` 0 (uics_refuse).
 pub fn refuse(index: u32, ret: Word<u64>) -> i32 {
     bump(&STATE.counts.refused);
     ret.set(0);
@@ -101,8 +100,7 @@ pub fn capture(
     1
 }
 
-/// A transporter terminal whose menu this client may open: slot 1's, or slot k's while it walks
-/// (uics_slot_terminal).
+/// A transporter terminal whose menu this client may open: slot 1's, or slot k's while it walks.
 pub fn slot_terminal(k: u32, class: u32, component: Address) -> bool {
     if class != CLASS_TRANSPORTER || component.is_null() {
         return false;
@@ -145,8 +143,7 @@ fn panel_ishack(component: u64, connection: &[u8]) -> bool {
         != 0
 }
 
-/// A control panel's action asked of this client: true the question (X4's own on the UI), false refused
-/// (uics_hack_question).
+/// A control panel's action asked of this client: true the question (X4's own), false refused.
 pub fn hack_question(component: u64, connection: Address) -> bool {
     let mut buffer = [0u8; NAME_MAX + 1];
     if hack_may(c_api::capture_slot())

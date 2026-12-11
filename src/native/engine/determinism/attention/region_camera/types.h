@@ -114,6 +114,9 @@ enum {
 #define RC_SHAPE_UPDATE_CALL 18u /* 0xbffb7 in Body_UpdateShape 0xbff80: 0xc2c00(holder, owner, force) */
 /* 0xc2dac in 0xc2c00: 0xc2810(holder, owner), the next refresh's interval */
 #define RC_SHAPE_INTERVAL_CALL 19u
+/* shape.h: the aligned object keys' table (insert-only) and the refresh word's domain */
+#define RC_SHAPE_KEYS 262144u
+#define RC_SHAPE_RNG_DOMAIN 0x5348415045445545ULL /* "SHAPEDUE" */
 /* 0x82ee9e, 0x831a54, 0x831ab9: 0x8aacb0 (switch a traffic object on); then 0x8ad25d */
 #define RC_ACTIVATE_CALL 14u
 #define RC_COLLECT_CALL 17u /* 0x8ad25d in 0x8ad220: 0x8afaf0, the zone's objects with cached waypoints */
@@ -140,3 +143,48 @@ typedef struct {
 } rc_jump_t;
 /* A jump site's original bytes as the running build has them (x4/builds.h X4EXPECT). */
 #define RC_JUMP_ORIGINAL(i) ((const unsigned char *)X4EXPECT(rc_jumps[i].rva, rc_jumps[i].original, 7))
+/* EffectObject creation's camera position (0xd723e8, the policy's; 0x9fcb90's form: the 16 bytes of the
+ * camera's GetOffset translation into out, out back). frame is 0xd717a0's rbp (the effect's position at
+ * -0x80). */
+#define RC_EFFECT_CAMERA_CALL 56u
+#define RC_GET_OFFSET 0x97a300u
+/* 0x9fcb90's three rows for the PosRot it hands GetOffset (+0x10 apart) */
+#define RC_EFFECT_POSROT 0x2cc01d0u
+/* [rbp+0x3f0]: 0xd717a0's seventh argument, the effect's time (xmm15, xmm2 at the call) */
+#define RC_EFFECT_TIME 0x3f0u
+/* Effect deferral rows (diagnostic). */
+typedef struct {
+    uint64_t tick, key, time, now, word;
+    uint32_t delay;
+    unsigned char deferred, klass, unreadable;
+} rc_effect_row_t;
+/* X4's GetTransformRelativeTo (self, out PosRot, time, ancestor, 0); the tests' stand-in has this type. */
+typedef void (*rc_gtr_fn)(void *, float *, double, void *, unsigned char);
+/* The view points' pose copy for the pass threads (poses.h): per latched view point its parent chain, at most
+ * RC_POSE_DEPTH objects, and its transform in each; two copies, the latch writes the one not published. */
+#define RC_POSE_DEPTH 17u
+typedef struct {
+    unsigned char *object;
+    uint64_t id;
+    unsigned n;
+    unsigned char *chain[RC_POSE_DEPTH];
+    float m[RC_POSE_DEPTH][16];
+} rc_pose_entry;
+typedef struct {
+    double time;
+    uint64_t tick;
+    unsigned count;
+    rc_pose_entry e[VIEW_MAX];
+} rc_pose_copy;
+/* region 'sim' (region_sim.h): the stubs of the region pass's three calls and of EffectField's distance,
+ * the view banks. */
+#define RC_RSIM_SECTOR_CALL 57u /* 0xeea9c2 in 0xeea8a0: 0xcd350(viewpoint, &sector, 1) */
+#define RC_RSIM_CLUSTER_CALL 58u /* 0xeeaa15: 0x490040(sector, &cluster, 0) */
+#define RC_RSIM_POSITION_CALL 59u /* 0xeeaa3d: 0x9fcc10(-, &position, cluster) */
+#define RC_VIEW_INDEX RCF_VIEW_INDEX /* g_ComponentViewCacheIndex (the published bank) */
+#define RC_VIEW_INDEX_ALT RCF_VIEW_INDEX_ALT /* the bank of a thread with a view (TLS+0x314) */
+typedef void **(*rc_rsim_ancestor_fn)(void *, void **, unsigned char);
+typedef float *(*rc_rsim_position_fn)(void *, float *, void *);
+/* 0xee096d in EffectField::vfunc10: 0x3e0e70(player, &point, region, 1, -, 0.0) */
+#define RC_RSIM_EFFECT_CALL 67u
+typedef float (*rc_rsim_distance_fn)(void *, float *, void *, uint32_t, uint64_t, float);

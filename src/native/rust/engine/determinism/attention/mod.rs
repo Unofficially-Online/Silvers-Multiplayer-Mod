@@ -8,6 +8,7 @@ pub mod cutscene_ready;
 pub mod field_scan;
 pub mod mining_near;
 pub mod quiet_cells;
+pub mod region_camera;
 pub mod ship_bodies;
 pub mod view_cameras;
 pub mod view_events;

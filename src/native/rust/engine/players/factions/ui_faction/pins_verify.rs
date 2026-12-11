@@ -4,8 +4,7 @@ use core::ffi::CStr;
 use super::c_api;
 use super::state::STATE;
 
-/// Every pin of the table holds; checked once and remembered, the first miss's RVA in pin_failed_rva
-/// (uifac_pins).
+/// Every pin of the table holds; checked once and remembered, the first miss's RVA in pin_failed_rva.
 pub fn pins() -> bool {
     if STATE.pins_checked.get() == 0 {
         let mut ok = true;

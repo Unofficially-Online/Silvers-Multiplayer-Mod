@@ -1,5 +1,9 @@
-/* Pilot stock, part: the id lists and the names of other modules the verdict reads (kept C in both builds:
- * the tests and the neighbours read the lists). */
+/* Pilot stock, part: the two modules its later parts read (the view's samples; slot 1 on foot: its ids and
+ * the FIRST_PERSON edge), included at this place in both builds; the id lists and the names of other modules
+ * the verdict reads (kept C in both builds: the tests and the neighbours read the lists). */
+
+#include "players/input/pilot_stock_view.h"
+#include "players/on_foot/pilot_foot.h" /* slot 1 on foot: its ids and the FIRST_PERSON edge */
 
 /* ---- Declared here, defined in modules included later ---- */
 

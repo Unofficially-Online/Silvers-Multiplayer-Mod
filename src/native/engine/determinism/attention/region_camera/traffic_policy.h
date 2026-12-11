@@ -1,4 +1,7 @@
 /* Region camera, part: the policy's mass traffic calls: zone test, activation, collection, lane camera. */
+static uint64_t tp_thread_word(void);
+static void tp_build_dump(unsigned char *traffic); /* determinism/attention/traffic_rows.h */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine (traffic policy) */
 
 /* The stand-in a camera belongs to (either buffer): 1..7, 0 for view point 1's or another. */
 static int rc_camera_k(const void *camera) {
@@ -46,8 +49,6 @@ static void rc_zone_test(void *component, float *out, void *camera) {
     }
 }
 typedef void (*rc_activate_fn)(void *);
-static uint64_t tp_thread_word(void);
-static void tp_build_dump(unsigned char *traffic); /* determinism/attention/traffic_rows.h */
 static rc_activate_fn rc_activate_native; /* tests only: replaces 0x8aacb0 */
 /* A traffic object switched on (diagnostic): +0x1d0 before and after, +0x228. */
 static void rc_activate(unsigned call, uint32_t site, unsigned char *traffic) {
@@ -113,3 +114,4 @@ static void *rc_lane_camera(void *camera, float *out, void *frame_zone) {
     }
     return result;
 }
+#endif

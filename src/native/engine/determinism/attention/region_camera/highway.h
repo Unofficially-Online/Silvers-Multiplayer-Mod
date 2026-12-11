@@ -1,4 +1,5 @@
 /* Region camera, part: highway rows (diagnostic), every player's highway frame, the row arms. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine */
 
 /* highway_rows: the inputs and settings of the highway spline parameter, passed through. */
 typedef struct {
@@ -248,3 +249,4 @@ static int rc_pick_rows_arm(unsigned ticks, uint64_t from) {
     rc_pick_rows_from = from;
     return 1;
 }
+#endif

@@ -49,6 +49,12 @@ static unsigned rc_jump_stub_bytes(unsigned i, unsigned char *p, const void *res
 typedef char (*rc_xs_external_fn)(void);
 typedef float (*rc_xs_distance_fn)(void *);
 typedef void **(*rc_xs_target_fn)(void *, void **);
+/* camera_probe's call types (highway.h's GetOffset stand-in has the offset type). */
+typedef float (*rc_probe_distance_fn)(void *, void *);
+typedef void **(*rc_probe_walk_fn)(void *, void **);
+typedef void *(*rc_probe_vector_fn)(void *, float *, void *);
+typedef void *(*rc_probe_offset_fn)(void *, float *, double, void *);
+#ifndef X4MP_RUST_REGION_CAMERA /* all but the jump bytes and call types; Rust: src/native/rust/engine */
 static rc_xs_external_fn rc_xs_external_native; /* tests only: replaces 0x9fc0e0 */
 static rc_xs_distance_fn rc_xs_distance_native; /* tests only: replaces 0x3e40a0 */
 static rc_xs_target_fn rc_xs_target_native; /* tests only: replaces 0x9fcd70 */
@@ -151,11 +157,11 @@ static float rc_xs_distance(void *ship) {
     return best;
 }
 /* camera_probe: pass-through counters by thread class. */
-static volatile LONG64 rc_probe_counts[RC_PROBE_SITES][3], rc_probe_crystal_far;
-typedef float (*rc_probe_distance_fn)(void *, void *);
-typedef void **(*rc_probe_walk_fn)(void *, void **);
-typedef void *(*rc_probe_vector_fn)(void *, float *, void *);
-typedef void *(*rc_probe_offset_fn)(void *, float *, double, void *);
+#endif
+/* kept C in both builds (Rust counts by an import) */
+static volatile LONG64 rc_probe_counts[RC_PROBE_SITES][3];
+#ifndef X4MP_RUST_REGION_CAMERA
+static volatile LONG64 rc_probe_crystal_far;
 static rc_probe_distance_fn rc_probe_distance_native; /* tests only */
 static rc_probe_walk_fn rc_probe_walk_native;
 static rc_probe_vector_fn rc_probe_vector_native;
@@ -237,3 +243,4 @@ static void *rc_probe_zone921(void *camera, float *out, double time, void *frame
                                    : (rc_probe_offset_fn)(void *)(X4P(rc_calls[RC_PROBE_CALL + 12].target)))(
             camera, out, time, frame);
 }
+#endif

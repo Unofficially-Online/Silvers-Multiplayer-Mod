@@ -32,8 +32,7 @@ fn slot_at(arg: Address) -> Option<(u64, Address)> {
     Some((words[0], Address::new(words[1] as usize)))
 }
 
-/// The Lua global PerformAction(messageID, n) of the target system: frame argument 0 is the lua_State
-/// (uics_action_decide).
+/// Lua's PerformAction(messageID, n) of the target system; frame argument 0 is the lua_State.
 pub fn action_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     ret.set(0);
     if !STATE.arming.armed.is_set() || index != STATE.arming.action_index.get() {
@@ -127,8 +126,7 @@ pub fn action_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     capture(index, ret, 0, details.component, &name_buffer, length, action_index, klass)
 }
 
-/// The transporter menu's TransportPlayerToTarget(UIComponentSlot target): the struct by reference
-/// (uics_transport_decide).
+/// The transporter menu's TransportPlayerToTarget(UIComponentSlot target), by reference.
 pub fn transport_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     ret.set(0);
     if !STATE.arming.armed.is_set() || index != STATE.arming.transport_index.get() {
@@ -206,8 +204,7 @@ pub fn goto_may(k: u32, capture: bool) -> bool {
     if capture { c_api::own_walking() != 0 } else { !c_api::walking_fpc(k).is_null() }
 }
 
-/// The export's call TeleportPlayerTo(ship, allowcontrolling, instant, force) ("Go to Ship")
-/// (uics_teleport_decide).
+/// "Go to Ship": the export's TeleportPlayerTo(ship, allowcontrolling, instant, force).
 pub fn teleport_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     ret.set(0);
     if !STATE.arming.armed.is_set() || index != STATE.arming.teleport_index.get() {

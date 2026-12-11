@@ -166,9 +166,89 @@ volatile int64_t *x4uirep_state_uirep_other_ship_skipped(void);
 #define uirep_other_ship_skipped (*x4uirep_state_uirep_other_ship_skipped())
 volatile int64_t *x4uirep_state_uirep_target_swept(void);
 #define uirep_target_swept (*x4uirep_state_uirep_target_swept())
+uint8_t **x4uirep_state_uirep_page(void);
+#define uirep_page (*x4uirep_state_uirep_page())
+uint8_t (*x4uirep_state_uirep_patched(void))[62][5];
+#define uirep_patched (*x4uirep_state_uirep_patched())
+uint8_t (*x4uirep_state_uirep_site_patched(void))[2][5];
+#define uirep_site_patched (*x4uirep_state_uirep_site_patched())
+const char **x4uirep_state_uirep_arm_why(void);
+#define uirep_arm_why (*x4uirep_state_uirep_arm_why())
 
 /* ---- Functions ---- */
 
+uint8_t *x4uirep_uirep_alloc_page(void);
+static inline uint8_t *uirep_alloc_page(void) {
+    return x4uirep_uirep_alloc_page();
+}
+int x4uirep_uirep_hook_used(unsigned i);
+static inline int uirep_hook_used(unsigned i) {
+    return x4uirep_uirep_hook_used(i);
+}
+uint8_t *x4uirep_uirep_stride(unsigned i);
+static inline uint8_t *uirep_stride(unsigned i) {
+    return x4uirep_uirep_stride(i);
+}
+uint8_t *x4uirep_uirep_site_stride(unsigned i);
+static inline uint8_t *uirep_site_stride(unsigned i) {
+    return x4uirep_uirep_site_stride(i);
+}
+unsigned x4uirep_uirep_write_site(unsigned i, uint8_t *p);
+static inline unsigned uirep_write_site(unsigned i, uint8_t *p) {
+    return x4uirep_uirep_write_site(i, p);
+}
+int x4uirep_uirep_install(void);
+static inline int uirep_install(void) {
+    return x4uirep_uirep_install();
+}
+void x4uirep_uirep_uninstall(void);
+static inline void uirep_uninstall(void) {
+    x4uirep_uirep_uninstall();
+}
+int x4uirep_uirep_intact(void);
+static inline int uirep_intact(void) {
+    return x4uirep_uirep_intact();
+}
+int x4uirep_uirep_pins(void);
+static inline int uirep_pins(void) {
+    return x4uirep_uirep_pins();
+}
+int x4uirep_uirep_fail(const char *why);
+static inline int uirep_fail(const char *why) {
+    return x4uirep_uirep_fail(why);
+}
+int x4uirep_uirep_refuse(const char *why);
+static inline int uirep_refuse(const char *why) {
+    return x4uirep_uirep_refuse(why);
+}
+const uint8_t *x4uirep_uirep_slot_player(unsigned slot);
+static inline const uint8_t *uirep_slot_player(unsigned slot) {
+    return x4uirep_uirep_slot_player(slot);
+}
+int x4uirep_uirep_arm_using(unsigned families);
+static inline int uirep_arm_using(unsigned families) {
+    return x4uirep_uirep_arm_using(families);
+}
+int x4uirep_uirep_arm(unsigned families);
+static inline int uirep_arm(unsigned families) {
+    return x4uirep_uirep_arm(families);
+}
+int x4uirep_uirep_guard_pass(uint64_t tick);
+static inline int uirep_guard_pass(uint64_t tick) {
+    return x4uirep_uirep_guard_pass(tick);
+}
+void x4uirep_uirep_async_fail(const char *why);
+static inline void uirep_async_fail(const char *why) {
+    x4uirep_uirep_async_fail(why);
+}
+int x4uirep_uirep_pass(uint64_t tick);
+static inline int uirep_pass(uint64_t tick) {
+    return x4uirep_uirep_pass(tick);
+}
+void x4uirep_uirep_restore(void);
+static inline void uirep_restore(void) {
+    x4uirep_uirep_restore();
+}
 int x4uirep_uirep_local_phase(void);
 static inline int uirep_local_phase(void) {
     return x4uirep_uirep_local_phase();

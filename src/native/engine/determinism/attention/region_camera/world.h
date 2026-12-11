@@ -1,4 +1,5 @@
-/* Region camera, part: passes idle, the page's camera slots, the world going, the stand-ins as the stubs read them. */
+/* Region camera, part: passes idle, the page's camera slots, the world going, the stand-ins as read. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine (world) */
 
 /* No pass that reads a patched site can be running (region: the region pass,
  * traffic: the mass traffic pass; fields run on the simulation thread): no task
@@ -81,4 +82,6 @@ static void *rc_standin(void *volatile *slot) {
 static unsigned rc_standins_max = 2u, rc_standins_armed, rc_k_next[VIEW_MAX];
 static volatile LONG rc_more;
 static void *volatile rc_k_sector[VIEW_MAX], *volatile rc_k_cluster[VIEW_MAX], *volatile rc_k_zone[VIEW_MAX];
+#endif
+/* policy.h: answers.h asks it first. */
 static void *rc_k_cluster_of(unsigned k);

@@ -1,0 +1,364 @@
+//! What the Rust parts of region camera keep (C's statics of region_camera/world.h, traffic_policy.h, answers.h,
+//! poses.h, region_sim.h, mining_speed.h and shape.h). The rest of the module's state
+//! is still C's (region_camera/shared.h and the kept parts) and reached through c_api.rs's imports.
+//! Owners: the frame thread writes the stand-ins 2..7 (rc_frame_body) and the arming; the first thread that sees the
+//! world go sets `gone` (Interlocked; any thread, a stub's too); the stubs count `gone_asks` on X4's threads.
+use core::ffi::{c_char, c_int, c_uint, c_void};
+
+use x4::c::Opaque;
+
+use super::c_api::EffectRow;
+use super::poses_latch::PoseCopy;
+use super::transform_get::IDENTITY;
+use x4::{Address, AtomicI32, AtomicI64, AtomicU32, Cell};
+
+use super::highway::highway_rows_log::HwRow;
+use super::types::{EFFECT_ROWS, HWROW_RING, SHAPE_KEYS, STANDINS};
+
+/// X4's camera offset of an effect (C's rc_effect_native's type: 0x9fcb90).
+pub type EffectFn = extern "C" fn(Opaque, Opaque, Opaque, Opaque) -> Opaque;
+/// X4's GetOffset(camera, posrot) (C's rc_get_offset_native's type).
+pub type GetOffsetFn = extern "C" fn(Opaque, Opaque);
+/// X4's zone test of a component against a camera (C's rc_zone_test_fn).
+pub type ZoneTestFn = extern "C" fn(Opaque, *mut f32, Opaque);
+/// X4's switch of a traffic object on (C's rc_activate_fn).
+pub type ActivateFn = extern "C" fn(Opaque);
+/// X4's collection of a lane build's objects into a vector (C's rc_collect_fn).
+pub type CollectFn = extern "C" fn(Opaque, *mut Opaque) -> Opaque;
+/// X4's camera in a frame zone (C's rc_lane_camera_fn).
+pub type LaneCameraFn = extern "C" fn(Opaque, *mut f32, Opaque) -> Opaque;
+
+/// X4's GetTransformRelativeTo(self, out PosRot, time, ancestor, 0) (C's rc_gtr_fn).
+pub type GtrFn = extern "C" fn(Opaque, *mut f32, f64, Opaque, u8);
+
+/// X4's Sector / Cluster of a component into out (C's rc_rsim_ancestor_fn).
+pub type RsimAncestorFn = extern "C" fn(Opaque, *mut Opaque, u8) -> *mut Opaque;
+/// X4's cached position of the region pass's view point in a Cluster (C's rc_rsim_position_fn).
+pub type RsimPositionFn = extern "C" fn(Opaque, *mut f32, Opaque) -> *mut f32;
+/// X4's squared distance of an object to a point (C's rc_rsim_distance_fn).
+pub type RsimDistanceFn = extern "C" fn(Opaque, *mut f32, Opaque, u32, u64, f32) -> f32;
+
+/// X4's refresh call in Body_UpdateShape (holder, owner, force) (C's rc_shape_update_fn).
+pub type ShapeUpdateFn = extern "C" fn(Opaque, Opaque, u8) -> c_char;
+/// X4's next refresh interval (holder, owner) (C's rc_shape_interval_fn).
+pub type ShapeIntervalFn = extern "C" fn(Opaque, Opaque) -> f32;
+/// X4's macro data of an object's macro (C's rc_shape_macro_fn).
+pub type ShapeMacroFn = extern "C" fn(Opaque) -> *mut u8;
+/// X4's Random::FloatState(word, range) (C's rc_shape_rand_fn).
+pub type RandFn = extern "C" fn(*mut c_void, f32) -> f32;
+/// A shape's bounds into a buffer: the box (min 0..2, max 4..6) (C's rc_shape_bounds_fn).
+pub type BoundsFn = extern "C" fn(Opaque, *mut f32) -> *mut f32;
+/// X4's sound choice that draws on the thread's random word (C's rc_sound_choice_fn).
+pub type SoundChoiceFn = extern "C" fn(Opaque, Opaque, Opaque, Opaque) -> u64;
+/// X4's IsExternalViewActive 0x9fc0e0 (C's rc_xs_external_fn).
+pub type XsExternalFn = extern "C" fn() -> c_char;
+/// X4's GetCachedDistanceSqToCamera 0x3e40a0 of a ship (C's rc_xs_distance_fn).
+pub type XsDistanceFn = extern "C" fn(Opaque) -> f32;
+/// X4's soft target getter 0x9fcd70 (ship, out) -> out (C's rc_xs_target_fn).
+pub type XsTargetFn = extern "C" fn(Opaque, *mut Opaque) -> *mut Opaque;
+/// The players' slot count (C's rc_vpl_count; None: pilot_stock_view's vpl_slot_count).
+pub type VplCountFn = extern "C" fn() -> c_uint;
+/// Slot k's soft target, a portable id (C's rc_vpl_target; None: vpl_soft_target).
+pub type VplTargetFn = extern "C" fn(c_uint) -> u64;
+/// Whether slot k is in external view (C's rc_vpl_external; None: vpl_external_view).
+pub type VplExternalFn = extern "C" fn(c_uint) -> c_int;
+/// Slot k's ship (C's rc_vpl_ship; None: rc_vpl_ship_native's answer).
+pub type VplShipFn = extern "C" fn(c_uint) -> Opaque;
+/// X4's camera distance of the Crystal pass 0x3e3a60 (object, camera) (C's rc_probe_distance_fn).
+pub type ProbeDistanceFn = extern "C" fn(Opaque, Opaque) -> f32;
+/// X4's highway scene anchor walk 0x9f9da0 (unused, out) -> out (C's rc_probe_walk_fn).
+pub type ProbeWalkFn = extern "C" fn(Opaque, *mut Opaque) -> *mut Opaque;
+/// X4's booster vector call (a, out, camera) (C's rc_probe_vector_fn).
+pub type ProbeVectorFn = extern "C" fn(Opaque, *mut f32, Opaque) -> Opaque;
+/// X4's GetOffset 0x97a300 (camera, out, time, frame) (C's rc_probe_offset_fn).
+pub type ProbeOffsetFn = extern "C" fn(Opaque, *mut f32, f64, Opaque) -> Opaque;
+/// X4's spline parameter setter 0x5f7a50 (highway, t) (C's rc_hw_set_fn).
+pub type HwSetFn = extern "C" fn(Opaque, f32);
+/// A controller's pose at a time (controller, PosRot out, time, 1): its vtable slot 6.
+pub type PoseAtFn = extern "C" fn(Opaque, *mut f32, f64, u8);
+
+/// The object keys whose refresh due time was aligned (insert-only; cleared by the install and the join's shape
+/// reset; C's rc_shape_keys). Its own static: 2 MiB of zeros.
+pub static SHAPE_KEY_TABLE: [AtomicI64; SHAPE_KEYS] = [const { AtomicI64::new(0) }; SHAPE_KEYS];
+
+/// The module's state (C's world.h statics).
+#[repr(C, align(16))]
+pub struct State {
+    /// The camera offset of this thread's Field::vfunc10 in progress (C's rc_fv_camera; first: 16-aligned).
+    pub fv_camera: Cell<[f32; 4]>,
+    /// The world went: the stand-ins are off until the next install (Interlocked; C's rc_gone).
+    pub gone: AtomicI32,
+    /// g_Universe when the stand-ins were first latched (rc_frame_body; C's rc_universe).
+    pub universe: Cell<Address>,
+    /// Stub reads answered by X4 since the world went (Interlocked; C's rc_gone_asks).
+    pub gone_asks: AtomicI64,
+    /// Times the stand-ins went off (Interlocked; C's rc_gone_offs).
+    pub gone_offs: AtomicI64,
+    /// Stand-ins allowed, 2..STANDINS (native_gate_viewpoint_standins; C's rc_standins_max).
+    pub standins_max: Cell<u32>,
+    /// The stand-ins' Lua switch was armed (C's rc_standins_armed).
+    pub standins_armed: Cell<u32>,
+    /// Per stand-in k, the camera of its pair the next frame writes (C's rc_k_next).
+    pub k_next: Cell<[u32; STANDINS]>,
+    /// Stand-ins 2.. set by the last frame (Interlocked; C's rc_more).
+    pub more: AtomicI32,
+    /// Per stand-in k, its view point's Sector (class 0x58; C's rc_k_sector).
+    pub k_sector: Cell<[Opaque; STANDINS]>,
+    /// Per stand-in k, its view point's Cluster (class 0xf; C's rc_k_cluster).
+    pub k_cluster: Cell<[Opaque; STANDINS]>,
+    /// Per stand-in k, its view point's zone (class 0x6d; C's rc_k_zone).
+    pub k_zone: Cell<[Opaque; STANDINS]>,
+    /// Tests only: the zone test in place of X4's (C's rc_zone_test_native).
+    pub zone_test_native: Cell<Option<ZoneTestFn>>,
+    /// Tests only: the switch-on in place of X4's (C's rc_activate_native).
+    pub activate_native: Cell<Option<ActivateFn>>,
+    /// Tests only: the collection in place of X4's (C's rc_collect_native).
+    pub collect_native: Cell<Option<CollectFn>>,
+    /// Tests only: the lane camera in place of X4's (C's rc_lane_camera_native).
+    pub lane_camera_native: Cell<Option<LaneCameraFn>>,
+    /// field_fill 'views' (every view point; C's rc_fill_views).
+    pub fill_views: Cell<i32>,
+    /// Field::vfunc10 in progress with view point 1 in a highway (C's rc_fv_highway).
+    pub fv_highway: Cell<u32>,
+    /// The thread of that Field::vfunc10 (C's rc_fv_thread).
+    pub fv_thread: Cell<u32>,
+    /// Effects placed at their own player ship (Interlocked; C's rc_effect_policy_own).
+    pub effect_policy_own: AtomicI64,
+    /// Effects placed by a stand-in camera (C's rc_effect_policy_standin).
+    pub effect_policy_standin: AtomicI64,
+    /// Effects placed by the nearest view point, not the first (C's rc_effect_policy_near).
+    pub effect_policy_near: AtomicI64,
+    /// Effects placed by the first view point (C's rc_effect_policy_first).
+    pub effect_policy_first: AtomicI64,
+    /// Tests only: the effect camera in place of X4's (C's rc_effect_native).
+    pub effect_native: Cell<Option<EffectFn>>,
+    /// Tests only: GetOffset in place of X4's (C's rc_get_offset_native).
+    pub get_offset_native: Cell<Option<GetOffsetFn>>,
+    /// The latched view points' Sectors (rc_frame_body), NULL unknown (C's rc_vp_sector).
+    pub vp_sector: Cell<[Opaque; STANDINS]>,
+    /// The effect deferral rows (C's rc_effect_ring).
+    pub effect_ring: Cell<[EffectRow; EFFECT_ROWS]>,
+    /// Effect rows written (Interlocked; C's rc_effect_rows).
+    pub effect_rows: AtomicI64,
+    /// Tests only: GetTransformRelativeTo in place of X4's (C's rc_gtr_native).
+    pub gtr_native: Cell<Option<GtrFn>>,
+    /// The identity PosRot, read by the tests (C's const rc_identity; never written).
+    pub identity: Cell<[f32; 16]>,
+    /// The view points' pose copies; the latch writes the one not published (C's rc_poses).
+    pub poses: Cell<[PoseCopy; 2]>,
+    /// The published copy, -1 none: every ask goes to X4 (Interlocked; C's rc_pose_side).
+    pub pose_side: AtomicI32,
+    /// The MoveWorker (the latch's thread; it always asks X4; C's rc_pose_thread).
+    pub pose_thread: AtomicU32,
+    /// Region 'sim' (written by the Lua switch and the reset; C's rc_rsim).
+    pub rsim: Cell<i32>,
+    /// Field stores: the view point of an extra store's pass, else NULL (region thread; C's rc_rsim_view).
+    pub rsim_view: Cell<Address>,
+    /// Field stores: the holder Cluster's ID the pass in progress asked for (C's rc_fs_cluster_id).
+    pub fs_cluster_id: Cell<u64>,
+    /// The view point of the region pass in progress (region thread; C's rc_rsim_object).
+    pub rsim_object: Cell<Address>,
+    /// Ancestors that differed from X4's cached ones (Interlocked; C's rc_rsim_parents).
+    pub rsim_parents: AtomicI64,
+    /// Positions more than 0.5 m from X4's cached one (Interlocked; C's rc_rsim_moved).
+    pub rsim_moved: AtomicI64,
+    /// The largest such distance (status; C's rc_rsim_max).
+    pub rsim_max: Cell<f32>,
+    /// Tests only: the Sector / Cluster asks in place of X4's (C's rc_rsim_ancestor_native).
+    pub rsim_ancestor_native: Cell<[Option<RsimAncestorFn>; 2]>,
+    /// Tests only: the position ask in place of X4's (C's rc_rsim_position_native).
+    pub rsim_position_native: Cell<Option<RsimPositionFn>>,
+    /// Tests only: the distance ask in place of X4's (C's rc_rsim_distance_native).
+    pub rsim_distance_native: Cell<Option<RsimDistanceFn>>,
+    /// Effect distances more than 1 m from X4's (Interlocked; C's rc_rsim_effects).
+    pub rsim_effects: AtomicI64,
+    /// Zone tests asked (Interlocked; C's rc_rsim_zone_calls).
+    pub rsim_zone_calls: AtomicI64,
+    /// Zone tests where X4's answer would have differed (Interlocked; C's rc_rsim_zones).
+    pub rsim_zones: AtomicI64,
+    /// Mining asks (Interlocked; C's rc_mining_calls).
+    pub mining_calls: AtomicI64,
+    /// Mining asks answered near (Interlocked; C's rc_mining_near_count).
+    pub mining_near_count: AtomicI64,
+    /// Mining asks whose frame was not below the cluster (Interlocked; C's rc_mining_foreign).
+    pub mining_foreign: AtomicI64,
+    /// Highway speed seeds from a world key (Interlocked; C's rc_hw_speed_keyed).
+    pub hw_speed_keyed: AtomicI64,
+    /// Highway speed seeds without one (Interlocked; C's rc_hw_speed_unmapped).
+    pub hw_speed_unmapped: AtomicI64,
+    /// The view points rc_frame latched for the next frame's refresh intervals (C's rc_shape_points).
+    pub shape_points: Cell<[Opaque; STANDINS]>,
+    /// Their Sectors (class 0x58; C's rc_shape_sectors).
+    pub shape_sectors: Cell<[Opaque; STANDINS]>,
+    /// Their Clusters (class 0xf; C's rc_shape_clusters).
+    pub shape_clusters: Cell<[Opaque; STANDINS]>,
+    /// The hybrid owner's own point among them, -1 none (Interlocked; C's rc_shape_own).
+    pub shape_own: AtomicI32,
+    /// Points latched, -1 none yet: the native interval (Interlocked; C's rc_shape_count).
+    pub shape_count: AtomicI32,
+    /// Due times aligned at a key's first sight (Interlocked; C's rc_shape_aligned).
+    pub shape_aligned: AtomicI64,
+    /// Refresh calls of objects without a world key (Interlocked; C's rc_shape_unmapped).
+    pub shape_unmapped: AtomicI64,
+    /// Intervals from a point in the object's Sector (Interlocked; C's rc_shape_near).
+    pub shape_near: AtomicI64,
+    /// Intervals without one: 5 s (Interlocked; C's rc_shape_far).
+    pub shape_far: AtomicI64,
+    /// Intervals asked of X4 before the first latch (Interlocked; C's rc_shape_native).
+    pub shape_native: AtomicI64,
+    /// Intervals of objects without a world key: the tick's word (Interlocked; C's rc_shape_unkeyed).
+    pub shape_unkeyed: AtomicI64,
+    /// Tests only: the refresh call in place of X4's 0xc2c00 (C's rc_shape_update_native).
+    pub shape_update_native: Cell<Option<ShapeUpdateFn>>,
+    /// Tests only: the interval in place of X4's 0xc2810 (C's rc_shape_interval_native).
+    pub shape_interval_native: Cell<Option<ShapeIntervalFn>>,
+    /// Tests only: the macro data in place of X4's 0x7ad890 (C's rc_shape_macro_native).
+    pub shape_macro_native: Cell<Option<ShapeMacroFn>>,
+    /// Tests only: FloatState in place of X4's for the interval (C's rc_shape_rand_native).
+    pub shape_rand_native: Cell<Option<RandFn>>,
+    /// Tests only: FloatState in place of X4's for a sound (C's rc_sound_float_native).
+    pub sound_float_native: Cell<Option<RandFn>>,
+    /// Tests only: the sound choice in place of X4's 0x14f2550 (C's rc_sound_choice_native).
+    pub sound_choice_native: Cell<Option<SoundChoiceFn>>,
+    /// Sound words handed out (Interlocked; C's rc_sound_seeds).
+    pub sound_seeds: AtomicI64,
+    /// Tests only: IsExternalViewActive in place of X4's (C's rc_xs_external_native).
+    pub xs_external_native: Cell<Option<XsExternalFn>>,
+    /// Tests only: the camera distance in place of X4's (C's rc_xs_distance_native).
+    pub xs_distance_native: Cell<Option<XsDistanceFn>>,
+    /// Tests only: the soft target getter in place of X4's (C's rc_xs_target_native).
+    pub xs_target_native: Cell<Option<XsTargetFn>>,
+    /// XS distances answered near (< 4.0e6, squared metres; Interlocked; C's rc_xs_near).
+    pub xs_near: AtomicI64,
+    /// XS distances answered far (Interlocked; C's rc_xs_far).
+    pub xs_far: AtomicI64,
+    /// XS ships answered as some slot's soft target (Interlocked; C's rc_xs_targets).
+    pub xs_targets: AtomicI64,
+    /// The players' view, test stand-ins (C's rc_vpl_count; None: pilot_stock_view's).
+    pub vpl_count: Cell<Option<VplCountFn>>,
+    /// The same, soft targets (C's rc_vpl_target).
+    pub vpl_target: Cell<Option<VplTargetFn>>,
+    /// The same, external views (C's rc_vpl_external).
+    pub vpl_external: Cell<Option<VplExternalFn>>,
+    /// The same, slot ships (C's rc_vpl_ship).
+    pub vpl_ship: Cell<Option<VplShipFn>>,
+    /// Crystal pass distances answered beyond 9.0e6 (Interlocked; C's rc_probe_crystal_far).
+    pub probe_crystal_far: AtomicI64,
+    /// Tests only: the Crystal pass's distance in place of X4's (C's rc_probe_distance_native).
+    pub probe_distance_native: Cell<Option<ProbeDistanceFn>>,
+    /// Tests only: the anchor walks in place of X4's (C's rc_probe_walk_native).
+    pub probe_walk_native: Cell<Option<ProbeWalkFn>>,
+    /// Tests only: the booster calls in place of X4's (C's rc_probe_vector_native).
+    pub probe_vector_native: Cell<Option<ProbeVectorFn>>,
+    /// Tests only: GetOffset of Zone::vfunc921 in place of X4's (C's rc_probe_offset_native).
+    pub probe_offset_native: Cell<Option<ProbeOffsetFn>>,
+    /// The highway rows (C's rc_hw_ring; Rust only).
+    pub hw_ring: Cell<[HwRow; HWROW_RING]>,
+    /// Highway rows noted since the arm (Interlocked; C's rc_hw_rows).
+    pub hw_rows: AtomicI64,
+    /// The highway rows' first tick, 0 none (C's rc_hw_from).
+    pub hw_from: Cell<u64>,
+    /// The highway rows' last tick, inclusive (C's rc_hw_to).
+    pub hw_to: Cell<u64>,
+    /// Tests only: GetOffset of Highway::vfunc674 in place of X4's (C's rc_hw_offset_native).
+    pub hw_offset_native: Cell<Option<ProbeOffsetFn>>,
+    /// Tests only: the spline parameter setter in place of X4's (C's rc_hw_set_native).
+    pub hw_set_native: Cell<Option<HwSetFn>>,
+    /// Tests only: the game time in place of the thread's (C's rc_hw_now_test).
+    pub hw_now_test: Cell<*const f64>,
+}
+
+/// The one state.
+pub static STATE: State = State {
+    fv_camera: Cell::new([0.0; 4]),
+    gone: AtomicI32::new(0),
+    universe: Cell::new(Address::NULL),
+    gone_asks: AtomicI64::new(0),
+    gone_offs: AtomicI64::new(0),
+    standins_max: Cell::new(2),
+    standins_armed: Cell::new(0),
+    k_next: Cell::new([0; STANDINS]),
+    more: AtomicI32::new(0),
+    k_sector: Cell::new([Opaque::NULL; STANDINS]),
+    k_cluster: Cell::new([Opaque::NULL; STANDINS]),
+    k_zone: Cell::new([Opaque::NULL; STANDINS]),
+    zone_test_native: Cell::new(None),
+    activate_native: Cell::new(None),
+    collect_native: Cell::new(None),
+    lane_camera_native: Cell::new(None),
+    fill_views: Cell::new(0),
+    fv_highway: Cell::new(0),
+    fv_thread: Cell::new(0),
+    effect_policy_own: AtomicI64::new(0),
+    effect_policy_standin: AtomicI64::new(0),
+    effect_policy_near: AtomicI64::new(0),
+    effect_policy_first: AtomicI64::new(0),
+    effect_native: Cell::new(None),
+    get_offset_native: Cell::new(None),
+    vp_sector: Cell::new([Opaque::NULL; STANDINS]),
+    effect_ring: Cell::new([EffectRow::ZERO; EFFECT_ROWS]),
+    effect_rows: AtomicI64::new(0),
+    gtr_native: Cell::new(None),
+    identity: Cell::new(IDENTITY),
+    poses: Cell::new([PoseCopy::ZERO; 2]),
+    pose_side: AtomicI32::new(-1),
+    pose_thread: AtomicU32::new(0),
+    rsim: Cell::new(0),
+    rsim_view: Cell::new(Address::NULL),
+    fs_cluster_id: Cell::new(0),
+    rsim_object: Cell::new(Address::NULL),
+    rsim_parents: AtomicI64::new(0),
+    rsim_moved: AtomicI64::new(0),
+    rsim_max: Cell::new(0.0),
+    rsim_ancestor_native: Cell::new([None; 2]),
+    rsim_position_native: Cell::new(None),
+    rsim_distance_native: Cell::new(None),
+    rsim_effects: AtomicI64::new(0),
+    rsim_zone_calls: AtomicI64::new(0),
+    rsim_zones: AtomicI64::new(0),
+    mining_calls: AtomicI64::new(0),
+    mining_near_count: AtomicI64::new(0),
+    mining_foreign: AtomicI64::new(0),
+    hw_speed_keyed: AtomicI64::new(0),
+    hw_speed_unmapped: AtomicI64::new(0),
+    shape_points: Cell::new([Opaque::NULL; STANDINS]),
+    shape_sectors: Cell::new([Opaque::NULL; STANDINS]),
+    shape_clusters: Cell::new([Opaque::NULL; STANDINS]),
+    shape_own: AtomicI32::new(-1),
+    shape_count: AtomicI32::new(-1),
+    shape_aligned: AtomicI64::new(0),
+    shape_unmapped: AtomicI64::new(0),
+    shape_near: AtomicI64::new(0),
+    shape_far: AtomicI64::new(0),
+    shape_native: AtomicI64::new(0),
+    shape_unkeyed: AtomicI64::new(0),
+    shape_update_native: Cell::new(None),
+    shape_interval_native: Cell::new(None),
+    shape_macro_native: Cell::new(None),
+    shape_rand_native: Cell::new(None),
+    sound_float_native: Cell::new(None),
+    sound_choice_native: Cell::new(None),
+    sound_seeds: AtomicI64::new(0),
+    xs_external_native: Cell::new(None),
+    xs_distance_native: Cell::new(None),
+    xs_target_native: Cell::new(None),
+    xs_near: AtomicI64::new(0),
+    xs_far: AtomicI64::new(0),
+    xs_targets: AtomicI64::new(0),
+    vpl_count: Cell::new(None),
+    vpl_target: Cell::new(None),
+    vpl_external: Cell::new(None),
+    vpl_ship: Cell::new(None),
+    probe_crystal_far: AtomicI64::new(0),
+    probe_distance_native: Cell::new(None),
+    probe_walk_native: Cell::new(None),
+    probe_vector_native: Cell::new(None),
+    probe_offset_native: Cell::new(None),
+    hw_ring: Cell::new([HwRow::ZERO; HWROW_RING]),
+    hw_rows: AtomicI64::new(0),
+    hw_from: Cell::new(0),
+    hw_to: Cell::new(0),
+    hw_offset_native: Cell::new(None),
+    hw_set_native: Cell::new(None),
+    hw_now_test: Cell::new(core::ptr::null()),
+};

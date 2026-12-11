@@ -192,8 +192,7 @@ pub fn ui_faction_status(lua: &mut Lua) -> i32 {
     1
 }
 
-/// gate.ui_faction_refusals(): this client's capture refusals since the last call, "tick:what:why,..."; nil when
-/// none.
+/// gate.ui_faction_refusals(): this client's capture refusals since last call, "tick:what:why,..." or nil.
 pub fn ui_faction_refusals(lua: &mut Lua) -> i32 {
     let mut out = [0u8; 2048];
     let n = if c_api::accept_ui() != 0 && STATE.armed.is_set() { refusals_text(&mut out) } else { 0 };

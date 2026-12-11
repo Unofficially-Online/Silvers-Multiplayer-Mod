@@ -39,9 +39,11 @@ static int uirep_installed, uirep_restored = 1, uirep_pins_checked;
 static volatile LONG uirep_replaying; /* the probe applies replayed calls now: they run as they are */
 static int uirep_stopped; /* past the window: every wrapper is stock again, wherever the patches still are */
 #endif /* X4MP_RUST_UI_REPLAY */
-/* The install: the frame thread's pass, and the stop (C in both builds: install.h stays C). */
+/* The install: the frame thread's pass, and the stop (Rust: hooks_install.rs). */
+#ifndef X4MP_RUST_UI_REPLAY
 static unsigned char *uirep_page;
 static unsigned char uirep_patched[UIREP_HOOKS][5], uirep_site_patched[UIREP_SITES][5];
+#endif /* X4MP_RUST_UI_REPLAY */
 #ifndef X4MP_RUST_UI_REPLAY /* the state below; Rust: src/native/rust/engine (rust.h gives it) */
 /* This client's captured events, and the refusals for the probe's log: the UI thread. */
 static uirep_event uirep_queue[UIREP_QUEUE];

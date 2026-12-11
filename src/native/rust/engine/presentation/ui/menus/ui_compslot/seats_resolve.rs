@@ -41,8 +41,7 @@ pub fn seat_term(k: u32, class: u32, component: Address) -> CText {
     if c_api::may_post(k, here) != 0 { CText::NULL } else { CText::of(c"post") }
 }
 
-/// A refused seat click names its term in the guard's row: seat/<term>/pos<seen>.<pilot>/here<ship id>/at<id>
-/// (uics_seat_note).
+/// A refused seat click's term in the guard's row: seat/<term>/pos<seen>.<pilot>/here<ship>/at<id>.
 pub fn seat_note(term: CText, k: u32, component: Address) {
     // C reads into the locals and ignores a failure: a failed read may leave part of a value, as C's.
     let mut pilot = [0i32];
@@ -81,8 +80,7 @@ pub fn other_slot_seat(component: Address) -> bool {
     false
 }
 
-/// Slot 1's seat on another player's ship: the peeked control position is a secondary post, not the pilot's, and
-/// X4's player is on foot (uics_post_aboard_ok).
+/// Slot 1's seat on another player's ship: a secondary post (not the pilot's) while X4's player is on foot.
 pub fn post_aboard_ok() -> bool {
     let mut pilot = STATE.seams.pilot_position.get();
     if pilot == 0 {

@@ -27,6 +27,17 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_local_ranges), volat
 _Static_assert(_Generic(&(pstk_local_ranges), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_local_ranges: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_local_pressed), volatile int64_t), "c_api.rs state pstk_local_pressed: not the C type");
 _Static_assert(_Generic(&(pstk_local_pressed), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_local_pressed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_held_set), int), "c_api.rs state pstk_held_set: not the C type");
+_Static_assert(_Generic(&(pstk_held_set), volatile int *: 1, default: 0) == 0, "c_api.rs state pstk_held_set: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_held_back), volatile int64_t), "c_api.rs state pstk_held_back: not the C type");
+_Static_assert(_Generic(&(pstk_held_back), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_held_back: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_held_last), const char *), "c_api.rs state pstk_held_last: not the C type");
+_Static_assert(_Generic(&(pstk_held_last), volatile const char **: 1, default: 0) == 0, "c_api.rs state pstk_held_last: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_hold), void (unsigned char *base)), "c_api.rs function pstk_settings_hold: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_after_ui), void (void)), "c_api.rs function pstk_settings_after_ui: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_poke), const char *(unsigned i)), "c_api.rs function pstk_settings_poke: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_using), uint64_t (unsigned char *base)), "c_api.rs function pstk_settings_using: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_frame_text), int (char *out, size_t capacity)), "c_api.rs function pstk_frame_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_hitch_mark), uint8_t (uint64_t now)), "c_api.rs function pstk_hitch_mark: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_focused), int (void)), "c_api.rs function pstk_focused: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_is_fire), int (unsigned kind, int id)), "c_api.rs function pstk_is_fire: not the C prototype");

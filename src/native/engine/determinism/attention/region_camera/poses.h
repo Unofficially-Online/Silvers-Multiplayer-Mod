@@ -1,4 +1,5 @@
 /* Region camera, part: transforms: GetTransformRelativeTo and the view points' pose copy for the pass threads. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine (poses) */
 
 /* The calling thread's game time (TLS+0x300; the sync mass traffic pass's own). */
 static double rc_thread_time(void) {
@@ -9,7 +10,6 @@ static double rc_thread_time(void) {
     }
     return now;
 }
-typedef void (*rc_gtr_fn)(void *, float *, double, void *, unsigned char);
 static rc_gtr_fn rc_gtr_native; /* tests only: replaces U::Component::GetTransformRelativeTo 0x3db8a0 */
 /* GetTransformRelativeTo composes each object's local transform (slot 0x1440) into the matrix it is given, up
  * the +0x70 chain to the ancestor, so the matrix starts as the identity PosRot its callers set. */
@@ -22,20 +22,6 @@ static void rc_gtr_x4(void *self, float out[16], double time, void *ancestor) {
  * At its frame's end the MoveWorker copies each latched view point's transform in every object of its +0x70
  * chain. On another thread rc_gtr answers from that copy where a view point is on the asked chain, composed
  * as determinism/navigation/path_transforms.h does. Two copies: the latch writes the one not published. */
-#define RC_POSE_DEPTH 17u
-typedef struct {
-    unsigned char *object;
-    uint64_t id;
-    unsigned n;
-    unsigned char *chain[RC_POSE_DEPTH];
-    float m[RC_POSE_DEPTH][16];
-} rc_pose_entry;
-typedef struct {
-    double time;
-    uint64_t tick;
-    unsigned count;
-    rc_pose_entry e[VIEW_MAX];
-} rc_pose_copy;
 static rc_pose_copy rc_poses[2];
 static volatile LONG rc_pose_side = -1; /* the published copy; -1 none: every ask goes to X4 */
 static volatile DWORD rc_pose_thread; /* the MoveWorker (the latch's thread) */
@@ -269,3 +255,4 @@ static void rc_gtr(void *self, float out[16], double time, void *ancestor) {
         rc_gtr_x4(self, out, time, ancestor);
     }
 }
+#endif

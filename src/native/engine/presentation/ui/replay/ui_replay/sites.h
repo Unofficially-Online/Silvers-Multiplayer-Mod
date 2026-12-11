@@ -168,6 +168,7 @@ static const struct {
         {0x1135f20u, 0x3a,
          "7ed58062e2316ef6581bf44921b466a3aac4b45a8924f506d4fbc16303832af2"}, /* MD clear_player_target */
 };
+#ifndef X4MP_RUST_UI_REPLAY /* Rust: pins_verify.rs */
 static int uirep_pins(void) {
     if (!uirep_pins_checked) {
         int ok = 1;
@@ -200,6 +201,7 @@ static int uirep_pins(void) {
     }
     return uirep_pins_checked == 1;
 }
+#endif /* X4MP_RUST_UI_REPLAY */
 static unsigned char uirep_can_travel_vtable(void *ship) {
     return ((unsigned char (*)(void *))(*(void ***)ship)[UIREP_SHIP_CAN_TRAVEL])(ship);
 }
@@ -222,6 +224,7 @@ static void uirep_use_image(void) {
             image, "GetPositionalOffset");
 }
 
+#ifndef X4MP_RUST_UI_REPLAY /* Rust: replays_arm.rs */
 static int uirep_fail(const char *why) {
     uirep_stage_name = "failed";
     if (!strcmp(uirep_why, "-")) {
@@ -230,3 +233,4 @@ static int uirep_fail(const char *why) {
     uirep_failed = 1;
     return 0;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

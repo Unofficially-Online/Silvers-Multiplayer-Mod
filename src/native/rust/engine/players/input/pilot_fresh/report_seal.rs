@@ -61,8 +61,7 @@ fn cursor_encode(fresh: [f32; 3]) -> [u8; CURSOR_BYTES] {
     bytes
 }
 
-/// Right before the report of `tick` is written: `blob` gives its proposal (hex text, edited in place) where C
-/// takes its strlen (pfresh_seal); the fresh cursor goes into pilot stock's record of the tick and the proposal.
+/// Before `tick`'s report is written: the fresh cursor into pilot stock's record and `blob`'s proposal.
 pub fn seal<'a>(tick: u64, blob: impl FnOnce() -> &'a mut [u8]) {
     if !STATE.on.is_set()
         || !wire_adaptive()

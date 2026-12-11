@@ -86,8 +86,7 @@ pub fn frame_text(out: &mut [u8], with_hash: bool) -> i32 {
     if fits(&row) { row.len() as i32 } else { 0 }
 }
 
-/// The refusals since the last call, "tick:what:why,..."; the ring empties as they are written; the length
-/// (uifac_refusals_text).
+/// The refusals since the last call, "tick:what:why,...", emptying the ring; the length.
 pub fn refusals_text(out: &mut [u8]) -> i32 {
     let capacity = out.len();
     let mut n = 0usize;

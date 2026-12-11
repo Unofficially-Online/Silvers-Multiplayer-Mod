@@ -1,4 +1,5 @@
 /* Region camera, part: shape refresh (shape_refresh) and sounds on their own RNG word (sound_rng). */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine */
 
 /* Shape refresh: the view points rc_frame latched for the next frame's physics steps (-1: none yet). */
 static void *volatile rc_shape_points[VIEW_MAX], *volatile rc_shape_sectors[VIEW_MAX],
@@ -9,12 +10,10 @@ static void *volatile rc_shape_points[VIEW_MAX], *volatile rc_shape_sectors[VIEW
  * points only. */
 static volatile LONG rc_shape_own = -1;
 static volatile LONG rc_shape_count = -1;
-#define RC_SHAPE_KEYS 262144u
 static volatile LONG64
         rc_shape_keys[RC_SHAPE_KEYS]; /* object keys whose due time was aligned (insert-only) */
 static volatile LONG64 rc_shape_aligned, rc_shape_unmapped, rc_shape_near, rc_shape_far, rc_shape_native,
         rc_shape_unkeyed;
-#define RC_SHAPE_RNG_DOMAIN 0x5348415045445545ULL /* "SHAPEDUE" */
 typedef char (*rc_shape_update_fn)(void *, void *, unsigned char);
 typedef float (*rc_shape_interval_fn)(void *, void *);
 typedef unsigned char *(*rc_shape_macro_fn)(void *);
@@ -263,3 +262,4 @@ static int rc_is_below(unsigned char *frame, const void *ancestor) {
     }
     return 0;
 }
+#endif

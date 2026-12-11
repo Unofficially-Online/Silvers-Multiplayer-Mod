@@ -39,9 +39,35 @@ volatile int64_t *x4pstk_state_pstk_local_ranges(void);
 #define pstk_local_ranges (*x4pstk_state_pstk_local_ranges())
 volatile int64_t *x4pstk_state_pstk_local_pressed(void);
 #define pstk_local_pressed (*x4pstk_state_pstk_local_pressed())
+int *x4pstk_state_pstk_held_set(void);
+#define pstk_held_set (*x4pstk_state_pstk_held_set())
+volatile int64_t *x4pstk_state_pstk_held_back(void);
+#define pstk_held_back (*x4pstk_state_pstk_held_back())
+const char **x4pstk_state_pstk_held_last(void);
+#define pstk_held_last (*x4pstk_state_pstk_held_last())
 
 /* ---- Functions ---- */
 
+void x4pstk_pstk_settings_hold(unsigned char *base);
+static inline void pstk_settings_hold(unsigned char *base) {
+    x4pstk_pstk_settings_hold(base);
+}
+void x4pstk_pstk_settings_after_ui(void);
+static inline void pstk_settings_after_ui(void) {
+    x4pstk_pstk_settings_after_ui();
+}
+const char *x4pstk_pstk_settings_poke(unsigned i);
+static inline const char *pstk_settings_poke(unsigned i) {
+    return x4pstk_pstk_settings_poke(i);
+}
+uint64_t x4pstk_pstk_settings_using(unsigned char *base);
+static inline uint64_t pstk_settings_using(unsigned char *base) {
+    return x4pstk_pstk_settings_using(base);
+}
+int x4pstk_pstk_frame_text(char *out, size_t capacity);
+static inline int pstk_frame_text(char *out, size_t capacity) {
+    return x4pstk_pstk_frame_text(out, capacity);
+}
 uint8_t x4pstk_pstk_hitch_mark(uint64_t now);
 static inline uint8_t pstk_hitch_mark(uint64_t now) {
     return x4pstk_pstk_hitch_mark(now);
@@ -117,13 +143,11 @@ static inline int pstk_slot_record_ok(const pstk_record *r, unsigned slot) {
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
-#include "players/input/pilot_stock/c_kept_neighbours.h"
 #include "players/input/pilot_stock/c_kept_verdict.h"
 #include "players/input/pilot_stock/c_kept_handlers.h"
 #include "players/input/pilot_stock/c_kept_record_event.h"
 #include "players/input/pilot_stock/c_kept_aim_sample.h"
 #include "players/input/pilot_stock/c_kept_capture.h"
-#include "players/input/pilot_stock/c_kept_settings.h"
 #include "players/input/pilot_stock/c_kept_dispatch.h"
 #include "players/input/pilot_stock/c_kept_dispatch_run.h"
 #include "players/input/pilot_stock/c_kept_space.h"

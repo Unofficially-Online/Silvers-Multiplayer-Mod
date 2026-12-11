@@ -192,3 +192,4 @@ presentation/render/render_rng c
 presentation/render/parked c
 presentation/render/texture_find c
 presentation/render/render_frames c
+determinism/attention/region_camera c

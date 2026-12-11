@@ -4163,7 +4163,7 @@ static int lua_fast_reads(lua_State *L) {
 #include "determinism/navigation/nav_mesh/nav_mesh_lua.h"
 #include "determinism/attention/lua/quiet_cells_lua.h"
 #include "determinism/attention/field_scan/field_scan_lua.h"
-#include "determinism/attention/region_camera/region_camera_lua.h"
+#include "determinism/attention/lua/region_camera_kept_lua.h"
 #include "determinism/scripts/radar/lua/gravidar_deadlines_lua.h"
 #include "determinism/scripts/radar/lua/gravidar_digest_lua.h"
 #include "diagnostics/census/sample_profile/sample_profile_lua.h"

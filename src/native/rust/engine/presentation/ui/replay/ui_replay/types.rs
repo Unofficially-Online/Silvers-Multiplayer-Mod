@@ -120,6 +120,8 @@ pub mod family {
     pub const DOCK: u32 = 16;
     /// The weapon groups and modes.
     pub const WEAPONS: u32 = 32;
+    /// The launchers' missiles (they fly at the slot's soft target).
+    pub const MISSILES: u32 = 64;
     /// The queue editor.
     pub const QUEUE: u32 = 128;
     /// The events family's Lua globals.
@@ -128,6 +130,8 @@ pub mod family {
     pub const FLIGHT: u32 = 512;
     /// The inventory family's clicks.
     pub const INVENTORY: u32 = 524_288;
+    /// Every implemented family (C's UIREP_FAMILIES).
+    pub const ALL: u32 = 1023 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 524_288;
 }
 
 /// A captured call's arguments at most (C's UIREP_ARGS).
@@ -141,6 +145,16 @@ pub const Q_PENDING: usize = 32;
 
 /// The hooks the replay names by itself (C's UIREP_H_*: their index in the hook table).
 pub mod hook {
+    /// The UI's per-frame move (UIMove).
+    pub const UI: u32 = 0;
+    /// StartActivity.
+    pub const START: u32 = 1;
+    /// StopActivity.
+    pub const STOP: u32 = 2;
+    /// The action containers' single perform (ui_compslot's, installed while it is armed).
+    pub const CS_SINGLE: u32 = 50;
+    /// The action containers' multi perform.
+    pub const CS_MULTI: u32 = 51;
     /// The orders' clear (ClearOrders).
     pub const CLEAR: u32 = 3;
     /// The orders' clear with its two flags.
@@ -289,6 +303,14 @@ pub const ROUTE_DEPTH: usize = 12;
 pub const ROUTE_OWN: u32 = 8;
 /// The replay's code page (C's UIREP_PAGE).
 pub const PAGE: u64 = 0x1000;
+/// The code page's bytes, as the page type takes them.
+pub const PAGE_BYTES: usize = PAGE as usize;
+/// A hook's or a site's room on the page (C's UIREP_STRIDE).
+pub const STRIDE: u32 = 0x40;
+/// In a hook's stride: the jump the entry patch targets (C's UIREP_STUB).
+pub const STUB: u32 = 0x20;
+/// The soft target's sites (C's UIREP_SITES).
+pub const SITES: u32 = 2;
 
 /// The soft target's two sites (C's UIREP_S_*): their index in the site table.
 pub mod site {

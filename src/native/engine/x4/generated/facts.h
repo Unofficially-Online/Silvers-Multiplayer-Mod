@@ -6381,6 +6381,16 @@ static const x4_function x4_fn_options_get_bool = {0x1265960u, 0x0u, "", "option
 /* unverified: the whole of response_curve 0x14e0180: 0xbc bytes (the atlas's function bounds; no .pdata start) */
 #define X4_RVA_INPUT_CONFIG_RESPONSE_CURVE_WHOLE 0x14e0180u
 static const x4_function x4_pin_input_config_response_curve_whole = {0x14e0180u, 0xbcu, "4da5ae6c797fe2ad25f6d3abaccf33ac1e2d0d97a92036b173660554da0e969b", "input_config.response_curve_whole"};
+/* unverified: the steering response curve: the player ship's update (0xd95180) evaluates it (0x14e0180) at the stick deflection's length, at most 1 */
+#define X4_OFF_INPUT_CONFIG_STEERING_CURVE 0x8u
+/* unverified: double: yaw into roll mode 1 (input +0x912c == 1): full roll while the yaw has lasted less than this many seconds (0xd95180) */
+#define X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_TIME 0x80u
+/* unverified: double: yaw into roll mode 1: the roll fades to none at this many seconds of yaw (0xd95180) */
+#define X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_TIME 0x88u
+/* unverified: float: yaw into roll mode 2 (input +0x912c == 2): full roll below this yaw deflection (0xd95180) */
+#define X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_DEFLECTION 0x90u
+/* unverified: float: yaw into roll mode 2: the roll fades to none at this yaw deflection (0xd95180) */
+#define X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_DEFLECTION 0x94u
 /* unverified: evaluates the mouse response curve (config +8, x); pinned 0xbc */
 #define X4_RVA_INPUT_CONFIG_RESPONSE_CURVE 0x14e0180u
 /* unverified: control settings fields 0x68, 0x6c, 0x80, 0x88, 0x90, 0x94 (hold / mix timings, wheel step) */
@@ -22038,6 +22048,16 @@ static inline void *x4_input_config_pointer(x4_input_config input_config) {
 static inline int x4_input_config_is_handle(x4_input_config handle) {
     return handle.raw != 0;
 }
+#define x4_input_config_read_steering_curve(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_STEERING_CURVE), (out), (size)))
+#define x4_input_config_read_steering_curve_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_STEERING_CURVE, (out), (size))
+#define x4_input_config_read_yaw_roll_fade_start_time(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_TIME), (out), (size)))
+#define x4_input_config_read_yaw_roll_fade_start_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_TIME, (out), (size))
+#define x4_input_config_read_yaw_roll_fade_end_time(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_TIME), (out), (size)))
+#define x4_input_config_read_yaw_roll_fade_end_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_TIME, (out), (size))
+#define x4_input_config_read_yaw_roll_fade_start_deflection(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_DEFLECTION), (out), (size)))
+#define x4_input_config_read_yaw_roll_fade_start_deflection_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_START_DEFLECTION, (out), (size))
+#define x4_input_config_read_yaw_roll_fade_end_deflection(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_DEFLECTION), (out), (size)))
+#define x4_input_config_read_yaw_roll_fade_end_deflection_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_YAW_ROLL_FADE_END_DEFLECTION, (out), (size))
 #define x4_input_config_read_settings(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_SETTINGS), (out), (size)))
 #define x4_input_config_read_settings_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_INPUT_CONFIG_SETTINGS, (out), (size))
 #define x4_input_config_read_wheel_step(handle, out, size) ((void)sizeof(x4_input_config_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_INPUT_CONFIG_WHEEL_STEP), (out), (size)))

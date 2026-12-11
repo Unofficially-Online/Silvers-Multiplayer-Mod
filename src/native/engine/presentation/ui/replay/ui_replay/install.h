@@ -2,8 +2,13 @@
 
 /* ---- Install, check, uninstall ---- */
 
+/* The page is searched from the image's middle; each stride reaches the code between these two RVAs. */
+#define UIREP_PAGE_NEAR 0x800000u
+#define UIREP_REACH_LOW 0x100000u
+#define UIREP_REACH_HIGH 0xc00000u
+#ifndef X4MP_RUST_UI_REPLAY /* the install; Rust: hooks_install.rs */
 static unsigned char *uirep_alloc_page(void) {
-    uintptr_t at = (uintptr_t)(X4B(pnat_base, 0x800000u)) & ~(uintptr_t)65535;
+    uintptr_t at = (uintptr_t)(X4B(pnat_base, UIREP_PAGE_NEAR)) & ~(uintptr_t)65535;
     for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
         for (int sign = -1; sign <= 1; sign += 2) {
             unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance), UIREP_PAGE,
@@ -11,8 +16,8 @@ static unsigned char *uirep_alloc_page(void) {
             if (!p) {
                 continue;
             }
-            intptr_t a = (intptr_t)p - (intptr_t)(X4B(pnat_base, 0x100000u)),
-                     b = (intptr_t)p - (intptr_t)(X4B(pnat_base, 0xc00000u));
+            intptr_t a = (intptr_t)p - (intptr_t)(X4B(pnat_base, UIREP_REACH_LOW)),
+                     b = (intptr_t)p - (intptr_t)(X4B(pnat_base, UIREP_REACH_HIGH));
             if (a > INT32_MIN + 0x10000 && a < INT32_MAX - 0x10000 && b > INT32_MIN + 0x10000 &&
                 b < INT32_MAX - 0x10000) {
                 return p;
@@ -22,8 +27,10 @@ static unsigned char *uirep_alloc_page(void) {
     }
     return NULL;
 }
+#endif /* X4MP_RUST_UI_REPLAY */
 static int uics_hooks_wanted(
         void); /* presentation/ui/menus/ui_compslot.h: its two perform hooks only while it is armed */
+#ifndef X4MP_RUST_UI_REPLAY
 static int uirep_hook_used(unsigned i) {
     if (i == UIREP_H_CS_SINGLE || i == UIREP_H_CS_MULTI) {
         return uics_hooks_wanted();
@@ -218,6 +225,7 @@ static int uirep_intact(void) {
     }
     return 1;
 }
+#endif /* X4MP_RUST_UI_REPLAY */
 
 /* ---- Pass, restore, arming ---- */
 
@@ -232,11 +240,13 @@ const char **x4uig_state_uiguard_why_text(void);
 #endif
 static int uiguard_pass(uint64_t tick);
 static void uiguard_restore(void);
+#ifndef X4MP_RUST_UI_REPLAY /* Rust: passes_run.rs */
 static int uirep_guard_pass(uint64_t tick) {
     return (uitrade_pass(tick) || uirep_fail(uitrade_why_text)) &&
            (uifac_pass(tick) || uirep_fail(uifac_why)) &&
            (uiguard_pass(tick) || uirep_fail(uiguard_why_text));
 }
+#endif /* X4MP_RUST_UI_REPLAY */
 static int uimis_ready(void); /* players/missions/ui_missions.h, included at the end */
 #ifndef X4MP_RUST_UI_MISSIONS
 static const char *uimis_why;
@@ -244,6 +254,7 @@ static const char *uimis_why;
 const char **x4uimis_state_uimis_why(void);
 #define uimis_why (*x4uimis_state_uimis_why())
 #endif
+#ifndef X4MP_RUST_UI_REPLAY /* Rust: passes_run.rs */
 /* Lua found a problem (a refused section, a reference): the next pass stops, on the frame thread. */
 static void uirep_async_fail(const char *why) {
     uirep_fail(why);
@@ -289,9 +300,11 @@ static int uirep_pass(uint64_t tick) {
     }
     return uirep_guard_pass(tick);
 }
+#endif /* X4MP_RUST_UI_REPLAY */
 /* presentation/ui/menus/player_settings.h, included at the end after players/factions/ui_faction.h */
 static void pss_restore(void);
 static void rsch_restore(void); /* players/factions/research_owner.h */
+#ifndef X4MP_RUST_UI_REPLAY /* Rust: passes_run.rs, replays_arm.rs */
 static void uirep_restore(void) {
     if (!uirep_armed) {
         return;
@@ -374,3 +387,4 @@ static int uirep_arm(unsigned families) {
     uirep_use_image();
     return uirep_arm_using(families);
 }
+#endif /* X4MP_RUST_UI_REPLAY */

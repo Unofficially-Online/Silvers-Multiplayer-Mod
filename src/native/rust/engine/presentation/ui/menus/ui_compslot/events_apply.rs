@@ -53,8 +53,7 @@ pub fn event_ok(slot: u32, _op: u32, data: &[u8], why: Why) -> bool {
     true
 }
 
-/// A placed bomb's action of slot k: X4's own perform as slot k's player, in its scope only; outside it nothing
-/// anywhere (uics_bomb_run).
+/// A placed bomb's action of slot k: X4's own perform as slot k's player, in its scope only (uics_bomb_run).
 pub fn bomb_run(slot: u32, runtime: u64, name: CText, action: u32, class: u32, why: Why) -> bool {
     if c_api::scope_slot() != slot {
         bump(&STATE.counts.stale);
@@ -71,8 +70,7 @@ pub fn bomb_run(slot: u32, runtime: u64, name: CText, action: u32, class: u32, w
     true
 }
 
-/// The question's Yes: X4's export, which hacks as X4's player, slot 1's canonically and slot k's in its scope
-/// (uics_run's hack part).
+/// The question's Yes: X4's export as X4's player, slot 1 canonically, slot k in its scope.
 fn hack_run(slot: u32, runtime: u64, name: &[u8], data: &[u8], length: usize, why: Why) -> bool {
     let hack = match STATE.seams.hack.get() {
         Some(test) => Some(test),

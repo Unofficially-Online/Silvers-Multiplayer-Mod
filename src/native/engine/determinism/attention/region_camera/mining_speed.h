@@ -1,4 +1,5 @@
 /* Region camera, part: mining near the view points; highway speed seeds and their jump thunks. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C but the thunks' bytes; Rust: src/native/rust/engine */
 
 static volatile LONG64 rc_mining_calls, rc_mining_near_count, rc_mining_foreign;
 static int rc_mining_near(void *cluster, const float *pos, void *frame) {
@@ -55,6 +56,8 @@ static uint64_t rc_hw_speed_seed(uint64_t runtime) {
     InterlockedIncrement64(key ? &rc_hw_speed_keyed : &rc_hw_speed_unmapped);
     return key;
 }
+#endif
+/* The three thunks' bytes stay C in both builds (they take the Rust export's address). */
 /* The jump thunk of 0xeb0a2c: rbp = rc_hw_speed_seed(rbp), xmm0 (the tube factor) kept, the multiplier in rax as the
  * replaced movabs leaves it, and back to the imul at resume. Volatile registers are not read after the site. */
 static unsigned rc_hw_speed_stub_bytes(unsigned char *p, const void *resume) {

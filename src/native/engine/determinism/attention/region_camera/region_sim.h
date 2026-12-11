@@ -1,5 +1,6 @@
 /* Region camera, part: region 'sim' and region_sim: the region pass's view point and its cell zones from the
  * simulation. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C but the thunks' bytes; Rust: src/native/rust/engine */
 
 /* region 'sim': the region pass's view point, its sector, its cluster and its position in that cluster come
  * from the simulation, not from the published view caches, which follow what a client draws. The three calls
@@ -7,11 +8,6 @@
  * GetTransformRelativeTo at the pass's game time. Each pass also reads the cached answers and counts where
  * they differ (region_sim=). Without a stand-in the calls are X4's. Limits: a camera with no sector ancestor
  * (a highway) takes X4's cached walk. */
-#define RC_RSIM_SECTOR_CALL 57u /* 0xeea9c2 in 0xeea8a0: 0xcd350(viewpoint, &sector, 1) */
-#define RC_RSIM_CLUSTER_CALL 58u /* 0xeeaa15: 0x490040(sector, &cluster, 0) */
-#define RC_RSIM_POSITION_CALL 59u /* 0xeeaa3d: 0x9fcc10(-, &position, cluster) */
-#define RC_VIEW_INDEX RCF_VIEW_INDEX /* g_ComponentViewCacheIndex (the published bank) */
-#define RC_VIEW_INDEX_ALT RCF_VIEW_INDEX_ALT /* the bank of a thread with a view (TLS+0x314) */
 static int rc_rsim; /* 'sim' */
 static void
         *volatile rc_rsim_view; /* field stores: the view point of an extra store's pass (region thread), else NULL */
@@ -19,8 +15,6 @@ static uint64_t rc_fs_cluster_id; /* field stores: the holder cluster's ID the p
 static void *rc_rsim_object; /* the view point of the pass in progress (region thread) */
 static volatile LONG64 rc_rsim_parents, rc_rsim_moved;
 static float rc_rsim_max;
-typedef void **(*rc_rsim_ancestor_fn)(void *, void **, unsigned char);
-typedef float *(*rc_rsim_position_fn)(void *, float *, void *);
 static rc_rsim_ancestor_fn rc_rsim_ancestor_native[2]; /* tests only: 0xcd350, 0x490040 */
 static rc_rsim_position_fn rc_rsim_position_native; /* tests only: 0x9fcc10 */
 /* X4's reference on a component it hands out: state +0x44 1 -> 2, count +0x40 up (0x3d91e0, 0xcd350). */
@@ -101,9 +95,6 @@ static void **rc_rsim_sector(void *object, void **out, unsigned char self) {
 /* EffectField::vfunc10 spawns its effect when the player object is within the field's distance of a random
  * point, by the player's cached pose. With 'sim' the distance comes from the simulation's transform at the
  * thread's game time; counted where the cached answer differed by more than 1 m (effects=). */
-/* 0xee096d in EffectField::vfunc10: 0x3e0e70(player, &point, region, 1, -, 0.0) */
-#define RC_RSIM_EFFECT_CALL 67u
-typedef float (*rc_rsim_distance_fn)(void *, float *, void *, uint32_t, uint64_t, float);
 static rc_rsim_distance_fn rc_rsim_distance_native; /* tests only: 0x3e0e70 */
 static volatile LONG64 rc_rsim_effects;
 static float rc_rsim_distance(void *object, float *point, void *space, uint32_t flag, uint64_t e, float f) {
@@ -167,6 +158,8 @@ static unsigned rc_rsim_zone_kept(void *zone) {
     }
     return live ? 1u : 2u;
 }
+#endif
+/* The two thunks' bytes stay C in both builds (they take the Rust exports' addresses). */
 /* The 0xee799f thunk (0x70 bytes, rel32 jumps back from where it lies): sub rsp,0x40 (16-aligned as the body is), rax rcx
  * rdx r8 kept (set after the call at 0xee78c9, read at 0xee799f..0xee79b9), rc_rsim_zone_sector(rsi) into r9; 0: X4's test,
  * 1: untested, else found. */
@@ -228,6 +221,7 @@ static unsigned rc_rsim_kept_stub_bytes(unsigned char *p, const unsigned char *a
     }
     return n;
 }
+#ifndef X4MP_RUST_REGION_CAMERA
 static float *rc_rsim_position(void *unused, float *out, void *cluster) {
     InterlockedIncrement64(&rc_stub_calls[RC_RSIM_POSITION_CALL]);
     rc_rsim_position_fn native =
@@ -258,3 +252,4 @@ static float *rc_rsim_position(void *unused, float *out, void *cluster) {
     out[3] = 0;
     return out;
 }
+#endif

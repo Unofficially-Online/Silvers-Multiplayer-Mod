@@ -1,23 +1,29 @@
 //! What the C unit sees of pilot stock while its codec and its verdict are Rust (tools/dev/rust_shell.py):
 //! pstk_encode, pstk_decode, pstk_fnv, pstk_listed, pstk_verdict, pstk_verdict_slot and pstk_slot_record_ok,
-//! the held inputs, the pick, the stall mark, the focus rule and the local keys under their C names (their state
-//! too); the neighbours' C they read (the issued tick, pilot_early, pilot_foot and the foot slots, the UI replay's
-//! families, scan mode, SETA, the long-range scan, the cutscene's and the cover's keys, pilot_aim). The rest of the state,
-//! the other parts and the Lua methods stay C in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
+//! the held inputs, the pick, the stall mark, the focus rule, the local keys, the held settings and the
+//! receipt part under their C names (their state too); the neighbours' C they read (the issued tick,
+//! pilot_early, pilot_foot and the foot slots, the UI replay's families, scan mode, SETA, the long-range
+//! scan, the cutscene's and the cover's keys, pilot_aim, pilot_native's mode and base, the guarded sample
+//! read, the response curve, the settings' names, the receipt's state, hybrid sectors, pilot_death, the other
+//! modules' receipt parts). The rest of the state, the other parts and the Lua methods stay C in both builds
+//! (c_shared.h, c_kept_*.h, c_kept_lua.h).
 use core::ffi::{c_char, c_int, c_uint};
 
 use x4::c::*;
+use x4::{Address, CText};
 
 use super::focus_check::{engages, focused, is_fire};
 use super::held_release::{hold, release_due, release_record};
 use super::keys_note::{local_keys_text, local_note};
 use super::pick_replay::{fire2_held, pick_replay};
+use super::receipt_write::frame_text;
 use super::record_encode::{decode, encode, encoded_length, fnv, head_ok};
+use super::settings_hold::{settings_after_ui, settings_hold, settings_poke, settings_using};
 use super::stall_mark::hitch_mark;
 use super::state::STATE;
 use super::types::{
     ACTION_STOP, BYTES_MAX, DOMAIN, EVENT, EVENTS_MAX, Event, FLAG_ACTIVE, FLAG_AIM, FLAG_CURSOR, FLAG_FIRE,
-    FLAG_FIRE2, FLAG_HITCH, FLAG_PICK, FLAG_VIEW, FLAGS_KNOWN, HEAD, HITCH_MS, KIND_ACTION, KIND_RANGE,
+    FLAG_FIRE2, FLAG_HITCH, FLAG_PICK, FLAG_VIEW, FLAGS_KNOWN, HEAD, HELD, HITCH_MS, KIND_ACTION, KIND_RANGE,
     KIND_SPACE, KIND_STATE, LOCAL, LOCAL_KEYS, LocalKey, PICK, PICK_EVENTS_MAX, PickState, REFUSE, REPLAY,
     REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT, Record, STEER_ASSIST, STEER_MANUAL, VERSION,
 };
@@ -148,6 +154,79 @@ pub fn fire2_scripted() -> bool {
     fire2_scripted_c() != 0
 }
 
+/// pilot_native is live (C's pnat_is_live()).
+pub fn native_live() -> bool {
+    native_live_c() != 0
+}
+
+/// pilot_native is live in stock mode (C's `pnat_is_live() && pnat_mode == PNAT_MODE_STOCK`).
+pub fn stock_live() -> bool {
+    stock_live_c() != 0
+}
+
+/// A pointer at `at` into `value` by the gate's guarded sample read (core/gate.c); false when unreadable.
+pub fn sample_address(at: Address, value: &mut Address) -> bool {
+    sample_read_address(at, value) != 0
+}
+
+/// One byte at `at` into `value` by the guarded sample read; false when unreadable.
+pub fn sample_byte(at: Address, value: &mut u8) -> bool {
+    sample_read_byte(at, value) != 0
+}
+
+/// The first `bytes` (8 at most) at `at` into `value` by the guarded sample read (one read, as C's); false
+/// when unreadable (then `value` may be partly written).
+pub fn sample_bytes(at: Address, value: &mut [u8; 8], bytes: usize) -> bool {
+    assert!(bytes <= value.len(), "sample_bytes: bytes");
+    sample_read_bytes(at, value, c_uint::try_from(bytes).expect("sample_bytes: bytes")) != 0
+}
+
+/// The name of held setting `i` (C's pstk_held_names, which the tests read).
+pub fn held_name(i: usize) -> CText {
+    held_name_c(c_uint::try_from(i).expect("held_name: i"))
+}
+
+/// X4's response curve evaluator is known (pilot_native's pins found it).
+pub fn curve_known() -> bool {
+    curve_known_c() != 0
+}
+
+/// X4's response curve whose points are at `points`, at `x` (pilot_native's pinned evaluator).
+pub fn curve(points: Address, x: f32) -> f32 {
+    curve_c(points, x)
+}
+
+/// pilot_foot's receipt part (slot 1 on foot) into `out`; its length, 0 when it does not fit.
+pub fn foot_frame_text(out: &mut [u8]) -> c_int {
+    foot_frame_text_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_foot_slots' receipt part (slots 2..N on foot) into `out`; its length, 0 when it does not fit.
+pub fn foot_slots_frame_text(out: &mut [u8]) -> c_int {
+    foot_slots_frame_text_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// SETA's receipt part (session/seta) into `out`; its length, 0 without one, -1 when it does not fit.
+pub fn seta_frame_text(out: &mut [u8]) -> c_int {
+    seta_frame_text_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// The ship of player slot `slot` belongs to its sector's state (determinism/attention/hybrid).
+pub fn hybrid_private(slot: c_uint) -> bool {
+    hybrid_private_c(slot) != 0
+}
+
+/// pilot_death is armed.
+pub fn death_armed() -> bool {
+    death_armed_c() != 0
+}
+
+/// pstk_frame_text for C: `capacity` bytes at `out`.
+fn frame_text_c(out: *mut c_char, capacity: usize) -> c_int {
+    assert!(!out.is_null() || capacity == 0, "pstk_frame_text: out");
+    frame_text(slice_mut(out.cast::<u8>(), capacity))
+}
+
 /// pstk_release_record for C: C writes the record first (a NULL faults).
 fn release_record_c(slot: c_uint, r: *mut Record) -> c_uint {
     assert!(!r.is_null(), "pstk_release_record: r");
@@ -208,8 +287,16 @@ x4::c_api! {
         pstk_local_key_count: u64 = STATE.local_key_count;
         pstk_local_ranges: Volatile<i64> = STATE.local_ranges;
         pstk_local_pressed: Volatile<i64> = STATE.local_pressed;
+        pstk_held_set: c_int = STATE.held_set;
+        pstk_held_back: Volatile<i64> = STATE.held_back;
+        pstk_held_last: CText = STATE.held_last;
     }
     functions {
+        fn pstk_settings_hold(base: Address) = settings_hold(base);
+        fn pstk_settings_after_ui() = settings_after_ui();
+        fn pstk_settings_poke(i: c_uint) -> CText = settings_poke(i);
+        fn pstk_settings_using(base: Address) -> u64 = settings_using(base);
+        fn pstk_frame_text(out: *mut c_char, capacity: usize) -> c_int = frame_text_c(out, capacity);
         fn pstk_hitch_mark(now: u64) -> u8 = hitch_mark(now);
         fn pstk_focused() -> c_int = flag(focused());
         fn pstk_is_fire(kind: c_uint, id: c_int) -> c_int = flag(is_fire(kind, id));
@@ -253,6 +340,33 @@ x4::c_api! {
         fn seta_armed_c() -> c_int = "seta_armed != 0";
         fn scan_long_armed_c() -> c_int = "scl_armed != 0";
         fn aim_armed_c() -> c_int = "paim_armed != 0";
+        fn native_live_c() -> c_int = "pnat_is_live()";
+        fn stock_live_c() -> c_int = "pnat_is_live() && pnat_mode == PNAT_MODE_STOCK";
+        fn native_base() -> Address = "pnat_base";
+        fn sample_read_address(at: Address, value: &mut Address) -> c_int = "sample_read(at, value, 8)";
+        fn sample_read_byte(at: Address, value: &mut u8) -> c_int = "sample_read(at, value, 1)";
+        fn sample_read_bytes(at: Address, value: &mut [u8; 8], bytes: c_uint) -> c_int =
+            "sample_read(at, value, bytes)";
+        fn held_name_c(i: c_uint) -> CText = "pstk_held_names[i]";
+        fn curve_known_c() -> c_int = "pstk_fn.curve != 0";
+        fn curve_c(points: Address, x: f32) -> f32 = "pstk_fn.curve(points, x)";
+        fn frame_tick() -> u64 = "pstk_frame_tick";
+        fn frame_events() -> c_uint = "pstk_frame_events";
+        fn frame_hash() -> u64 = "pstk_frame_hash";
+        fn flight() -> c_uint = "pstk_flight";
+        fn receipt_settings() -> u64 = "pstk_settings";
+        fn slot_mask() -> c_uint = "pstk_slot_mask";
+        fn slot_frame_tick(i: c_uint) -> u64 = "pstk_slot_frames[i].tick";
+        fn slot_frame_count(i: c_uint) -> c_uint = "pstk_slot_frames[i].r.count";
+        fn slot_frame_hash(i: c_uint) -> u64 = "pstk_slot_frames[i].hash";
+        fn slot_frame_flight(i: c_uint) -> c_uint = "pstk_slot_frames[i].flight";
+        fn hybrid_private_c(slot: c_uint) -> c_int = "hyb_slot_private(slot)";
+        fn death_armed_c() -> c_int = "pdeath_armed != 0";
+        fn death_dead() -> c_uint = "pdeath_dead";
+        fn foot_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "pfoot_frame_text(out, capacity)";
+        fn foot_slots_frame_text_c(out: *mut c_char, capacity: usize) -> c_int =
+            "pfslot_frame_text(out, capacity)";
+        fn seta_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "seta_frame_text(out, capacity)";
     }
     constants {
         PILOT_SLOTS = PILOT_SLOTS;
@@ -278,6 +392,7 @@ x4::c_api! {
         PSTK_ACTION_STOP = ACTION_STOP;
         PSTK_HITCH_MS = HITCH_MS;
         PSTK_LOCAL_KEYS = LOCAL_KEYS;
+        PSTK_HELD = HELD;
         PSTK_ACTION = KIND_ACTION;
         PSTK_STATE = KIND_STATE;
         PSTK_RANGE = KIND_RANGE;
@@ -311,13 +426,11 @@ x4::c_api! {
                                     pick_distance: pick_distance, has_ledger: has_ledger, ledger: ledger };
     }
     c_includes {
-        "players/input/pilot_stock/c_kept_neighbours.h";
         "players/input/pilot_stock/c_kept_verdict.h";
         "players/input/pilot_stock/c_kept_handlers.h";
         "players/input/pilot_stock/c_kept_record_event.h";
         "players/input/pilot_stock/c_kept_aim_sample.h";
         "players/input/pilot_stock/c_kept_capture.h";
-        "players/input/pilot_stock/c_kept_settings.h";
         "players/input/pilot_stock/c_kept_dispatch.h";
         "players/input/pilot_stock/c_kept_dispatch_run.h";
         "players/input/pilot_stock/c_kept_space.h";

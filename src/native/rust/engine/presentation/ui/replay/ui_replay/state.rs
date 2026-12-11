@@ -1,14 +1,19 @@
-//! What the UI replay keeps (C's ui_replay/state.h, less X4's functions and the install's page and patched bytes,
-//! which stay C with install.h). The arming and the queue belong to the UI thread; the counters are atomics.
+//! What the UI replay keeps (C's ui_replay/state.h, less X4's functions, which stay C with the hook table). The
+//! arming and the queue belong to the UI thread; the counters are atomics.
 use core::ffi::{c_char, c_int, c_uint};
 
+use x4::patch::CodePage;
 use x4::{AtomicI32, AtomicI64, CText, Cell};
 
 use super::c_api::{NumOrdersFn, PostShipFn};
 use super::types::{
-    ACT_ROWS, AP_LAST, ARGS, ActRow, CINE_HOOKS, Event, PILOT_SLOTS, Q_ALIASES, Q_PENDING, QUEUE, QueueAlias,
-    REFUSALS, RING, ROUTE_SHOWN, Refusal, STRING_MAX, Staged, TARGET_TRACES, TargetTrace, Vector,
+    ACT_ROWS, AP_LAST, ARGS, ActRow, CINE_HOOKS, Event, HOOKS, PAGE_BYTES, PILOT_SLOTS, Q_ALIASES, Q_PENDING,
+    QUEUE, QueueAlias, REFUSALS, RING, ROUTE_SHOWN, Refusal, SITES, STRING_MAX, Staged, TARGET_TRACES,
+    TargetTrace, Vector,
 };
+
+/// The bytes of a five-byte jump at an entry or a site.
+pub type Patch = [u8; 5];
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -109,6 +114,23 @@ pub struct State {
     pub apply: Apply,
     /// The receipt: the soft target sweep and trace (frame.h).
     pub receipt: Receipt,
+    /// The install: the page and the jumps written into X4 (install.h).
+    pub install: Install,
+}
+
+/// The install (install.h): the frame thread's pass and the stop; the arming's refusal (the UI thread).
+#[repr(C)]
+pub struct Install {
+    /// The code page near the image (C's uirep_page): allocated once, never freed.
+    pub page: Cell<Option<CodePage<PAGE_BYTES>>>,
+    /// Each hook's entry jump into its stride, as written.
+    pub patched: Cell<[Patch; HOOKS as usize]>,
+    /// Each soft target site's jump into its stride, as written.
+    pub site_patched: Cell<[Patch; SITES as usize]>,
+    /// Why the last arming was refused ("-" none).
+    pub arm_why: Cell<CText>,
+    /// The failed pin's text (C's static pin_why[32]).
+    pub pin_why: Cell<[u8; 32]>,
 }
 
 /// The generic calls: the cinematic camera's last target and location, the counters (calls.h).
@@ -337,5 +359,12 @@ pub static STATE: State = State {
         target_swept: AtomicI64::new(0),
         target_trace: Cell::new([TargetTrace::EMPTY; TARGET_TRACES]),
         target_traced: Cell::new(0),
+    },
+    install: Install {
+        page: Cell::new(None),
+        patched: Cell::new([[0; 5]; HOOKS as usize]),
+        site_patched: Cell::new([[0; 5]; SITES as usize]),
+        arm_why: Cell::new(CText::of(c"-")),
+        pin_why: Cell::new([0; 32]),
     },
 };

@@ -13,8 +13,7 @@ use super::types::{
 };
 use super::view_set::{Relation, slot_relation};
 
-/// A record being written into the capture's buffer; `why` is set at the first failure and stops every later
-/// write (C's uifac_writer over the static record).
+/// A record written into the capture's buffer; the first failure sets `why` and stops later writes.
 pub struct Writer {
     /// Bytes written.
     pub n: u32,
@@ -269,8 +268,7 @@ pub fn note(what: CText, why: CText) {
     STATE.ring_head.set(head.wrapping_add(1));
 }
 
-/// The claimed call in a local phase: 1 handled (`ret` the menu's answer; X4's function never runs here), 0 not
-/// this family's (`ret` untouched). A refusal answers 0 and is a row of this client (uifac_claim_decide).
+/// The claimed call in a local phase: 1 handled (`ret` the menu's answer), 0 not this family's (`ret` kept).
 pub fn claim_decide(index: u32, frame: Address, ret: Option<Word<u64>>) -> i32 {
     let claim = if index < GUARD_ENTRIES_MAX { STATE.claim_at.at(index as usize) } else { None };
     let Some(claim) = claim else { return 0 };

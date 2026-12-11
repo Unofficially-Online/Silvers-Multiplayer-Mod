@@ -320,8 +320,7 @@ fn rx(slot: u32) -> &'static Rx {
     &STATE.rx[(slot - 1) as usize]
 }
 
-/// The record's head and whole walk: true well-formed (claim, token, subject), false malformed
-/// (uifac_record_ok).
+/// The record's head and whole walk: true well-formed (claim, token, subject), false malformed.
 fn record_ok(slot: u32) -> bool {
     let x = rx(slot);
     let first = x.buf.with_mut(|b| b[0]);

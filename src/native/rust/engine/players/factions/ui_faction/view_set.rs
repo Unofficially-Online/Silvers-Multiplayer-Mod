@@ -7,8 +7,7 @@ use x4::Ordering::SeqCst;
 use super::c_api;
 use super::state::STATE;
 
-/// X4's player faction as the simulation knows it, the view's saved one while the view is open
-/// (uifac_player_faction).
+/// X4's player faction as the simulation knows it: the view's saved one while the view is open.
 pub fn player_faction() -> Address {
     if c_api::present_open() != 0 {
         c_api::present_canonical()
@@ -59,8 +58,7 @@ pub fn slot_relation(slot: u32) -> Relation {
     if faction == player_faction() { Relation::Same(faction) } else { Relation::Other(faction) }
 }
 
-/// Opens the view: 1 opened, 2 open already (the outer call closes it), 0 not needed, -1 refused
-/// (uifac_view_enter).
+/// Opens the view: 1 opened, 2 open already (the outer call closes it), 0 not needed, -1 refused.
 pub fn enter() -> i32 {
     if STATE.view_open.is_set() && x4::os::thread_id() == c_api::ui_thread() {
         STATE.views_nested.fetch_add(1, SeqCst);

@@ -75,8 +75,7 @@ pub const RX_PARTS: u8 = 1;
 /// A slot's record is whole and checked (UIFAC_RX_READY).
 pub const RX_READY: u8 = 2;
 
-/// One claimed UI entry (C's uifac_claim): X4's function by name, its argument spec, what it returns and what the
-/// menu is answered.
+/// One claimed UI entry: X4's function by name, its argument spec, its return, the menu's answer.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Claim {

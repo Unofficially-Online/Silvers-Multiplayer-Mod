@@ -1,4 +1,5 @@
 /* Region camera, part: a stand-in camera's layout, the policy's stand-in per object, the policy rows (diagnostic). */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine (policy) */
 
 /* A stand-in camera at the viewpoint's origin. Only pointers change between
  * writes, each by one aligned store. */
@@ -114,3 +115,4 @@ static void rc_pick_note_ab(uint32_t site, void *object, unsigned kind, int two,
     const uint32_t ab[3] = {a, b, pend};
     rc_pick_note_full(site, object, kind, two, NULL, ab);
 }
+#endif

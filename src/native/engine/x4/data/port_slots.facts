@@ -49,3 +49,10 @@ const kind_deployable  0x6  status=proposed  -- the kind of a deployable ship (t
 class input_mapping
 field node_parent  0x0  status=proposed  -- multimap node +0: its parent (the in-order walk climbs it until it arrives from a left child; d898c0's maps)
 field node_left  0x8  status=proposed  -- multimap node +8: its left child (the walk descends it to the smallest key; the map's own head node's +8 is the root, as 1255cd0 walks it)
+
+class input_config
+field steering_curve  0x8  status=proposed  -- the steering response curve: the player ship's update (0xd95180) evaluates it (0x14e0180) at the stick deflection's length, at most 1
+field yaw_roll_fade_start_time  0x80  status=proposed  -- double: yaw into roll mode 1 (input +0x912c == 1): full roll while the yaw has lasted less than this many seconds (0xd95180)
+field yaw_roll_fade_end_time  0x88  status=proposed  -- double: yaw into roll mode 1: the roll fades to none at this many seconds of yaw (0xd95180)
+field yaw_roll_fade_start_deflection  0x90  status=proposed  -- float: yaw into roll mode 2 (input +0x912c == 2): full roll below this yaw deflection (0xd95180)
+field yaw_roll_fade_end_deflection  0x94  status=proposed  -- float: yaw into roll mode 2: the roll fades to none at this yaw deflection (0xd95180)
