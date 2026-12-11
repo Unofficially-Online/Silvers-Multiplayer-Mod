@@ -6,6 +6,7 @@
  * Limits: the per-actor table (64 rows) is for the fixture's actors only.
  * History: docs/native/history/death.md */
 
+#ifndef X4MP_RUST_DEATH /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   death_install(seed)              core/gate.c at boot, with native_gate_death_rng: else stop 49
  *   death_all_arm()                  Lua gate.death_all(): before the first admitted step, UI thread
@@ -27,24 +28,13 @@
  * Stops: 49 the boot install was refused; 50 a listener call failed (death_failures). A lost slot fails
  * the gate's hook check. */
 
-/* ---- The X4 sites ---- */
+/* ---- The X4 sites and the fixture's records ---- */
 
-#define DEATH_ENTRY 0x2b7fef8u
-#define DEATH_XL_ENTRY 0x2b99ac8u
-/* 'all' (determinism/random/death_all.h): the same listener in ShipMedium's and ShipLarge's slot 8. */
-#define DEATH_M_ENTRY (X4_RVA_SHIP_MEDIUM_VTABLE + 0x40u)
-#define DEATH_L_ENTRY (X4_RVA_SHIP_LARGE_VTABLE + 0x40u)
-#include "determinism/random/death_all.h"
-#define DEATH_LISTENER 0x7cd610u
+#include "determinism/random/death/types.h"
+#include "determinism/random/death/death_all.h"
 
 /* ---- Fixture deaths ---- */
 
-#define DEATH_EVENTS 64u
-typedef void (*death_fn)(void *, void *, double, unsigned, void *);
-typedef struct {
-    uint64_t tick, call, time, before, after;
-    unsigned actor, reason;
-} death_event;
 static death_event death_events[DEATH_EVENTS];
 static uint64_t death_actor_calls[ACTOR_CAPACITY], death_calls, death_failures;
 static unsigned death_event_count;
@@ -167,16 +157,7 @@ static void death_listener(void *self, void *source, double time, unsigned reaso
 
 /* ---- Install and restore ---- */
 
-/* One vtable slot by compare-and-swap. */
-static int death_swap_at(unsigned entry, void *expected, void *value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(entry), 8, PAGE_READWRITE, &old)) {
-        return 0;
-    }
-    void *actual = InterlockedCompareExchangePointer((void *volatile *)(X4P(entry)), value, expected);
-    VirtualProtect(X4P(entry), 8, old, &ignored);
-    return actual == expected;
-}
+#include "determinism/random/death/c_kept.h"
 
 static int death_swap(void *expected, void *value) {
     return death_swap_at(DEATH_ENTRY, expected, value);
@@ -289,11 +270,7 @@ static int death_all_status(char *out, size_t capacity) {
 
 /* ---- Wreck clock (diagnostic) ---- */
 
-/* The wreck controller's pose slot swapped to a recorder; the rows are in death_all.h. */
-#define WRECK_CLOCK_SLOT \
-    (X4_RVA_LINEAR_DECELERATION_CONTROLLER_VTABLE + X4_SLOT_MOVEMENT_CONTROLLER_INTERFACE_POSE * 8u)
-#define WRECK_CLOCK_POSE 0xe27580u
-typedef uint64_t (*wreck_pose_fn)(void *, void *, double, uint64_t);
+/* The wreck controller's pose slot swapped to a recorder (types.h); the rows are in death/death_all.h. */
 static int wreck_clock_installed;
 
 /* Notes the call (time, thread clock, X4 callers), then runs X4's pose function. */
@@ -345,3 +322,6 @@ static void wreck_clock_restore(void) {
         wreck_clock_installed = 0;
     }
 }
+#else
+#include "determinism/random/death/rust.h"
+#endif

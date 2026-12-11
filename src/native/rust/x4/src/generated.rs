@@ -359,13 +359,13 @@ crate::handle!(
     XJobSystem
 );
 crate::handle!(
+    Npc
+);
+crate::handle!(
     Scene
 );
 crate::handle!(
     XPhys
-);
-crate::handle!(
-    Npc
 );
 crate::handle!(
     SignalLeak
@@ -14646,6 +14646,9 @@ pub mod destructible {
             /// unverified: the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it
             pub const GET_SHIELD_PERCENT_HEAD: Function =
                 Function::new(0x51f5b0, 0xd2, c"08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243", c"destructible.get_shield_percent_head");
+            /// unverified: U::Destructible::CreateBody, whole: its view-cache branch calls GetWorldTransform at 0x51b975 for the new body's pose; checked before the gate takes that call
+            pub const CREATE_BODY_WHOLE: Function =
+                Function::new(0x51b730, 0x45a, c"0bb67cf7e7bcb025d298191a4afef4d16004f33a30ab31b7f0b7dc99225f76dc", c"destructible.create_body_whole");
             /// unverified: SHA-256 pin of its first 0xef bytes on 9.00
             pub const CREATE_PHYSICS_BODIES: Function =
                 Function::new(0x51bb90, 0xef, c"9c81bb958eb4ae13a5ad69aa480e66d39e99c922f0eca66398578a42d0802546", c"destructible.create_physics_bodies");
@@ -15848,6 +15851,216 @@ pub mod x_job_system {
     }
 }
 
+pub mod npc {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: reference slot vector
+    pub const REFERENCE_SLOTS: usize = 0x308;
+    /// checked: packed skill byte (piloting in the high nibble)
+    pub const SKILL_PACKED: usize = 0x3d6;
+    /// checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87)
+    pub const BODY: usize = 0x4e0;
+    /// checked: animation state
+    pub const ANIMATION_STATE: usize = 0x5a0;
+    /// checked: behaviour stamps +0x5b0..+0x5e0
+    pub const STAMPS: usize = 0x5b0;
+    /// checked: comment only: the person's physics body (click/pick target)
+    pub const PHYSICS_BODY: usize = 0x5f0;
+    pub mod slot {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: NPC vfunc 179 calls the clothing reader (comment only)
+        pub const CLOTHING_THEME: Slot = Slot(179);
+        /// checked: slot 619 of U::NPC's vtable (also comment line 107)
+        pub const ACTIVATE: Slot = Slot(619);
+        /// checked: controlled test 0x6c71f0 (watch)
+        pub const CONTROLLED: Slot = Slot(906);
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call
+        pub const STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE: Site = Site::new(
+            0x6bd8f8,
+            &[],
+            Some(&crate::generated::npc::proposed::function::STAMP_ANIMATION_TIMES),
+            0x14ddc90,
+            SiteKind::Call,
+            0x00,
+        );
+        /// checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60)
+        pub const DRAW_QUEUE_BODY_CALL: Site = Site::new(
+            0x6bf405,
+            &[],
+            Some(&crate::generated::npc::proposed::function::DRAW),
+            0x382a70,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::NPC virtual table
+        pub const VTABLE: Global = Global { rva: 0x2b38a48 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: comment only: crew-at-a-post flag; NPCs without it open no door
+        pub const FLAG_AT_POST: u32 = 0x40;
+        /// unverified: class id of an NPC entity
+        pub const CLASS_NPC: u32 = 0x48;
+        /// unverified: pinned length, 256 bytes
+        pub const STAMP_ANIMATION_TIMES_SIZE: u32 = 0x100;
+        /// unverified: active flag
+        pub const ACTIVE: usize = 0x370;
+        /// unverified: the next greeting test's time (comment only)
+        pub const NEXT_GREETING_TIME: usize = 0x5d8;
+        /// unverified: pinned length, 2880 bytes
+        pub const SETUP_ENTITY_SIZE: u32 = 0xb40;
+        /// unverified: comment only: the je after the patched bytes that reads the flags
+        pub const MOVE_PLAYER_ON_FOOT_BRANCH: u32 = 0x6bc49f;
+        /// unverified: NPC::Move's draw of the next greeting test's time (comment only)
+        pub const MOVE_GREETING_DRAW_SITE: u32 = 0x6bc6d7;
+        /// unverified: a render-scope lookup's stack (comment only)
+        pub const RENDER_LOOKUP_RETURN_SITE: u32 = 0x6bf40a;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its 256 bytes (37a40a4e...)
+            pub const STAMP_ANIMATION_TIMES: Function =
+                Function::new(0x6bd830, 0x100, c"37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", c"npc.stamp_animation_times");
+            /// unverified: pin first 0x40 bytes sha 81786975fb288cff...
+            pub const DRAW: Function =
+                Function::new(0x6bec90, 0x40, c"81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", c"npc.draw");
+            /// unverified: SHA-256 pin of its 2880 bytes (5a2f095f...)
+            pub const SETUP_ENTITY: Function =
+                Function::new(0x6c65c0, 0xb40, c"5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", c"npc.setup_entity");
+            /// unverified: Speak (comment only)
+            pub const SPEAK: Function =
+                Function::new(0x55c750, 0x0, c"", c"npc.speak");
+            /// unverified: comment only: NPC::Move (vtable slot 674)
+            pub const MOVE: Function =
+                Function::new(0x6bc420, 0x0, c"", c"npc.move");
+            /// unverified: animation state from its character
+            pub const START_ANIMATION: Function =
+                Function::new(0x6bd160, 0x0, c"", c"npc.start_animation");
+            /// unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113)
+            pub const ACTIVATE: Function =
+                Function::new(0x6bf470, 0x0, c"", c"npc.activate");
+            /// unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued
+            pub const CLOTHING_THEME_FOR_FACTION: Function =
+                Function::new(0x6bf530, 0x0, c"", c"npc.clothing_theme_for_faction");
+            /// unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9)
+            pub const GREETING_TEST: Function =
+                Function::new(0x6c5690, 0x0, c"", c"npc.greeting_test");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the greeting test's head through its first test (cmp byte [rax+0x371],0); checked before the gate takes the test's two GetWorldTransform calls
+            pub const GREETING_TEST_HEAD: Function =
+                Function::new(0x6c5690, 0x78, c"76178635458e8ed88717e99ee08a4d402439312a9c2f34beb4779951e5bb7ab9", c"npc.greeting_test_head");
+            /// unverified: the argument setup and the call GetWorldTransform(other, m, npc, 0) at 0x6c5c90 (another NPC of the room in this NPC's frame); checked before the gate takes that call
+            pub const GREETING_TEST_NPC_TRANSFORM_SETUP: Function =
+                Function::new(0x6c5c83, 0x20, c"1d7a38b2d44b6a1c25bacd6f1fcda10174f9d3719cbd4eb287f9d8847cb0bfe0", c"npc.greeting_test_npc_transform_setup");
+            /// unverified: the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes
+            pub const MOVE_HEAD: Function =
+                Function::new(0x6bc420, 0x40, c"89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", c"npc.move_head");
+            /// unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...)
+            pub const MOVE_PLAYER_ON_FOOT_TEST: Function =
+                Function::new(0x6bc494, 0x2e, c"66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", c"npc.move_player_on_foot_test");
+            /// unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf...
+            pub const DRAW_BODY_LEA: Function =
+                Function::new(0x6bee87, 0x7, c"1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", c"npc.draw_body_lea");
+            /// unverified: pin window 0x20 bytes around the call
+            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL: Function =
+                Function::new(0x6c5793, 0x20, c"31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", c"npc.greeting_test_player_transform_call");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell
+            pub const MOVE_PLAYER_ON_FOOT_TEST_6BC49A: Site = Site::new(
+                0x6bc49a,
+                &[],
+                Some(&crate::generated::npc::proposed::function::MOVE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry)
+            pub const CLOTHING_THEME_FOR_FACTION_ENTRY: Site = Site::new(
+                0x6bf530,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: behind the first instruction (PSS_CLOTHING_STOCK)
+            pub const CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY: Site = Site::new(
+                0x6bf535,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT)
+            pub const CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH: Site = Site::new(
+                0x6bf59d,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO)
+            pub const CLOTHING_THEME_FOR_FACTION_THEME_PATH: Site = Site::new(
+                0x6bf5ad,
+                &[],
+                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call GetWorldTransform(player, m, npc, 0)
+            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D: Site = Site::new(
+                0x6c579d,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte
+            pub const GREETING_TEST_VIEW_WORD_TEST: Site = Site::new(
+                0x6c5c40,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: call GetWorldTransform(other, m, npc, 0)
+            pub const GREETING_TEST_NPC_TRANSFORM_CALL: Site = Site::new(
+                0x6c5c90,
+                &[],
+                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call
+            pub const SETUP_ENTITY_SET_MOVEMENT_CALL_SITE: Site = Site::new(
+                0x6c6e54,
+                &[],
+                Some(&crate::generated::npc::proposed::function::SETUP_ENTITY),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
 pub mod scene {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -15957,210 +16170,6 @@ pub mod x_phys {
                 0xb68a8,
                 &[],
                 None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-        }
-    }
-}
-
-pub mod npc {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: reference slot vector
-    pub const REFERENCE_SLOTS: usize = 0x308;
-    /// checked: packed skill byte (piloting in the high nibble)
-    pub const SKILL_PACKED: usize = 0x3d6;
-    /// checked: the BodyClass inside a U::NPC (the draw's lea r14,[r15+0x4e0] at 0x6bee87)
-    pub const BODY: usize = 0x4e0;
-    /// checked: animation state
-    pub const ANIMATION_STATE: usize = 0x5a0;
-    /// checked: behaviour stamps +0x5b0..+0x5e0
-    pub const STAMPS: usize = 0x5b0;
-    /// checked: comment only: the person's physics body (click/pick target)
-    pub const PHYSICS_BODY: usize = 0x5f0;
-    pub mod slot {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: NPC vfunc 179 calls the clothing reader (comment only)
-        pub const CLOTHING_THEME: Slot = Slot(179);
-        /// checked: slot 619 of U::NPC's vtable (also comment line 107)
-        pub const ACTIVATE: Slot = Slot(619);
-        /// checked: controlled test 0x6c71f0 (watch)
-        pub const CONTROLLED: Slot = Slot(906);
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: original bytes of the call of FloatState (5 bytes; return address 0x6bd8fd), rechecked per call
-        pub const STAMP_ANIMATION_TIMES_RANDOM_CALL_SITE: Site = Site::new(
-            0x6bd8f8,
-            &[],
-            Some(&crate::generated::npc::proposed::function::STAMP_ANIMATION_TIMES),
-            0x14ddc90,
-            SiteKind::Call,
-            0x00,
-        );
-        /// checked: the NPC draw's call of QueueRenderObjects, redirected to a wrapper (near-page stub at 0xf60)
-        pub const DRAW_QUEUE_BODY_CALL: Site = Site::new(
-            0x6bf405,
-            &[],
-            Some(&crate::generated::npc::proposed::function::DRAW),
-            0x382a70,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::NPC virtual table
-        pub const VTABLE: Global = Global { rva: 0x2b38a48 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: comment only: crew-at-a-post flag; NPCs without it open no door
-        pub const FLAG_AT_POST: u32 = 0x40;
-        /// unverified: class id of an NPC entity
-        pub const CLASS_NPC: u32 = 0x48;
-        /// unverified: pinned length, 256 bytes
-        pub const STAMP_ANIMATION_TIMES_SIZE: u32 = 0x100;
-        /// unverified: active flag
-        pub const ACTIVE: usize = 0x370;
-        /// unverified: the next greeting test's time (comment only)
-        pub const NEXT_GREETING_TIME: usize = 0x5d8;
-        /// unverified: pinned length, 2880 bytes
-        pub const SETUP_ENTITY_SIZE: u32 = 0xb40;
-        /// unverified: comment only: the je after the patched bytes that reads the flags
-        pub const MOVE_PLAYER_ON_FOOT_BRANCH: u32 = 0x6bc49f;
-        /// unverified: NPC::Move's draw of the next greeting test's time (comment only)
-        pub const MOVE_GREETING_DRAW_SITE: u32 = 0x6bc6d7;
-        /// unverified: a render-scope lookup's stack (comment only)
-        pub const RENDER_LOOKUP_RETURN_SITE: u32 = 0x6bf40a;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its 256 bytes (37a40a4e...)
-            pub const STAMP_ANIMATION_TIMES: Function =
-                Function::new(0x6bd830, 0x100, c"37a40a4e25d23a4cb6e93767836171e396e4cee1c2224df8c596f0564ed57e80", c"npc.stamp_animation_times");
-            /// unverified: pin first 0x40 bytes sha 81786975fb288cff...
-            pub const DRAW: Function =
-                Function::new(0x6bec90, 0x40, c"81786975fb288cff97eaf4bdf0ea0795867bf0d5bf4e2d0d664c5c6a6c470e82", c"npc.draw");
-            /// unverified: SHA-256 pin of its 2880 bytes (5a2f095f...)
-            pub const SETUP_ENTITY: Function =
-                Function::new(0x6c65c0, 0xb40, c"5a2f095fea01699a535cdc9b9dfcb51767661815b09c784b47808dc30a086e09", c"npc.setup_entity");
-            /// unverified: Speak (comment only)
-            pub const SPEAK: Function =
-                Function::new(0x55c750, 0x0, c"", c"npc.speak");
-            /// unverified: comment only: NPC::Move (vtable slot 674)
-            pub const MOVE: Function =
-                Function::new(0x6bc420, 0x0, c"", c"npc.move");
-            /// unverified: animation state from its character
-            pub const START_ANIMATION: Function =
-                Function::new(0x6bd160, 0x0, c"", c"npc.start_animation");
-            /// unverified: U::NPC slot 619: builds the person's body when its object turns active; pinned, 0x40 bytes (also line 113)
-            pub const ACTIVATE: Function =
-                Function::new(0x6bf470, 0x0, c"", c"npc.activate");
-            /// unverified: clothing theme of (NPC, faction) (PSS_CLOTHING_FN); pinned, 0x155 bytes; continued
-            pub const CLOTHING_THEME_FOR_FACTION: Function =
-                Function::new(0x6bf530, 0x0, c"", c"npc.clothing_theme_for_faction");
-            /// unverified: an NPC's greeting test (from NPC::Move at 0x6bc6f9)
-            pub const GREETING_TEST: Function =
-                Function::new(0x6c5690, 0x0, c"", c"npc.greeting_test");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes
-            pub const MOVE_HEAD: Function =
-                Function::new(0x6bc420, 0x40, c"89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", c"npc.move_head");
-            /// unverified: pin 0x2e bytes over cmp [rcx+0x6ab8],eax; sete; test; je; the attention test's jl (sha 66cf43bd1a4ca94d...)
-            pub const MOVE_PLAYER_ON_FOOT_TEST: Function =
-                Function::new(0x6bc494, 0x2e, c"66cf43bd1a4ca94d5e53c851796ffd2b5617c6f8b2038120f450f408023595d7", c"npc.move_player_on_foot_test");
-            /// unverified: pin lea r14,[r15+0x4e0], sha 1732964622081cdf...
-            pub const DRAW_BODY_LEA: Function =
-                Function::new(0x6bee87, 0x7, c"1732964622081cdfe0e8815904d6508cc90600be4b03e700de49d07d384dc6af", c"npc.draw_body_lea");
-            /// unverified: pin window 0x20 bytes around the call
-            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL: Function =
-                Function::new(0x6c5793, 0x20, c"31f26726a773b9b8fb655babed9dc49091cc2915d7756f3d7f1d543415dc5b96", c"npc.greeting_test_player_transform_call");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell
-            pub const MOVE_PLAYER_ON_FOOT_TEST_6BC49A: Site = Site::new(
-                0x6bc49a,
-                &[],
-                Some(&crate::generated::npc::proposed::function::MOVE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: original bytes (5) mov [rsp+8],rbx (pss_mov_rbx; also the illegal reader's entry)
-            pub const CLOTHING_THEME_FOR_FACTION_ENTRY: Site = Site::new(
-                0x6bf530,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: behind the first instruction (PSS_CLOTHING_STOCK)
-            pub const CLOTHING_THEME_FOR_FACTION_AFTER_ENTRY: Site = Site::new(
-                0x6bf535,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: the NPC macro's default theme path (PSS_CLOTHING_DEFAULT)
-            pub const CLOTHING_THEME_FOR_FACTION_DEFAULT_PATH: Site = Site::new(
-                0x6bf59d,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: r9 = the theme, rbx the faction, rdi the NPC, frame set up (PSS_CLOTHING_GO)
-            pub const CLOTHING_THEME_FOR_FACTION_THEME_PATH: Site = Site::new(
-                0x6bf5ad,
-                &[],
-                Some(&crate::generated::npc::proposed::function::CLOTHING_THEME_FOR_FACTION),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call GetWorldTransform(player, m, npc, 0)
-            pub const GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D: Site = Site::new(
-                0x6c579d,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: the 10 bytes after the test opcode (0xf7 at 0x6c5c3f): published bit -> live byte
-            pub const GREETING_TEST_VIEW_WORD_TEST: Site = Site::new(
-                0x6c5c40,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: call GetWorldTransform(other, m, npc, 0)
-            pub const GREETING_TEST_NPC_TRANSFORM_CALL: Site = Site::new(
-                0x6c5c90,
-                &[],
-                Some(&crate::generated::npc::proposed::function::GREETING_TEST),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: original bytes of the virtual call of slot 829 (call [rax+0x19e8]) (6 bytes; return address 0x6c6e5a), rechecked per call
-            pub const SETUP_ENTITY_SET_MOVEMENT_CALL_SITE: Site = Site::new(
-                0x6c6e54,
-                &[],
-                Some(&crate::generated::npc::proposed::function::SETUP_ENTITY),
                 0x0,
                 SiteKind::Other,
                 0x00,

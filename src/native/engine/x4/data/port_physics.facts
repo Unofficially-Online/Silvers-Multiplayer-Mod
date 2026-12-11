@@ -6,6 +6,7 @@ pin move_head  0x8132d0  len=0x20  in=move  status=proposed  -- the first 32 byt
 
 class destructible
 pin get_shield_percent_head  0x51f5b0  len=0xd2  in=get_shield_percent  status=proposed  -- the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it
+pin create_body_whole  0x51b730  len=0x45a  in=create_body  status=proposed  -- U::Destructible::CreateBody, whole: its view-cache branch calls GetWorldTransform at 0x51b975 for the new body's pose; checked before the gate takes that call
 
 class shield_recharge_source
 pin max_whole  0x790950  len=0x34  status=proposed  -- ShieldRechargeSource vtable slot 1 (the maximum), whole, as the canonical shield form reproduces it
@@ -85,3 +86,7 @@ global max_concurrency_entry  0x2a2aba8  status=proposed  -- XPhys::XJobSystem's
 
 class pathing_manager
 field batches_capacity  0x190  status=proposed  -- capacity end of the first batch vector {begin +0x180, end +0x188, capacity +0x190}: the batch vector's _Reallocate_exactly 0xf1fad0 stores the new capacity end at vector+0x10
+
+class npc
+pin greeting_test_head  0x6c5690  len=0x78  in=greeting_test  status=proposed  -- the greeting test's head through its first test (cmp byte [rax+0x371],0); checked before the gate takes the test's two GetWorldTransform calls
+pin greeting_test_npc_transform_setup  0x6c5c83  len=0x20  in=greeting_test  status=proposed  -- the argument setup and the call GetWorldTransform(other, m, npc, 0) at 0x6c5c90 (another NPC of the room in this NPC's frame); checked before the gate takes that call

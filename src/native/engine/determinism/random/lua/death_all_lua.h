@@ -1,8 +1,9 @@
 /* Death all (Lua): gate.death_all(), gate.wreck_clock(first, last), gate.wreck_clock_row(i),
- * gate.death_all_row(i) and gate.death_all_status() (determinism/random/death.h, death_all.h).
+ * gate.death_all_row(i) and gate.death_all_status() (determinism/random/death.h, death/death_all.h).
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/death.md */
 
+#ifndef X4MP_RUST_DEATH /* the C Lua methods; Rust: determinism/random/death/rust_lua.h, which death_lua.h includes */
 /* ---- Arming ---- */
 
 /* native_gate_death_rng = 'all', after the boot install. */
@@ -60,3 +61,4 @@ static int lua_death_all_status(lua_State *L) {
     }
     return 1;
 }
+#endif

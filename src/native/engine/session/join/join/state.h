@@ -189,6 +189,7 @@ static int join_fail_rx(unsigned why, const char *detail) {
     InterlockedIncrement64(&join_failures);
     return 0;
 }
+#ifndef X4MP_RUST_JOIN /* admit_ai_md's (Rust: c_api row_add) */
 /* An unpaired sample row of the admission (gate.join_unpaired). */
 static void join_row(const char *format, ...) {
     if (join_rx.nrows >= JOIN_ROWS) {
@@ -200,6 +201,7 @@ static void join_row(const char *format, ...) {
     va_end(list);
     ++join_rx.nrows;
 }
+#endif /* X4MP_RUST_JOIN */
 
 /* ---- Small helpers ---- */
 
@@ -335,6 +337,7 @@ static double join_double(uint64_t b) {
     memcpy(&v, &b, 8);
     return v;
 }
+#ifndef X4MP_RUST_JOIN /* admit_ai_md's and capture's (Rust in session/join/join) */
 static int join_ctx_cmp(const void *a, const void *b) {
     const join_ctx_rec *x = a, *y = b;
     if (x->klass != y->klass) {
@@ -348,6 +351,7 @@ static int join_ctx_cmp(const void *a, const void *b) {
     }
     return x->version < y->version ? -1 : x->version > y->version;
 }
+#endif /* X4MP_RUST_JOIN */
 static int join_md_order(const void *a, const void *b) {
     const join_md_rec *x = a, *y = b;
     double s = join_double(x->time), t = join_double(y->time);
@@ -356,6 +360,7 @@ static int join_md_order(const void *a, const void *b) {
     }
     return x->seq < y->seq ? -1 : x->seq > y->seq;
 }
+#ifndef X4MP_RUST_JOIN /* admit_ai_md's (Rust: cues_admit.rs) */
 static int join_md_keycmp(const join_md_rec *x, const join_md_rec *y) {
     if (x->name != y->name) {
         return x->name < y->name ? -1 : 1;
@@ -381,3 +386,4 @@ static int join_md_keysort(const void *a, const void *b) {
     }
     return join_md_order(a, b);
 }
+#endif /* X4MP_RUST_JOIN */

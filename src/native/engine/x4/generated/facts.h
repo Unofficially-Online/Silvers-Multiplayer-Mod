@@ -128,9 +128,9 @@ typedef struct { uintptr_t raw; } x4_steering_path_job; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_physics_system; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_contact_constraint_manager; /*  */
 typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
+typedef struct { uintptr_t raw; } x4_npc; /*  */
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
-typedef struct { uintptr_t raw; } x4_npc; /*  */
 typedef struct { uintptr_t raw; } x4_signal_leak; /*  */
 typedef struct { uintptr_t raw; } x4_character_class; /*  */
 typedef struct { uintptr_t raw; } x4_s_character_base_class; /*  */
@@ -6554,6 +6554,9 @@ static const x4_function x4_fn_script_value_table_clear = {0xcbdc30u, 0x0u, "", 
 /* unverified: the first 210 bytes of the shield percent getter (it rewrites a recharged shield to full), checked before the gate calls it */
 #define X4_RVA_DESTRUCTIBLE_GET_SHIELD_PERCENT_HEAD 0x51f5b0u
 static const x4_function x4_pin_destructible_get_shield_percent_head = {0x51f5b0u, 0xd2u, "08ccd11a0e4609d2eb0b02482402e3409ae84a14a40bd9887ce0d45edbefd243", "destructible.get_shield_percent_head"};
+/* unverified: U::Destructible::CreateBody, whole: its view-cache branch calls GetWorldTransform at 0x51b975 for the new body's pose; checked before the gate takes that call */
+#define X4_RVA_DESTRUCTIBLE_CREATE_BODY_WHOLE 0x51b730u
+static const x4_function x4_pin_destructible_create_body_whole = {0x51b730u, 0x45au, "0bb67cf7e7bcb025d298191a4afef4d16004f33a30ab31b7f0b7dc99225f76dc", "destructible.create_body_whole"};
 /* unverified: SHA-256 pin of its 32 bytes (924d84d3...) */
 #define X4_RVA_DESTRUCTIBLE_SET_MOVEMENT_CONTROLLER 0x51b710u
 static const x4_function x4_fn_destructible_set_movement_controller = {0x51b710u, 0x20u, "924d84d3ca43cfd32ed104d4ea7a7545f9b593bd1ee240f4aa96227aa4250bd5", "destructible.set_movement_controller"};
@@ -7088,30 +7091,14 @@ static const x4_function x4_pin_x_job_system_xjob_system_get_max_concurrency = {
 /* unverified: XPhys::XJobSystem vtable 0x2a2aba0, slot 1 (WLAY_JOLT_SLOT); patched to our function */
 #define X4_SLOT_X_JOB_SYSTEM_XJOB_SYSTEM_GET_MAX_CONCURRENCY 5526901u
 
-/* ---- scene ---- */
-
-/* unverified: U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables */
-#define X4_RVA_SCENE_CONSTRUCT 0x7792f0u
-static const x4_function x4_fn_scene_construct = {0x7792f0u, 0x0u, "", "scene.construct"};
-/* unverified: U::Scene's constructor over the second Positional constructor 0x7426d0, then the Scene vtables */
-#define X4_RVA_SCENE_CONSTRUCT_SECOND 0x7791c0u
-static const x4_function x4_fn_scene_construct_second = {0x7791c0u, 0x0u, "", "scene.construct_second"};
-/* unverified: scene render helper per rendered zone, draws RNG (comment only) */
-#define X4_RVA_SCENE_RENDER_ZONE 0x77b890u
-static const x4_function x4_fn_scene_render_zone = {0x77b890u, 0x0u, "", "scene.render_zone"};
-#define X4_RVA_SCENE_VTABLE 0x2b20990u /* checked: vtable of U::Scene */
-#define X4_RVA_SCENE_STATE 0x38f0720u /* checked: 4 bytes used by Scene::vfunc915: a neighbour */
-
-/* ---- x_phys ---- */
-
-/* unverified: SMem::Allocate of a 0xe0-byte record and a JPH::SphereShape for it (what the record is: not read) */
-#define X4_RVA_X_PHYS_CREATE_SPHERE_SHAPE_RECORD 0xb82d0u
-static const x4_function x4_fn_x_phys_create_sphere_shape_record = {0xb82d0u, 0x0u, "", "x_phys.create_sphere_shape_record"};
-#define X4_RVA_X_PHYS_CREATE_BOX_SHAPE_RECORD 0xb83b0u /* unverified: the same with a JPH::BoxShape */
-static const x4_function x4_fn_x_phys_create_box_shape_record = {0xb83b0u, 0x0u, "", "x_phys.create_box_shape_record"};
-
 /* ---- npc ---- */
 
+/* unverified: the greeting test's head through its first test (cmp byte [rax+0x371],0); checked before the gate takes the test's two GetWorldTransform calls */
+#define X4_RVA_NPC_GREETING_TEST_HEAD 0x6c5690u
+static const x4_function x4_pin_npc_greeting_test_head = {0x6c5690u, 0x78u, "76178635458e8ed88717e99ee08a4d402439312a9c2f34beb4779951e5bb7ab9", "npc.greeting_test_head"};
+/* unverified: the argument setup and the call GetWorldTransform(other, m, npc, 0) at 0x6c5c90 (another NPC of the room in this NPC's frame); checked before the gate takes that call */
+#define X4_RVA_NPC_GREETING_TEST_NPC_TRANSFORM_SETUP 0x6c5c83u
+static const x4_function x4_pin_npc_greeting_test_npc_transform_setup = {0x6c5c83u, 0x20u, "1d7a38b2d44b6a1c25bacd6f1fcda10174f9d3719cbd4eb287f9d8847cb0bfe0", "npc.greeting_test_npc_transform_setup"};
 /* unverified: the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes */
 #define X4_RVA_NPC_MOVE_HEAD 0x6bc420u
 static const x4_function x4_pin_npc_move_head = {0x6bc420u, 0x40u, "89c1807783be566ad3b158bf48a3e73b4a630a4609b54cb5b4ad0aaf2333637a", "npc.move_head"};
@@ -7170,6 +7157,28 @@ static const x4_function x4_fn_npc_greeting_test = {0x6c5690u, 0x0u, "", "npc.gr
 /* unverified: a render-scope lookup's stack (comment only) */
 #define X4_NPC_RENDER_LOOKUP_RETURN_SITE 0x6bf40au
 #define X4_RVA_NPC_VTABLE 0x2b38a48u /* checked: U::NPC virtual table */
+
+/* ---- scene ---- */
+
+/* unverified: U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables */
+#define X4_RVA_SCENE_CONSTRUCT 0x7792f0u
+static const x4_function x4_fn_scene_construct = {0x7792f0u, 0x0u, "", "scene.construct"};
+/* unverified: U::Scene's constructor over the second Positional constructor 0x7426d0, then the Scene vtables */
+#define X4_RVA_SCENE_CONSTRUCT_SECOND 0x7791c0u
+static const x4_function x4_fn_scene_construct_second = {0x7791c0u, 0x0u, "", "scene.construct_second"};
+/* unverified: scene render helper per rendered zone, draws RNG (comment only) */
+#define X4_RVA_SCENE_RENDER_ZONE 0x77b890u
+static const x4_function x4_fn_scene_render_zone = {0x77b890u, 0x0u, "", "scene.render_zone"};
+#define X4_RVA_SCENE_VTABLE 0x2b20990u /* checked: vtable of U::Scene */
+#define X4_RVA_SCENE_STATE 0x38f0720u /* checked: 4 bytes used by Scene::vfunc915: a neighbour */
+
+/* ---- x_phys ---- */
+
+/* unverified: SMem::Allocate of a 0xe0-byte record and a JPH::SphereShape for it (what the record is: not read) */
+#define X4_RVA_X_PHYS_CREATE_SPHERE_SHAPE_RECORD 0xb82d0u
+static const x4_function x4_fn_x_phys_create_sphere_shape_record = {0xb82d0u, 0x0u, "", "x_phys.create_sphere_shape_record"};
+#define X4_RVA_X_PHYS_CREATE_BOX_SHAPE_RECORD 0xb83b0u /* unverified: the same with a JPH::BoxShape */
+static const x4_function x4_fn_x_phys_create_box_shape_record = {0xb83b0u, 0x0u, "", "x_phys.create_box_shape_record"};
 
 /* ---- signal_leak ---- */
 
@@ -22998,73 +23007,6 @@ static inline int x4_x_job_system_is_handle(x4_x_job_system handle) {
     return handle.raw != 0;
 }
 
-/* ---- scene: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA40_SITE 0xbaa40u
-static const x4_site x4_site_scene_exact_reciprocal_window_baa40_site = {0xbaa40u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA6D_SITE 0xbaa6du
-static const x4_site x4_site_scene_exact_reciprocal_window_baa6d_site = {0xbaa6du, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC2_SITE 0xbaac2u
-static const x4_site x4_site_scene_exact_reciprocal_window_baac2_site = {0xbaac2u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rcpss chain end in XPhys::Scene::Step +0x4c7 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC7_SITE 0xbaac7u
-static const x4_site x4_site_scene_exact_reciprocal_window_baac7_site = {0xbaac7u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9 */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAF9_SITE 0xbaaf9u
-static const x4_site x4_site_scene_exact_reciprocal_window_baaf9_site = {0xbaaf9u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rcpss chain end in XPhys::Scene::Step +0x4fe */
-#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAFE_SITE 0xbaafeu
-static const x4_site x4_site_scene_exact_reciprocal_window_baafe_site = {0xbaafeu, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_scene x4_scene_none(void) {
-    x4_scene none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_scene x4_scene_from_raw(uintptr_t raw) {
-    x4_scene handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_scene x4_scene_from_pointer(const void *pointer) {
-    x4_scene handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_scene_pointer(x4_scene scene) {
-    return (void *)scene.raw;
-}
-static inline int x4_scene_is_handle(x4_scene handle) {
-    return handle.raw != 0;
-}
-
-/* ---- x_phys: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8 */
-#define X4_RVA_X_PHYS_EXACT_RECIPROCAL_WINDOW_B68A8_SITE 0xb68a8u
-static const x4_site x4_site_x_phys_exact_reciprocal_window_b68a8_site = {0xb68a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_x_phys x4_x_phys_none(void) {
-    x4_x_phys none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_x_phys x4_x_phys_from_raw(uintptr_t raw) {
-    x4_x_phys handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_x_phys x4_x_phys_from_pointer(const void *pointer) {
-    x4_x_phys handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_x_phys_pointer(x4_x_phys x_phys) {
-    return (void *)x_phys.raw;
-}
-static inline int x4_x_phys_is_handle(x4_x_phys handle) {
-    return handle.raw != 0;
-}
-
 /* ---- npc: sites, tables and accessors ---- */
 
 /* unverified: 5 bytes 0f 94 c0 84 c0 (sete al; test al,al) -> call stub that ORs the any-player-walks cell */
@@ -23136,6 +23078,73 @@ static inline int x4_npc_is_handle(x4_npc handle) {
 #define x4_npc_read_next_greeting_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_NEXT_GREETING_TIME, (out), (size))
 #define x4_npc_read_physics_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_PHYSICS_BODY), (out), (size)))
 #define x4_npc_read_physics_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_PHYSICS_BODY, (out), (size))
+
+/* ---- scene: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x440 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA40_SITE 0xbaa40u
+static const x4_site x4_site_scene_exact_reciprocal_window_baa40_site = {0xbaa40u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in XPhys::Scene::Step +0x46d */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAA6D_SITE 0xbaa6du
+static const x4_site x4_site_scene_exact_reciprocal_window_baa6d_site = {0xbaa6du, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4c2 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC2_SITE 0xbaac2u
+static const x4_site x4_site_scene_exact_reciprocal_window_baac2_site = {0xbaac2u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rcpss chain end in XPhys::Scene::Step +0x4c7 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAC7_SITE 0xbaac7u
+static const x4_site x4_site_scene_exact_reciprocal_window_baac7_site = {0xbaac7u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss in XPhys::Scene::Step +0x4f9 */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAF9_SITE 0xbaaf9u
+static const x4_site x4_site_scene_exact_reciprocal_window_baaf9_site = {0xbaaf9u, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rcpss chain end in XPhys::Scene::Step +0x4fe */
+#define X4_RVA_SCENE_EXACT_RECIPROCAL_WINDOW_BAAFE_SITE 0xbaafeu
+static const x4_site x4_site_scene_exact_reciprocal_window_baafe_site = {0xbaafeu, 0u, NULL, &x4_fn_physics_scene_step, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_scene x4_scene_none(void) {
+    x4_scene none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_scene x4_scene_from_raw(uintptr_t raw) {
+    x4_scene handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_scene x4_scene_from_pointer(const void *pointer) {
+    x4_scene handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_scene_pointer(x4_scene scene) {
+    return (void *)scene.raw;
+}
+static inline int x4_scene_is_handle(x4_scene handle) {
+    return handle.raw != 0;
+}
+
+/* ---- x_phys: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss + copy in XPhys::XCastRayCollectorClosestHit_StoreHit +0x2e8 */
+#define X4_RVA_X_PHYS_EXACT_RECIPROCAL_WINDOW_B68A8_SITE 0xb68a8u
+static const x4_site x4_site_x_phys_exact_reciprocal_window_b68a8_site = {0xb68a8u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_x_phys x4_x_phys_none(void) {
+    x4_x_phys none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_x_phys x4_x_phys_from_raw(uintptr_t raw) {
+    x4_x_phys handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_x_phys x4_x_phys_from_pointer(const void *pointer) {
+    x4_x_phys handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_x_phys_pointer(x4_x_phys x_phys) {
+    return (void *)x_phys.raw;
+}
+static inline int x4_x_phys_is_handle(x4_x_phys handle) {
+    return handle.raw != 0;
+}
 
 /* ---- signal_leak: sites, tables and accessors ---- */
 

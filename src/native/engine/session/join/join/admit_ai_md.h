@@ -1,5 +1,7 @@
 /* Join part: wake tree, wake vectors and MD heap restored. Included by session/join/join.h only. */
 
+#ifndef X4MP_RUST_JOIN /* the part's C; Rust: src/native/rust/engine/session/join/join */
+
 /* ---- The AI contexts and timed wakes restored ---- */
 
 /* Admission helpers, on the main thread with the MoveWorker idle. Each returns 0 only for a strict
@@ -537,3 +539,4 @@ static int join_admit_md(const join_engine *e) {
     free(order);
     return 1;
 }
+#endif /* X4MP_RUST_JOIN */

@@ -1801,7 +1801,7 @@ static int lua_start(lua_State *L) {
 #include "determinism/physics/body_mass.h" /* the read-only census, shared with Windows */
 #include "gate_body_mass.h"
 #include "gate_sound_rng.h"
-#include "determinism/random/death_all.h"
+#include "determinism/random/death/death_all.h"
 #include "gate_death_rng.h"
 #include "gate_mining_camera.h"
 #include "gate_flight.h"

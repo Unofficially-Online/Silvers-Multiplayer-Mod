@@ -3867,7 +3867,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     death_seeded = 0;
     death_execute(test_death_original, &de, &test_rng, &out2, &out2, 7.0, 6, &test_calls);
     assert(test_rng == out2);
-    /* 'all' (determinism/random/death_all.h): the M and L slots join after the boot install, the tick check sees all four, restore
+    /* 'all' (determinism/random/death/death_all.h): the M and L slots join after the boot install, the tick check sees all four, restore
      * puts all four back; the seed follows tick, key and reason. */
     *(void **)(X4P(DEATH_ENTRY)) = X4P(DEATH_LISTENER);
     *(void **)(X4P(DEATH_XL_ENTRY)) = X4P(DEATH_LISTENER);

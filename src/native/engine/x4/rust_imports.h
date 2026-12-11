@@ -17556,6 +17556,73 @@ X4_API unsigned char *x4join_c_engine_md_seq_c(const join_engine *e) {
     (void)e;
     return (unsigned char *)e->md_seq;
 }
+X4_API void x4join_c_engine_erase_c(const join_engine *e, size_t header, size_t node);
+X4_API void x4join_c_engine_erase_c(const join_engine *e, size_t header, size_t node) {
+    (void)e;
+    (void)header;
+    (void)node;
+    ({ void *next = NULL; (void)e->erase((void *)header, &next, (void *)node); });
+}
+X4_API size_t x4join_c_engine_insert_c(const join_engine *e, size_t header, double due, size_t ctx);
+X4_API size_t x4join_c_engine_insert_c(const join_engine *e, size_t header, double due, size_t ctx) {
+    (void)e;
+    (void)header;
+    (void)due;
+    (void)ctx;
+    return ({ void *out = NULL; (void)e->insert((void *)header, &out, &due, &ctx); (uintptr_t)out; });
+}
+X4_API uint64_t *x4join_c_rx_count_at_c(uint32_t which);
+X4_API uint64_t *x4join_c_rx_count_at_c(uint32_t which) {
+    (void)which;
+    return ({ uint64_t *const at[] = {&join_rx.ctx_missing, &join_rx.ctx_extra, &join_rx.ctx_ambiguous, &join_rx.wake_applied, &join_rx.wake_missing, &join_rx.wake_erased, &join_rx.vec_applied, &join_rx.vec_missing, &join_rx.mask_cleared, &join_rx.md_applied, &join_rx.md_missing, &join_rx.md_extra, &join_rx.md_dropped, &join_rx.md_ambiguous, &join_rx.md_activation_fixed, &join_rx.md_activation_far, &join_rx.md_diff[0], &join_rx.md_diff[1], &join_rx.md_diff[2], &join_rx.md_diff[3]}; at[which]; });
+}
+X4_API int x4join_c_rx_mode_c(void);
+X4_API int x4join_c_rx_mode_c(void) {
+    return join_rx.mode;
+}
+X4_API const join_tables *x4join_c_rx_tables_c(void);
+X4_API const join_tables *x4join_c_rx_tables_c(void) {
+    return &join_rx.t;
+}
+X4_API int x4join_c_fail_rx_c(unsigned why, const char *detail);
+X4_API int x4join_c_fail_rx_c(unsigned why, const char *detail) {
+    (void)why;
+    (void)detail;
+    return join_fail_rx(why, detail);
+}
+X4_API char *x4join_c_rx_row_room_c(void);
+X4_API char *x4join_c_rx_row_room_c(void) {
+    return join_rx.nrows >= JOIN_ROWS ? NULL : join_rx.rows[join_rx.nrows];
+}
+X4_API size_t x4join_c_rx_row_bytes_c(void);
+X4_API size_t x4join_c_rx_row_bytes_c(void) {
+    return sizeof(join_rx.rows[0]);
+}
+X4_API void x4join_c_rx_row_done_c(void);
+X4_API void x4join_c_rx_row_done_c(void) {
+    (void)++join_rx.nrows;
+}
+X4_API int x4join_c_join_script_name_c(size_t ctx, char *name);
+X4_API int x4join_c_join_script_name_c(size_t ctx, char *name) {
+    (void)ctx;
+    (void)name;
+    return join_script_name(ctx, name);
+}
+X4_API const join_md_rec *x4join_c_tables_md_read_c(const join_tables *t);
+X4_API const join_md_rec *x4join_c_tables_md_read_c(const join_tables *t) {
+    (void)t;
+    return t->md;
+}
+X4_API uint32_t x4join_c_tables_gate_vec_index_read_c(const join_tables *t);
+X4_API uint32_t x4join_c_tables_gate_vec_index_read_c(const join_tables *t) {
+    (void)t;
+    return t->gate.vec_index;
+}
+X4_API uint32_t x4join_c_tables_gate_md_seq_read_c(const join_tables *t);
+X4_API uint32_t x4join_c_tables_gate_md_seq_read_c(const join_tables *t) {
+    (void)t;
+    return t->gate.md_seq;
+}
 X4_API uint32_t x4join_c_gate_fixture_count_c(const join_gate_rec *g);
 X4_API uint32_t x4join_c_gate_fixture_count_c(const join_gate_rec *g) {
     (void)g;
@@ -18196,10 +18263,6 @@ X4_API int x4join_c_gzip_c(const uint8_t *input, size_t n, uint32_t threads, uin
     (void)data;
     (void)size;
     return ({ gzd_out z; const int done = gzd_gzip(input, n, threads, &z); *data = z.data; *size = z.size; done; });
-}
-X4_API uint32_t x4join_c_processors_c(void);
-X4_API uint32_t x4join_c_processors_c(void) {
-    return ({ SYSTEM_INFO si; GetSystemInfo(&si); (uint32_t)si.dwNumberOfProcessors; });
 }
 X4_API uint32_t x4join_c_kept_count_c(void);
 X4_API uint32_t x4join_c_kept_count_c(void) {
@@ -26979,5 +27042,110 @@ X4_API void *x4rc_c_creator_x4(void *a1, void *a2, void *a3, void *a4, uint64_t 
     (void)a11;
     (void)a12;
     return ((void *(*)(void *, void *, void *, void *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))(void *)(X4P(rc_calls[3].target)))(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+}
+
+/* ---- determinism/physics/body_pose ---- */
+
+X4_API ptf_ref_t x4bpose_c_ref_read_c(unsigned char *component);
+X4_API ptf_ref_t x4bpose_c_ref_read_c(unsigned char *component) {
+    (void)component;
+    return ptf_ref(component);
+}
+X4_API size_t x4bpose_c_canonical_vtable_c(size_t vtable);
+X4_API size_t x4bpose_c_canonical_vtable_c(size_t vtable) {
+    (void)vtable;
+    return pslot_canonical_vtable(vtable);
+}
+X4_API int x4bpose_c_accept_ui_c(void);
+X4_API int x4bpose_c_accept_ui_c(void) {
+    return accept_ui();
+}
+X4_API int x4bpose_c_view_cas_bytes_c(unsigned rva, const uint8_t (*expected)[4], const uint8_t (*value)[4]);
+X4_API int x4bpose_c_view_cas_bytes_c(unsigned rva, const uint8_t (*expected)[4], const uint8_t (*value)[4]) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    return view_cas_bytes(rva, *expected, *value, 4);
+}
+X4_API int x4bpose_c_view_cas_bytes_active_c(unsigned rva, const uint8_t (*expected)[10], const uint8_t (*value)[10]);
+X4_API int x4bpose_c_view_cas_bytes_active_c(unsigned rva, const uint8_t (*expected)[10], const uint8_t (*value)[10]) {
+    (void)rva;
+    (void)expected;
+    (void)value;
+    return view_cas_bytes(rva, *expected, *value, 10);
+}
+
+/* ---- determinism/random/death ---- */
+
+X4_API unsigned char *x4death_c_listener_hook_c(void);
+X4_API unsigned char *x4death_c_listener_hook_c(void) {
+    return (unsigned char *)(void *)death_listener;
+}
+X4_API unsigned char *x4death_c_pose_hook_c(void);
+X4_API unsigned char *x4death_c_pose_hook_c(void) {
+    return (unsigned char *)(void *)wreck_clock_pose;
+}
+X4_API int x4death_c_swap_at_c(unsigned entry, unsigned char *expected, unsigned char *value);
+X4_API int x4death_c_swap_at_c(unsigned entry, unsigned char *expected, unsigned char *value) {
+    (void)entry;
+    (void)expected;
+    (void)value;
+    return death_swap_at(entry, expected, value);
+}
+X4_API int x4death_c_listener_pinned_c(void);
+X4_API int x4death_c_listener_pinned_c(void) {
+    return hash_ok(X4P(DEATH_LISTENER), 180, "acf5deebe3cd68de95084938ccf71d601f4c5f1d1f18b2ecf4826ee85d43a99e");
+}
+X4_API unsigned char *x4death_c_actor_component_c(unsigned slot);
+X4_API unsigned char *x4death_c_actor_component_c(unsigned slot) {
+    (void)slot;
+    return actor_components[slot];
+}
+X4_API uint64_t x4death_c_actor_id_c(unsigned slot);
+X4_API uint64_t x4death_c_actor_id_c(unsigned slot) {
+    (void)slot;
+    return actor_ids[slot];
+}
+X4_API void x4death_c_registry_observe_death_c(void *this);
+X4_API void x4death_c_registry_observe_death_c(void *this) {
+    (void)this;
+    registry_observe_object(this, REGISTRY_DEATH);
+}
+X4_API void x4death_c_cause_note_c(void *this, void *source, unsigned reason, void *killer);
+X4_API void x4death_c_cause_note_c(void *this, void *source, unsigned reason, void *killer) {
+    (void)this;
+    (void)source;
+    (void)reason;
+    (void)killer;
+    pdeath_cause_note(this, source, reason, killer);
+}
+X4_API uint64_t x4death_c_world_identity_key_c(uint64_t runtime, unsigned *klass);
+X4_API uint64_t x4death_c_world_identity_key_c(uint64_t runtime, unsigned *klass) {
+    (void)runtime;
+    (void)klass;
+    return world_identity_key(runtime, klass);
+}
+X4_API uint64_t x4death_c_actor_seed_c(uint64_t domain, uint64_t tick, unsigned actor, uint64_t call);
+X4_API uint64_t x4death_c_actor_seed_c(uint64_t domain, uint64_t tick, unsigned actor, uint64_t call) {
+    (void)domain;
+    (void)tick;
+    (void)actor;
+    (void)call;
+    return actor_seed(domain, tick, actor, 0, call, 0);
+}
+X4_API int x4death_c_play_mode_c(void);
+X4_API int x4death_c_play_mode_c(void) {
+    return gate_play_mode;
+}
+X4_API uint32_t x4death_c_main_thread_c(void);
+X4_API uint32_t x4death_c_main_thread_c(void) {
+    return main_thread;
+}
+X4_API int x4death_c_srow_done_c(char *out, size_t capacity, int answer);
+X4_API int x4death_c_srow_done_c(char *out, size_t capacity, int answer) {
+    (void)out;
+    (void)capacity;
+    (void)answer;
+    return srow_done("death_all_status", out, capacity, answer);
 }
 #endif

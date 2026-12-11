@@ -3,6 +3,7 @@
 
 // Modules (one line each, sorted).
 pub mod body;
+pub mod body_pose;
 pub mod contact_orient;
 pub mod hit_claims;
 pub mod island_order;

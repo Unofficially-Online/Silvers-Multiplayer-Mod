@@ -12,7 +12,7 @@ const THREADS_MAX: u32 = 8;
 /// C's join_save_gzip: `raw` read whole and gzipped, the gzip's SHA-256 into `sha` and size into `bytes`, written to
 /// `gz`, then the raw file deleted on a thread of its own; false when the read, the gzip or the write failed.
 pub fn save_gzip(raw: &[u16], gz: &[u16], sha: &mut [u8; 32], bytes: &mut u64) -> bool {
-    let threads = (c_api::processors() / 2).clamp(THREADS_MIN, THREADS_MAX);
+    let threads = (x4::os::processors() / 2).clamp(THREADS_MIN, THREADS_MAX);
     let Some((data, size)) = files_read::file_read(raw) else {
         return false;
     };

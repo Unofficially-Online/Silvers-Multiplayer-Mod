@@ -5,6 +5,7 @@
  * live parent chain at the frame's time instead. On in every session (Windows gate): native_gate_body_pose =
  * 'sim'. History: docs/native/history/body_pose.md */
 
+#ifndef X4MP_RUST_BODY_POSE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Three calls of X4's view-cache composition (CreateBody's branch; the greeting test's player and NPC
  * branches) go through stubs to bpose_hook*. There the call becomes X4's GetTransformRelativeTo at the
@@ -83,3 +84,6 @@ static bpose_row_t *bpose_ring;
 #include "determinism/physics/body_pose/sites.h"
 #include "determinism/physics/body_pose/install.h"
 #include "determinism/physics/body_pose/status.h"
+#else
+#include "determinism/physics/body_pose/rust.h"
+#endif

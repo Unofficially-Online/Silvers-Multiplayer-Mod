@@ -22,6 +22,8 @@ pub struct CtxRecord {
     pub version: u32,
 }
 
+x4::plain_struct!(CtxRecord { owner, script, klass, version });
+
 /// A cue's MD record (C's join_md_rec): the keys keys.h fills (name, root, ordinal, state, activation) and the
 /// capture's own fields.
 #[repr(C)]
@@ -44,6 +46,8 @@ pub struct MdRecord {
     /// The cue's state (1 waiting, 2 active, 3 complete).
     pub state: u32,
 }
+
+x4::plain_struct!(MdRecord { name, root, time, activation, seq, kind, ordinal, state });
 
 /// One slot of a key cache (C's join_key_cache): an address and its key; `at` 0 is a free slot.
 #[repr(C)]

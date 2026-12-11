@@ -13,6 +13,7 @@ static int join_note(const char *format, ...) {
     va_end(list);
     return 0;
 }
+#ifndef X4MP_RUST_JOIN /* admit_ai_md's and capture's (Rust in session/join/join) */
 /* The record's own fields in front of the check its key refused with. */
 static int join_note_record(const char *format, ...) {
     char inner[sizeof(join_fault)], head[128];
@@ -24,6 +25,7 @@ static int join_note_record(const char *format, ...) {
     snprintf(join_fault, sizeof(join_fault), "%s,%s", head, inner);
     return 0;
 }
+#endif /* X4MP_RUST_JOIN */
 /* More fields after the note. */
 static void join_note_more(const char *format, ...) {
     size_t used = strlen(join_fault);

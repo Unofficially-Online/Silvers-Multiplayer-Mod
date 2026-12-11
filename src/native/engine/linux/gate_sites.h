@@ -905,7 +905,7 @@ static const lx_site lx_sites[] = {
         {"sound_rng_i32", 0x1a49160, 0x3d,
          "53870a32b654ee337f0f366d841fbe9cce8463b357777ecabd593388c71ccd6a"},
         /* a ship's death draws (gate_death_rng.h): U::Ship's KillEvent listener from its entry through the six FloatState
-         * draws and the wreck controller's allocation (the order determinism/random/death_all.h relies on) */
+         * draws and the wreck controller's allocation (the order determinism/random/death/death_all.h relies on) */
         {"death_rng_listener", 0x12adf40, 0x381,
          "e965770b3f042b5eb23729ce74405abc80f50cbf7520270f18745a3d3932c282"},
         /* contact pairs in the portable order (gate_contact_orient.h): each Jolt function's head through its BodyID compare */

@@ -3,6 +3,7 @@
  * core/gate.c includes this file at the place these functions had in the unit.
  * History: docs/native/history/death.md */
 
+#ifndef X4MP_RUST_DEATH /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Rows ---- */
 
 /* i 0: the count of recorded deaths; 1..count: one death as text. */
@@ -41,3 +42,17 @@ static int lua_death_clear(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+
+/* death_all_lua.h's methods (the same module), defined later in the unit: declared here, where the shell check
+ * of the Rust module names every Lua method. */
+static int lua_death_all(lua_State *L);
+static int lua_wreck_clock(lua_State *L);
+static int lua_wreck_clock_row(lua_State *L);
+static int lua_death_all_row(lua_State *L);
+static int lua_death_all_status(lua_State *L);
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/death/rust_check.h"
+#endif
+#else
+#include "determinism/random/death/rust_lua.h"
+#endif

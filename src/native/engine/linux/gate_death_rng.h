@@ -1,4 +1,4 @@
-/* native_gate_death_rng = 'all' on the Linux gate (determinism/random/death_all.h; Windows: determinism/random/death.h, armed the same way,
+/* native_gate_death_rng = 'all' on the Linux gate (determinism/random/death/death_all.h; Windows: determinism/random/death.h, armed the same way,
  * gate.death_all()): a ship's death draws (its wreck's drift) come from a word seeded from the gate tick, the ship's
  * portable key and the kill reason, never from the delivering thread's simulation word. Included by gate_linux.c after
  * gate_path.h (world_identity_key) and gate_sound_rng.h.
@@ -165,7 +165,7 @@ static int lua_death_all_status(lua_State *L) {
     }
     return 1;
 }
-/* Wreck clock rows (determinism/random/death_all.h): the pose function U::LinearDecelerationController 0x14ddcd0(this, out, flag,
+/* Wreck clock rows (determinism/random/death/death_all.h): the pose function U::LinearDecelerationController 0x14ddcd0(this, out, flag,
  * time) gets an entry detour, since GCC calls it directly from its callers (0x11ae016, 0x11c9478, 0x188de92, two tail
  * jumps) besides slot 39 of the vtable 0x3affcb8: its first three pushes (6 bytes, one 16-byte line) become a jmp to a
  * page stub, the trampoline runs them and jumps back to 0x14ddcd6; Windows swaps slot 6. */

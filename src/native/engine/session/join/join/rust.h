@@ -305,3 +305,15 @@ int x4join_join_package_parse(const uint8_t *data, size_t size, join_tables *t, 
 static inline int join_package_parse(const uint8_t *data, size_t size, join_tables *t, const char **why) {
     return x4join_join_package_parse(data, size, t, why);
 }
+int x4join_join_admit_ai(const join_engine *e);
+static inline int join_admit_ai(const join_engine *e) {
+    return x4join_join_admit_ai(e);
+}
+int x4join_join_admit_md(const join_engine *e);
+static inline int join_admit_md(const join_engine *e) {
+    return x4join_join_admit_md(e);
+}
+void x4join_join_cue_detail(const join_engine *e, size_t cue, char *out, size_t cap);
+static inline void join_cue_detail(const join_engine *e, size_t cue, char *out, size_t cap) {
+    x4join_join_cue_detail(e, cue, out, cap);
+}

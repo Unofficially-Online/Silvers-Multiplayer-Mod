@@ -20,10 +20,11 @@ use super::types::{
     CtxRecord, CueiRecord, GoneRecord, IdRecord, KeyCache, MdRecord, ROOTS, VecRecord, WakeRecord,
 };
 use super::{
-    Classes, contexts_capture, contexts_list, cues_capture, cues_name, cues_ordinal, events_repost,
-    files_hash, files_read, files_write, handover_mark, identities_capture, ids_map, imports_observe,
-    jobs_write, keys_cache, modules_audit, packages_build, packages_read, packages_refuse, portables_digest,
-    probe_keep, raws_delete, saves_compress, shapes_hold, shapes_reset, walk_orders, write_classes,
+    Classes, contexts_admit, contexts_capture, contexts_list, cues_admit, cues_capture, cues_name,
+    cues_ordinal, events_repost, files_hash, files_read, files_write, handover_mark, identities_capture,
+    ids_map, imports_observe, jobs_write, keys_cache, modules_audit, packages_build, packages_read,
+    packages_refuse, portables_digest, probe_keep, raws_delete, saves_compress, shapes_hold, shapes_reset,
+    walk_orders, write_classes,
 };
 
 /// The join's reader (C's join_read: the guarded copy unless a test set another).
@@ -1618,6 +1619,154 @@ impl Engine {
     pub fn md_sequence(self) -> Address {
         engine_md_seq_c(self.0)
     }
+
+    /// X4's wake-tree erase of `node` from the tree at `header` (e->erase; its out pointer unused, as C's).
+    pub fn tree_erase(self, header: usize, node: usize) {
+        engine_erase_c(self.0, header, node);
+    }
+
+    /// X4's wake-tree insert of `ctx` due at `due` into the tree at `header` (e->insert): the new node.
+    pub fn tree_insert(self, header: usize, due: f64, ctx: usize) -> usize {
+        engine_insert_c(self.0, header, due, ctx)
+    }
+}
+
+/// JOIN_WHY_CAPTURE (records.h): a refusal while reading X4's state.
+pub const WHY_CAPTURE: u32 = 5;
+/// JOIN_WHY_MISMATCH: the joiner's state differs from the session's.
+pub const WHY_MISMATCH: u32 = 10;
+/// JOIN_ROW_SIDE (state.h): the unpaired sample rows per kind (md, ctx) and side (session, joiner).
+pub const ROW_SIDE: u32 = 4;
+
+/// One of the admission's counters in join_rx (state.h), in the order of rx_count_at_c's table.
+#[derive(Clone, Copy)]
+pub enum Count {
+    /// join_rx.ctx_missing: session contexts the joiner lacks.
+    CtxMissing,
+    /// join_rx.ctx_extra: joiner contexts the session lacks.
+    CtxExtra,
+    /// join_rx.ctx_ambiguous: joiner contexts with an equal neighbour key.
+    CtxAmbiguous,
+    /// join_rx.wake_applied: timed wakes put into the tree.
+    WakeApplied,
+    /// join_rx.wake_missing: timed wakes without a context.
+    WakeMissing,
+    /// join_rx.wake_erased: the joiner's own timed wakes taken out.
+    WakeErased,
+    /// join_rx.vec_applied: wake-vector entries put in place.
+    VecApplied,
+    /// join_rx.vec_missing: wake-vector entries without a context or a slot.
+    VecMissing,
+    /// join_rx.mask_cleared: wake masks cleared.
+    MaskCleared,
+    /// join_rx.md_applied: MD heap entries paired.
+    MdApplied,
+    /// join_rx.md_missing: session MD entries the joiner lacks.
+    MdMissing,
+    /// join_rx.md_extra: joiner MD entries the session lacks.
+    MdExtra,
+    /// join_rx.md_dropped: joiner MD entries left off the heap.
+    MdDropped,
+    /// join_rx.md_ambiguous: paired MD keys with another time.
+    MdAmbiguous,
+    /// join_rx.md_activation_fixed: activations within the save's rounding, set.
+    MdActivationFixed,
+    /// join_rx.md_activation_far: activations further off, set.
+    MdActivationFar,
+    /// join_rx.md_diff[part]: unpaired session entries by the first key part that differs (0 name .. 3 kind/state).
+    MdDiff(u32),
+}
+
+impl Count {
+    /// Its place in rx_count_at_c's table.
+    fn index(self) -> u32 {
+        match self {
+            Count::CtxMissing => 0,
+            Count::CtxExtra => 1,
+            Count::CtxAmbiguous => 2,
+            Count::WakeApplied => 3,
+            Count::WakeMissing => 4,
+            Count::WakeErased => 5,
+            Count::VecApplied => 6,
+            Count::VecMissing => 7,
+            Count::MaskCleared => 8,
+            Count::MdApplied => 9,
+            Count::MdMissing => 10,
+            Count::MdExtra => 11,
+            Count::MdDropped => 12,
+            Count::MdAmbiguous => 13,
+            Count::MdActivationFixed => 14,
+            Count::MdActivationFar => 15,
+            Count::MdDiff(part) => 16 + part,
+        }
+    }
+}
+
+/// An admission counter's value (C's join_rx.<count>).
+pub fn rx_count(count: Count) -> u64 {
+    slice(rx_count_at_c(count.index()).cast_const(), 1)[0]
+}
+
+/// An admission counter counted up by one (C's ++join_rx.<count>).
+pub fn rx_bump(count: Count) {
+    slice_mut(rx_count_at_c(count.index()), 1)[0] += 1;
+}
+
+/// Whether the joiner refuses what it cannot carry (join_rx.mode == JOIN_STRICT).
+pub fn rx_strict() -> bool {
+    rx_mode_c() == STRICT
+}
+
+/// The loaded package's tables (&join_rx.t).
+pub fn rx_tables() -> Tables {
+    Tables(rx_tables_c())
+}
+
+/// C's join_fail_rx: the admission refused with reason `why` and the detail `body` writes (a 320-byte text, as
+/// C's why buffers); false.
+pub fn fail_rx(why: u32, body: impl FnOnce(&mut Row<'_>)) -> bool {
+    let mut detail = [0u8; 320];
+    body(&mut Row::begin(&mut detail));
+    fail_rx_c(why, detail.as_ptr().cast());
+    false
+}
+
+/// The refusal note's text (C's join_fault, up to its 0).
+pub fn fault_text() -> &'static [u8] {
+    slice(fault_c().cast_const().cast::<u8>(), fault_used_c())
+}
+
+/// C's join_row: an unpaired sample row of the admission written by `body` (join_rx.rows; none when all are used).
+pub fn row_add(body: impl FnOnce(&mut Row<'_>)) {
+    let room = rx_row_room_c();
+    if room.is_null() {
+        return;
+    }
+    body(&mut Row::begin_c(room, rx_row_bytes_c()));
+    rx_row_done_c();
+}
+
+/// The script's name text of a context into `name` (C's join_script_name: ai_script's unless a test set another);
+/// false unreadable.
+pub fn script_name(ctx: usize, name: &mut [u8; 96]) -> bool {
+    join_script_name_c(ctx, name.as_mut_ptr().cast()) != 0
+}
+
+impl Tables {
+    /// t's MD records, unsorted.
+    pub fn md(self) -> &'static [MdRecord] {
+        slice(tables_md_read_c(self.0), tables_nmd_read_c(self.0) as usize)
+    }
+
+    /// The GATE record's wake-vector index (t->gate.vec_index).
+    pub fn gate_vec_index(self) -> u32 {
+        tables_gate_vec_index_read_c(self.0)
+    }
+
+    /// The GATE record's MD sequence counter (t->gate.md_seq).
+    pub fn gate_md_seq(self) -> u32 {
+        tables_gate_md_seq_read_c(self.0)
+    }
 }
 
 /// The GATE record C hands over (C's const join_gate_rec *).
@@ -2228,11 +2377,6 @@ pub fn gzip(input: &[u8], threads: u32) -> Gzip {
     Gzip { done: is(done), data: CBlock::from_c(data), size }
 }
 
-/// The processors Windows reports (GetSystemInfo's dwNumberOfProcessors; no core API for it yet).
-pub fn processors() -> u32 {
-    processors_c()
-}
-
 /// A C-heap wide block's address, a thread's argument (CreateThread's LPVOID).
 pub fn block_address(block: CBlock<u16>) -> Address {
     Address::new(block.as_ptr() as usize)
@@ -2786,6 +2930,10 @@ x4::c_api! {
             flag(packages_build::build(TablesOut(t), PackageBuf(b)));
         fn join_package_parse(data: *const u8, size: usize, t: *mut JoinTables, why: *mut *const c_char) -> c_int =
             package_parse_c(data, size, t, why);
+        fn join_admit_ai(e: *const JoinEngine) -> c_int = flag(contexts_admit::admit_ai(Engine(e)));
+        fn join_admit_md(e: *const JoinEngine) -> c_int = flag(cues_admit::admit_md(Engine(e)));
+        fn join_cue_detail(e: *const JoinEngine, cue: usize, out: *mut c_char, cap: usize) =
+            cues_admit::cue_detail(Engine(e), cue, slice_mut(out.cast::<u8>(), cap));
     }
     imports {
         fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "join_read";
@@ -2882,6 +3030,22 @@ x4::c_api! {
         fn engine_director_c(e: *const JoinEngine) -> Address = "e->director";
         fn engine_scheduler_c(e: *const JoinEngine) -> Address = "e->scheduler";
         fn engine_md_seq_c(e: *const JoinEngine) -> Address = "(unsigned char *)e->md_seq";
+        fn engine_erase_c(e: *const JoinEngine, header: usize, node: usize) =
+            "({ void *next = NULL; (void)e->erase((void *)header, &next, (void *)node); })";
+        fn engine_insert_c(e: *const JoinEngine, header: usize, due: f64, ctx: usize) -> usize =
+            "({ void *out = NULL; (void)e->insert((void *)header, &out, &due, &ctx); (uintptr_t)out; })";
+        fn rx_count_at_c(which: u32) -> *mut u64 =
+            "({ uint64_t *const at[] = {&join_rx.ctx_missing, &join_rx.ctx_extra, &join_rx.ctx_ambiguous, &join_rx.wake_applied, &join_rx.wake_missing, &join_rx.wake_erased, &join_rx.vec_applied, &join_rx.vec_missing, &join_rx.mask_cleared, &join_rx.md_applied, &join_rx.md_missing, &join_rx.md_extra, &join_rx.md_dropped, &join_rx.md_ambiguous, &join_rx.md_activation_fixed, &join_rx.md_activation_far, &join_rx.md_diff[0], &join_rx.md_diff[1], &join_rx.md_diff[2], &join_rx.md_diff[3]}; at[which]; })";
+        fn rx_mode_c() -> c_int = "join_rx.mode";
+        fn rx_tables_c() -> *const JoinTables = "&join_rx.t";
+        fn fail_rx_c(why: c_uint, detail: *const c_char) -> c_int = "join_fail_rx(why, detail)";
+        fn rx_row_room_c() -> *mut c_char = "join_rx.nrows >= JOIN_ROWS ? NULL : join_rx.rows[join_rx.nrows]";
+        fn rx_row_bytes_c() -> usize = "sizeof(join_rx.rows[0])";
+        fn rx_row_done_c() = "(void)++join_rx.nrows";
+        fn join_script_name_c(ctx: usize, name: *mut c_char) -> c_int = "join_script_name(ctx, name)";
+        fn tables_md_read_c(t: *const JoinTables) -> *const MdRecord = "t->md";
+        fn tables_gate_vec_index_read_c(t: *const JoinTables) -> u32 = "t->gate.vec_index";
+        fn tables_gate_md_seq_read_c(t: *const JoinTables) -> u32 = "t->gate.md_seq";
         fn gate_fixture_count_c(g: *const JoinGate) -> u32 = "(uint32_t)(sizeof(g->fixture) / sizeof(g->fixture[0]))";
         fn gate_fixture_c(g: *const JoinGate, a: u32) -> u32 = "g->fixture[a]";
         fn fault_used_c() -> usize = "strlen(join_fault)";
@@ -3035,7 +3199,6 @@ x4::c_api! {
         fn sha_final_c(c: *mut c_void, out: *mut u8) = "lockstep_sha256_final((lockstep_sha256_ctx *)c, out)";
         fn gzip_c(input: *const u8, n: usize, threads: u32, data: *mut *mut u8, size: *mut usize) -> c_int =
             "({ gzd_out z; const int done = gzd_gzip(input, n, threads, &z); *data = z.data; *size = z.size; done; })";
-        fn processors_c() -> u32 = "({ SYSTEM_INFO si; GetSystemInfo(&si); (uint32_t)si.dwNumberOfProcessors; })";
         fn kept_count_c() -> u32 = "join_bootev_n";
         fn kept_source_c(i: u32) -> Address = "join_bootev_items[i].source";
         fn kept_event_c(i: u32) -> Address = "join_bootev_items[i].event";
@@ -3923,6 +4086,10 @@ x4::c_api! {
         JOIN_CTX_MASK = ai_script_context::WAKE_MASK;
         JOIN_CTX_REASON = ai_script_context::WAKE_REASON;
         JOIN_CTX_DUE = ai_script_context::WAKE_TIME;
+        JOIN_CTX_VEC = ai_script_context::WAKE_POSITIONS;
+        JOIN_ROW_SIDE = ROW_SIDE;
+        JOIN_WHY_CAPTURE = WHY_CAPTURE;
+        JOIN_WHY_MISMATCH = WHY_MISMATCH;
         JOIN_CTX_NODE = ai_script_context::WAKE_NODE;
         JOIN_MD_HEAP = md_scheduler::HEAP;
         JOIN_MD_RELEASE = md_scheduler::RELEASE_LIST;
