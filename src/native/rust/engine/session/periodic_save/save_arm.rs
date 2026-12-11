@@ -5,6 +5,7 @@ use x4::{CText, Ordering, Row};
 use super::c_api;
 use super::state::STATE;
 use super::types::{ARMED, FAILED, FOLDER_ROOM, IDLE, NAME_BYTES, PATH_UNITS, TICK_MOST, WHY_BYTES};
+use super::volume_read;
 
 /// The arming failed: its state, its reason (as C's snprintf "%s") and the failure count (C's psave_fail).
 pub fn fail(why: &[u8]) {
@@ -78,7 +79,7 @@ pub fn arm(tick: u64, folder: CText, drop: u64, raw: i32, level: i32) -> i32 {
     arming.level.set(if (1..=9).contains(&level) { level } else { 0 });
     if raw == 2 {
         // gzip off the step where the folder's volume suits it, else the level
-        arming.gzip.set(c_api::gzip_volume(&wide));
+        arming.gzip.set(volume_read::gzip_volume(&wide));
         if arming.gzip.get() == 0 {
             arming.raw.set(0);
             STATE.gzip_level.bump();

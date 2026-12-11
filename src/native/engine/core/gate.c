@@ -3990,8 +3990,8 @@ static int lua_load_requested(lua_State *L) {
 
 #include "determinism/scripts/radar/gravidar_wide/gravidar_wide_lua.h"
 #include "determinism/scripts/radar/lua/gravidar_posts_lua.h"
-/* A Lua argument that is a whole number in 0..2^53: an index. */
-static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
+/* A Lua argument that is a whole number in 0..2^53: an index (unused when all its users are Rust). */
+__attribute__((unused)) static int lua_index_arg(lua_State *L, int at, uint64_t *index) {
     double value = p_lua_tonumber(L, at);
     if (!isfinite(value) || value < 0 || value >= 9007199254740992.0 || floor(value) != value) {
         return 0;
@@ -5182,11 +5182,11 @@ static int lua_view_slots(lua_State *L) {
 #include "determinism/scripts/npc/lua/npc_provenance_lua.h"
 #include "determinism/scripts/npc/lua/npc_pilot_lua.h"
 #include "determinism/scripts/npc/lua/npc_rng_lua.h"
-#include "determinism/scripts/npc/lua/npc_speak_lua.h"
 #include "determinism/scripts/npc/lua/npc_enqueue_lua.h"
 #include "determinism/scripts/npc/lua/npc_finish_lua.h"
 #include "determinism/scripts/npc/lua/npc_ready_lua.h"
 #include "determinism/scripts/npc/lua/npc_deadline_lua.h"
+#include "determinism/scripts/npc/lua/npc_speak_lua.h" /* last: the switch's shell checks see all five */
 #include "determinism/physics/lua/contact_lua.h"
 #include "determinism/physics/lua/contact_properties_lua.h"
 #include "determinism/physics/lua/damage_lua.h"

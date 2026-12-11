@@ -1,10 +1,14 @@
 //! What the UI replay keeps (C's ui_replay/state.h, less X4's functions and the install's page and patched bytes,
 //! which stay C with install.h). The arming and the queue belong to the UI thread; the counters are atomics.
-use core::ffi::c_char;
+use core::ffi::{c_char, c_int, c_uint};
 
 use x4::{AtomicI32, AtomicI64, CText, Cell};
 
-use super::types::{AP_LAST, Event, PILOT_SLOTS, QUEUE, REFUSALS, RING, Refusal, Staged};
+use super::c_api::{NumOrdersFn, PostShipFn};
+use super::types::{
+    ACT_ROWS, AP_LAST, ARGS, ActRow, CINE_HOOKS, Event, PILOT_SLOTS, Q_ALIASES, Q_PENDING, QUEUE, QueueAlias,
+    REFUSALS, RING, ROUTE_SHOWN, Refusal, STRING_MAX, Staged, TARGET_TRACES, TargetTrace, Vector,
+};
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -93,6 +97,140 @@ pub struct State {
     pub ap_unnamed: AtomicI64,
     /// The last such target, as text.
     pub ap_last: Cell<[c_char; AP_LAST]>,
+    /// The queue editor's state (C's uirep_q_*).
+    pub orders: Orders,
+    /// The activity starts and stops (travel.h).
+    pub travel: Travel,
+    /// The soft target's route walk (target.h).
+    pub target: Target,
+    /// The generic calls' capture (calls.h).
+    pub calls: Calls,
+    /// The apply's argument buffers (apply.h).
+    pub apply: Apply,
+    /// The receipt: the soft target sweep and trace (frame.h).
+    pub receipt: Receipt,
+}
+
+/// The generic calls: the cinematic camera's last target and location, the counters (calls.h).
+#[repr(C)]
+pub struct Calls {
+    /// The camera's last target (0) and location (1), as captured.
+    pub cine_last: Cell<[u64; 2]>,
+    /// Whether `cine_last` holds a value (0 / 1, as C's int).
+    pub cine_have: Cell<[i32; 2]>,
+    /// The camera hooks' calls, per hook from its activate.
+    pub cine_calls: [AtomicI64; CINE_HOOKS],
+    /// The camera's target or location again: not sent.
+    pub cine_repeats: AtomicI64,
+    /// Calls naming another player's ship, refused at capture.
+    pub other_ship_refused: AtomicI64,
+    /// Calls naming another player's ship, skipped at the apply.
+    pub other_ship_skipped: AtomicI64,
+}
+
+/// The apply's argument buffers: X4 reads them during the call (C's function-level statics in apply.h).
+#[repr(C)]
+pub struct Apply {
+    /// The vector arguments, 16-aligned.
+    pub vectors: Cell<[Vector; ARGS]>,
+    /// The text arguments, 0-terminated.
+    pub strings: Cell<[[u8; STRING_MAX + 1]; ARGS]>,
+}
+
+/// The receipt's soft target: sweeps, slot 1's trace (frame.h).
+#[repr(C)]
+pub struct Receipt {
+    /// Soft targets cleared because their component left the world.
+    pub target_swept: AtomicI64,
+    /// Slot 1's soft target at each change (a ring: `target_traced` modulo its length).
+    pub target_trace: Cell<[TargetTrace; TARGET_TRACES]>,
+    /// Trace rows written.
+    pub target_traced: Cell<u32>,
+}
+
+/// A test's stand-in for the menu hold of slot k.
+pub type MenuHoldFn = extern "C" fn(c_uint) -> c_int;
+/// A test's stand-in for the activity event to slot k's listeners.
+pub type ActivityTellFn = extern "C" fn(c_uint, *const u8);
+/// A test's stand-in for the route walk: the frames above the soft target's function.
+pub type RouteFn = extern "C" fn(c_uint, *mut u32, c_uint) -> c_uint;
+
+/// The activity starts and stops: the diagnostics rows, the setter's depth, the deferred travel start (travel.h;
+/// the held slot stays C: uirep_travel_held).
+#[repr(C)]
+pub struct Travel {
+    /// The last starts and stops (a ring: `act_head` modulo its length).
+    pub act_rows: Cell<[ActRow; ACT_ROWS]>,
+    /// Rows written.
+    pub act_head: Cell<u32>,
+    /// The tests' menu hold.
+    pub menu_hold_test: Cell<Option<MenuHoldFn>>,
+    /// Inside the setter: what it causes is the setter's.
+    pub setter_depth: Cell<i32>,
+    /// Activity events told to slot k's listeners.
+    pub activity_told: AtomicI64,
+    /// The tests' event receiver.
+    pub activity_tell_test: Cell<Option<ActivityTellFn>>,
+    /// Non-zero while slots' travel start runs: a travel start waits for its end.
+    pub defer: Cell<i32>,
+    /// Travel starts deferred.
+    pub deferred: AtomicI64,
+}
+
+/// The soft target outside the local phases: the UI's own, MD's, the last UI route (target.h).
+#[repr(C)]
+pub struct Target {
+    /// Calls captured as the UI's own.
+    pub ui: AtomicI64,
+    /// Of those, refused (not the frame thread).
+    pub ui_refused: AtomicI64,
+    /// MD's calls let run.
+    pub md: AtomicI64,
+    /// Walks that faulted.
+    pub route_faults: AtomicI64,
+    /// The last UI route (9.00 RVAs).
+    pub route_last: Cell<[u32; ROUTE_SHOWN]>,
+    /// Frames in `route_last`.
+    pub route_last_count: Cell<u32>,
+    /// The last walk got to the stride (tests).
+    pub route_reached: AtomicI32,
+    /// The tests' route.
+    pub route_override: Cell<Option<RouteFn>>,
+}
+
+/// The queue editor: the order index aliases, this client's creates in flight, the counters (queue.h).
+#[repr(C)]
+pub struct Orders {
+    /// The aliases (a ring: `alias_count` modulo its length).
+    pub aliases: Cell<[QueueAlias; Q_ALIASES]>,
+    /// Aliases recorded since the reset.
+    pub alias_count: Cell<u32>,
+    /// The controllable of each create in flight, at its sequence number modulo the length.
+    pub pending_ctl: Cell<[u64; Q_PENDING]>,
+    /// The sequence number of each create in flight.
+    pub pending_seq: Cell<[u32; Q_PENDING]>,
+    /// This client's captured creates (their sequence numbers).
+    pub captured_creates: Cell<u32>,
+    /// Creates applied per slot (index slot - 1).
+    pub applied: Cell<[u32; PILOT_SLOTS]>,
+    /// Queue calls captured.
+    pub captured: AtomicI64,
+    /// Queue events X4 ran.
+    pub calls: AtomicI64,
+    /// Indices an alias changed.
+    pub mapped: AtomicI64,
+    /// Creates X4 numbered otherwise than predicted.
+    pub moved: AtomicI64,
+    /// Creates numbered.
+    pub creates: AtomicI64,
+    /// Queue events skipped (gone or a slot ship).
+    pub skipped: AtomicI64,
+    /// The text arguments of the event being run (X4 reads them during the call).
+    pub strings: Cell<[[u8; STRING_MAX + 1]; ARGS]>,
+    /// The tests' stand-ins: X4's GetNumOrders, the ship slot k holds a post on.
+    pub num_orders_test: Cell<Option<NumOrdersFn>>,
+    /// The ship slot k's player holds a post on (tests).
+    pub post_ship_test: Cell<Option<PostShipFn>>,
 }
 
 /// "-" in a zeroed text buffer (C's `= "-"`).
@@ -146,4 +284,58 @@ pub static STATE: State = State {
     ap_rotated: AtomicI64::new(0),
     ap_unnamed: AtomicI64::new(0),
     ap_last: Cell::new(dash()),
+    orders: Orders {
+        aliases: Cell::new([QueueAlias::EMPTY; Q_ALIASES]),
+        alias_count: Cell::new(0),
+        pending_ctl: Cell::new([0; Q_PENDING]),
+        pending_seq: Cell::new([0; Q_PENDING]),
+        captured_creates: Cell::new(0),
+        applied: Cell::new([0; PILOT_SLOTS]),
+        captured: AtomicI64::new(0),
+        calls: AtomicI64::new(0),
+        mapped: AtomicI64::new(0),
+        moved: AtomicI64::new(0),
+        creates: AtomicI64::new(0),
+        skipped: AtomicI64::new(0),
+        strings: Cell::new([[0; STRING_MAX + 1]; ARGS]),
+        num_orders_test: Cell::new(None),
+        post_ship_test: Cell::new(None),
+    },
+    travel: Travel {
+        act_rows: Cell::new([ActRow::EMPTY; ACT_ROWS]),
+        act_head: Cell::new(0),
+        menu_hold_test: Cell::new(None),
+        setter_depth: Cell::new(0),
+        activity_told: AtomicI64::new(0),
+        activity_tell_test: Cell::new(None),
+        defer: Cell::new(0),
+        deferred: AtomicI64::new(0),
+    },
+    target: Target {
+        ui: AtomicI64::new(0),
+        ui_refused: AtomicI64::new(0),
+        md: AtomicI64::new(0),
+        route_faults: AtomicI64::new(0),
+        route_last: Cell::new([0; ROUTE_SHOWN]),
+        route_last_count: Cell::new(0),
+        route_reached: AtomicI32::new(0),
+        route_override: Cell::new(None),
+    },
+    calls: Calls {
+        cine_last: Cell::new([0; 2]),
+        cine_have: Cell::new([0; 2]),
+        cine_calls: [const { AtomicI64::new(0) }; CINE_HOOKS],
+        cine_repeats: AtomicI64::new(0),
+        other_ship_refused: AtomicI64::new(0),
+        other_ship_skipped: AtomicI64::new(0),
+    },
+    apply: Apply {
+        vectors: Cell::new([Vector::EMPTY; ARGS]),
+        strings: Cell::new([[0; STRING_MAX + 1]; ARGS]),
+    },
+    receipt: Receipt {
+        target_swept: AtomicI64::new(0),
+        target_trace: Cell::new([TargetTrace::EMPTY; TARGET_TRACES]),
+        target_traced: Cell::new(0),
+    },
 };

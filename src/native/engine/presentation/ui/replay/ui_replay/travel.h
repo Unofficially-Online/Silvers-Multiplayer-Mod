@@ -1,5 +1,6 @@
 /* UI replay, part: travel: activity starts and stops, the adapter for slots 2..N, the menu hold. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 /* ---- Travel: the two functions every activity start and stop ends in ---- */
 
 /* StartPlayerActivity, StopPlayerActivity and the action handler d86c80 all end in 0x9fd120 / 0x9fd330. */
@@ -156,7 +157,10 @@ static void uirep_set_activity(pslot_slot *s, int activity) {
  * The start waits for the routine's end, where pilot_travel hands it back (uirep_travel_resume): the setter
  * at once would start the drive a second time. */
 static int uirep_travel_defer;
+#endif /* X4MP_RUST_UI_REPLAY */
+/* The slot whose travel start waits (players/slots/pilot_travel hands it back): C in both builds. */
 static pslot_slot *uirep_travel_held;
+#ifndef X4MP_RUST_UI_REPLAY
 static volatile LONG64 uirep_travel_deferred;
 static void uirep_adapter_start(pslot_slot *s, int activity) {
     if (uirep_setter_depth) {
@@ -290,3 +294,4 @@ static void uirep_activity_stop(void *a, int activity, unsigned char flag) {
     InterlockedIncrement64(&uirep_passed);
     uirep_fn.stop(a, activity, flag);
 }
+#endif /* X4MP_RUST_UI_REPLAY */

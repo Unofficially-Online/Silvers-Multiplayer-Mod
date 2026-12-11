@@ -1,5 +1,6 @@
 /* UI replay, part: the queue editor (family queue) and the ship-slot rules of slots' orders. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay/ui_replay */
 /* ---- The queue editor (family queue) ---- */
 
 /* The map's order rows, hooked here or wrapped by the Lua core: Lua-run events, applied in call order in the
@@ -316,3 +317,4 @@ static int uirep_queue_run(unsigned slot, const unsigned char *data, unsigned n,
     }
     return gone ? 0 : 1;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

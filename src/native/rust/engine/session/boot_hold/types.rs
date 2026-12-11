@@ -14,3 +14,5 @@ pub const UNREAD: u64 = u64::MAX;
 
 /// X4's AIDirector::Move as the redirected call reaches it (C's boot_hold_fn).
 pub type MoveFn = extern "C" fn(x4::c::Opaque);
+/// The gate's thunk page offset of the hold's slot (BOOT_HOLD_THUNK; x4/thunk_emit.h's THUNK_JUMP recipe).
+pub const HOLD_SLOT_OFFSET: u32 = 2032;

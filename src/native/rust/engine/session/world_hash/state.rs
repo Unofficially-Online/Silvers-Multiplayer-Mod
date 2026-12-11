@@ -1,10 +1,17 @@
 //! The census's own state (C: the statics of session/world_hash/items.h, row.h, capture.h): one cell per C
 //! variable. The kept C part (roots.h, table.h, record.h) reads and writes most of it under its C names; every
 //! cell is written on the UI thread at a step boundary, except where a field says otherwise.
-use x4::{Address, CText, Cell};
+use x4::c::c_char;
+use x4::crt::CBlock;
+use x4::crypto::{Sha256Algorithm, Sha256Hash};
+use x4::thread::Handle;
+use x4::{Address, AtomicI32, CText, Cell, RunTable};
 
-use super::c_api::{FindFn, ItemNote};
-use super::types::{BankPhase, CLASS_CACHE, ClassCache, WATCH_MAX, Watch};
+use super::c_api::{FindFn, ItemNote, PINS, ReaderFn, SinkFn, sample_reader};
+use super::types::{
+    BankPhase, CLASS_CACHE, ClassCache, DOMAINS, Item, Job, NAV_PINS, PATH_UNITS, Pin, STATE_BYTES,
+    STATIC_TICKS, SUMMARY_BYTES, WATCH_MAX, Watch,
+};
 
 /// The census's counters and the published capture's identity.
 #[repr(C)]
@@ -115,6 +122,135 @@ pub struct Spread {
     pub cycle_us: Cell<u64>,
 }
 
+/// The item tables, the reader and the last capture's texts (C: the statics of tables.h and table.h).
+#[repr(C)]
+pub struct Tables {
+    /// The saved rows, sorted by saved key (world_hash_items; hash_init allocates, tests may clear).
+    pub items: Cell<Option<RunTable<Item>>>,
+    /// The created rows, sorted by saved key (world_hash_created).
+    pub created: Cell<Option<RunTable<Item>>>,
+    /// Table indexes of the rows whose hashes changed in the last capture (world_hash_changed).
+    pub changed: Cell<Option<RunTable<u32>>>,
+    /// A joiner's gone rows added to the table (world_hash_gone_added).
+    pub gone_added: Cell<u32>,
+    /// A joiner's gone rows it had itself (world_hash_gone_dupes).
+    pub gone_dupes: Cell<u32>,
+    /// A joiner's created rows taken from the session's census (world_hash_rows_taken).
+    pub rows_taken: Cell<u64>,
+    /// Created rows the join save left out, added as absent (world_hash_rows_left_out).
+    pub rows_left_out: Cell<u32>,
+    /// Every capture read goes through it: the guarded copy unless a test sets another (world_hash_reader).
+    pub reader: Cell<ReaderFn>,
+    /// The last capture's summary text (world_hash_summary; close writes it).
+    pub summary: Cell<[c_char; SUMMARY_BYTES]>,
+    /// The last capture's state text (world_hash_state; close writes it).
+    pub state_text: Cell<[c_char; STATE_BYTES]>,
+}
+
+/// The BCrypt SHA-256 handles (C: world_sha_*).
+#[repr(C)]
+pub struct Sha {
+    /// The algorithm provider (world_sha_algorithm).
+    pub algorithm: Cell<Option<Sha256Algorithm>>,
+    /// The per-row hash (world_sha_row).
+    pub row: Cell<Option<Sha256Hash>>,
+    /// One root per domain (world_sha_roots; C sees the first as world_sha_root0 and the four as an array).
+    pub roots: [Cell<Option<Sha256Hash>>; DOMAINS],
+    /// The nav-only hash (world_sha_nav).
+    pub nav: Cell<Option<Sha256Hash>>,
+}
+
+/// WORLD_STATIC rows (C: the world_static_* statics of static.h).
+#[repr(C)]
+pub struct Statics {
+    /// The listed ticks (world_static_ticks).
+    pub ticks: Cell<[u64; STATIC_TICKS]>,
+    /// Ticks listed (world_static_nticks).
+    pub tick_count: Cell<u32>,
+    /// Where the rows go when a capture completes (world_static_sink).
+    pub sink: Cell<SinkFn>,
+    /// The rows' text, grown by doubling (world_static_buffer; C heap).
+    pub buffer: Cell<Option<CBlock<c_char>>>,
+    /// Bytes of text used (world_static_used).
+    pub used: Cell<usize>,
+    /// Bytes allocated (world_static_capacity).
+    pub capacity: Cell<usize>,
+    /// This capture writes WORLD_STATIC rows (world_static_now).
+    pub now: Cell<i32>,
+    /// The tick of the capture being written (world_static_tick).
+    pub tick: Cell<u64>,
+    /// Rows written (world_static_rows).
+    pub rows: Cell<u64>,
+    /// Rows that did not fit or find memory (world_static_dropped).
+    pub dropped: Cell<u64>,
+}
+
+/// The navigation index and the nav-only hash (C: the world_nav_* statics of nav_index.h and nav.h).
+#[repr(C)]
+pub struct Nav {
+    /// Table indexes of the rows with navigation bytes (world_nav_index).
+    pub index: Cell<Option<RunTable<u32>>>,
+    /// Entries used (world_nav_index_count).
+    pub index_count: Cell<u32>,
+    /// Entries allocated (world_nav_index_capacity).
+    pub index_capacity: Cell<u32>,
+    /// Nav-only hashes made (world_nav_hashes).
+    pub hashes: Cell<u64>,
+    /// Rows gone at the last nav-only hash (world_nav_gone).
+    pub gone: Cell<u64>,
+    /// Rows with another controller at the last nav-only hash (world_nav_moved).
+    pub moved: Cell<u64>,
+    /// The last nav-only hash's time in microseconds (world_nav_last_us).
+    pub last_us: Cell<u64>,
+    /// The longest nav-only hash (world_nav_max_us).
+    pub max_us: Cell<u64>,
+    /// The last check the nav-only hash reached (world_nav_stage).
+    pub stage: Cell<CText>,
+    /// The index a capture builds as it reads (world_nav_build).
+    pub build: Cell<Option<RunTable<u32>>>,
+    /// Entries used (world_nav_build_count).
+    pub build_count: Cell<u32>,
+    /// Entries allocated (world_nav_build_capacity).
+    pub build_capacity: Cell<u32>,
+    /// The build buffer may be published (world_nav_build_ok).
+    pub build_ok: Cell<i32>,
+    /// The navigation code pins (world_nav_pins).
+    pub pins: Cell<[Pin; NAV_PINS]>,
+}
+
+/// The record files and their writer thread (C: the world_record_* statics of record.h).
+#[repr(C)]
+pub struct Record {
+    /// The files' path prefix, UTF-16 (world_record_prefix).
+    pub prefix: Cell<[u16; PATH_UNITS]>,
+    /// Files kept (world_record_keep; 0 not armed).
+    pub keep: Cell<u32>,
+    /// Characters of the prefix (world_record_prefix_length).
+    pub prefix_length: Cell<u32>,
+    /// Records handed to the writer (world_record_writes).
+    pub writes: Cell<u64>,
+    /// Records that failed (world_record_failures).
+    pub failures: Cell<u64>,
+    /// Rows of the last record (world_record_last_rows).
+    pub last_rows: Cell<u64>,
+    /// Bytes of the last record (world_record_last_bytes).
+    pub last_bytes: Cell<u64>,
+    /// Microseconds the last hand-over took (world_record_last_us).
+    pub last_us: Cell<u64>,
+    /// The longest hand-over (world_record_max_us).
+    pub max_us: Cell<u64>,
+    /// Where the record stands (world_record_stage).
+    pub stage: Cell<CText>,
+    /// 1: the next record is whole (world_record_full_next; Interlocked, the join sets it).
+    pub full_next: AtomicI32,
+    /// Whole records written (world_record_full_writes).
+    pub full_writes: Cell<u64>,
+    /// The record being written (world_record_job).
+    pub job: Job,
+    /// The writer thread of that job, none when settled (world_record_thread).
+    pub thread: Cell<Option<Handle>>,
+}
+
 /// Everything the census keeps between calls.
 #[repr(C, align(16))]
 pub struct State {
@@ -132,6 +268,16 @@ pub struct State {
     pub capture: Capture,
     /// The spread census.
     pub spread: Spread,
+    /// The item tables and texts.
+    pub tables: Tables,
+    /// The SHA-256 handles.
+    pub sha: Sha,
+    /// WORLD_STATIC rows.
+    pub statics: Statics,
+    /// The navigation index and nav-only hash.
+    pub nav: Nav,
+    /// The record files.
+    pub record: Record,
 }
 
 /// The one census state.
@@ -190,9 +336,85 @@ pub static STATE: State = State {
         sum_us: Cell::new(0),
         cycle_us: Cell::new(0),
     },
+    tables: Tables {
+        items: Cell::new(None),
+        created: Cell::new(None),
+        changed: Cell::new(None),
+        gone_added: Cell::new(0),
+        gone_dupes: Cell::new(0),
+        rows_taken: Cell::new(0),
+        rows_left_out: Cell::new(0),
+        reader: Cell::new(Some(sample_reader)),
+        summary: Cell::new([0; SUMMARY_BYTES]),
+        state_text: Cell::new([0; STATE_BYTES]),
+    },
+    sha: Sha {
+        algorithm: Cell::new(None),
+        row: Cell::new(None),
+        roots: [const { Cell::new(None) }; DOMAINS],
+        nav: Cell::new(None),
+    },
+    statics: Statics {
+        ticks: Cell::new([0; STATIC_TICKS]),
+        tick_count: Cell::new(0),
+        sink: Cell::new(None),
+        buffer: Cell::new(None),
+        used: Cell::new(0),
+        capacity: Cell::new(0),
+        now: Cell::new(0),
+        tick: Cell::new(0),
+        rows: Cell::new(0),
+        dropped: Cell::new(0),
+    },
+    nav: Nav {
+        index: Cell::new(None),
+        index_count: Cell::new(0),
+        index_capacity: Cell::new(0),
+        hashes: Cell::new(0),
+        gone: Cell::new(0),
+        moved: Cell::new(0),
+        last_us: Cell::new(0),
+        max_us: Cell::new(0),
+        stage: Cell::new(CText::of(c"idle")),
+        build: Cell::new(None),
+        build_count: Cell::new(0),
+        build_capacity: Cell::new(0),
+        build_ok: Cell::new(0),
+        pins: Cell::new(PINS),
+    },
+    record: Record {
+        prefix: Cell::new([0; PATH_UNITS]),
+        keep: Cell::new(0),
+        prefix_length: Cell::new(0),
+        writes: Cell::new(0),
+        failures: Cell::new(0),
+        last_rows: Cell::new(0),
+        last_bytes: Cell::new(0),
+        last_us: Cell::new(0),
+        max_us: Cell::new(0),
+        stage: Cell::new(CText::of(c"off")),
+        full_next: AtomicI32::new(0),
+        full_writes: Cell::new(0),
+        job: Job {
+            buffer: Cell::new(None),
+            head: Cell::new(0),
+            length: Cell::new(0),
+            rows: Cell::new(0),
+            full: Cell::new(0),
+            path: Cell::new([0; PATH_UNITS]),
+            kpath: Cell::new([0; PATH_UNITS]),
+            ok: AtomicI32::new(0),
+        },
+        thread: Cell::new(None),
+    },
 };
 
 /// Set the stage text (C: world_hash_stage = "...").
 pub fn stage(text: &'static core::ffi::CStr) {
     STATE.census.stage.set(CText::of(text));
+}
+
+/// Set the nav-only hash's stage text (C: world_nav_stage = "...").
+pub fn nav_stage(text: &'static core::ffi::CStr) {
+    STATE.nav.stage.set(CText::of(text));
 }

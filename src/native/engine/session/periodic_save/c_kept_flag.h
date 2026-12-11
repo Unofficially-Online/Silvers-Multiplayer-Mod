@@ -1,7 +1,6 @@
-/* Periodic save, kept C part: X4's compresssaves byte, found through the save's own read of it. It stays C
- * while the core has no such Windows call (CORE-REQUESTS.md "session lane, session/periodic_save"). The C
- * module includes this file at its old spot; with the module in Rust periodic_save/c_kept.h includes it and
- * the code reaches the Rust state by its C names. */
+/* Periodic save, kept C part: X4's compresssaves byte, found through the save's own read of it. The C
+ * module's only (it includes this file at its old spot); with the module in Rust the byte is found by
+ * rust/engine/session/periodic_save/flag_read.rs (fact game_class SAVE_COMPRESS_FLAG_READ_SITE). */
 
 static unsigned char *psave_compress_flag(void) {
     if (psave_flag_test) {

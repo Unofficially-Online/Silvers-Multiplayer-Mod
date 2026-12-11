@@ -59,11 +59,27 @@ int x4bh_boot_hold_admit(void);
 static inline int boot_hold_admit(void) {
     return x4bh_boot_hold_admit();
 }
+int x4bh_boot_hold_pinned(void);
+static inline int boot_hold_pinned(void) {
+    return x4bh_boot_hold_pinned();
+}
+int x4bh_boot_hold_owned(void);
+static inline int boot_hold_owned(void) {
+    return x4bh_boot_hold_owned();
+}
+int x4bh_boot_hold_swap(uint64_t expected, uint64_t value);
+static inline int boot_hold_swap(uint64_t expected, uint64_t value) {
+    return x4bh_boot_hold_swap(expected, value);
+}
+int x4bh_boot_hold_arm(void);
+static inline int boot_hold_arm(void) {
+    return x4bh_boot_hold_arm();
+}
+void x4bh_boot_hold_restore(void);
+static inline void boot_hold_restore(void) {
+    x4bh_boot_hold_restore();
+}
 int x4bh_boot_hold_status(char *out, size_t cap);
 static inline int boot_hold_status(char *out, size_t cap) {
     return x4bh_boot_hold_status(out, cap);
 }
-
-/* ---- C headers the Rust module still needs, in this order ---- */
-
-#include "session/boot_hold/c_kept.h"

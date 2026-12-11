@@ -1,7 +1,6 @@
 /* Periodic save, kept C part: the save folder's volume (its root, free bytes and the drive's seek penalty).
- * It stays C while the core has no such Windows call (CORE-REQUESTS.md "session lane,
- * session/periodic_save"). The C module includes this file at its old spot; with the module in Rust
- * periodic_save/c_kept.h includes it and the code reaches the Rust state by its C names. */
+ * The C module's only (it includes this file at its old spot); with the module in Rust the volume check is
+ * Rust (rust/engine/session/periodic_save/volume_read.rs). */
 
 static int psave_gzip_volume(const WCHAR *folder) {
     if (psave_gzip_volume_test >= 0) {

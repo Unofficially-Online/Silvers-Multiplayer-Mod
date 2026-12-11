@@ -20,7 +20,7 @@ pub fn target_address() -> usize {
 
 /// The stub page's address, 0 when none.
 pub fn page_address() -> usize {
-    STATE.page.get().map_or(0, |page| page.code().address().value())
+    STATE.page.get().and_then(|page| page.address_at(0)).map_or(0, |start| start.value())
 }
 
 /// The call's rel32 to `target` (C's osolv_rel: the difference cut to 32 bits).

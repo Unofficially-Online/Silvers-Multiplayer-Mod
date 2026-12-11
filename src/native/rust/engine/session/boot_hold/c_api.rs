@@ -1,6 +1,5 @@
-//! What the C unit sees of the boot hold (core/gate.c's admission, check and stop, X4's call through the thunk
-//! slot, the tests), and what the module asks of C: the UI thread's acceptance, the status row's end, and the kept
-//! C part's arm (boot_hold/c_kept.h: the Windows patch of X4's call).
+//! What the C unit sees of the boot hold (core/gate.c's arm, admission, check and stop, X4's call through the
+//! thunk slot, the tests), and what the module asks of C: the UI thread's acceptance and the status row's end.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 use core::ffi::c_void;
 
@@ -9,7 +8,10 @@ use x4::c::*;
 use x4::data::{ai_director, universe};
 
 use super::state::STATE;
-use super::{boot_admit, hold_apply, lua_export, status_write, wakes_count};
+use super::types::HOLD_SLOT_OFFSET;
+use super::{
+    boot_admit, call_install, call_restore, hold_apply, lua_export, pins_verify, status_write, wakes_count,
+};
 
 /// X4's call of Move as C names it (BOOT_HOLD_SITE).
 const BOOT_HOLD_SITE: u32 = universe::proposed::site::FRAME_UPDATE_AI_MOVE_CALL_SITE.rva;
@@ -20,7 +22,7 @@ const BOOT_HOLD_MOVE: u32 = ai_director::function::MOVE.rva;
 /// g_AIDirector as C names it (BOOT_HOLD_DIRECTOR).
 const BOOT_HOLD_DIRECTOR: u32 = ai_director::global::INSTANCE.rva;
 /// The gate's thunk page offset of the hold's slot as C names it (BOOT_HOLD_THUNK; x4/thunk_emit.h's recipe).
-const BOOT_HOLD_THUNK: u32 = 2032;
+const BOOT_HOLD_THUNK: u32 = HOLD_SLOT_OFFSET;
 
 x4::c_api! {
     module "session/boot_hold" prefix x4bh;
@@ -47,6 +49,11 @@ x4::c_api! {
             hold_apply::execute(original.expect("original"), director);
         #[hook] fn boot_hold_move(director: Opaque) = hold_apply::move_through(director);
         fn boot_hold_admit() -> c_int = flag(boot_admit::admit());
+        fn boot_hold_pinned() -> c_int = flag(pins_verify::pinned());
+        fn boot_hold_owned() -> c_int = flag(pins_verify::owned());
+        fn boot_hold_swap(expected: u64, value: u64) -> c_int = flag(call_install::swap(expected, value));
+        fn boot_hold_arm() -> c_int = flag(call_install::arm());
+        fn boot_hold_restore() = call_restore::restore();
         fn boot_hold_status(out: *mut c_char, cap: usize) -> c_int = {
             let mut row = x4::Row::begin_c(out, cap);
             status_write::status(&mut row, cap)
@@ -57,7 +64,6 @@ x4::c_api! {
         lua_boot_hold_status = lua_export::boot_hold_status;
     }
     imports {
-        fn arm() -> c_int = "boot_hold_arm()";
         fn accept_ui() -> c_int = "accept_ui()";
         fn status_done_c(name: CText, out: *mut c_char, capacity: usize, answer: c_int) -> c_int =
             "srow_done(name, out, capacity, answer)";
@@ -68,9 +74,6 @@ x4::c_api! {
         BOOT_HOLD_MOVE = BOOT_HOLD_MOVE;
         BOOT_HOLD_DIRECTOR = BOOT_HOLD_DIRECTOR;
         BOOT_HOLD_THUNK = BOOT_HOLD_THUNK;
-    }
-    c_includes {
-        "session/boot_hold/c_kept.h";
     }
 }
 

@@ -35,6 +35,11 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_wakes), uint64_
 _Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_execute), void (void (*original)(void *), void *director)), "c_api.rs function boot_hold_execute: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_move), void (void *director)), "c_api.rs function boot_hold_move: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_admit), int (void)), "c_api.rs function boot_hold_admit: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_pinned), int (void)), "c_api.rs function boot_hold_pinned: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_owned), int (void)), "c_api.rs function boot_hold_owned: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_swap), int (uint64_t expected, uint64_t value)), "c_api.rs function boot_hold_swap: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_arm), int (void)), "c_api.rs function boot_hold_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_restore), void (void)), "c_api.rs function boot_hold_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(boot_hold_status), int (char *out, size_t cap)), "c_api.rs function boot_hold_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_boot_hold), int(lua_State *)), "c_api.rs lua lua_boot_hold: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_boot_hold_status), int(lua_State *)), "c_api.rs lua lua_boot_hold_status: not a Lua method");

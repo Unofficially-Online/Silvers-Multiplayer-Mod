@@ -26,6 +26,9 @@ pub const JOBS: usize = 8;
 /// Wide characters of a Windows path buffer (MAX_PATH).
 pub const PATH_UNITS: usize = 260;
 
+/// Bytes the save folder's volume must have free before gzip runs off the step (PSAVE_GZIP_FREE, 8 GiB).
+pub const GZIP_FREE: u64 = 8 << 30;
+
 /// Bytes of a save's name, "s<T>" (the records' char name[32]).
 pub const NAME_BYTES: usize = 32;
 

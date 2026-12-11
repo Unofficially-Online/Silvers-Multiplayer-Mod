@@ -2,20 +2,29 @@
 //! kept C part's tables, SHA-256 streams, record files and WORLD_STATIC rows (session/world_hash/c_kept.h),
 //! the neighbours and the census reader, all by their C names.
 use x4::c::*;
+use x4::crt::CBlock;
 use x4::data::{dock_movement_controller, universe, universe_id_map, zone};
-use x4::{Address, CText};
+use x4::{Address, CText, RunTable};
 
-use super::super::world_nav::{MOTION_BYTES, RAW_BYTES, Snapshot, TIMING_BYTES as NAV_TIMING_BYTES};
+use super::super::world_nav::{
+    MOTION_BYTES, RAW_BYTES, Resolver, Snapshot, TIMING_BYTES as NAV_TIMING_BYTES,
+};
+use super::rows_compare::compare;
 use super::state::STATE;
 use super::types::{
-    BankPhase, CLASS_CACHE, CREATED_MAX, ClassCache, DATA_BYTES, DOMAINS, Data, Item, PAGE_ROWS,
-    RECORD_KEEP_MAX, TIMING_BYTES, VIEW_DEPTH, WATCH_MAX, Watch,
+    BankPhase, CLASS_CACHE, CREATED_MAX, ClassCache, DATA_BYTES, DOMAINS, Data, Item, Job, NAV_PINS,
+    PAGE_ROWS, Pin, RECORD_KEEP_MAX, RECORD_ROW, RECORD_ROWS_MAX, TIMING_BYTES, VIEW_DEPTH, WATCH_MAX, Watch,
 };
 use super::{
-    banks_read, buffers_write, captures_compute, classes_read, lua_export, motion_read, objects_find,
-    objects_read, rows_write, watches_set,
+    banks_read, buffers_write, captures_compute, classes_read, index_build, lua_export, motion_read,
+    nav_hash_compute, nav_pins_verify, objects_find, objects_read, records_write, rows_write, statics_write,
+    tables_open, watches_set,
 };
 
+/// A guarded read as the census reader (C: int (*)(const void *, void *, size_t)).
+pub type ReaderFn = Option<extern "C" fn(*const void, *mut void, usize) -> c_int>;
+/// Where WORLD_STATIC rows go when a capture completes (C: void (*)(const char *, int)).
+pub type SinkFn = Option<extern "C" fn(*const c_char, c_int)>;
 /// An object find of X4's shape (C: world_hash_find_fn): (map, runtime ID, mode) -> the object or NULL.
 pub type FindFn = Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void>;
 /// A per-item observer of a capture (C: world_hash_member_note / world_hash_after_item).
@@ -32,11 +41,70 @@ const CAMERA_ANCHOR: usize = universe::proposed::CAMERA_ANCHOR;
 /// The dock controller's vtable as the dock module names it.
 const DOCK_VTABLE: u32 = dock_movement_controller::global::VTABLE.rva;
 
+/// The navigation code pins (C: world_nav_pins): the code the schema-2 census reads (RVA, length, SHA-256).
+pub const PINS: [Pin; NAV_PINS] = [
+    Pin {
+        rva: 0xea2a20,
+        length: 537,
+        sha: CText::of(c"d301bea94b279ddce92ced403bafdd17a90ed2eb83c5cc5944cf2ae600fc4a4f"),
+    },
+    Pin {
+        rva: 0xea35e0,
+        length: 1319,
+        sha: CText::of(c"55ee34c5ef450f0f308b7c55a920eb84e65c03d6c5f8c84b0079d914eaec691c"),
+    },
+    Pin {
+        rva: 0xea4e90,
+        length: 925,
+        sha: CText::of(c"866c1a72a063e9f56e225683d74d234b724b7e3c696bbb1bcc4e8b90282d4f50"),
+    },
+    Pin {
+        rva: 0xea4a00,
+        length: 375,
+        sha: CText::of(c"c55b28f9e7b1f10a740d2436077b498e29a6940031da6d5d0c04afeeb8fba117"),
+    },
+    Pin {
+        rva: 0xea4c08,
+        length: 646,
+        sha: CText::of(c"3bb6417ac6b4c5a53fb99185b685b514f7d431f64ea1bacfd035c9957e6e9ea7"),
+    },
+    Pin {
+        rva: 0xeac530,
+        length: 582,
+        sha: CText::of(c"7b02058e82f6d8acf92e189f5982eae449af06dc045fcb41be1d182ea374267c"),
+    },
+    Pin {
+        rva: 0xeac380,
+        length: 421,
+        sha: CText::of(c"f2175c1111b65cb926d637d544d2ab5b3c20626de01588df983387c797935865"),
+    },
+    Pin {
+        rva: 0xe85368,
+        length: 1360,
+        sha: CText::of(c"4ffffa48ec9049508f62919f72914d5c88149a1e4a1f291a3b9fd0433a2e2e32"),
+    },
+    Pin {
+        rva: 0xe8f250,
+        length: 10613,
+        sha: CText::of(c"ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52"),
+    },
+    Pin {
+        rva: 0xeac170,
+        length: 123,
+        sha: CText::of(c"8487d9a8922f92b790f68759933ac3011a10746f828a634ffc5fcb68ab24bd36"),
+    },
+];
+
 // ---- what the module calls ----
 
 /// The census reader (C: world_hash_reader; the guarded copy unless a test set another).
 pub fn reader() -> Reader {
-    Reader(reader_c())
+    Reader(STATE.tables.reader.get())
+}
+
+/// The default reader: C's sample_read, the guarded copy of the probe's samplers.
+pub extern "C" fn sample_reader(source: *const void, dest: *mut void, bytes: usize) -> c_int {
+    sample_read_c(source, dest, bytes)
 }
 
 /// Call `find` (a test's or X4's) for `id`; NULL for no find.
@@ -62,10 +130,27 @@ pub fn portable_key(runtime: u64) -> u64 {
     portable_c(runtime)
 }
 
-/// world_nav's held-still snapshot of `controller` through the census reader; the census stage names the failed
-/// check.
+/// world_nav's held-still snapshot of `controller` by the census reader and portable keys; the stage names
+/// the failed check.
 pub fn nav_capture(object: Address, controller: Address, runtime: u64, snapshot: &mut Snapshot) -> bool {
     is(nav_capture_c(object.value(), controller.value(), runtime, (snapshot as *mut Snapshot).cast()))
+}
+
+/// The same for the nav-only hash: references resolved by `resolve`, the nav stage naming the failed check.
+pub fn nav_capture_with(
+    resolve: Resolver,
+    object: Address,
+    controller: Address,
+    runtime: u64,
+    snapshot: &mut Snapshot,
+) -> bool {
+    is(nav_capture_hash_c(
+        resolve,
+        object.value(),
+        controller.value(),
+        runtime,
+        (snapshot as *mut Snapshot).cast(),
+    ))
 }
 
 /// world_nav's encoding of a snapshot into the timing and motion preimages and the raw bytes.
@@ -90,6 +175,11 @@ pub fn dock_state(controller: Address, object: Address, out: &mut [u8; 512]) -> 
     is(dock_state_c(controller.value(), object.value(), out.as_mut_ptr().cast()))
 }
 
+/// The dock code's pins hold (determinism/flight/dock.h).
+pub fn dock_pins() -> bool {
+    is(dock_pins_c())
+}
+
 /// The shield's stored fields as the capture reads them (canonical clock when on).
 pub fn shield_state_at(object: Address, out: &mut [u8; 192]) -> bool {
     is(shield_at_c(object.value(), out.as_mut_ptr().cast()))
@@ -110,74 +200,28 @@ pub fn shield_time_set(now: f64) {
     shield_time_set_c(now);
 }
 
-/// WORLD_STATIC rows are written at this capture.
-pub fn static_now() -> bool {
-    is(static_now_c())
-}
-
-/// Mark this capture as one with WORLD_STATIC rows.
-pub fn static_now_set() {
-    static_now_set_c();
-}
-
-/// A new capture's WORLD_STATIC state: off, empty, at `tick`.
-pub fn static_reset(tick: u64) {
-    static_reset_c(tick);
-}
-
-/// WORLD_STATIC ticks listed.
-pub fn static_tick_count() -> u32 {
-    static_tick_count_c()
-}
-
-/// WORLD_STATIC tick `i`.
-pub fn static_tick_at(i: u32) -> u64 {
-    static_tick_at_c(i)
-}
-
-/// Whether `kind` is a space a destination is composed through.
-pub fn static_space(kind: u32) -> bool {
-    is(static_space_c(kind))
-}
-
-/// One WORLD_STATIC row of `item`.
-pub fn static_row(item: &Item, object: Address) {
-    static_row_c((item as *const Item).cast(), object.value());
-}
-
-/// List a WORLD_STATIC tick.
-pub fn static_add(tick: u64) -> bool {
-    is(static_add_c(tick))
+/// The open capture finds through world_hash_find_live.
+pub fn find_live_select() {
+    STATE.capture.find.set(Some(c_functions::world_hash_find_live));
 }
 
 /// WORLD_STATIC rows go to the crash note.
 pub fn static_sink_set() {
-    static_sink_set_c();
+    STATE.statics.sink.set(crash_note_c());
 }
 
-/// The open capture finds through world_hash_find_live.
-pub fn find_live_select() {
-    find_live_select_c();
+/// Hand `text` (the rows) to a WORLD_STATIC sink.
+pub fn sink_call(sink: SinkFn, buffer: Option<CBlock<c_char>>, used: usize) {
+    if let (Some(sink), Some(buffer)) = (sink, buffer) {
+        sink(buffer.as_ptr(), used as c_int);
+    }
 }
 
-/// Wait for an unfinished record file.
-pub fn record_join() {
-    record_join_c();
-}
-
-/// Drop an open capture's roots.
-pub fn capture_discard() {
-    discard_c();
-}
-
-/// Hash rows [next, end) at `tick` into the roots.
-pub fn capture_run(tick: u64, end: u32) -> bool {
-    is(run_c(tick, end))
-}
-
-/// Finish the roots and publish the capture at `tick`.
-pub fn capture_close(tick: u64) -> bool {
-    is(close_c(tick))
+/// Call a per-item observer with the row (a copy the capture stores back) and its object.
+pub fn note_call(note: ItemNote, tick: u64, item: &Item, object: Address) {
+    if let Some(note) = note {
+        note(tick, item, object.as_c());
+    }
 }
 
 /// The created rows taken up through the open capture's find.
@@ -185,60 +229,78 @@ pub fn created_capture_rows(map: Address) -> bool {
     is(created_rows_c(map.value()))
 }
 
-/// The created rows' table exists.
-pub fn created_ready() -> bool {
-    is(created_ready_c())
+/// Created identities are on (determinism/creation/world_created.h).
+pub fn created_enabled() -> bool {
+    is(created_enabled_c())
 }
 
-/// The saved rows' table exists.
-pub fn items_ready() -> bool {
-    is(items_ready_c())
+/// The runtime ID of created object `id`, 0 without one.
+pub fn created_runtime_of(id: u64) -> u64 {
+    created_runtime_c(id)
 }
 
-/// Build the table, the created rows and the SHA-256 streams.
-pub fn hash_init() -> bool {
-    is(hash_init_c())
+/// Take a hot joiner's `rows` of the session's created objects into the created table; the count or -1.
+pub fn created_take_rows(rows: &[u64]) -> i32 {
+    take_rows_c(rows.as_ptr(), rows.len() as u32)
 }
 
-/// Open the navigation index a schema-2 capture builds.
-pub fn nav_build_open(total: u32) {
-    nav_build_open_c(total);
+/// A hot joiner's rows of the session's gone objects.
+pub fn gone_keys() -> &'static [u64] {
+    let mut count = 0u32;
+    let keys = gone_keys_c(&mut count);
+    refer_slice(keys, count as usize)
 }
 
-/// The navigation code pins.
-pub fn nav_layout_pins() -> bool {
-    is(nav_layout_pins_c())
+/// The created objects whose row the session held at the join's tick.
+pub fn row_keys() -> &'static [u64] {
+    let mut count = 0u32;
+    let keys = row_keys_c(&mut count);
+    refer_slice(keys, count as usize)
 }
 
-/// The nav-only hash over the index through `find`.
-pub fn nav_hash_core(find: FindFn, map: Address) -> Option<[u8; 32]> {
-    let mut out = [0u8; 32];
-    is(nav_hash_core_c(find, map.value(), out.as_mut_ptr())).then_some(out)
+/// The portable identities table exists.
+pub fn identities_ready() -> bool {
+    is(identities_ready_c())
 }
 
-/// Rows in the navigation index.
-pub fn nav_index_count() -> u32 {
-    nav_index_count_c()
+/// Identities in the table.
+pub fn identity_count() -> i64 {
+    identity_count_c()
 }
 
-/// The nav-only hash's stage.
-pub fn nav_stage() -> CText {
-    nav_stage_c()
+/// Slots of the identities table.
+pub fn identity_capacity() -> u32 {
+    identity_capacity_c()
 }
 
-/// Set the nav-only hash's stage.
-pub fn nav_stage_set(text: &'static core::ffi::CStr) {
-    nav_stage_set_c(CText::of(text));
+/// Slot `i`'s runtime ID (0 free).
+pub fn identity_runtime(i: u32) -> u64 {
+    identity_runtime_c(i)
 }
 
-/// The nav-only hash's counters: hashes, gone, moved, last and longest time.
-pub fn nav_status_values() -> (u64, u64, u64, u64, u64) {
-    (nav_hashes_c(), nav_gone_c(), nav_moved_c(), nav_last_us_c(), nav_max_us_c())
+/// Slot `i`'s saved key.
+pub fn identity_saved(i: u32) -> u64 {
+    identity_saved_c(i)
 }
 
-/// A nav-only hash's time, the longest and the count.
-pub fn nav_time_note(us: u64) {
-    nav_time_note_c(us);
+/// C's hash_ok over `size` bytes at `at` in place.
+pub fn pin_ok(at: Address, size: u32, sha: CText) -> bool {
+    is(pin_ok_c(at, size, sha))
+}
+
+/// The resident navigation prefixes are original or the exact thunks.
+pub fn live_prefixes() -> bool {
+    is(live_prefixes_c())
+}
+
+/// The travel snapshot's hash of the code at `rva` as X4 has it before the snapshot's patch.
+pub fn unpatched_hash(rva: u32, length: u32, sha: CText) -> bool {
+    is(unpatched_hash_c(rva, length, sha))
+}
+
+/// The portable key resolver world_nav takes.
+pub fn portable_resolver() -> Resolver {
+    resolver_c()
 }
 
 /// The Lua call comes on the UI thread.
@@ -261,44 +323,46 @@ pub fn ui_thread() -> u32 {
     ui_thread_c()
 }
 
-/// The last capture's summary text.
-pub fn summary_text() -> &'static [u8] {
-    summary_c().bytes().expect("world_hash_summary")
-}
-
-/// Arm the record files with the Lua string `prefix` (NUL-terminated by Lua).
-pub fn record_arm(prefix: &[u8], keep: u32) -> bool {
-    is(record_arm_c(CText::from_c(prefix.as_ptr().cast()), keep))
-}
-
-/// Hand the capture published at `tick` to the record writer.
-pub fn record_write(tick: u64) -> bool {
-    is(record_write_c(tick))
-}
-
-/// The record files' status row into `out`.
-pub fn record_status(out: &mut [u8]) -> i32 {
-    record_status_c(out.as_mut_ptr().cast(), out.len())
-}
-
-/// The record files' stage.
-pub fn record_stage() -> &'static [u8] {
-    record_stage_c().bytes().expect("world_record_stage")
-}
-
-/// Row `index` of the table (saved rows, then created rows).
-pub fn item_at(index: u32) -> &'static Item {
-    refer(item_at_c(index).cast::<Item>()).expect("world_hash_item_at")
-}
-
-/// The table index of changed row `i`.
-pub fn changed_at(i: u32) -> u32 {
-    changed_at_c(i)
-}
-
 /// status_row's answer for a row named `name` of length `n` in `out`.
 pub fn status_done(name: &'static core::ffi::CStr, out: &mut [u8], n: i32) -> i32 {
     status_done_c(CText::of(name), out.as_mut_ptr().cast(), out.len(), n)
+}
+
+/// The census table's row pointer for C (C: world_hash_item_at): NULL without the table.
+fn item_pointer(index: u32) -> *mut Item {
+    let tables = &STATE.tables;
+    let (table, at) = if STATE.census.created_count.get() != 0 && index >= STATE.census.count.get() {
+        (tables.created.get(), index - STATE.census.count.get())
+    } else {
+        (tables.items.get(), index)
+    };
+    table.map_or(core::ptr::null_mut(), |table| table.as_ptr().wrapping_add(at as usize))
+}
+
+/// The table's order as C's qsort comparator (C: world_hash_compare).
+fn compare_c(a: *const void, b: *const void) -> c_int {
+    let a = refer(a.cast::<Item>()).expect("a");
+    let b = refer(b.cast::<Item>()).expect("b");
+    compare(a, b)
+}
+
+/// world_nav_hash_core: the hash into `out` when it succeeds.
+fn nav_hash_core_c(find: FindFn, map: *mut void, resolve: Resolver, out: *mut u8) -> c_int {
+    match nav_hash_compute::compute(find, Address::new(map as usize), resolve) {
+        Some(raw) => {
+            slice_mut(out, 32).copy_from_slice(&raw);
+            1
+        }
+        None => 0,
+    }
+}
+
+/// world_record_arm: the prefix is a C string.
+fn record_arm_c(prefix: *const c_char, keep: c_uint) -> c_int {
+    match CText::from_c(prefix).bytes() {
+        Some(prefix) => flag(records_write::arm(prefix, keep)),
+        None => 0,
+    }
 }
 
 // ---- what C calls ----
@@ -441,8 +505,62 @@ x4::c_api! {
         world_spread_cycle_max_us: u64 = STATE.spread.cycle_max_us;
         world_spread_sum_us: u64 = STATE.spread.sum_us;
         world_spread_cycle_us: u64 = STATE.spread.cycle_us;
+        world_hash_items: Option<RunTable<Item>> = STATE.tables.items;
+        world_hash_created: Option<RunTable<Item>> = STATE.tables.created;
+        world_hash_changed: Option<RunTable<u32>> = STATE.tables.changed;
+        world_hash_gone_added: c_uint = STATE.tables.gone_added;
+        world_hash_gone_dupes: c_uint = STATE.tables.gone_dupes;
+        world_hash_rows_taken: u64 = STATE.tables.rows_taken;
+        world_hash_rows_left_out: c_uint = STATE.tables.rows_left_out;
+        world_hash_reader: Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = STATE.tables.reader;
+        world_hash_summary: [c_char; 768] = STATE.tables.summary;
+        world_hash_state: [c_char; 384] = STATE.tables.state_text;
+        world_sha_algorithm: *mut void = STATE.sha.algorithm;
+        world_sha_row: *mut void = STATE.sha.row;
+        world_sha_root0: *mut void = STATE.sha.roots[0];
+        world_static_nticks: c_uint = STATE.statics.tick_count;
+        world_static_sink: Option<extern "C" fn(*const c_char, c_int)> = STATE.statics.sink;
+        world_static_buffer: Option<CBlock<c_char>> = STATE.statics.buffer;
+        world_static_used: usize = STATE.statics.used;
+        world_static_capacity: usize = STATE.statics.capacity;
+        world_nav_index: Option<RunTable<u32>> = STATE.nav.index;
+        world_nav_index_count: c_uint = STATE.nav.index_count;
+        world_nav_gone: u64 = STATE.nav.gone;
+        world_nav_moved: u64 = STATE.nav.moved;
+        world_nav_stage: CText = STATE.nav.stage;
+        world_nav_pins: [Pin; 10] = STATE.nav.pins;
+        world_record_prefix: [u16; 260] = STATE.record.prefix;
+        world_record_prefix_length: c_uint = STATE.record.prefix_length;
+        world_record_keep: c_uint = STATE.record.keep;
+        world_record_last_rows: u64 = STATE.record.last_rows;
+        world_record_last_bytes: u64 = STATE.record.last_bytes;
+        world_record_stage: CText = STATE.record.stage;
+        world_record_full_next: Volatile<c_long> = STATE.record.full_next;
+        world_record_full_writes: u64 = STATE.record.full_writes;
+        world_record_job: Job = STATE.record.job;
+        world_record_thread: *mut void = STATE.record.thread;
     }
     functions {
+        fn world_hash_init() -> c_int = flag(tables_open::init());
+        fn world_hash_item_at(index: c_uint) -> *mut Item = item_pointer(index);
+        fn world_hash_compare(a: *const void, b: *const void) -> c_int = compare_c(a, b);
+        fn world_nav_layout_pins() -> c_int = flag(nav_pins_verify::pins_verify());
+        fn world_nav_hash_core(find: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void>, map: *mut void,
+                               resolve: Option<extern "C" fn(u64) -> u64>, out: *mut u8) -> c_int =
+            nav_hash_core_c(find, map, resolve, out);
+        fn world_nav_index_rebuild(total: c_uint) -> c_int = flag(index_build::rebuild(total));
+        fn world_static_add(tick: u64) -> c_int = flag(statics_write::tick_add(tick));
+        fn world_static_banks(object: *mut u8, out: *mut c_char, capacity: usize) =
+            statics_write::banks_write(Address::new(object as usize), slice_mut(out.cast::<u8>(), capacity));
+        fn world_record_arm(prefix: *const c_char, keep: c_uint) -> c_int = record_arm_c(prefix, keep);
+        fn world_record_write(tick: u64) -> c_int = flag(records_write::write(tick));
+        fn world_record_status(out: *mut c_char, capacity: usize) -> c_int =
+            records_write::status(slice_mut(out.cast::<u8>(), capacity));
+        fn world_record_text(out: *mut c_char, capacity: usize, rows: *mut c_uint) -> usize =
+            records_write::text_write(slice_mut(out.cast::<u8>(), capacity), record_mut(rows, "rows"));
+        fn world_record_join() = records_write::join();
+        fn world_record_row(item: *const Item, out: *mut c_char) =
+            records_write::row_write(refer(item).expect("item"), slice_mut(out.cast::<u8>(), RECORD_ROW));
         fn world_banks_read(phase: *mut BankPhase) -> c_int = flag(banks_read::read(record_mut(phase, "phase")));
         fn world_hash_watch_add(text: *const c_char, length: usize) -> c_int = watch_add_c(text, length);
         fn world_hash_add(b: *mut Data, data: *const void, length: c_uint) -> c_int = add_c(b, data, length);
@@ -503,64 +621,48 @@ x4::c_api! {
         lua_world_page = lua_export::page;
     }
     imports {
-        fn reader_c() -> Option<extern "C" fn(*const void, *mut void, usize) -> c_int> = "world_hash_reader";
+        fn sample_read_c(source: *const void, dest: *mut void, bytes: usize) -> c_int = "sample_read(source, dest, bytes)";
         fn canonical_vtable_c(vtable: usize) -> usize = "pslot_canonical_vtable(vtable)";
         fn portable_c(runtime: u64) -> u64 = "world_identity_portable(runtime)";
+        fn resolver_c() -> Option<extern "C" fn(u64) -> u64> = "world_identity_portable";
         fn nav_capture_c(object: usize, controller: usize, runtime: u64, s: *mut u8) -> c_int =
             "world_nav_capture(world_hash_reader, world_identity_portable, (uintptr_t)image, object, controller, runtime, (world_nav_snapshot *)s, &world_hash_stage)";
+        fn nav_capture_hash_c(resolve: Option<extern "C" fn(u64) -> u64>, object: usize, controller: usize, runtime: u64, s: *mut u8) -> c_int =
+            "world_nav_capture(world_hash_reader, resolve, (uintptr_t)image, object, controller, runtime, (world_nav_snapshot *)s, &world_nav_stage)";
         fn nav_encode_c(s: *const u8, timing: *mut u8, motion: *mut u8, raw: *mut u8, flags: *mut c_uint) =
             "world_nav_encode((const world_nav_snapshot *)s, timing, motion, raw, flags)";
         fn dock_state_c(controller: usize, object: usize, out: *mut c_char) -> c_int =
             "dock_controller_state((unsigned char *)controller, (void *)object, out)";
+        fn dock_pins_c() -> c_int = "dock_state_pins()";
         fn shield_at_c(object: usize, out: *mut c_char) -> c_int =
             "shield_state_at((unsigned char *)object, out, shield_canonical ? &shield_canonical_now : NULL)";
         fn shield_now_c(object: usize, out: *mut c_char) -> c_int = "shield_state((unsigned char *)object, out)";
         fn shield_canonical_c() -> c_int = "shield_canonical";
         fn shield_time_set_c(now: f64) = "(void)(shield_canonical_now = now)";
-        fn static_now_c() -> c_int = "world_static_now";
-        fn static_now_set_c() = "(void)(world_static_now = 1)";
-        fn static_reset_c(tick: u64) = "(void)(world_static_now = 0, world_static_used = 0, world_static_tick = tick)";
-        fn static_tick_count_c() -> c_uint = "world_static_nticks";
-        fn static_tick_at_c(i: c_uint) -> u64 = "world_static_ticks[i]";
-        fn static_space_c(kind: c_uint) -> c_int = "world_static_space(kind)";
-        fn static_row_c(item: *const u8, object: usize) = "world_static_row((const world_hash_item *)item, (unsigned char *)object)";
-        fn static_add_c(tick: u64) -> c_int = "world_static_add(tick)";
-        fn static_sink_set_c() = "(void)(world_static_sink = crash_note_write)";
-        fn find_live_select_c() = "(void)(world_capture_find = world_hash_find_live)";
-        fn record_join_c() = "world_record_join()";
-        fn discard_c() = "world_capture_discard()";
-        fn run_c(tick: u64, end: c_uint) -> c_int = "world_capture_run(tick, end)";
-        fn close_c(tick: u64) -> c_int = "world_capture_close(tick)";
+        fn crash_note_c() -> Option<extern "C" fn(*const c_char, c_int)> = "crash_note_write";
         fn created_rows_c(map: usize) -> c_int =
             "created_capture_rows(world_capture_find, (void *)map, world_hash_created, &world_hash_created_count, WORLD_HASH_CREATED_MAX)";
-        fn created_ready_c() -> c_int = "(world_hash_created != NULL)";
-        fn items_ready_c() -> c_int = "(world_hash_items != NULL)";
-        fn hash_init_c() -> c_int = "world_hash_init()";
-        fn nav_build_open_c(total: c_uint) = "world_nav_build_open(total)";
-        fn nav_layout_pins_c() -> c_int = "world_nav_layout_pins()";
-        fn nav_hash_core_c(find: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void>, map: usize, out: *mut u8) -> c_int =
-            "world_nav_hash_core(find, (void *)map, world_identity_portable, out)";
-        fn nav_index_count_c() -> c_uint = "world_nav_index_count";
-        fn nav_stage_c() -> CText = "world_nav_stage";
-        fn nav_stage_set_c(text: CText) = "(void)(world_nav_stage = text)";
-        fn nav_hashes_c() -> u64 = "world_nav_hashes";
-        fn nav_gone_c() -> u64 = "world_nav_gone";
-        fn nav_moved_c() -> u64 = "world_nav_moved";
-        fn nav_last_us_c() -> u64 = "world_nav_last_us";
-        fn nav_max_us_c() -> u64 = "world_nav_max_us";
-        fn nav_time_note_c(us: u64) =
-            "(void)(world_nav_last_us = us, world_nav_max_us = us > world_nav_max_us ? us : world_nav_max_us, ++world_nav_hashes)";
+        fn created_enabled_c() -> c_int = "created_enabled()";
+        fn created_runtime_c(id: u64) -> u64 = "created_runtime_of(id)";
+        fn take_rows_c(keys: *const u64, nkeys: u32) -> c_int =
+            "created_take_rows(keys, nkeys, world_hash_created, &world_hash_created_count, WORLD_HASH_CREATED_MAX)";
+        fn gone_keys_c(count: *mut u32) -> *const u64 =
+            "({ const uint64_t *keys = NULL; *count = join_gone_keys(&keys); keys; })";
+        fn row_keys_c(count: *mut u32) -> *const u64 =
+            "({ const uint64_t *keys = NULL; *count = join_row_keys(&keys); keys; })";
+        fn identities_ready_c() -> c_int = "(world_identities != NULL)";
+        fn identity_count_c() -> i64 = "world_identity_count";
+        fn identity_capacity_c() -> u32 = "WORLD_IDENTITY_CAPACITY";
+        fn identity_runtime_c(i: u32) -> u64 = "world_identities[i].runtime";
+        fn identity_saved_c(i: u32) -> u64 = "world_identities[i].saved";
+        fn pin_ok_c(at: Address, size: u32, sha: CText) -> c_int = "hash_ok(at, size, sha)";
+        fn live_prefixes_c() -> c_int = "world_nav_live_prefixes()";
+        fn unpatched_hash_c(rva: c_uint, length: c_ulong, sha: CText) -> c_int =
+            "tsnap_unpatched_hash(rva, length, sha)";
         fn accept_ui_c() -> c_int = "accept_ui()";
         fn boot_ready_c() -> c_int = "(stats.active && boot_mode && boot_phase == 3 && world_identity_installed)";
         fn issued_c() -> u64 = "stats.issued";
         fn ui_thread_c() -> u32 = "ui_thread";
-        fn summary_c() -> CText = "world_hash_summary";
-        fn record_arm_c(prefix: CText, keep: c_uint) -> c_int = "world_record_arm(prefix, keep)";
-        fn record_write_c(tick: u64) -> c_int = "world_record_write(tick)";
-        fn record_status_c(out: *mut c_char, capacity: usize) -> c_int = "world_record_status(out, capacity)";
-        fn record_stage_c() -> CText = "world_record_stage";
-        fn item_at_c(i: c_uint) -> *mut u8 = "(unsigned char *)world_hash_item_at(i)";
-        fn changed_at_c(i: c_uint) -> c_uint = "world_hash_changed[i]";
         fn status_done_c(name: CText, out: *mut c_char, capacity: usize, n: c_int) -> c_int = "srow_done(name, out, capacity, n)";
     }
     constants {
@@ -576,6 +678,8 @@ x4::c_api! {
         WORLD_CAMERA_ANCHOR = CAMERA_ANCHOR;
         DOCK_CONTROLLER_VTABLE = DOCK_VTABLE;
         MAX_PATH = lua_export::MAX_PATH;
+        WORLD_RECORD_ROW = RECORD_ROW;
+        WORLD_RECORD_ROWS_MAX = RECORD_ROWS_MAX;
     }
     layouts {
         type world_hash_item = Item { runtime: runtime, saved: saved, parent: parent, type: r#type, flags: flags,
@@ -585,6 +689,9 @@ x4::c_api! {
         type world_hash_watch = Watch { saved: saved, runtime: runtime, object: object, data: data };
         type world_class_cache = ClassCache { vtable: vtable, flags: flags };
         type world_bank_phase = BankPhase { read: read, write: write };
+        type world_nav_pin = Pin { rva: rva, length: length, sha: sha };
+        type world_record_job_t = Job { buffer: buffer, head: head, length: length, rows: rows, full: full,
+            path: path, kpath: kpath, ok: ok };
     }
     c_includes {
         "session/world_hash/c_kept.h";

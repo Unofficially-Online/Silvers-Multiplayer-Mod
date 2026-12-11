@@ -3,16 +3,17 @@
 use x4::lua::Lua;
 use x4::{Row, float, math};
 
-use super::c_api::{
-    accept_ui, boot_ready, issued_tick, item_at, record_arm, record_stage, record_status, record_write,
-    static_add, static_sink_set, summary_text, ui_thread, x4_find,
-};
+use super::c_api::{accept_ui, boot_ready, issued_tick, static_sink_set, ui_thread, x4_find};
 use super::captures_compute::{capture, spread_step};
+use super::items_read::{changed_at, item_at};
+use super::records_write;
 use super::rows_write::{
     append_hex_bytes, controller_row, health_row, nav_hash, nav_status, nav_text, spread_status,
 };
 use super::state::STATE;
-use super::types::{DOMAIN_NAMES, DOMAINS, PAGE_ROWS, RECORD_KEEP_MAX, TIMING_BYTES};
+use super::statics_write::tick_add;
+use super::texts_write::text_bytes;
+use super::types::{DOMAIN_NAMES, DOMAINS, PAGE_ROWS, RECORD_KEEP_MAX, SUMMARY_BYTES, TIMING_BYTES};
 use super::watches_set;
 
 /// Windows' MAX_PATH: the record prefix leaves eight characters of it.
@@ -155,6 +156,13 @@ fn push_failure(lua: &mut Lua) -> i32 {
     2
 }
 
+/// Push the last capture's summary text.
+fn summary_push(lua: &mut Lua) {
+    let text: [u8; SUMMARY_BYTES] = text_bytes(&STATE.tables.summary);
+    let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    lua.push_text(&text[..length]);
+}
+
 /// A full capture of `schema` at the step's tick: the summary, or nil and the failure.
 fn capture_schema(lua: &mut Lua, schema: u32) -> i32 {
     let number = lua.number(1);
@@ -167,7 +175,7 @@ fn capture_schema(lua: &mut Lua, schema: u32) -> i32 {
     {
         return push_failure(lua);
     }
-    lua.push_text(summary_text());
+    summary_push(lua);
     1
 }
 
@@ -212,7 +220,7 @@ pub fn capture_spread(lua: &mut Lua) -> i32 {
         return push_failure(lua);
     }
     if published {
-        lua.push_text(summary_text());
+        summary_push(lua);
     } else {
         lua.push_number(0.0);
     }
@@ -240,7 +248,7 @@ pub fn record(lua: &mut Lua) -> i32 {
                 && whole(keep)
                 && keep >= 1.0
                 && keep <= f64::from(RECORD_KEEP_MAX)
-                && record_arm(prefix, float::to_u32_c(keep))
+                && records_write::arm(prefix, float::to_u32_c(keep))
         }
         None => false,
     };
@@ -255,14 +263,14 @@ pub fn record_write_row(lua: &mut Lua) -> i32 {
         || !tick.is_finite()
         || tick < 1.0
         || math::floor(tick) != tick
-        || !record_write(float::to_u64_c(tick))
+        || !records_write::write(float::to_u64_c(tick))
     {
         lua.push_nil();
-        lua.push_text(record_stage());
+        lua.push_text(STATE.record.stage.get().bytes().expect("world_record_stage"));
         return 2;
     }
     let mut out = [0u8; 256];
-    let n = record_status(&mut out);
+    let n = records_write::status(&mut out);
     push_fitting(lua, &out, n);
     1
 }
@@ -270,7 +278,7 @@ pub fn record_write_row(lua: &mut Lua) -> i32 {
 /// gate.world_record_status(): the record files' status row.
 pub fn record_status_row(lua: &mut Lua) -> i32 {
     let mut out = [0u8; 256];
-    let n = record_status(&mut out);
+    let n = records_write::status(&mut out);
     push_fitting(lua, &out, n);
     1
 }
@@ -296,7 +304,7 @@ pub fn nav_hash_row(lua: &mut Lua) -> i32 {
         };
     if !ok {
         lua.push_nil();
-        lua.push_text(super::c_api::nav_stage().bytes().expect("world_nav_stage"));
+        lua.push_text(STATE.nav.stage.get().bytes().expect("world_nav_stage"));
         return 2;
     }
     lua.push_text(&out[..n as usize]);
@@ -323,10 +331,10 @@ pub fn nav_status_row(lua: &mut Lua) -> i32 {
     1
 }
 
-/// gate.world_static(tick): WORLD_STATIC rows at that tick's capture (diagnostic; up to 8 ticks; config time).
+/// gate.world_static(tick): WORLD_STATIC rows at that tick's capture (diagnostic; 8 ticks at most; config).
 pub fn static_rows(lua: &mut Lua) -> i32 {
     let n = lua.number(1);
-    let ok = whole(n) && (1.0..=1e9).contains(&n) && static_add(float::to_u64_c(n));
+    let ok = whole(n) && (1.0..=1e9).contains(&n) && tick_add(float::to_u64_c(n));
     if ok {
         static_sink_set();
     }
@@ -358,7 +366,7 @@ pub fn page(lua: &mut Lua) -> i32 {
     let begin = (float::to_u32_c(number) - 1) * PAGE_ROWS;
     let end = (begin + PAGE_ROWS).min(changes);
     for i in begin..end {
-        let item = item_at(super::c_api::changed_at(i));
+        let item = item_at(changed_at(i));
         if item.timing_length as usize > TIMING_BYTES || item.nav_raw_length as usize > item.nav_raw.len() {
             census.failures.set(census.failures.get() + 1);
             lua.push_nil();

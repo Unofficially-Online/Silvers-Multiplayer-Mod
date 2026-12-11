@@ -44,6 +44,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(psave_arm), int (uint64_t
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_boundary), void (uint64_t completed)), "c_api.rs function psave_boundary: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_file), size_t (uint64_t tick, char *out, size_t capacity)), "c_api.rs function psave_file: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_result), size_t (uint64_t tick, char *out, size_t capacity)), "c_api.rs function psave_result: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_gzip_volume), int (const uint16_t *folder)), "c_api.rs function psave_gzip_volume: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_compress_flag), uint8_t *(void)), "c_api.rs function psave_compress_flag: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_checks_native), int (char *why, size_t capacity)), "c_api.rs function psave_checks_native: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_save_native), int (const char *file, const char *title)), "c_api.rs function psave_save_native: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_save_arm), int(lua_State *)), "c_api.rs lua lua_save_arm: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_save_file), int(lua_State *)), "c_api.rs lua lua_save_file: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_save_result), int(lua_State *)), "c_api.rs lua lua_save_result: not a Lua method");

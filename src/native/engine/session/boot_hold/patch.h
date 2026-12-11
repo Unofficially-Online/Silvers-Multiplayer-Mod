@@ -1,8 +1,7 @@
 /* Boot hold, part: the Windows patch of X4's call (the pins, the 8-byte compare-and-swap of the call's
- * word under VirtualProtect, the arm, the check and the restore). It stays C while the core has no call-site
- * kind that swaps a whole aligned word (CORE-REQUESTS.md "session lane, session/boot_hold"). The C module
- * includes this file at the section's old spot; with the module in Rust the generated rust.h includes it and
- * the code reaches the Rust state by its C names. */
+ * word under VirtualProtect, the arm, the check and the restore). C build only: with the module in Rust
+ * these are its call_install.rs, call_restore.rs and pins_verify.rs; the Linux gate has its own
+ * (linux/gate_boot_hold.h). */
 
 #ifndef BOOT_HOLD_OWN_PLATFORM
 /* The caller (three loads and the call) and Move's wake-vector prologue. */

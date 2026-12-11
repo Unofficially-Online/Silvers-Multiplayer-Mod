@@ -3,9 +3,9 @@ use core::ffi::c_int;
 
 use x4::{Ordering, Row};
 
-use super::c_api;
 use super::state::STATE;
 use super::types::{ACT_FRAMES, ACT_ROWS, REFUSALS, ROUTE_SHOWN, family};
+use super::{activities_capture, c_api};
 
 /// The bytes of a 0-terminated text buffer before its end.
 fn text_of(buffer: &[u8]) -> &[u8] {
@@ -77,29 +77,36 @@ fn counts(row: &mut Row<'_>) {
 pub fn status(row: &mut Row<'_>) {
     counts(row);
     if row.fits() && c_api::families() & family::QUEUE != 0 {
-        row.key("queue").append_i64(c_api::q_captured()).append_text("/");
-        row.append_i64(c_api::q_calls()).append_text("/").append_i64(c_api::q_skipped());
-        row.i64("creates", c_api::q_creates());
-        row.i64("mapped", c_api::q_mapped());
-        row.i64("moved", c_api::q_moved());
+        let load = |counter: &x4::AtomicI64| counter.load(Ordering::Relaxed);
+        let orders = &STATE.orders;
+        row.key("queue").append_i64(load(&orders.captured)).append_text("/");
+        row.append_i64(load(&orders.calls)).append_text("/").append_i64(load(&orders.skipped));
+        row.i64("creates", load(&orders.creates));
+        row.i64("mapped", load(&orders.mapped));
+        row.i64("moved", load(&orders.moved));
     }
     if row.fits() && c_api::families() & family::TARGET != 0 {
         // the soft target outside the local phases: the UI's own, MD's, the last UI route (image RVAs)
         let mut route = [0u8; ROUTE_SHOWN * 9 + 2];
         let mut k = 0;
-        for i in 0..(c_api::route_last_count() as usize).min(ROUTE_SHOWN) {
+        let target = &STATE.target;
+        let load = |counter: &x4::AtomicI64| counter.load(Ordering::Relaxed);
+        let last = target.route_last.get();
+        for (i, frame) in
+            last.iter().enumerate().take((target.route_last_count.get() as usize).min(ROUTE_SHOWN))
+        {
             let mut part = Row::begin(&mut route[k..]);
-            part.append_text(if i != 0 { "," } else { "" }).append_hex(c_api::route_last(i as u32));
+            part.append_text(if i != 0 { "," } else { "" }).append_hex(*frame);
             k += part.finish();
         }
         if k == 0 {
             route[0] = b'-';
         }
-        row.key("target_ui").append_i64(c_api::target_ui()).append_text("/");
-        row.append_i64(c_api::target_ui_refused());
-        row.i64("target_md", c_api::target_md());
+        row.key("target_ui").append_i64(load(&target.ui)).append_text("/");
+        row.append_i64(load(&target.ui_refused));
+        row.i64("target_md", load(&target.md));
         row.chars("target_route", text_of(&route));
-        row.i64("route_faults", c_api::route_faults());
+        row.i64("route_faults", load(&target.route_faults));
     }
     if row.fits() {
         row.key("ap_place").append_i64(load_ap(&STATE.ap_placed)).append_text("/");
@@ -118,7 +125,8 @@ pub fn status(row: &mut Row<'_>) {
     if row.fits() {
         // the last activity starts/stops' callers (diagnostics), when they fit
         let mut act = [0u8; ACT_ROWS * (48 + 9 * ACT_FRAMES)];
-        let more = c_api::act_text(&mut act);
+        let capacity = act.len();
+        let more = activities_capture::act_text(&mut Row::begin(&mut act), capacity);
         if more > 0 && row.has_room(more as usize) {
             row.append_chars(text_of(&act));
         }

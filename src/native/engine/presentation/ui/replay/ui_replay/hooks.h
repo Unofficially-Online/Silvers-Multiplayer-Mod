@@ -2,6 +2,7 @@
 
 /* ---- X4 code: the hooks' wrappers and the hook table (9.00) ---- */
 
+#ifndef X4MP_RUST_UI_REPLAY /* in Rust: rust.h declares them */
 static void uirep_ui_move(void *self);
 static void uirep_activity_start(void *a, int activity, unsigned char flag);
 static void uirep_activity_stop(void *a, int activity, unsigned char flag);
@@ -10,6 +11,7 @@ static uint64_t uirep_orders_clear(uint64_t id, uint64_t a, uint64_t b, uint64_t
 static uint64_t uirep_orders_clear2(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,
                                     uint64_t f, uint64_t g);
 static uint64_t uirep_call(unsigned hook, uint64_t a[UIREP_ARGS]);
+#endif
 #define UIREP_CALL(n, hook)                                                                                \
     static uint64_t uirep_call_##n(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, \
                                    uint64_t g, uint64_t h) {                                               \
@@ -64,8 +66,8 @@ UIREP_CALL(cine_deactivate, UIREP_H_CINE_DEACTIVATE)
 #ifndef X4MP_RUST_UI_REPLAY /* in Rust: rust.h declares them */
 static int uirep_local_phase(void);
 static void uirep_guard_refuse(unsigned slot);
-#endif
 static uint64_t uirep_queue_call(unsigned hook, uint64_t a[UIREP_ARGS]);
+#endif
 /* The build and assets families (presentation/ui/menus/ui_build.h, included at the end): their parts (op
  * 0x50) on the wire, and their open batch, which an event of another family closes first. */
 static int uibuild_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n,

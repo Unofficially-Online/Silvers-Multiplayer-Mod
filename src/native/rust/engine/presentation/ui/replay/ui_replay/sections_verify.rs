@@ -1,6 +1,7 @@
 //! The section's rules: each event by its op and family, the whole section byte for byte (C's ui_replay/section.h).
 use x4::CText;
 
+use super::activities_capture;
 use super::c_api::{self, Why};
 use super::types::{
     EVENT_MAX, EVENTS_MAX, HEAD, HOOKS, INVENTORY_KINDS, LUA_GLOBALS, OFFSET, REF, SECTION_MAX,
@@ -25,7 +26,7 @@ pub fn event_ok(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
             if !armed(family::TRAVEL)
                 || n != 2
                 || data[1] > 1
-                || !c_api::activity_valid(slot, i32::from(data[0]), code == op::ACTIVITY_STOP)
+                || !activities_capture::activity_valid(slot, i32::from(data[0]), code == op::ACTIVITY_STOP)
             {
                 return refuse(c"ui_activity");
             }

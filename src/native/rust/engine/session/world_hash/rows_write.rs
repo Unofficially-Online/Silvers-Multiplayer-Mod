@@ -4,11 +4,10 @@
 use x4::data::{component, navigation_agent, navigation_controller, positional, timer, universe_id};
 use x4::{Address, Row, image, os};
 
-use super::c_api::{
-    find_call, nav_hash_core, nav_index_count, nav_layout_pins, nav_stage, nav_stage_set, nav_status_values,
-    reader, shield_state_now, x4_find,
-};
-use super::state::STATE;
+use super::c_api::{find_call, portable_resolver, reader, shield_state_now, x4_find};
+use super::nav_hash_compute::compute;
+use super::nav_pins_verify::pins_verify;
+use super::state::{STATE, nav_stage};
 
 /// Append `bytes` as lowercase hex pairs.
 pub fn append_hex_bytes(row: &mut Row<'_>, bytes: &[u8]) {
@@ -39,20 +38,20 @@ pub fn spread_status(row: &mut Row<'_>) {
 
 /// The nav-only status: hashes, index size, gone and moved rows, times and the stage.
 pub fn nav_status(row: &mut Row<'_>) {
-    let (hashes, gone, moved, last_us, max_us) = nav_status_values();
-    row.append_text("hashes=").append_u64(hashes);
-    row.append_text(" index=").append_uint(nav_index_count());
-    row.append_text(" gone=").append_u64(gone);
-    row.append_text(" moved=").append_u64(moved);
-    row.append_text(" last_us=").append_u64(last_us);
-    row.append_text(" max_us=").append_u64(max_us);
-    row.append_text(" stage=").append_ctext(nav_stage());
+    let nav = &STATE.nav;
+    row.append_text("hashes=").append_u64(nav.hashes.get());
+    row.append_text(" index=").append_uint(nav.index_count.get());
+    row.append_text(" gone=").append_u64(nav.gone.get());
+    row.append_text(" moved=").append_u64(nav.moved.get());
+    row.append_text(" last_us=").append_u64(nav.last_us.get());
+    row.append_text(" max_us=").append_u64(nav.max_us.get());
+    row.append_text(" stage=").append_ctext(nav.stage.get());
 }
 
 /// After a schema-2 capture, between captures: the hash of the indexed navigation parts; the raw hash and its
 /// time, or None with the nav stage set.
 pub fn nav_hash(tick: u64) -> Option<[u8; 32]> {
-    nav_stage_set(c"no_capture");
+    nav_stage(c"no_capture");
     let census = &STATE.census;
     if census.schema.get() != 2
         || census.scans.get() == 0
@@ -61,20 +60,23 @@ pub fn nav_hash(tick: u64) -> Option<[u8; 32]> {
     {
         return None;
     }
-    nav_stage_set(c"nav_layout_pins");
-    if !nav_layout_pins() {
+    nav_stage(c"nav_layout_pins");
+    if !pins_verify() {
         return None;
     }
     let map = image::load_global(&universe_id::global::MAP);
-    nav_stage_set(c"map");
+    nav_stage(c"map");
     if map.is_null() {
         return None;
     }
     let t0 = os::performance_counter();
-    let raw = nav_hash_core(x4_find(), map)?;
+    let raw = compute(x4_find(), map, portable_resolver())?;
     let t1 = os::performance_counter();
     let frequency = os::performance_frequency();
-    super::c_api::nav_time_note((t1.wrapping_sub(t0).wrapping_mul(1_000_000) / frequency) as u64);
+    let us = (t1.wrapping_sub(t0).wrapping_mul(1_000_000) / frequency) as u64;
+    STATE.nav.last_us.set(us);
+    STATE.nav.max_us.set(us.max(STATE.nav.max_us.get()));
+    STATE.nav.hashes.set(STATE.nav.hashes.get() + 1);
     Some(raw)
 }
 
@@ -83,7 +85,7 @@ pub fn nav_text(row: &mut Row<'_>, tick: u64, raw: &[u8; 32]) {
     row.append_text("NAV_1:")
         .append_u64(tick)
         .append_text(":")
-        .append_uint(nav_index_count())
+        .append_uint(STATE.nav.index_count.get())
         .append_text(":");
     append_hex_bytes(row, raw);
 }

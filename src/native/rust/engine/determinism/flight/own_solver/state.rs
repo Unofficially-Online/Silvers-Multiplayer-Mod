@@ -1,6 +1,6 @@
 //! What the own solver keeps. Armed and restored on the UI thread; X4's solver call (the hook) and the replays of
 //! step slot 6 run on the MoveWorker, one at a time; the tests write the switches and the stand-ins.
-use x4::patch::Stub;
+use x4::patch::CodePage;
 use x4::{CText, Cell, Flag, OwnTable};
 
 use super::c_api::{RequestFn, SolveFn};
@@ -112,7 +112,7 @@ pub struct State {
     /// The switches.
     pub switches: Switches,
     /// The stub page X4's call goes through (kept for good once found).
-    pub page: Cell<Option<Stub<PAGE>>>,
+    pub page: Cell<Option<CodePage<PAGE>>>,
     /// Where arming stopped, or what the hook last met.
     pub stage: Cell<CText>,
     /// The states and records.

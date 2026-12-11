@@ -1,16 +1,19 @@
 //! What the C unit sees of the periodic save (core/gate.c's boundary, the tests, the kept C part), and what the
 //! module asks of C: the gate's counters and the UI thread's acceptance, join's folder text, pins, TLS block and
-//! save level, the area jobs' window, hex32, and the kept C part (periodic_save/c_kept.h: the volume, X4's
-//! compress byte, the engine's checks and save and a job's file work; types.h's mpsave folder macro).
+//! save level, the area jobs' window, hex32, and the kept C part (periodic_save/c_kept.h: the
+//! engine's checks and save and a job's file work; types.h's mpsave folder macro).
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 use core::ffi::c_void;
 
 use x4::CText;
 use x4::c::*;
+use x4::data::game_class;
 
 use super::state::STATE;
 use super::types::*;
-use super::{jobs_find, lua_export, result_write, save_apply, save_arm};
+use super::{
+    engine_check, flag_read, jobs_find, lua_export, result_write, save_apply, save_arm, volume_read,
+};
 
 x4::c_api! {
     module "session/periodic_save" prefix x4psave;
@@ -46,6 +49,13 @@ x4::c_api! {
             result_write::file(tick, &mut x4::Row::begin_c(out, capacity));
         fn psave_result(tick: u64, out: *mut c_char, capacity: usize) -> usize =
             result_write::result(tick, &mut x4::Row::begin_c(out, capacity));
+        fn psave_gzip_volume(folder: *const u16) -> c_int =
+            volume_read::gzip_volume(refer_slice(folder, PATH_UNITS));
+        fn psave_compress_flag() -> *mut u8 = flag_read::compress_flag().as_c();
+        fn psave_checks_native(why: *mut c_char, capacity: usize) -> c_int =
+            engine_check::checks(slice_mut(why.cast::<u8>(), capacity));
+        fn psave_save_native(file: *const c_char, title: *const c_char) -> c_int =
+            save_with_tls_c(file, title);
     }
     lua {
         lua_save_arm = lua_export::save_arm;
@@ -61,11 +71,10 @@ x4::c_api! {
         fn join_tls_block() -> usize = "(uintptr_t)join_tls_block()";
         fn join_pins_pristine() -> c_int = "join_pins_pristine()";
         fn join_pins_baseline() -> c_int = "join_pins_baseline()";
-        fn gzip_volume_c(folder: *const u16) -> c_int = "psave_gzip_volume(folder)";
-        fn checks_native() -> Option<extern "C" fn(*mut c_char, usize) -> c_int> = "psave_checks_native";
-        fn save_native() -> Option<extern "C" fn(*const c_char, *const c_char) -> c_int> = "psave_save_native";
+        fn join_pins_check_c(why: *mut c_char, capacity: usize) -> c_int = "join_pins_check(why, capacity)";
+        fn save_with_tls_c(file: *const c_char, title: *const c_char) -> c_int =
+            "join_save_with_tls(file, title, psave.mw_tls)";
         fn mpsave_folder_c(dir: *mut u16) -> c_int = "PSAVE_MPSAVE_FOLDER(dir, psave.folder)";
-        fn compress_flag_c() -> *mut u8 = "psave_compress_flag()";
         fn level_begin_c(level: c_int) -> Opaque = "save_level_begin(level, &psave_level_saves, &psave_level_missing)";
         fn level_end_c(site: Opaque) = "save_level_end(site)";
         fn job_run_c(index: usize) = "psave_job_run(&psave_jobs[index])";
@@ -81,6 +90,7 @@ x4::c_api! {
         PSAVE_HASHING = HASHING;
         PSAVE_JOBS = JOBS;
         MAX_PATH = PATH_UNITS;
+        PSAVE_GZIP_FREE = GZIP_FREE;
         THREAD_PRIORITY_BELOW_NORMAL = BELOW_NORMAL;
     }
     layouts {
@@ -110,24 +120,19 @@ pub fn join_wide(utf8: CText, wide: &mut [u16], capacity: usize) -> c_int {
     join_wide_c(utf8, wide.as_mut_ptr(), capacity)
 }
 
-/// The kept C volume check of our wide folder (psave_gzip_volume: 1 an SSD with room).
-pub fn gzip_volume(folder: &[u16]) -> c_int {
-    gzip_volume_c(folder.as_ptr())
-}
-
-/// The engine's checks: psave_checks, the kept C native until a test puts its own (filled at first use); 1 go on.
+/// The engine's checks: psave_checks, the native one until a test puts its own (set at first use); 1 go on.
 pub fn checks(why: &mut [u8]) -> c_int {
     let checks = STATE.checks.get().or_else(|| {
-        STATE.checks.set(checks_native());
+        STATE.checks.set(Some(c_functions::psave_checks_native));
         STATE.checks.get()
     });
     checks.expect("psave_checks")(why.as_mut_ptr().cast::<c_char>(), why.len())
 }
 
-/// X4's save of `file` with `title`: psave_save, the kept C native until a test puts its own; 1 saved.
+/// X4's save of `file` with `title`: psave_save, the native one until a test puts its own; 1 saved.
 pub fn save(file: &[u8], title: &[u8]) -> c_int {
     let save = STATE.save.get().or_else(|| {
-        STATE.save.set(save_native());
+        STATE.save.set(Some(c_functions::psave_save_native));
         STATE.save.get()
     });
     save.expect("psave_save")(file.as_ptr().cast::<c_char>(), title.as_ptr().cast::<c_char>())
@@ -135,7 +140,7 @@ pub fn save(file: &[u8], title: &[u8]) -> c_int {
 
 /// X4's compresssaves byte (or the tests' own); None when the save's read of it is not where it should be.
 pub fn compress_flag() -> Option<Word<u8>> {
-    Word::from_c(compress_flag_c())
+    Word::at(flag_read::compress_flag())
 }
 
 /// The save folder's mpsave folder made or there (types.h's PSAVE_MPSAVE_FOLDER over a MAX_PATH buffer): 1.
@@ -163,3 +168,18 @@ pub fn job_run(index: usize) {
 pub fn hex32(raw: &[u8; SHA_BYTES], out: &mut [u8; HEX_BYTES]) {
     hex32_c(raw.as_ptr(), out.as_mut_ptr().cast::<c_char>());
 }
+
+/// join's pins checked before the engine's save, the reason in `why` (join_pins_check); 1 when they hold.
+pub fn join_pins_check(why: &mut [u8]) -> c_int {
+    join_pins_check_c(why.as_mut_ptr().cast::<c_char>(), why.len())
+}
+
+/// X4's IsSavingPossible(game, online 0) as C calls it (GameClass's own answer: 1 yes, else a reason code).
+pub fn is_saving_possible() -> u32 {
+    let possible = game_class::proposed::function::IS_SAVING_POSSIBLE.as_c_fn::<PossibleCall>();
+    let game = x4::image::address(game_class::global::INSTANCE.rva);
+    possible(game.as_c().cast::<c_void>(), 0) as u32
+}
+
+/// IsSavingPossible's prototype (session/join's join_possible_fn).
+type PossibleCall = extern "C" fn(*mut c_void, c_char) -> c_int;

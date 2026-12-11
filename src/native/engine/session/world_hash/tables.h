@@ -20,6 +20,8 @@ static world_hash_item *world_hash_items, *world_hash_created;
 static unsigned *world_hash_changed;
 static BCRYPT_ALG_HANDLE world_sha_algorithm;
 static BCRYPT_HASH_HANDLE world_sha_row, world_sha_roots[WORLD_HASH_DOMAINS];
+/* the Rust state's name for the first root (c_kept.h; type checks) */
+#define world_sha_root0 (world_sha_roots[0])
 static char world_hash_summary[768], world_hash_state[384];
 
 static int world_nav_live_prefixes(void);

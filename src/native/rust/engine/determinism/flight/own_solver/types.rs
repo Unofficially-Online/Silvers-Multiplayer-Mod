@@ -20,6 +20,8 @@ pub const KINDS: usize = 6;
 pub const PART: usize = 2048;
 /// The size of the stub page (C's 4096 in osolv_alloc_page and osolv_arm).
 pub const PAGE: usize = 4096;
+/// The bytes of int3 laid under the jump at every arm (C's memset(osolv_page, 0xcc, 64)).
+pub const STUB_FILL: u32 = 64;
 
 /// Word classes (C's OSOLV_OTHER, OSOLV_CLOCK, OSOLV_WANTED): bit numbers of a class mask.
 pub const CLASS_OTHER: u32 = 0;

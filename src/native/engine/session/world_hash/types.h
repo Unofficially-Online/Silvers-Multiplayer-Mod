@@ -37,6 +37,15 @@ typedef struct {
     const char *sha;
 } world_nav_pin;
 typedef void *(*world_hash_find_fn)(void *, uint64_t, unsigned);
+/* The record writer's job: the publish tick fills it, the writer thread reads it (record.h). */
+typedef struct {
+    char *buffer;
+    size_t head, length;
+    unsigned rows;
+    int full;
+    WCHAR path[MAX_PATH], kpath[MAX_PATH];
+    volatile LONG ok;
+} world_record_job_t;
 /* A temp zone without a parent counts as gone: X4 has detached it and deletes it later, and it is in no save,
  * so a hot joiner has none. Every client counts it as gone, Windows and Linux alike. */
 #define WORLD_DEAD_ZONE_TYPE 0x2b66080u

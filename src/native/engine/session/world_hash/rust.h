@@ -100,9 +100,133 @@ uint64_t *x4whash_state_world_spread_sum_us(void);
 #define world_spread_sum_us (*x4whash_state_world_spread_sum_us())
 uint64_t *x4whash_state_world_spread_cycle_us(void);
 #define world_spread_cycle_us (*x4whash_state_world_spread_cycle_us())
+world_hash_item **x4whash_state_world_hash_items(void);
+#define world_hash_items (*x4whash_state_world_hash_items())
+world_hash_item **x4whash_state_world_hash_created(void);
+#define world_hash_created (*x4whash_state_world_hash_created())
+uint32_t **x4whash_state_world_hash_changed(void);
+#define world_hash_changed (*x4whash_state_world_hash_changed())
+unsigned *x4whash_state_world_hash_gone_added(void);
+#define world_hash_gone_added (*x4whash_state_world_hash_gone_added())
+unsigned *x4whash_state_world_hash_gone_dupes(void);
+#define world_hash_gone_dupes (*x4whash_state_world_hash_gone_dupes())
+uint64_t *x4whash_state_world_hash_rows_taken(void);
+#define world_hash_rows_taken (*x4whash_state_world_hash_rows_taken())
+unsigned *x4whash_state_world_hash_rows_left_out(void);
+#define world_hash_rows_left_out (*x4whash_state_world_hash_rows_left_out())
+int (*(*x4whash_state_world_hash_reader(void)))(const void *, void *, size_t);
+#define world_hash_reader (*x4whash_state_world_hash_reader())
+char (*x4whash_state_world_hash_summary(void))[768];
+#define world_hash_summary (*x4whash_state_world_hash_summary())
+char (*x4whash_state_world_hash_state(void))[384];
+#define world_hash_state (*x4whash_state_world_hash_state())
+void **x4whash_state_world_sha_algorithm(void);
+#define world_sha_algorithm (*x4whash_state_world_sha_algorithm())
+void **x4whash_state_world_sha_row(void);
+#define world_sha_row (*x4whash_state_world_sha_row())
+void **x4whash_state_world_sha_root0(void);
+#define world_sha_root0 (*x4whash_state_world_sha_root0())
+unsigned *x4whash_state_world_static_nticks(void);
+#define world_static_nticks (*x4whash_state_world_static_nticks())
+void (*(*x4whash_state_world_static_sink(void)))(const char *, int);
+#define world_static_sink (*x4whash_state_world_static_sink())
+char **x4whash_state_world_static_buffer(void);
+#define world_static_buffer (*x4whash_state_world_static_buffer())
+size_t *x4whash_state_world_static_used(void);
+#define world_static_used (*x4whash_state_world_static_used())
+size_t *x4whash_state_world_static_capacity(void);
+#define world_static_capacity (*x4whash_state_world_static_capacity())
+uint32_t **x4whash_state_world_nav_index(void);
+#define world_nav_index (*x4whash_state_world_nav_index())
+unsigned *x4whash_state_world_nav_index_count(void);
+#define world_nav_index_count (*x4whash_state_world_nav_index_count())
+uint64_t *x4whash_state_world_nav_gone(void);
+#define world_nav_gone (*x4whash_state_world_nav_gone())
+uint64_t *x4whash_state_world_nav_moved(void);
+#define world_nav_moved (*x4whash_state_world_nav_moved())
+const char **x4whash_state_world_nav_stage(void);
+#define world_nav_stage (*x4whash_state_world_nav_stage())
+world_nav_pin (*x4whash_state_world_nav_pins(void))[10];
+#define world_nav_pins (*x4whash_state_world_nav_pins())
+uint16_t (*x4whash_state_world_record_prefix(void))[260];
+#define world_record_prefix (*x4whash_state_world_record_prefix())
+unsigned *x4whash_state_world_record_prefix_length(void);
+#define world_record_prefix_length (*x4whash_state_world_record_prefix_length())
+unsigned *x4whash_state_world_record_keep(void);
+#define world_record_keep (*x4whash_state_world_record_keep())
+uint64_t *x4whash_state_world_record_last_rows(void);
+#define world_record_last_rows (*x4whash_state_world_record_last_rows())
+uint64_t *x4whash_state_world_record_last_bytes(void);
+#define world_record_last_bytes (*x4whash_state_world_record_last_bytes())
+const char **x4whash_state_world_record_stage(void);
+#define world_record_stage (*x4whash_state_world_record_stage())
+volatile long *x4whash_state_world_record_full_next(void);
+#define world_record_full_next (*x4whash_state_world_record_full_next())
+uint64_t *x4whash_state_world_record_full_writes(void);
+#define world_record_full_writes (*x4whash_state_world_record_full_writes())
+world_record_job_t *x4whash_state_world_record_job(void);
+#define world_record_job (*x4whash_state_world_record_job())
+void **x4whash_state_world_record_thread(void);
+#define world_record_thread (*x4whash_state_world_record_thread())
 
 /* ---- Functions ---- */
 
+int x4whash_world_hash_init(void);
+static inline int world_hash_init(void) {
+    return x4whash_world_hash_init();
+}
+world_hash_item *x4whash_world_hash_item_at(unsigned index);
+static inline world_hash_item *world_hash_item_at(unsigned index) {
+    return x4whash_world_hash_item_at(index);
+}
+int x4whash_world_hash_compare(const void *a, const void *b);
+static inline int world_hash_compare(const void *a, const void *b) {
+    return x4whash_world_hash_compare(a, b);
+}
+int x4whash_world_nav_layout_pins(void);
+static inline int world_nav_layout_pins(void) {
+    return x4whash_world_nav_layout_pins();
+}
+int x4whash_world_nav_hash_core(void *(*find)(void *, uint64_t, unsigned), void *map, uint64_t (*resolve)(uint64_t), uint8_t *out);
+static inline int world_nav_hash_core(void *(*find)(void *, uint64_t, unsigned), void *map, uint64_t (*resolve)(uint64_t), uint8_t *out) {
+    return x4whash_world_nav_hash_core(find, map, resolve, out);
+}
+int x4whash_world_nav_index_rebuild(unsigned total);
+static inline int world_nav_index_rebuild(unsigned total) {
+    return x4whash_world_nav_index_rebuild(total);
+}
+int x4whash_world_static_add(uint64_t tick);
+static inline int world_static_add(uint64_t tick) {
+    return x4whash_world_static_add(tick);
+}
+void x4whash_world_static_banks(uint8_t *object, char *out, size_t capacity);
+static inline void world_static_banks(uint8_t *object, char *out, size_t capacity) {
+    x4whash_world_static_banks(object, out, capacity);
+}
+int x4whash_world_record_arm(const char *prefix, unsigned keep);
+static inline int world_record_arm(const char *prefix, unsigned keep) {
+    return x4whash_world_record_arm(prefix, keep);
+}
+int x4whash_world_record_write(uint64_t tick);
+static inline int world_record_write(uint64_t tick) {
+    return x4whash_world_record_write(tick);
+}
+int x4whash_world_record_status(char *out, size_t capacity);
+static inline int world_record_status(char *out, size_t capacity) {
+    return x4whash_world_record_status(out, capacity);
+}
+size_t x4whash_world_record_text(char *out, size_t capacity, unsigned *rows);
+static inline size_t world_record_text(char *out, size_t capacity, unsigned *rows) {
+    return x4whash_world_record_text(out, capacity, rows);
+}
+void x4whash_world_record_join(void);
+static inline void world_record_join(void) {
+    x4whash_world_record_join();
+}
+void x4whash_world_record_row(const world_hash_item *item, char *out);
+static inline void world_record_row(const world_hash_item *item, char *out) {
+    x4whash_world_record_row(item, out);
+}
 int x4whash_world_banks_read(world_bank_phase *phase);
 static inline int world_banks_read(world_bank_phase *phase) {
     return x4whash_world_banks_read(phase);

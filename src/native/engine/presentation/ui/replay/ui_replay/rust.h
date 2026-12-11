@@ -96,6 +96,76 @@ volatile int64_t *x4uirep_state_uirep_ap_unnamed(void);
 #define uirep_ap_unnamed (*x4uirep_state_uirep_ap_unnamed())
 char (*x4uirep_state_uirep_ap_last(void))[168];
 #define uirep_ap_last (*x4uirep_state_uirep_ap_last())
+uirep_q_alias (*x4uirep_state_uirep_q_aliases(void))[32];
+#define uirep_q_aliases (*x4uirep_state_uirep_q_aliases())
+unsigned *x4uirep_state_uirep_q_alias_count(void);
+#define uirep_q_alias_count (*x4uirep_state_uirep_q_alias_count())
+uint64_t (*x4uirep_state_uirep_q_pending_ctl(void))[32];
+#define uirep_q_pending_ctl (*x4uirep_state_uirep_q_pending_ctl())
+uint32_t (*x4uirep_state_uirep_q_pending_seq(void))[32];
+#define uirep_q_pending_seq (*x4uirep_state_uirep_q_pending_seq())
+uint32_t *x4uirep_state_uirep_q_captured_creates(void);
+#define uirep_q_captured_creates (*x4uirep_state_uirep_q_captured_creates())
+uint32_t (*x4uirep_state_uirep_q_applied(void))[8];
+#define uirep_q_applied (*x4uirep_state_uirep_q_applied())
+volatile int64_t *x4uirep_state_uirep_q_captured(void);
+#define uirep_q_captured (*x4uirep_state_uirep_q_captured())
+volatile int64_t *x4uirep_state_uirep_q_calls(void);
+#define uirep_q_calls (*x4uirep_state_uirep_q_calls())
+volatile int64_t *x4uirep_state_uirep_q_mapped(void);
+#define uirep_q_mapped (*x4uirep_state_uirep_q_mapped())
+volatile int64_t *x4uirep_state_uirep_q_moved(void);
+#define uirep_q_moved (*x4uirep_state_uirep_q_moved())
+volatile int64_t *x4uirep_state_uirep_q_creates(void);
+#define uirep_q_creates (*x4uirep_state_uirep_q_creates())
+volatile int64_t *x4uirep_state_uirep_q_skipped(void);
+#define uirep_q_skipped (*x4uirep_state_uirep_q_skipped())
+uint32_t (*(*x4uirep_state_uirep_num_orders_override(void)))(uint64_t);
+#define uirep_num_orders_override (*x4uirep_state_uirep_num_orders_override())
+uint8_t *(*(*x4uirep_state_uirep_post_ship_test(void)))(unsigned);
+#define uirep_post_ship_test (*x4uirep_state_uirep_post_ship_test())
+uirep_act_row (*x4uirep_state_uirep_act_rows(void))[4];
+#define uirep_act_rows (*x4uirep_state_uirep_act_rows())
+unsigned *x4uirep_state_uirep_act_head(void);
+#define uirep_act_head (*x4uirep_state_uirep_act_head())
+int (*(*x4uirep_state_uirep_menu_hold_test(void)))(unsigned);
+#define uirep_menu_hold_test (*x4uirep_state_uirep_menu_hold_test())
+int *x4uirep_state_uirep_setter_depth(void);
+#define uirep_setter_depth (*x4uirep_state_uirep_setter_depth())
+volatile int64_t *x4uirep_state_uirep_activity_told(void);
+#define uirep_activity_told (*x4uirep_state_uirep_activity_told())
+void (*(*x4uirep_state_uirep_activity_tell_test(void)))(unsigned, const uint8_t *);
+#define uirep_activity_tell_test (*x4uirep_state_uirep_activity_tell_test())
+int *x4uirep_state_uirep_travel_defer(void);
+#define uirep_travel_defer (*x4uirep_state_uirep_travel_defer())
+volatile int64_t *x4uirep_state_uirep_travel_deferred(void);
+#define uirep_travel_deferred (*x4uirep_state_uirep_travel_deferred())
+volatile int64_t *x4uirep_state_uirep_target_ui(void);
+#define uirep_target_ui (*x4uirep_state_uirep_target_ui())
+volatile int64_t *x4uirep_state_uirep_target_ui_refused(void);
+#define uirep_target_ui_refused (*x4uirep_state_uirep_target_ui_refused())
+volatile int64_t *x4uirep_state_uirep_target_md(void);
+#define uirep_target_md (*x4uirep_state_uirep_target_md())
+volatile int64_t *x4uirep_state_uirep_route_faults(void);
+#define uirep_route_faults (*x4uirep_state_uirep_route_faults())
+uint32_t (*x4uirep_state_uirep_route_last(void))[6];
+#define uirep_route_last (*x4uirep_state_uirep_route_last())
+unsigned *x4uirep_state_uirep_route_last_count(void);
+#define uirep_route_last_count (*x4uirep_state_uirep_route_last_count())
+volatile int *x4uirep_state_uirep_route_reached(void);
+#define uirep_route_reached (*x4uirep_state_uirep_route_reached())
+unsigned (*(*x4uirep_state_uirep_route_override(void)))(unsigned, uint32_t *, unsigned);
+#define uirep_route_override (*x4uirep_state_uirep_route_override())
+int (*x4uirep_state_uirep_cine_have(void))[2];
+#define uirep_cine_have (*x4uirep_state_uirep_cine_have())
+volatile int64_t *x4uirep_state_uirep_cine_repeats(void);
+#define uirep_cine_repeats (*x4uirep_state_uirep_cine_repeats())
+volatile int64_t *x4uirep_state_uirep_other_ship_refused(void);
+#define uirep_other_ship_refused (*x4uirep_state_uirep_other_ship_refused())
+volatile int64_t *x4uirep_state_uirep_other_ship_skipped(void);
+#define uirep_other_ship_skipped (*x4uirep_state_uirep_other_ship_skipped())
+volatile int64_t *x4uirep_state_uirep_target_swept(void);
+#define uirep_target_swept (*x4uirep_state_uirep_target_swept())
 
 /* ---- Functions ---- */
 
@@ -162,4 +232,152 @@ static inline int uirep_refusals_text(char *out, size_t capacity) {
 int x4uirep_uirep_status(char *out, size_t capacity);
 static inline int uirep_status(char *out, size_t capacity) {
     return x4uirep_uirep_status(out, capacity);
+}
+void x4uirep_uirep_queue_reset(void);
+static inline void uirep_queue_reset(void) {
+    x4uirep_uirep_queue_reset();
+}
+uint32_t x4uirep_uirep_q_own_applied(void);
+static inline uint32_t uirep_q_own_applied(void) {
+    return x4uirep_uirep_q_own_applied();
+}
+uint32_t x4uirep_uirep_q_map(unsigned slot, uint64_t ctl, uint32_t index, uint32_t seen);
+static inline uint32_t uirep_q_map(unsigned slot, uint64_t ctl, uint32_t index, uint32_t seen) {
+    return x4uirep_uirep_q_map(slot, ctl, index, seen);
+}
+int x4uirep_uirep_other_slot_ship(uint64_t runtime, unsigned slot);
+static inline int uirep_other_slot_ship(uint64_t runtime, unsigned slot) {
+    return x4uirep_uirep_other_slot_ship(runtime, slot);
+}
+int x4uirep_uirep_slot_ship_for(uint64_t runtime, unsigned slot);
+static inline int uirep_slot_ship_for(uint64_t runtime, unsigned slot) {
+    return x4uirep_uirep_slot_ship_for(runtime, slot);
+}
+uint64_t x4uirep_uirep_queue_call(unsigned hook, uint64_t *a);
+static inline uint64_t uirep_queue_call(unsigned hook, uint64_t *a) {
+    return x4uirep_uirep_queue_call(hook, a);
+}
+int x4uirep_uirep_queue_run(unsigned slot, const uint8_t *data, unsigned n, char *what, size_t capacity);
+static inline int uirep_queue_run(unsigned slot, const uint8_t *data, unsigned n, char *what, size_t capacity) {
+    return x4uirep_uirep_queue_run(slot, data, n, what, capacity);
+}
+int x4uirep_uirep_activity_valid(unsigned slot, int activity, int stop);
+static inline int uirep_activity_valid(unsigned slot, int activity, int stop) {
+    return x4uirep_uirep_activity_valid(slot, activity, stop);
+}
+void x4uirep_uirep_act_note(char kind, unsigned op, int activity);
+static inline void uirep_act_note(char kind, unsigned op, int activity) {
+    x4uirep_uirep_act_note(kind, op, activity);
+}
+int x4uirep_uirep_act_text(char *out, size_t capacity);
+static inline int uirep_act_text(char *out, size_t capacity) {
+    return x4uirep_uirep_act_text(out, capacity);
+}
+int x4uirep_uirep_menu_hold_travel(unsigned k);
+static inline int uirep_menu_hold_travel(unsigned k) {
+    return x4uirep_uirep_menu_hold_travel(k);
+}
+void x4uirep_uirep_set_activity(pslot_slot *s, int activity);
+static inline void uirep_set_activity(pslot_slot *s, int activity) {
+    x4uirep_uirep_set_activity(s, activity);
+}
+void x4uirep_uirep_adapter_start(pslot_slot *s, int activity);
+static inline void uirep_adapter_start(pslot_slot *s, int activity) {
+    x4uirep_uirep_adapter_start(s, activity);
+}
+void x4uirep_uirep_adapter_stop(pslot_slot *s, int activity);
+static inline void uirep_adapter_stop(pslot_slot *s, int activity) {
+    x4uirep_uirep_adapter_stop(s, activity);
+}
+void x4uirep_uirep_activity_start(void *a, int activity, uint8_t flag);
+static inline void uirep_activity_start(void *a, int activity, uint8_t flag) {
+    x4uirep_uirep_activity_start(a, activity, flag);
+}
+void x4uirep_uirep_activity_stop(void *a, int activity, uint8_t flag);
+static inline void uirep_activity_stop(void *a, int activity, uint8_t flag) {
+    x4uirep_uirep_activity_stop(a, activity, flag);
+}
+uint64_t x4uirep_uirep_component_id(const uint8_t *component);
+static inline uint64_t uirep_component_id(const uint8_t *component) {
+    return x4uirep_uirep_component_id(component);
+}
+void x4uirep_uirep_set_hint(uint64_t id);
+static inline void uirep_set_hint(uint64_t id) {
+    x4uirep_uirep_set_hint(id);
+}
+uint64_t x4uirep_uirep_get_hint(void);
+static inline uint64_t uirep_get_hint(void) {
+    return x4uirep_uirep_get_hint();
+}
+void x4uirep_uirep_target_set_stub(uint8_t *component, uint8_t *element);
+static inline void uirep_target_set_stub(uint8_t *component, uint8_t *element) {
+    x4uirep_uirep_target_set_stub(component, element);
+}
+void x4uirep_uirep_target_clear_stub(uint8_t *component);
+static inline void uirep_target_clear_stub(uint8_t *component) {
+    x4uirep_uirep_target_clear_stub(component);
+}
+uint64_t x4uirep_uirep_orders_clear(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g);
+static inline uint64_t uirep_orders_clear(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g) {
+    return x4uirep_uirep_orders_clear(id, a, b, c, d, e, f, g);
+}
+uint64_t x4uirep_uirep_orders_clear2(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g);
+static inline uint64_t uirep_orders_clear2(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g) {
+    return x4uirep_uirep_orders_clear2(id, a, b, c, d, e, f, g);
+}
+uint64_t x4uirep_uirep_call(unsigned hook, uint64_t *a);
+static inline uint64_t uirep_call(unsigned hook, uint64_t *a) {
+    return x4uirep_uirep_call(hook, a);
+}
+uint64_t x4uirep_uirep_forward(unsigned hook, const uint64_t *a);
+static inline uint64_t uirep_forward(unsigned hook, const uint64_t *a) {
+    return x4uirep_uirep_forward(hook, a);
+}
+int x4uirep_uirep_cine_repeat(unsigned hook, const uint64_t *a);
+static inline int uirep_cine_repeat(unsigned hook, const uint64_t *a) {
+    return x4uirep_uirep_cine_repeat(hook, a);
+}
+void x4uirep_uirep_describe(const uint8_t *component, uint64_t id, char *out, size_t capacity);
+static inline void uirep_describe(const uint8_t *component, uint64_t id, char *out, size_t capacity) {
+    x4uirep_uirep_describe(component, id, out, capacity);
+}
+void x4uirep_uirep_ui_move(void *object);
+static inline void uirep_ui_move(void *object) {
+    x4uirep_uirep_ui_move(object);
+}
+uint8_t *x4uirep_uirep_component(uint64_t runtime);
+static inline uint8_t *uirep_component(uint64_t runtime) {
+    return x4uirep_uirep_component(runtime);
+}
+int x4uirep_uirep_resolve(const uint8_t *data, uint64_t *runtime, uint8_t **component);
+static inline int uirep_resolve(const uint8_t *data, uint64_t *runtime, uint8_t **component) {
+    return x4uirep_uirep_resolve(data, runtime, component);
+}
+int x4uirep_uirep_run_section(unsigned slot, const uirep_staged *e, const char **why);
+static inline int uirep_run_section(unsigned slot, const uirep_staged *e, const char **why) {
+    return x4uirep_uirep_run_section(slot, e, why);
+}
+int x4uirep_uirep_frame(uint64_t tick, const char **why);
+static inline int uirep_frame(uint64_t tick, const char **why) {
+    return x4uirep_uirep_frame(tick, why);
+}
+int x4uirep_uirep_lua_events(uint64_t tick, char *out, size_t capacity);
+static inline int uirep_lua_events(uint64_t tick, char *out, size_t capacity) {
+    return x4uirep_uirep_lua_events(tick, out, capacity);
+}
+void x4uirep_uirep_result(uint64_t tick, int ok);
+static inline void uirep_result(uint64_t tick, int ok) {
+    x4uirep_uirep_result(tick, ok);
+}
+void x4uirep_uirep_target_sweep(const uint8_t *player);
+static inline void uirep_target_sweep(const uint8_t *player) {
+    x4uirep_uirep_target_sweep(player);
+}
+int x4uirep_uirep_target_trace_text(char *out, size_t capacity);
+static inline int uirep_target_trace_text(char *out, size_t capacity) {
+    return x4uirep_uirep_target_trace_text(out, capacity);
+}
+int x4uirep_uirep_frame_text(char *out, size_t capacity);
+static inline int uirep_frame_text(char *out, size_t capacity) {
+    return x4uirep_uirep_frame_text(out, capacity);
 }

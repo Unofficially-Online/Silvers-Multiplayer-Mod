@@ -4,10 +4,11 @@ use x4::data::{component, positional, zone};
 use x4::{Address, image};
 
 use super::buffers_write::{add, read};
-use super::c_api::{reader, shield_state_at, static_now, static_row, static_space};
+use super::c_api::{reader, shield_state_at};
 use super::classes_read::{flags as class_flags, image_start};
 use super::motion_read::{motion, reference};
 use super::state::{STATE, stage};
+use super::statics_write::{row_write, space};
 use super::types::{
     CLASS_DESTRUCTIBLE, CLASS_OBJECT, CLASS_POSITIONAL, CLASS_UNKNOWN, DOMAINS, Data, FLAG_CLASS_UNKNOWN,
     FLAG_HEALTH, FLAG_MOTION, FLAG_MOTION_UNKNOWN, FLAG_PRESENT, FLAG_REFERENCE_UNKNOWN, Item,
@@ -135,10 +136,10 @@ fn present(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool
         STATE.census.motion_unknown.set(STATE.census.motion_unknown.get() + 1);
     }
     // CLASS_OBJECT: class 73, the controllables.
-    if static_now()
-        && (item.flags & FLAG_MOTION_UNKNOWN != 0 || classes & CLASS_OBJECT != 0 || static_space(item.r#type))
+    if STATE.statics.now.get() != 0
+        && (item.flags & FLAG_MOTION_UNKNOWN != 0 || classes & CLASS_OBJECT != 0 || space(item.r#type))
     {
-        static_row(item, object);
+        row_write(item, object);
     }
     if item.flags & FLAG_REFERENCE_UNKNOWN != 0 {
         STATE.census.parent_unknown.set(STATE.census.parent_unknown.get() + 1);

@@ -79,15 +79,7 @@ static int world_record_arm(const char *prefix, unsigned keep) {
 /* The rows and the file are made on a writer thread, so the publish tick only hands the record over. The
  * thread reads the published capture, which nothing changes before the next capture opens;
  * world_capture_open, the next record, its status and the gate's stop first wait for an unfinished record
- * (world_record_join). */
-typedef struct {
-    char *buffer;
-    size_t head, length;
-    unsigned rows;
-    int full;
-    WCHAR path[MAX_PATH], kpath[MAX_PATH];
-    volatile LONG ok;
-} world_record_job_t;
+ * (world_record_join). The job's type is in types.h. */
 /* A full record's k file: one row per object with a movement class, "saved type ctl" (ctl: the controller's
  * vtable RVA, 0 none), for the controllers the census cannot name. */
 static int world_record_kinds(const WCHAR *path, unsigned total) {

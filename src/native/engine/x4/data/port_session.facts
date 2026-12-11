@@ -27,3 +27,6 @@ field game_time  0x300  status=proposed  -- this thread's game time copy; the ca
 
 class steering_flight_control_model
 pin step_whole  0xec7200  len=0x277d  in=step  status=proposed  -- the Steering step that makes the six velocity requests, whole (10109 bytes): the pilot inputs' install pins it before routing the requests
+
+class ai_director
+pin move_wake_prologue  0x106d250  len=0x96  in=move  status=proposed  -- AIDirector::Move's first 150 bytes, up to its wake-vector reads: the boot hold skips the call and counts the vectors these instructions read

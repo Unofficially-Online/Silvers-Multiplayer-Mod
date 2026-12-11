@@ -103,7 +103,7 @@ static int boot_hold_admit(void) {
 
 /* ---- The Windows patch ---- */
 
-#include "session/boot_hold/c_kept.h"
+#include "session/boot_hold/patch.h"
 
 /* ---- Status ---- */
 

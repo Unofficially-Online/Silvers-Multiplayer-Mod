@@ -1,14 +1,7 @@
-/* World census, kept C part: what stays C while the core has no SHA-256 stream (BCrypt reusable hashes), no
- * table allocated at a size known only at run time (VirtualAlloc of the item count), no file write and no
- * UTF-8 to UTF-16 conversion (CORE-REQUESTS.md "session/world_hash"). With the module in Rust the generated
- * rust.h includes this file: the parts below, in the C body's include order, see the Rust state under its C
- * names and call the Rust functions by their C names. */
+/* World census, kept C part: the one name the Rust state cannot give C by itself. world_sha_roots is C's
+ * array of the four root hash handles; the Rust state keeps them as four cells in a row (the first is
+ * world_sha_root0), and this is that row under C's name and type (tests create, destroy and clear the
+ * handles by it). Gone when the core can hand C an array of SHA-256 handles from a state field (card
+ * session-world_hash, "Kept C part ported"). */
 
-#include <stdlib.h>
-#include "session/world_hash/tables.h"
-#include "session/world_hash/static.h"
-#include "session/world_hash/table.h"
-#include "session/world_hash/nav_index.h"
-#include "session/world_hash/roots.h"
-#include "session/world_hash/record.h"
-#include "session/world_hash/nav.h"
+#define world_sha_roots (*(BCRYPT_HASH_HANDLE(*)[WORLD_HASH_DOMAINS]) & world_sha_root0)

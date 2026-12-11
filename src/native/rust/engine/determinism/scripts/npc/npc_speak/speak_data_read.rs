@@ -61,5 +61,5 @@ pub fn ready_duration_read(audio: Opaque) -> Option<u64> {
 
 /// A component's runtime ID (C's x4_component_read_runtime_id_at); None when unreadable.
 pub fn runtime_id_read(entity: Opaque) -> Option<u64> {
-    at(entity).offset(component::RUNTIME_ID.offset()).read::<u64>()
+    at(entity).offset(component::RUNTIME_ID.offset).read::<u64>()
 }

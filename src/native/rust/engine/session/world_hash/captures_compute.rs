@@ -1,16 +1,21 @@
 //! A capture's open, the full capture and the spread census (C: world_capture_shield_time, world_capture_open,
 //! world_hash_capture_with, world_hash_capture, world_spread_step). The rows themselves are hashed into the
-//! roots by the kept C part (roots.h: world_capture_run, world_capture_close, world_capture_discard).
+//! roots by roots_hash.rs (C: world_capture_run, world_capture_close, world_capture_discard).
 use x4::data::universe_id;
 use x4::{image, os};
 
 use super::c_api::{
-    FindFn, capture_close, capture_discard, capture_run, created_capture_rows, created_ready,
-    find_live_select, hash_init, items_ready, nav_build_open, nav_layout_pins, record_join, shield_canonical,
-    shield_time_set, static_reset, static_tick_at, static_tick_count, x4_find,
+    FindFn, created_capture_rows, find_live_select, shield_canonical, shield_time_set, x4_find,
 };
+use super::index_build::build_open;
+use super::items_read::{created_ready, items_ready};
+use super::nav_pins_verify::pins_verify;
 use super::objects_find::view_anchor_read;
+use super::records_write::join;
+use super::roots_hash::{close, discard, run};
 use super::state::{STATE, stage};
+use super::statics_write::reset;
+use super::tables_open::init;
 
 /// With canonical shields, the shield clock of this tick from X4's thread block; false when it does not read
 /// or is not finite.
@@ -34,8 +39,8 @@ pub fn shield_time() -> bool {
 
 /// Open a capture at `tick`: checks, the table on first use, the created rows taken up, the counters zeroed.
 pub fn open(tick: u64, schema: u32, find: FindFn, spread: bool) -> bool {
-    record_join();
-    capture_discard();
+    join();
+    discard();
     STATE.hooks.find_raw.set(find);
     find_live_select();
     stage(c"schema");
@@ -43,13 +48,8 @@ pub fn open(tick: u64, schema: u32, find: FindFn, spread: bool) -> bool {
     {
         return false;
     }
-    static_reset(tick);
-    let listed = static_tick_count();
-    for i in 0..listed {
-        if static_tick_at(i) == tick {
-            super::c_api::static_now_set();
-        }
-    }
+    reset(tick);
+    let listed = STATE.statics.tick_count.get();
     // The per-item observers and WORLD_STATIC rows describe one tick: no spread with them.
     if spread
         && (listed != 0 || STATE.hooks.member_note.get().is_some() || STATE.hooks.after_item.get().is_some())
@@ -62,11 +62,11 @@ pub fn open(tick: u64, schema: u32, find: FindFn, spread: bool) -> bool {
         return false;
     }
     stage(c"nav_layout_pins");
-    if schema == 2 && !nav_layout_pins() {
+    if schema == 2 && !pins_verify() {
         return false;
     }
     stage(c"initialization");
-    if !items_ready() && !hash_init() {
+    if !items_ready() && !init() {
         return false;
     }
     let map = image::load_global(&universe_id::global::MAP);
@@ -95,7 +95,7 @@ pub fn open(tick: u64, schema: u32, find: FindFn, spread: bool) -> bool {
     census.motion_unknown.set(0);
     census.parent_unknown.set(0);
     if schema == 2 {
-        nav_build_open(total);
+        build_open(total);
     }
     STATE.capture.is_open.set(1);
     true
@@ -106,11 +106,9 @@ pub fn capture_with(tick: u64, schema: u32, find: FindFn) -> bool {
     if STATE.capture.is_open.get() != 0 {
         STATE.spread.cancels.set(STATE.spread.cancels.get() + 1);
     }
-    let ok = open(tick, schema, find, false)
-        && capture_run(tick, STATE.capture.total.get())
-        && capture_close(tick);
+    let ok = open(tick, schema, find, false) && run(tick, STATE.capture.total.get()) && close(tick);
     if !ok {
-        capture_discard();
+        discard();
     }
     ok
 }
@@ -149,7 +147,7 @@ pub fn spread_step(
             spread.cancels.set(spread.cancels.get() + 1);
         }
         if !open(tick, schema, find, true) {
-            capture_discard();
+            discard();
             return false;
         }
         spread.first.set(first);
@@ -169,12 +167,12 @@ pub fn spread_step(
     } else {
         (total.wrapping_mul(tick - first + 1) / span) as u32
     };
-    if !capture_run(tick, end) {
-        capture_discard();
+    if !run(tick, end) {
+        discard();
         return false;
     }
     if u64::from(end) == total {
-        if !capture_close(tick) {
+        if !close(tick) {
             return false;
         }
         *published = true;

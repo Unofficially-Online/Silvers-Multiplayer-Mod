@@ -8423,6 +8423,9 @@ pub mod ai_director {
             /// unverified: the whole of ApplyPatchesToContexts 0x106afb0: its five contiguous .pdata chunks, 0x1cc bytes
             pub const APPLY_PATCHES_TO_CONTEXTS_WHOLE: Function =
                 Function::new(0x106afb0, 0x1cc, c"fd0ae7e962d43c2ef060800ecd6e15dc449bdcc687a7fd2e597c5e02f9ef2091", c"ai_director.apply_patches_to_contexts_whole");
+            /// unverified: AIDirector::Move's first 150 bytes, up to its wake-vector reads: the boot hold skips the call and counts the vectors these instructions read
+            pub const MOVE_WAKE_PROLOGUE: Function =
+                Function::new(0x106d250, 0x96, c"f00ec65bb7ea48bf27342be60901603dded6d715d074d47300c7780c8ddc378b", c"ai_director.move_wake_prologue");
         }
     }
 }

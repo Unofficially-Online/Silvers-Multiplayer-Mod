@@ -5,6 +5,7 @@
 
 /* ---- Experiment rows ---- */
 
+#ifndef X4MP_RUST_NPC_SPEAK /* a part of npc_speak: C only (Rust: npc_speak/rust_lua.h) */
 static int lua_npc_deadline(lua_State *L) {
     double ordinal = p_lua_tonumber(L, 1);
     if (GetCurrentThreadId() != ui_thread || !isfinite(ordinal) || ordinal < 0 || floor(ordinal) != ordinal) {
@@ -72,3 +73,4 @@ static int lua_speech_time_row(lua_State *L) {
     }
     return 1;
 }
+#endif

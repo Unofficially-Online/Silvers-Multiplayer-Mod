@@ -118,10 +118,12 @@ static const uirep_call_spec *uirep_spec_of(unsigned hook) {
     }
     return NULL;
 }
+#ifndef X4MP_RUST_UI_REPLAY /* callers calls.h, queue.h are C only; Rust: calls_capture.rs check_only_at */
 static int uirep_spec_checkonly(const char *spec) {
     const char *k = strchr(spec, 'k');
     return k ? (int)(k - spec) : -1;
 }
+#endif
 
 /* ---- X4 code: the soft target sites, the pins, X4's functions ---- */
 

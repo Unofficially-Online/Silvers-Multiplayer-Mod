@@ -5,6 +5,7 @@
  * Turn on: native_gate_npc_diag (diagnostic, off). Limits: UI thread only; 1024 rows, 128 speakers.
  * History: docs/native/history/npc_speak.md */
 
+#ifndef X4MP_RUST_NPC_SPEAK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/npc_speak_lua.h.
  *   npc_speak_run(self)                 called by X4: the patched entry of SpeakNextLine (thunk slot 1152)
@@ -14,25 +15,7 @@
 
 /* ---- Speakers and samples ---- */
 
-#define NPC_SPEAK_ENTRY X4_RVA_ENTITY_SPEAK_DATA_SPEAK_NEXT_LINE
-#define NPC_SPEAK_LIMIT 1024u
-#define NPC_SPEAKERS 128u
-typedef void (*npc_speak_fn)(void *);
-typedef struct {
-    void *object;
-    uint64_t entity, request_serial, enqueue, origin, active_enqueue, active_origin, active_start;
-    uint64_t active_serial, active_start_event, ready_serial, ready_start_event, ready_duration;
-    uint32_t active_page, active_line;
-    unsigned active_valid, ready_count;
-} npc_speaker;
-typedef struct {
-    uint32_t state, handle, page, line;
-    uint64_t duration, start;
-} npc_speak_state;
-typedef struct {
-    uint64_t tick, ordinal, action, exec, saved, entity, caller, clock, before, after, enqueue, origin;
-    npc_speak_state a, b;
-} npc_speak_sample;
+#include "determinism/scripts/npc/npc_speak/types.h"
 static npc_speaker npc_speakers[NPC_SPEAKERS];
 static uint64_t npc_request_serial; /* Local lifetime guard only; never a seed/identity. */
 static npc_speak_sample npc_speaks[NPC_SPEAK_LIMIT];
@@ -200,3 +183,6 @@ static int npc_speak_install(void) {
     npc_speak_installed = 1;
     return 1;
 }
+#else
+#include "determinism/scripts/npc/npc_speak/rust.h"
+#endif

@@ -13,16 +13,8 @@
 
 /* ---- Samples ---- */
 
-#define NPC_ENQUEUE_ENTRY 0x561a10u
-#define NPC_ENQUEUE_LIMIT 512u
-#define NPC_ENQUEUE_LINES 64u
-typedef unsigned char (*npc_enqueue_fn)(void *, void *, int, unsigned char, void *, void *, unsigned, void *);
-typedef struct {
-    uint64_t tick, ordinal, action, exec, saved, recipients[2], before, after;
-    int priority;
-    unsigned interrupt, flags, count, result;
-    uint32_t lines[NPC_ENQUEUE_LINES][2];
-} npc_enqueue_sample;
+#ifndef X4MP_RUST_NPC_SPEAK /* a part of npc_speak: C only (Rust: npc_speak/rust.h) */
+
 static npc_enqueue_sample npc_enqueues[NPC_ENQUEUE_LIMIT];
 static unsigned npc_enqueue_count;
 static uint64_t npc_enqueue_calls, npc_enqueue_original_word, npc_enqueue_patched_word;
@@ -178,3 +170,4 @@ static int npc_enqueue_install(void) {
     npc_enqueue_installed = 1;
     return 1;
 }
+#endif

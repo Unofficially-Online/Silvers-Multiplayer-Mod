@@ -3492,6 +3492,9 @@ static const x4_function x4_pin_ai_director_apply_patches_to_contexts_whole = {0
 /* audited: aborts a context's script stack; pinned whole (0x27f bytes) */
 #define X4_RVA_AI_DIRECTOR_ABORT_CONTEXT_STACK 0x106fd90u
 static const x4_function x4_fn_ai_director_abort_context_stack = {0x106fd90u, 0x27fu, "ce77f18afebac5c16a182b5306fcca94255fa7f4a8e2b8c1b43392ebbcb57849", "ai_director.abort_context_stack"};
+/* unverified: AIDirector::Move's first 150 bytes, up to its wake-vector reads: the boot hold skips the call and counts the vectors these instructions read */
+#define X4_RVA_AI_DIRECTOR_MOVE_WAKE_PROLOGUE 0x106d250u
+static const x4_function x4_pin_ai_director_move_wake_prologue = {0x106d250u, 0x96u, "f00ec65bb7ea48bf27342be60901603dded6d715d074d47300c7780c8ddc378b", "ai_director.move_wake_prologue"};
 /* unverified: SHA-256 pin of its first 0x9b bytes on 9.00 */
 #define X4_RVA_AI_DIRECTOR_WAKE_TREE_ERASE 0xb4b810u
 static const x4_function x4_fn_ai_director_wake_tree_erase = {0xb4b810u, 0x9bu, "98acc37fb6f3a7e341940cee2fe4f639036d76d6cb7e2d5927cbe0d54b6fe558", "ai_director.wake_tree_erase"};

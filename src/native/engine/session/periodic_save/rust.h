@@ -79,6 +79,22 @@ size_t x4psave_psave_result(uint64_t tick, char *out, size_t capacity);
 static inline size_t psave_result(uint64_t tick, char *out, size_t capacity) {
     return x4psave_psave_result(tick, out, capacity);
 }
+int x4psave_psave_gzip_volume(const uint16_t *folder);
+static inline int psave_gzip_volume(const uint16_t *folder) {
+    return x4psave_psave_gzip_volume(folder);
+}
+uint8_t *x4psave_psave_compress_flag(void);
+static inline uint8_t *psave_compress_flag(void) {
+    return x4psave_psave_compress_flag();
+}
+int x4psave_psave_checks_native(char *why, size_t capacity);
+static inline int psave_checks_native(char *why, size_t capacity) {
+    return x4psave_psave_checks_native(why, capacity);
+}
+int x4psave_psave_save_native(const char *file, const char *title);
+static inline int psave_save_native(const char *file, const char *title) {
+    return x4psave_psave_save_native(file, title);
+}
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 

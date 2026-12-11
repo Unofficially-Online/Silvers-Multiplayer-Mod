@@ -3,6 +3,7 @@
  * where these functions stood in the unit.
  * History: docs/native/history/dock_store.md */
 
+#ifndef X4MP_RUST_DOCK_STORE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 /* gate.dock_store(observe): before the snapshot load; 1 observes (counts, X4's answers). Answers 1 armed. */
@@ -21,3 +22,9 @@ static int lua_dock_store_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/dock_store/rust_check.h"
+#endif
+#else
+#include "determinism/flight/dock_store/rust_lua.h"
+#endif

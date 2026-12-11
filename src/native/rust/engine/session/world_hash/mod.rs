@@ -1,7 +1,7 @@
 //! The world census (C: session/world_hash.h): every saved and created object's state hashed into four roots
 //! (topology, health, motion, timing) that every client's report carries, so a split in the simulated world
-//! stops the session. Read-only. The tables, the SHA-256 streams, the record files and WORLD_STATIC rows stay C
-//! (session/world_hash/c_kept.h) until the core offers them; this module reads the objects and runs captures.
+//! stops the session. Read-only. All of it is Rust; c_kept.h holds one line: the roots array's C name over the
+//! Rust state (the core has no array of SHA handles for C yet).
 //! On in every session (native_gate_world_hash_stride 1800, schema 'WORLD_IMPORTED_2', spread 900, record 8).
 //! History: docs/native/history/world_hash.md
 mod banks_read;
@@ -9,11 +9,21 @@ mod buffers_write;
 mod c_api;
 mod captures_compute;
 mod classes_read;
+mod index_build;
+mod items_read;
 mod lua_export;
 mod motion_read;
+mod nav_hash_compute;
+mod nav_pins_verify;
 mod objects_find;
 mod objects_read;
+mod records_write;
+mod roots_hash;
+mod rows_compare;
 mod rows_write;
 mod state;
+mod statics_write;
+mod tables_open;
+mod texts_write;
 mod types;
 mod watches_set;

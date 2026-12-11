@@ -13,14 +13,8 @@
 
 /* ---- Samples ---- */
 
-#define NPC_FINISH_ENTRY X4_RVA_ENTITY_SPEAK_DATA_ON_SPEAK_FINISHED
-#define NPC_FINISH_LIMIT 1024u
-typedef void (*npc_finish_fn)(void *, unsigned char);
-typedef struct {
-    uint64_t tick, ordinal, enqueue, origin, saved, caller, clock, before, after;
-    unsigned interrupted, audio, flags[3];
-    npc_speak_state state;
-} npc_finish_sample;
+#ifndef X4MP_RUST_NPC_SPEAK /* a part of npc_speak: C only (Rust: npc_speak/rust.h) */
+
 static npc_finish_sample npc_finishes[NPC_FINISH_LIMIT];
 static unsigned npc_finish_count;
 static uint64_t npc_finish_calls, npc_finish_original_word, npc_finish_patched_word;
@@ -143,3 +137,4 @@ static int npc_finish_install(void) {
     npc_finish_installed = 1;
     return 1;
 }
+#endif

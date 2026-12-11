@@ -1,6 +1,7 @@
 /* UI replay, part: the orders' clear calls; the generic calls (capture, AutopilotStart's place, length);
  * the UI's move. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 /* ---- Orders: the FFI side (Lua runs them, in order with the Lua calls) ---- */
 
 static uint64_t uirep_orders_clear(uint64_t id, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,
@@ -393,3 +394,4 @@ static void uirep_ui_move(void *self) {
         }
     }
 }
+#endif /* X4MP_RUST_UI_REPLAY */

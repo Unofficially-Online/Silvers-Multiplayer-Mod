@@ -5,6 +5,7 @@
  * On in every session: native_gate_dock_store (simulation, every PC alike; Windows gate). Stop reason 233.
  * History: docs/native/history/dock_store.md */
 
+#ifndef X4MP_RUST_DOCK_STORE /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  *   dks_arm(observe)                 gate.dock_store: UI thread, before the snapshot load and the first step
  *   dks_rule_any(container, ship)    called by X4 at seven of the nine calls, on the simulation thread
@@ -19,60 +20,11 @@
  * Stop reason 233 (DKS_STOP_REASON): a patched call changed under us (check=site_lost).
  * Status DOCK_STORE: calls, X4's "may" answers, refusals by reason and slot, the first and last refusal. */
 
-/* ---- X4 facts ---- */
+#include "determinism/flight/dock_store/types.h"
+#include "determinism/flight/dock_store/c_kept.h"
 
-#define DKS_MAY 0x418250u /* (container, ship, flag, flag, flag): may the docked ship go into storage */
-#define DKS_PLAYER_LAST X4_OFF_PLAYER_LAST_CONTROLLED_SHIP_ID /* U::Player: the ID of the ship it flew last */
-#define DKS_FPC_AREA_ID X4_OFF_FIRST_PERSON_CONTROLLER_FLOOR_COMPONENT_ID
-#define DKS_FPC_AREA 0x398u
-#define DKS_AREA_FLAGS 0xe8u
-/* The nine calls of the rule. pick 1: the two pad searches, which also skip the ship a player flew last. */
-static const struct {
-    unsigned rva;
-    unsigned char pick;
-} dks_sites[] = {{X4_RVA_CONTAINER_CAN_PUT_SHIP_INTO_STORAGE_CALL_MAY,
-                  0}, /* CanPutShipIntoStorage (the interact menu) */
-                 {0x416407u, 1}, /* the search for a pad, every bay of the container */
-                 {0x416674u, 1}, /* the search for a pad, the bays of one module */
-                 {0x418ca4u, 0}, /* a pad that other ships wait for */
-                 {0x7cd805u, 0},
-                 {0x7cd8c5u, 0}, /* Ship slot 9 (its state changes) */
-                 {X4_RVA_SHIP_SLOT93_CALL_MAY, 0}, /* Ship slot 93 */
-                 {0x7d2d43u, 0}, /* the scripts' request_store_ship of one ship */
-                 {0x8104e4u, 0}}; /* WalkableModule slot 982 (its bays go) */
-#define DKS_SITES (sizeof(dks_sites) / sizeof(*dks_sites))
-/* X4's code the rule's reads depend on, compared before arming. */
-static const struct {
-    unsigned rva;
-    unsigned char size, code[32];
-} dks_pins_at[] = {
-        {0x418250u, 32, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x56,
-                         0x57, 0x41, 0x56, 0x48, 0x83, 0xec, 0x60, 0x45, 0x0f, 0xb6, 0xf1,
-                         0x41, 0x0f, 0xb6, 0xe8, 0x48, 0x8b, 0xda, 0x48, 0x8b, 0xf9}}, /* rbx the ship */
-        {0x418414u,
-         19,
-         {0x48, 0x8b, 0x88, 0x98, 0x03, 0x00, 0x00, 0x48, 0x85, 0xc9, 0x74, 0x0d, 0xf6, 0x81, 0xe8, 0x00,
-          0x00, 0x00, 0x10}}, /* the area's flag */
-        {0x41842du,
-         12,
-         {0x48, 0x8b, 0x07, 0x48, 0x8b, 0x40, 0x70, 0x48, 0x85, 0xc0, 0x74, 0x19}}, /* the player's parents */
-        {0x416433u, 7, {0x48, 0x81, 0xc1, 0x30, 0x6a, 0x00, 0x00}},
-        {0x4166a0u, 7, {0x48, 0x81, 0xc1, 0x30, 0x6a, 0x00, 0x00}}}; /* +0x6a30 */
-typedef unsigned char (*dks_may_fn)(void *, void *, unsigned char, unsigned char, unsigned char);
+/* ---- State ---- */
 
-/* ---- Constants and state ---- */
-
-#define DKS_STOP_REASON 233u
-#define DKS_PAGE 0x1000u
-#define DKS_TRAMP 16u
-#define DKS_DEPTH 24u
-/* Why a ship stays, in the status row's order: aboard, pad, last. */
-enum {
-    DKS_ABOARD = 0,
-    DKS_PAD = 1,
-    DKS_LAST = 2,
-    DKS_WHYS = 3
-};
 /* Set on the UI thread at arm and stop. */
 static int dks_installed, dks_observe;
 /* Why the arming or the restore failed; why the tick check failed (main thread). */
@@ -80,15 +32,10 @@ static const char *dks_why = "-", *dks_check_why = "-";
 /* The page near the image with the two trampolines, and the five bytes written at each call. */
 static unsigned char *dks_page;
 static unsigned char dks_patched[DKS_SITES][5];
-/* Test hooks: X4's answer, the players and the walking controllers. */
-static dks_may_fn dks_may_test; /* tests: X4's answer */
-static unsigned char *(*dks_player_test)(unsigned k), *(*dks_fpc_test)(unsigned k);
+#include "determinism/flight/dock_store/c_shared.h"
 /* Interlocked counters; the first and the last refusal (simulation thread). */
-static volatile LONG64 dks_calls, dks_allowed, dks_refused[DKS_WHYS], dks_slots[PILOT_SLOTS + 1];
-static struct {
-    unsigned why, slot;
-    uint64_t tick;
-} dks_first, dks_last;
+static volatile LONG64 dks_calls, dks_allowed, dks_refused[DKS_WHYS], dks_slots[DKS_SLOT_ROWS];
+static dks_refusal dks_first, dks_last;
 
 /* ---- Players and ships ---- */
 
@@ -237,25 +184,7 @@ static void dks_original(unsigned i, unsigned char out[5]) {
     out[0] = 0xe8;
     memcpy(out + 1, &rel, 4);
 }
-static int dks_pins(void) {
-    for (unsigned i = 0; i < sizeof(dks_pins_at) / sizeof(*dks_pins_at); i++) {
-        unsigned char now[32];
-        if (!read_local(X4P(dks_pins_at[i].rva), now, dks_pins_at[i].size) ||
-            memcmp(now, dks_pins_at[i].code, dks_pins_at[i].size)) {
-            pin_failed_rva = dks_pins_at[i].rva;
-            return 0;
-        }
-    }
-    for (unsigned i = 0; i < DKS_SITES; i++) {
-        unsigned char want[5], now[5];
-        dks_original(i, want);
-        if (!read_local(X4P(dks_sites[i].rva), now, 5) || memcmp(now, want, 5)) {
-            pin_failed_rva = dks_sites[i].rva;
-            return 0;
-        }
-    }
-    return 1;
-}
+#include "determinism/flight/dock_store/c_kept_pins.h"
 /* The trampolines and the sites (CAS of each call). 0 refused, nothing written. */
 static int dks_install(void) {
     if (dks_installed) {
@@ -395,3 +324,6 @@ static int dks_status(char *out, size_t capacity) {
     status_text(&row, "check", dks_check_why);
     return status_end(&row);
 }
+#else
+#include "determinism/flight/dock_store/rust.h"
+#endif

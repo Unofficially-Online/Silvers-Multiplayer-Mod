@@ -22,6 +22,7 @@ static struct {
     int render_owned[2];
     unsigned frozen; /* frozen: slot 1's block keeps its floats (the ship stands) */
     unsigned stale;
+    unsigned solver_calls; /* own_solver's place in test_opred_observe: its calls */
     float held
             [2]
             [32]; /* stale: slot 1's block keeps the previous step's floats on even ticks (a highway's samples) */
@@ -650,6 +651,21 @@ static void test_opred_rate(void) {
     }
     assert(!opred_rate_ready(&r) && r.steady == 0);
 }
+/* own_solver's place (opred_solver_path) in test_opred_observe: counts the calls, checks that the pose it is
+ * asked from is a rotation (predict_pose_from_bank's tolerance), draws nothing (the models' path stays). */
+static int topr_solver(uint64_t tick, unsigned steps, const double u_now[OPRED_CHANNELS],
+                       const double (*u)[OPRED_CHANNELS], const predict_pose *at,
+                       const double rates[OPRED_AXES], int again, predict_pose *path) {
+    (void)tick, (void)steps, (void)u_now, (void)u, (void)rates, (void)again, (void)path;
+    for (unsigned i = 0; i < 3; i++) {
+        for (unsigned j = 0; j < 3; j++) {
+            const double *a = at->r + 3 * i, *b = at->r + 3 * j;
+            assert(fabs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] - (i == j ? 1.0 : 0.0)) <= 2e-3);
+        }
+    }
+    ++topr.solver_calls;
+    return 0;
+}
 static void test_opred_observe(void) {
     unsigned saved_view = *(unsigned *)(X4P(PREDICT_VIEW_INDEX)), saved_slot = stats.slot;
     uint64_t saved_issued = stats.issued;
@@ -861,6 +877,33 @@ static void test_opred_observe(void) {
     topr_view(topr_ship[0], topr_zone[1], topr_block[0][0], topr_block[0][1]);
     topr_tick(T++);
     assert(own->ready && own->resets[OPRED_RESET_PARENT] == 1);
+    /* A published pose that is no rotation (row z stretched: predict_pose_from_bank refuses it) resets the
+     * predictor and never reaches own_solver's path: osolv_free_path gives NaNs on such a pose (FOUND-BUGS);
+     * a pose the solver is asked from is one from_bank accepted or one advanced from such (step.h). */
+    int (*const saved_solver)(uint64_t, unsigned, const double *, const double (*)[OPRED_CHANNELS],
+                              const predict_pose *, const double *, int, predict_pose *) = opred_solver_path;
+    opred_solver_path = topr_solver;
+    topr.solver_calls = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        topr_tick(T++);
+    }
+    const unsigned asked = topr.solver_calls;
+    const uint64_t unreadable = own->resets[OPRED_RESET_READ];
+    assert(asked > 0);
+    topr.frozen = 1; /* the block keeps topr.held: the last floats, row z stretched in both banks */
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned j = 0; j < 3; j++) {
+            topr.held[b][12 + j] *= 1e24f;
+        }
+    }
+    topr_tick(T++);
+    assert(own->resets[OPRED_RESET_READ] == unreadable + 1 && !own->ready && topr.solver_calls == asked);
+    topr.frozen = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        topr_tick(T++);
+    }
+    assert(own->ready);
+    opred_solver_path = saved_solver;
     topr_view(topr_respawn, topr_zone[1], topr_block[0][0], topr_block[0][1]);
     pilot_slots[0].object = topr_respawn;
     topr_tick(T++);

@@ -10,17 +10,20 @@
  *   anything else on the frame thread    the UI's own: an event of this client's slot (target_ui=)
  *   anything else elsewhere              refused, nothing runs anywhere (target_ui=../n)
  * A route the walk cannot unwind is "not MD": captured or refused, never applied on one client. */
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 static volatile LONG64 uirep_target_ui, uirep_target_ui_refused, uirep_target_md, uirep_route_faults;
 static uint32_t uirep_route_last[UIREP_ROUTE_SHOWN];
 static unsigned uirep_route_last_count;
 static volatile int uirep_route_reached; /* the last walk got to the stride (tests) */
 static unsigned (*uirep_route_override)(unsigned site, uint32_t *frames,
                                         unsigned capacity); /* tests: the frames above 0xaecb60 */
+#endif /* X4MP_RUST_UI_REPLAY */
 /* The image return addresses above a context inside an image function, by the unwind tables (X4's own
  * .pdata), at most capacity; frames outside the image (a hook of ours) are unwound and not listed; stops at
  * the first frame without a table. */
-static unsigned uirep_route_unwind(CONTEXT *c, const unsigned char *base, uint32_t *frames,
-                                   unsigned capacity) {
+/* C in both builds: the tests' entry with a C CONTEXT (Rust's walk: routes_walk.rs unwind, the same loop). */
+static __attribute__((unused)) unsigned uirep_route_unwind(CONTEXT *c, const unsigned char *base,
+                                                           uint32_t *frames, unsigned capacity) {
     unsigned n = 0;
     for (unsigned step = 0; n < capacity && step < 2 * UIREP_ROUTE_DEPTH; step++) {
         DWORD64 module = 0;
@@ -41,6 +44,7 @@ static unsigned uirep_route_unwind(CONTEXT *c, const unsigned char *base, uint32
     }
     return n;
 }
+#ifndef X4MP_RUST_UI_REPLAY
 /* From the stub: our frames by their tables up to the stride (on the replay's page, no table), which runs in
  * 0xaecb60's own frame and moves no stack before its call, so the unwound context is 0xaecb60's at the block;
  * it goes on from the block's resume (inside 0xaecb60's range and not an epilogue, unlike the patched site's
@@ -164,3 +168,4 @@ static void uirep_target_clear_stub(unsigned char *component) {
         uirep_set_hint(0);
     }
 }
+#endif /* X4MP_RUST_UI_REPLAY */

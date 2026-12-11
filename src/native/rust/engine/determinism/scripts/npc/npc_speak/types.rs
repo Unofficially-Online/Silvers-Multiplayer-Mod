@@ -2,6 +2,7 @@
 //! npc_enqueue.h, npc_finish.h, npc_ready.h and npc_deadline.h types; tests read them field by field).
 use x4::Cell;
 use x4::c::Opaque;
+use x4::thunk::Slot;
 
 /// Rows of line starts between drains (C's NPC_SPEAK_LIMIT).
 pub const SPEAK_LIMIT: usize = 1024;
@@ -21,16 +22,20 @@ pub const DEADLINE_LIMIT: usize = 512;
 pub const SPEECH_TIME_RING: usize = 256;
 /// Thunk slot of SpeakNextLine's original (C's `thunk + 1152`); its dispatch is the slot after (+32).
 pub const SPEAK_SLOT: u32 = 1152;
+/// SpeakNextLine's thunk slot (C's `thunk + 1152`).
+pub const SPEAK_THUNK: Slot = Slot::at(SPEAK_SLOT);
 /// Thunk slot of the speech request entry's original (C's `thunk + 1216`).
 pub const ENQUEUE_SLOT: u32 = 1216;
+/// The speech request entry's thunk slot (C's `thunk + 1216`).
+pub const ENQUEUE_THUNK: Slot = Slot::at(ENQUEUE_SLOT);
 /// Thunk slot of OnSpeakFinished's original (C's `thunk + 1280`).
 pub const FINISH_SLOT: u32 = 1280;
+/// OnSpeakFinished's thunk slot (C's `thunk + 1280`).
+pub const FINISH_THUNK: Slot = Slot::at(FINISH_SLOT);
 /// A pair's dispatch slot follows its trampoline by this many bytes (C's `thunk + 1184` for slot 1152).
 pub const DISPATCH_STEP: u32 = 32;
 /// The bytes of an entry's `jmp rel32` (opcode and displacement).
 pub const JUMP_BYTES: usize = 5;
-/// The opcode of `jmp rel32`.
-pub const JUMP_OPCODE: u8 = 0xe9;
 /// The `nop` SpeakNextLine's patched word carries after its jump.
 pub const NOP: u8 = 0x90;
 /// The bytes of a speak line's three flags (interrupted, timer, subtitle) at entity_speak_data::FLAGS.
@@ -84,8 +89,22 @@ pub struct Speaker {
     pub ready_count: Cell<u32>,
 }
 x4::cell_struct!(Speaker {
-    object, entity, request_serial, enqueue, origin, active_enqueue, active_origin, active_start, active_serial,
-    active_start_event, ready_serial, ready_start_event, ready_duration, active_page, active_line, active_valid,
+    object,
+    entity,
+    request_serial,
+    enqueue,
+    origin,
+    active_enqueue,
+    active_origin,
+    active_start,
+    active_serial,
+    active_start_event,
+    ready_serial,
+    ready_start_event,
+    ready_duration,
+    active_page,
+    active_line,
+    active_valid,
     ready_count
 });
 
@@ -142,14 +161,31 @@ impl Speaker {
                 self.ready_start_event.get(),
                 self.ready_duration.get(),
             ],
-            small: [self.active_page.get(), self.active_line.get(), self.active_valid.get(), self.ready_count.get()],
+            small: [
+                self.active_page.get(),
+                self.active_line.get(),
+                self.active_valid.get(),
+                self.ready_count.get(),
+            ],
         }
     }
 
     /// Every field put back from `copy`, in the record's order.
     pub fn set_copy(&self, copy: &SpeakerCopy) {
-        let [entity, request_serial, enqueue, origin, active_enqueue, active_origin, active_start, active_serial,
-            active_start_event, ready_serial, ready_start_event, ready_duration] = copy.words;
+        let [
+            entity,
+            request_serial,
+            enqueue,
+            origin,
+            active_enqueue,
+            active_origin,
+            active_start,
+            active_serial,
+            active_start_event,
+            ready_serial,
+            ready_start_event,
+            ready_duration,
+        ] = copy.words;
         self.object.set(copy.object);
         self.entity.set(entity);
         self.request_serial.set(request_serial);
@@ -388,6 +424,8 @@ pub mod world_key {
     /// No portable key.
     pub const NONE: u32 = 2;
 }
+
+x4::plain_struct!(SpeakState { state, handle, page, line, duration, start });
 
 impl SpeakState {
     /// All zero (C's zeroed static).

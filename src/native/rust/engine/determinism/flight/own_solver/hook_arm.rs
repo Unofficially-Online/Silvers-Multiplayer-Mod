@@ -3,14 +3,14 @@
 //! osolv_arm).
 use x4::data::player_controller;
 use x4::hook::Code;
-use x4::patch::Stub;
+use x4::patch::CodePage;
 use x4::{CText, OwnTable};
 
 use super::c_api;
 use super::call_latch::deltas;
 use super::site_verify::{page_address, pins, site_address, site_state, swap, target_address};
 use super::state::STATE;
-use super::types::{NO_DELTA, NO_FREE, NO_HELD, NO_NOTE, RING};
+use super::types::{NO_DELTA, NO_FREE, NO_HELD, NO_NOTE, RING, STUB_FILL};
 
 /// The states and the records, allocated once (C's osolv_memory). Declared: three allocations where C makes
 /// one block of RING + 2 states (pre and work after the posts); nothing reads them as one block.
@@ -77,12 +77,15 @@ pub fn arm(draws: bool, checks: bool) -> bool {
         return refuse(c"memory");
     }
     if STATE.page.get().is_none() {
-        let hook = Code::of::<c_api::SolveFn>(c_api::c_functions::osolv_hook);
-        STATE.page.set(Stub::near(&player_controller::site::INTEGRATE_CALL_SOLVE, hook, |start| {
-            page_fits(start.address().value())
+        STATE.page.set(CodePage::near(&player_controller::site::INTEGRATE_CALL_SOLVE, |page| {
+            page.address_at(0).is_some_and(|start| page_fits(start.value()))
         }));
     }
-    if STATE.page.get().is_none() {
+    let hook = Code::of::<c_api::SolveFn>(c_api::c_functions::osolv_hook);
+    let Some(page) = STATE.page.get() else {
+        return refuse(c"page");
+    };
+    if !page.write(|stub| stub.fill_int3(0, STUB_FILL) && stub.jump(0, hook)) {
         return refuse(c"page");
     }
     STATE.records.notes.set([NO_NOTE; RING]);

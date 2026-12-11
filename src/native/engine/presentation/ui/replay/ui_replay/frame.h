@@ -1,6 +1,7 @@
 /* UI replay, part: the tick's frame, the Lua-run events and their results; the soft target sweep and
  * the receipt. */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 /* ---- Apply: the tick's frame, the Lua-run events, the results ---- */
 
 static int uirep_has_native(const uirep_staged *e) {
@@ -102,8 +103,11 @@ static void uirep_result(uint64_t tick, int ok) {
         InterlockedIncrement64(&uirep_lua_errors);
     }
 }
-/* An image region's bytes in slot k's store (the slot's own values while no scope is open). */
-static int uirep_store_read(const pslot_slot *s, unsigned rva, void *out, unsigned size) {
+#endif /* X4MP_RUST_UI_REPLAY */
+/* An image region's bytes in slot k's store (the slot's own values while no scope is open). C in both builds
+ * (the slots' store layout; the Rust receipt reads it by import). */
+static __attribute__((unused)) int uirep_store_read(const pslot_slot *s, unsigned rva, void *out,
+                                                    unsigned size) {
     unsigned n = 0;
     if (!s->length) {
         return 0;
@@ -121,6 +125,7 @@ static int uirep_store_read(const pslot_slot *s, unsigned rva, void *out, unsign
     }
     return 0;
 }
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 
 /* ---- Soft targets that left the world, and the receipt ---- */
 
@@ -243,3 +248,4 @@ static int uirep_frame_text(char *out, size_t capacity) {
     }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

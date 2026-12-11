@@ -3,11 +3,11 @@ use x4::lua::Lua;
 use x4::{CText, Row};
 
 use super::types::STATUS_BYTES;
-use super::{c_api, status_write};
+use super::{c_api, call_install, status_write};
 
 /// gate.boot_hold(): the arm's answer as a number (C's lua_boot_hold).
 pub fn boot_hold(lua: &mut Lua) -> i32 {
-    lua.push_number(f64::from(c_api::arm()));
+    lua.push_number(f64::from(i32::from(call_install::arm())));
     1
 }
 

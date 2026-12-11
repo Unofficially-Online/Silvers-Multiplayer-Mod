@@ -1,5 +1,6 @@
 /* UI replay, part: the apply of the tick's native events (path_release). */
 
+#ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 /* ---- Apply: native events of the tick (path_release) ---- */
 
 static unsigned char *uirep_component(uint64_t runtime) {
@@ -188,3 +189,4 @@ static int uirep_run_section(unsigned slot, const uirep_staged *e, const char **
     }
     return 1;
 }
+#endif /* X4MP_RUST_UI_REPLAY */

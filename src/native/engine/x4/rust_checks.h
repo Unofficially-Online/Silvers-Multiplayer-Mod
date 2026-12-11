@@ -418,11 +418,15 @@ int64_t x4whash_const_WORLD_UNIVERSE(void);
 int64_t x4whash_const_WORLD_CAMERA_ANCHOR(void);
 int64_t x4whash_const_DOCK_CONTROLLER_VTABLE(void);
 int64_t x4whash_const_MAX_PATH(void);
+int64_t x4whash_const_WORLD_RECORD_ROW(void);
+int64_t x4whash_const_WORLD_RECORD_ROWS_MAX(void);
 uint64_t x4whash_layout_world_hash_item(uint32_t index);
 uint64_t x4whash_layout_world_hash_data(uint32_t index);
 uint64_t x4whash_layout_world_hash_watch(uint32_t index);
 uint64_t x4whash_layout_world_class_cache(uint32_t index);
 uint64_t x4whash_layout_world_bank_phase(uint32_t index);
+uint64_t x4whash_layout_world_nav_pin(uint32_t index);
+uint64_t x4whash_layout_world_record_job_t(uint32_t index);
 int64_t x4hitc_const_INPUT_MUX_TAG(void);
 int64_t x4hitc_const_INPUT_MUX_VERSION(void);
 int64_t x4hitc_const_INPUT_MUX_MAX(void);
@@ -3111,6 +3115,7 @@ int64_t x4psave_const_PSAVE_SAVED(void);
 int64_t x4psave_const_PSAVE_HASHING(void);
 int64_t x4psave_const_PSAVE_JOBS(void);
 int64_t x4psave_const_MAX_PATH(void);
+int64_t x4psave_const_PSAVE_GZIP_FREE(void);
 int64_t x4psave_const_THREAD_PRIORITY_BELOW_NORMAL(void);
 uint64_t x4psave_layout_psave_state(uint32_t index);
 uint64_t x4psave_layout_psave_job(uint32_t index);
@@ -3129,6 +3134,17 @@ uint64_t x4osolv_layout_osolv_stat(uint32_t index);
 uint64_t x4osolv_layout_osolv_held_step(uint32_t index);
 uint64_t x4osolv_layout_osolv_free_step(uint32_t index);
 uint64_t x4osolv_layout_predict_pose(uint32_t index);
+int64_t x4dks_const_DKS_STOP_REASON(void);
+int64_t x4dks_const_DKS_PAGE(void);
+int64_t x4dks_const_DKS_TRAMP(void);
+int64_t x4dks_const_DKS_DEPTH(void);
+int64_t x4dks_const_DKS_ABOARD(void);
+int64_t x4dks_const_DKS_PAD(void);
+int64_t x4dks_const_DKS_LAST(void);
+int64_t x4dks_const_DKS_WHYS(void);
+int64_t x4dks_const_DKS_SLOT_ROWS(void);
+int64_t x4dks_const_DKS_SITES(void);
+uint64_t x4dks_layout_dks_refusal(uint32_t index);
 int64_t x4scw_const_SCW_STOP_REASON(void);
 int64_t x4scw_const_SCW_STUB(void);
 int64_t x4scw_const_SCW_TRAMP(void);
@@ -3165,6 +3181,8 @@ int64_t x4xrcp_const_XRCP_REWRITTEN(void);
 int64_t x4xrcp_const_XRCP_MAX_WINDOW(void);
 int64_t x4xrcp_const_XRCP_CONSTANTS(void);
 int64_t x4xrcp_const_XRCP_SLOT(void);
+int64_t x4pdec_const_PDEC_STOP_REASON(void);
+int64_t x4pdec_const_PDEC_COUNT(void);
 int64_t x4wlay_const_WLAY_STOP_REASON(void);
 int64_t x4wlay_const_WLAY_MIN(void);
 int64_t x4wlay_const_WLAY_MAX(void);
@@ -3483,7 +3501,38 @@ int64_t x4uirep_const_UIREP_LUA_GLOBALS(void);
 int64_t x4uirep_const_UIREP_ROUTE_SHOWN(void);
 int64_t x4uirep_const_UIREP_ACT_ROWS(void);
 int64_t x4uirep_const_UIREP_ACT_FRAMES(void);
+int64_t x4uirep_const_UIREP_ACTIVITY_TRAVEL(void);
+int64_t x4uirep_const_UIREP_ACTIVITY_SETA(void);
+int64_t x4uirep_const_UIREP_ACTIVITY_MAX(void);
+int64_t x4uirep_const_UIREP_ROUTE_DEPTH(void);
+int64_t x4uirep_const_UIREP_ROUTE_OWN(void);
+int64_t x4uirep_const_UIREP_PAGE(void);
+int64_t x4uirep_const_UIREP_S_TARGET_SET(void);
+int64_t x4uirep_const_UIREP_S_TARGET_CLEAR(void);
 int64_t x4uirep_const_PILOT_SLOTS(void);
+int64_t x4uirep_const_UIREP_ARGS(void);
+int64_t x4uirep_const_UIREP_STRING_MAX(void);
+int64_t x4uirep_const_UIREP_Q_ALIASES(void);
+int64_t x4uirep_const_UIREP_Q_PENDING(void);
+int64_t x4uirep_const_UIREP_H_CLEAR(void);
+int64_t x4uirep_const_UIREP_H_CLEAR2(void);
+int64_t x4uirep_const_UIREP_H_CREATE3(void);
+int64_t x4uirep_const_UIREP_H_AP_START(void);
+int64_t x4uirep_const_UIREP_H_AP_STOP(void);
+int64_t x4uirep_const_UIREP_H_QUICKDOCK(void);
+int64_t x4uirep_const_UIREP_H_DOCKAT(void);
+int64_t x4uirep_const_UIREP_H_DOCKREASON(void);
+int64_t x4uirep_const_UIREP_H_CINE_ACTIVATE(void);
+int64_t x4uirep_const_UIREP_H_CINE_LIVESTREAM(void);
+int64_t x4uirep_const_UIREP_H_CINE_TARGET(void);
+int64_t x4uirep_const_UIREP_H_CINE_LOCATION(void);
+int64_t x4uirep_const_UIREP_H_CINE_DEACTIVATE(void);
+int64_t x4uirep_const_UIREP_OP_LUA_FIRST(void);
+int64_t x4uirep_const_UIREP_DOMAIN(void);
+int64_t x4uirep_const_UIREP_RET_ONE(void);
+int64_t x4uirep_const_UIREP_RET_PREDICT(void);
+int64_t x4uirep_const_UIREP_RET_ORDER(void);
+int64_t x4uirep_const_UIREP_RET_VOID(void);
 int64_t x4uirep_const_UIREP_OP_ACTIVITY_START(void);
 int64_t x4uirep_const_UIREP_OP_ACTIVITY_STOP(void);
 int64_t x4uirep_const_UIREP_OP_TARGET_SET(void);
@@ -3508,12 +3557,18 @@ int64_t x4uirep_const_UIFAC_OP_PART(void);
 int64_t x4uirep_const_UIREP_FAMILY_TRAVEL(void);
 int64_t x4uirep_const_UIREP_FAMILY_TARGET(void);
 int64_t x4uirep_const_UIREP_FAMILY_ORDERS(void);
+int64_t x4uirep_const_UIREP_FAMILY_AUTOPILOT(void);
+int64_t x4uirep_const_UIREP_FAMILY_DOCK(void);
+int64_t x4uirep_const_UIREP_FAMILY_WEAPONS(void);
+int64_t x4uirep_const_UIREP_FAMILY_FLIGHT(void);
 int64_t x4uirep_const_UIREP_FAMILY_QUEUE(void);
 int64_t x4uirep_const_UIREP_FAMILY_EVENTS(void);
 int64_t x4uirep_const_UIREP_FAMILY_INVENTORY(void);
 uint64_t x4uirep_layout_uirep_event(uint32_t index);
 uint64_t x4uirep_layout_uirep_staged(uint32_t index);
 uint64_t x4uirep_layout_uirep_refusal(uint32_t index);
+uint64_t x4uirep_layout_uirep_q_alias(uint32_t index);
+uint64_t x4uirep_layout_uirep_act_row(uint32_t index);
 int64_t x4mdt_const_MD_TIMED_SITES(void);
 int64_t x4mdt_const_MD_TIMED_THUNK(void);
 int64_t x4mdt_const_MD_TIMED_CHECK(void);
@@ -3548,6 +3603,22 @@ int64_t x4srh_const_SCRIPT_RNG_OPT_UNMAPPED(void);
 int64_t x4srh_const_SCRIPT_RNG_OPT_TRACE(void);
 int64_t x4srh_const_SCRIPT_RNG_OPTIONS(void);
 int64_t x4srh_const_SCRIPT_RNG_RING(void);
+int64_t x4npcs_const_NPC_SPEAK_LIMIT(void);
+int64_t x4npcs_const_NPC_SPEAKERS(void);
+int64_t x4npcs_const_NPC_ENQUEUE_LIMIT(void);
+int64_t x4npcs_const_NPC_ENQUEUE_LINES(void);
+int64_t x4npcs_const_NPC_FINISH_LIMIT(void);
+int64_t x4npcs_const_NPC_READY_LIMIT(void);
+int64_t x4npcs_const_NPC_DEADLINE_LIMIT(void);
+int64_t x4npcs_const_SPEECH_TIME_RING(void);
+uint64_t x4npcs_layout_npc_speaker(uint32_t index);
+uint64_t x4npcs_layout_npc_speak_state(uint32_t index);
+uint64_t x4npcs_layout_npc_speak_sample(uint32_t index);
+uint64_t x4npcs_layout_npc_enqueue_sample(uint32_t index);
+uint64_t x4npcs_layout_npc_finish_sample(uint32_t index);
+uint64_t x4npcs_layout_npc_ready_sample(uint32_t index);
+uint64_t x4npcs_layout_npc_deadline_sample(uint32_t index);
+uint64_t x4npcs_layout_speech_time_row_t(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -7560,6 +7631,16 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4whash_const_WORLD_RECORD_ROW() != X4_RUST_CONST_BITS(WORLD_RECORD_ROW)) {
+        printf("rust shells: session/world_hash: WORLD_RECORD_ROW differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_const_WORLD_RECORD_ROWS_MAX() != X4_RUST_CONST_BITS(WORLD_RECORD_ROWS_MAX)) {
+        printf("rust shells: session/world_hash: WORLD_RECORD_ROWS_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4whash_layout_world_hash_item(0u) != (uint64_t)(sizeof(world_hash_item))) {
         printf("rust shells: session/world_hash: world_hash_item: sizeof(world_hash_item) differs\n");
         abort();
@@ -7687,6 +7768,71 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4whash_layout_world_bank_phase(2u) != (uint64_t)(offsetof(world_bank_phase, write))) {
         printf("rust shells: session/world_hash: world_bank_phase: offsetof(world_bank_phase, write) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_nav_pin(0u) != (uint64_t)(sizeof(world_nav_pin))) {
+        printf("rust shells: session/world_hash: world_nav_pin: sizeof(world_nav_pin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_nav_pin(1u) != (uint64_t)(offsetof(world_nav_pin, rva))) {
+        printf("rust shells: session/world_hash: world_nav_pin: offsetof(world_nav_pin, rva) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_nav_pin(2u) != (uint64_t)(offsetof(world_nav_pin, length))) {
+        printf("rust shells: session/world_hash: world_nav_pin: offsetof(world_nav_pin, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_nav_pin(3u) != (uint64_t)(offsetof(world_nav_pin, sha))) {
+        printf("rust shells: session/world_hash: world_nav_pin: offsetof(world_nav_pin, sha) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(0u) != (uint64_t)(sizeof(world_record_job_t))) {
+        printf("rust shells: session/world_hash: world_record_job_t: sizeof(world_record_job_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(1u) != (uint64_t)(offsetof(world_record_job_t, buffer))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, buffer) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(2u) != (uint64_t)(offsetof(world_record_job_t, head))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, head) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(3u) != (uint64_t)(offsetof(world_record_job_t, length))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(4u) != (uint64_t)(offsetof(world_record_job_t, rows))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, rows) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(5u) != (uint64_t)(offsetof(world_record_job_t, full))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, full) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(6u) != (uint64_t)(offsetof(world_record_job_t, path))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, path) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(7u) != (uint64_t)(offsetof(world_record_job_t, kpath))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, kpath) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4whash_layout_world_record_job_t(8u) != (uint64_t)(offsetof(world_record_job_t, ok))) {
+        printf("rust shells: session/world_hash: world_record_job_t: offsetof(world_record_job_t, ok) differs\n");
         abort();
     }
     ++checked;
@@ -30595,6 +30741,11 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4psave_const_PSAVE_GZIP_FREE() != X4_RUST_CONST_BITS(PSAVE_GZIP_FREE)) {
+        printf("rust shells: session/periodic_save: PSAVE_GZIP_FREE differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4psave_const_THREAD_PRIORITY_BELOW_NORMAL() != X4_RUST_CONST_BITS(THREAD_PRIORITY_BELOW_NORMAL)) {
         printf("rust shells: session/periodic_save: THREAD_PRIORITY_BELOW_NORMAL differs from C's\n");
         abort();
@@ -30975,6 +31126,76 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4dks_const_DKS_STOP_REASON() != X4_RUST_CONST_BITS(DKS_STOP_REASON)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_PAGE() != X4_RUST_CONST_BITS(DKS_PAGE)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_TRAMP() != X4_RUST_CONST_BITS(DKS_TRAMP)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_TRAMP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_DEPTH() != X4_RUST_CONST_BITS(DKS_DEPTH)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_ABOARD() != X4_RUST_CONST_BITS(DKS_ABOARD)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_ABOARD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_PAD() != X4_RUST_CONST_BITS(DKS_PAD)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_PAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_LAST() != X4_RUST_CONST_BITS(DKS_LAST)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_LAST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_WHYS() != X4_RUST_CONST_BITS(DKS_WHYS)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_WHYS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_SLOT_ROWS() != X4_RUST_CONST_BITS(DKS_SLOT_ROWS)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_SLOT_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_const_DKS_SITES() != X4_RUST_CONST_BITS(DKS_SITES)) {
+        printf("rust shells: determinism/flight/dock_store: DKS_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_layout_dks_refusal(0u) != (uint64_t)(sizeof(dks_refusal))) {
+        printf("rust shells: determinism/flight/dock_store: dks_refusal: sizeof(dks_refusal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_layout_dks_refusal(1u) != (uint64_t)(offsetof(dks_refusal, why))) {
+        printf("rust shells: determinism/flight/dock_store: dks_refusal: offsetof(dks_refusal, why) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_layout_dks_refusal(2u) != (uint64_t)(offsetof(dks_refusal, slot))) {
+        printf("rust shells: determinism/flight/dock_store: dks_refusal: offsetof(dks_refusal, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4dks_layout_dks_refusal(3u) != (uint64_t)(offsetof(dks_refusal, tick))) {
+        printf("rust shells: determinism/flight/dock_store: dks_refusal: offsetof(dks_refusal, tick) differs\n");
+        abort();
+    }
+    ++checked;
     if (x4scw_const_SCW_STOP_REASON() != X4_RUST_CONST_BITS(SCW_STOP_REASON)) {
         printf("rust shells: determinism/flight/spline_phase: SCW_STOP_REASON differs from C's\n");
         abort();
@@ -31222,6 +31443,16 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4xrcp_const_XRCP_SLOT() != X4_RUST_CONST_BITS(XRCP_SLOT)) {
         printf("rust shells: determinism/float/exact_reciprocal: XRCP_SLOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdec_const_PDEC_STOP_REASON() != X4_RUST_CONST_BITS(PDEC_STOP_REASON)) {
+        printf("rust shells: determinism/float/decimal: PDEC_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4pdec_const_PDEC_COUNT() != X4_RUST_CONST_BITS(PDEC_COUNT)) {
+        printf("rust shells: determinism/float/decimal: PDEC_COUNT differs from C's\n");
         abort();
     }
     ++checked;
@@ -34005,8 +34236,163 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4uirep_const_UIREP_ACTIVITY_TRAVEL() != X4_RUST_CONST_BITS(UIREP_ACTIVITY_TRAVEL)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ACTIVITY_TRAVEL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ACTIVITY_SETA() != X4_RUST_CONST_BITS(UIREP_ACTIVITY_SETA)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ACTIVITY_SETA differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ACTIVITY_MAX() != X4_RUST_CONST_BITS(UIREP_ACTIVITY_MAX)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ACTIVITY_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ROUTE_DEPTH() != X4_RUST_CONST_BITS(UIREP_ROUTE_DEPTH)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ROUTE_DEPTH differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ROUTE_OWN() != X4_RUST_CONST_BITS(UIREP_ROUTE_OWN)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ROUTE_OWN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_PAGE() != X4_RUST_CONST_BITS(UIREP_PAGE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_PAGE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_S_TARGET_SET() != X4_RUST_CONST_BITS(UIREP_S_TARGET_SET)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_S_TARGET_SET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_S_TARGET_CLEAR() != X4_RUST_CONST_BITS(UIREP_S_TARGET_CLEAR)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_S_TARGET_CLEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4uirep_const_PILOT_SLOTS() != X4_RUST_CONST_BITS(PILOT_SLOTS)) {
         printf("rust shells: presentation/ui/replay/ui_replay: PILOT_SLOTS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_ARGS() != X4_RUST_CONST_BITS(UIREP_ARGS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_ARGS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_STRING_MAX() != X4_RUST_CONST_BITS(UIREP_STRING_MAX)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_STRING_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_Q_ALIASES() != X4_RUST_CONST_BITS(UIREP_Q_ALIASES)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_Q_ALIASES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_Q_PENDING() != X4_RUST_CONST_BITS(UIREP_Q_PENDING)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_Q_PENDING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CLEAR() != X4_RUST_CONST_BITS(UIREP_H_CLEAR)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CLEAR differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CLEAR2() != X4_RUST_CONST_BITS(UIREP_H_CLEAR2)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CLEAR2 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CREATE3() != X4_RUST_CONST_BITS(UIREP_H_CREATE3)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CREATE3 differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_AP_START() != X4_RUST_CONST_BITS(UIREP_H_AP_START)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_AP_START differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_AP_STOP() != X4_RUST_CONST_BITS(UIREP_H_AP_STOP)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_AP_STOP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_QUICKDOCK() != X4_RUST_CONST_BITS(UIREP_H_QUICKDOCK)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_QUICKDOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_DOCKAT() != X4_RUST_CONST_BITS(UIREP_H_DOCKAT)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_DOCKAT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_DOCKREASON() != X4_RUST_CONST_BITS(UIREP_H_DOCKREASON)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_DOCKREASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CINE_ACTIVATE() != X4_RUST_CONST_BITS(UIREP_H_CINE_ACTIVATE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CINE_ACTIVATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CINE_LIVESTREAM() != X4_RUST_CONST_BITS(UIREP_H_CINE_LIVESTREAM)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CINE_LIVESTREAM differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CINE_TARGET() != X4_RUST_CONST_BITS(UIREP_H_CINE_TARGET)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CINE_TARGET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CINE_LOCATION() != X4_RUST_CONST_BITS(UIREP_H_CINE_LOCATION)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CINE_LOCATION differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_H_CINE_DEACTIVATE() != X4_RUST_CONST_BITS(UIREP_H_CINE_DEACTIVATE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_H_CINE_DEACTIVATE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_OP_LUA_FIRST() != X4_RUST_CONST_BITS(UIREP_OP_LUA_FIRST)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_OP_LUA_FIRST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_DOMAIN() != X4_RUST_CONST_BITS(UIREP_DOMAIN)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_RET_ONE() != X4_RUST_CONST_BITS(UIREP_RET_ONE)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_RET_ONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_RET_PREDICT() != X4_RUST_CONST_BITS(UIREP_RET_PREDICT)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_RET_PREDICT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_RET_ORDER() != X4_RUST_CONST_BITS(UIREP_RET_ORDER)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_RET_ORDER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_RET_VOID() != X4_RUST_CONST_BITS(UIREP_RET_VOID)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_RET_VOID differs from C's\n");
         abort();
     }
     ++checked;
@@ -34130,6 +34516,26 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4uirep_const_UIREP_FAMILY_AUTOPILOT() != X4_RUST_CONST_BITS(UIREP_FAMILY_AUTOPILOT)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_AUTOPILOT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_DOCK() != X4_RUST_CONST_BITS(UIREP_FAMILY_DOCK)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_DOCK differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_WEAPONS() != X4_RUST_CONST_BITS(UIREP_FAMILY_WEAPONS)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_WEAPONS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_const_UIREP_FAMILY_FLIGHT() != X4_RUST_CONST_BITS(UIREP_FAMILY_FLIGHT)) {
+        printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_FLIGHT differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4uirep_const_UIREP_FAMILY_QUEUE() != X4_RUST_CONST_BITS(UIREP_FAMILY_QUEUE)) {
         printf("rust shells: presentation/ui/replay/ui_replay: UIREP_FAMILY_QUEUE differs from C's\n");
         abort();
@@ -34212,6 +34618,71 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4uirep_layout_uirep_refusal(4u) != (uint64_t)(offsetof(uirep_refusal, detail))) {
         printf("rust shells: presentation/ui/replay/ui_replay: uirep_refusal: offsetof(uirep_refusal, detail) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(0u) != (uint64_t)(sizeof(uirep_q_alias))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: sizeof(uirep_q_alias) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(1u) != (uint64_t)(offsetof(uirep_q_alias, slot))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: offsetof(uirep_q_alias, slot) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(2u) != (uint64_t)(offsetof(uirep_q_alias, ctl))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: offsetof(uirep_q_alias, ctl) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(3u) != (uint64_t)(offsetof(uirep_q_alias, predicted))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: offsetof(uirep_q_alias, predicted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(4u) != (uint64_t)(offsetof(uirep_q_alias, real))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: offsetof(uirep_q_alias, real) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_q_alias(5u) != (uint64_t)(offsetof(uirep_q_alias, seq))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_q_alias: offsetof(uirep_q_alias, seq) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(0u) != (uint64_t)(sizeof(uirep_act_row))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: sizeof(uirep_act_row) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(1u) != (uint64_t)(offsetof(uirep_act_row, tick))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(2u) != (uint64_t)(offsetof(uirep_act_row, what))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, what) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(3u) != (uint64_t)(offsetof(uirep_act_row, scope))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(4u) != (uint64_t)(offsetof(uirep_act_row, count))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(5u) != (uint64_t)(offsetof(uirep_act_row, kind))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, kind) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4uirep_layout_uirep_act_row(6u) != (uint64_t)(offsetof(uirep_act_row, frames))) {
+        printf("rust shells: presentation/ui/replay/ui_replay: uirep_act_row: offsetof(uirep_act_row, frames) differs\n");
         abort();
     }
     ++checked;
@@ -34382,6 +34853,576 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4srh_const_SCRIPT_RNG_RING() != X4_RUST_CONST_BITS(SCRIPT_RNG_RING)) {
         printf("rust shells: determinism/scripts/md/script_rng_hooks: SCRIPT_RNG_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_SPEAK_LIMIT() != X4_RUST_CONST_BITS(NPC_SPEAK_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_SPEAK_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_SPEAKERS() != X4_RUST_CONST_BITS(NPC_SPEAKERS)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_SPEAKERS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_ENQUEUE_LIMIT() != X4_RUST_CONST_BITS(NPC_ENQUEUE_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_ENQUEUE_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_ENQUEUE_LINES() != X4_RUST_CONST_BITS(NPC_ENQUEUE_LINES)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_ENQUEUE_LINES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_FINISH_LIMIT() != X4_RUST_CONST_BITS(NPC_FINISH_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_FINISH_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_READY_LIMIT() != X4_RUST_CONST_BITS(NPC_READY_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_READY_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_NPC_DEADLINE_LIMIT() != X4_RUST_CONST_BITS(NPC_DEADLINE_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: NPC_DEADLINE_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_const_SPEECH_TIME_RING() != X4_RUST_CONST_BITS(SPEECH_TIME_RING)) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: SPEECH_TIME_RING differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(0u) != (uint64_t)(sizeof(npc_speaker))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: sizeof(npc_speaker) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(1u) != (uint64_t)(offsetof(npc_speaker, object))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, object) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(2u) != (uint64_t)(offsetof(npc_speaker, entity))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, entity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(3u) != (uint64_t)(offsetof(npc_speaker, request_serial))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, request_serial) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(4u) != (uint64_t)(offsetof(npc_speaker, enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(5u) != (uint64_t)(offsetof(npc_speaker, origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(6u) != (uint64_t)(offsetof(npc_speaker, active_enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(7u) != (uint64_t)(offsetof(npc_speaker, active_origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(8u) != (uint64_t)(offsetof(npc_speaker, active_start))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(9u) != (uint64_t)(offsetof(npc_speaker, active_serial))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_serial) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(10u) != (uint64_t)(offsetof(npc_speaker, active_start_event))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_start_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(11u) != (uint64_t)(offsetof(npc_speaker, ready_serial))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, ready_serial) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(12u) != (uint64_t)(offsetof(npc_speaker, ready_start_event))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, ready_start_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(13u) != (uint64_t)(offsetof(npc_speaker, ready_duration))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, ready_duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(14u) != (uint64_t)(offsetof(npc_speaker, active_page))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(15u) != (uint64_t)(offsetof(npc_speaker, active_line))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(16u) != (uint64_t)(offsetof(npc_speaker, active_valid))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, active_valid) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speaker(17u) != (uint64_t)(offsetof(npc_speaker, ready_count))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speaker: offsetof(npc_speaker, ready_count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(0u) != (uint64_t)(sizeof(npc_speak_state))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: sizeof(npc_speak_state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(1u) != (uint64_t)(offsetof(npc_speak_state, state))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(2u) != (uint64_t)(offsetof(npc_speak_state, handle))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, handle) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(3u) != (uint64_t)(offsetof(npc_speak_state, page))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(4u) != (uint64_t)(offsetof(npc_speak_state, line))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(5u) != (uint64_t)(offsetof(npc_speak_state, duration))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_state(6u) != (uint64_t)(offsetof(npc_speak_state, start))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_state: offsetof(npc_speak_state, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(0u) != (uint64_t)(sizeof(npc_speak_sample))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: sizeof(npc_speak_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(1u) != (uint64_t)(offsetof(npc_speak_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(2u) != (uint64_t)(offsetof(npc_speak_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(3u) != (uint64_t)(offsetof(npc_speak_sample, action))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, action) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(4u) != (uint64_t)(offsetof(npc_speak_sample, exec))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, exec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(5u) != (uint64_t)(offsetof(npc_speak_sample, saved))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(6u) != (uint64_t)(offsetof(npc_speak_sample, entity))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, entity) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(7u) != (uint64_t)(offsetof(npc_speak_sample, caller))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, caller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(8u) != (uint64_t)(offsetof(npc_speak_sample, clock))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, clock) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(9u) != (uint64_t)(offsetof(npc_speak_sample, before))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(10u) != (uint64_t)(offsetof(npc_speak_sample, after))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(11u) != (uint64_t)(offsetof(npc_speak_sample, enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(12u) != (uint64_t)(offsetof(npc_speak_sample, origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(13u) != (uint64_t)(offsetof(npc_speak_sample, a))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, a) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_speak_sample(14u) != (uint64_t)(offsetof(npc_speak_sample, b))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_speak_sample: offsetof(npc_speak_sample, b) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(0u) != (uint64_t)(sizeof(npc_enqueue_sample))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: sizeof(npc_enqueue_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(1u) != (uint64_t)(offsetof(npc_enqueue_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(2u) != (uint64_t)(offsetof(npc_enqueue_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(3u) != (uint64_t)(offsetof(npc_enqueue_sample, action))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, action) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(4u) != (uint64_t)(offsetof(npc_enqueue_sample, exec))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, exec) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(5u) != (uint64_t)(offsetof(npc_enqueue_sample, saved))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(6u) != (uint64_t)(offsetof(npc_enqueue_sample, recipients))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, recipients) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(7u) != (uint64_t)(offsetof(npc_enqueue_sample, before))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(8u) != (uint64_t)(offsetof(npc_enqueue_sample, after))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(9u) != (uint64_t)(offsetof(npc_enqueue_sample, priority))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, priority) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(10u) != (uint64_t)(offsetof(npc_enqueue_sample, interrupt))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, interrupt) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(11u) != (uint64_t)(offsetof(npc_enqueue_sample, flags))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(12u) != (uint64_t)(offsetof(npc_enqueue_sample, count))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, count) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(13u) != (uint64_t)(offsetof(npc_enqueue_sample, result))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, result) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_enqueue_sample(14u) != (uint64_t)(offsetof(npc_enqueue_sample, lines))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_enqueue_sample: offsetof(npc_enqueue_sample, lines) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(0u) != (uint64_t)(sizeof(npc_finish_sample))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: sizeof(npc_finish_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(1u) != (uint64_t)(offsetof(npc_finish_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(2u) != (uint64_t)(offsetof(npc_finish_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(3u) != (uint64_t)(offsetof(npc_finish_sample, enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(4u) != (uint64_t)(offsetof(npc_finish_sample, origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(5u) != (uint64_t)(offsetof(npc_finish_sample, saved))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(6u) != (uint64_t)(offsetof(npc_finish_sample, caller))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, caller) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(7u) != (uint64_t)(offsetof(npc_finish_sample, clock))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, clock) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(8u) != (uint64_t)(offsetof(npc_finish_sample, before))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(9u) != (uint64_t)(offsetof(npc_finish_sample, after))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(10u) != (uint64_t)(offsetof(npc_finish_sample, interrupted))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, interrupted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(11u) != (uint64_t)(offsetof(npc_finish_sample, audio))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, audio) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(12u) != (uint64_t)(offsetof(npc_finish_sample, flags))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_finish_sample(13u) != (uint64_t)(offsetof(npc_finish_sample, state))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_finish_sample: offsetof(npc_finish_sample, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(0u) != (uint64_t)(sizeof(npc_ready_sample))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: sizeof(npc_ready_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(1u) != (uint64_t)(offsetof(npc_ready_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(2u) != (uint64_t)(offsetof(npc_ready_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(3u) != (uint64_t)(offsetof(npc_ready_sample, enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(4u) != (uint64_t)(offsetof(npc_ready_sample, origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(5u) != (uint64_t)(offsetof(npc_ready_sample, saved))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(6u) != (uint64_t)(offsetof(npc_ready_sample, start_event))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, start_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(7u) != (uint64_t)(offsetof(npc_ready_sample, generation))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, generation) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(8u) != (uint64_t)(offsetof(npc_ready_sample, duration))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(9u) != (uint64_t)(offsetof(npc_ready_sample, estimate))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, estimate) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(10u) != (uint64_t)(offsetof(npc_ready_sample, start))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(11u) != (uint64_t)(offsetof(npc_ready_sample, clock))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, clock) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(12u) != (uint64_t)(offsetof(npc_ready_sample, page))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(13u) != (uint64_t)(offsetof(npc_ready_sample, line))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_ready_sample(14u) != (uint64_t)(offsetof(npc_ready_sample, repeat))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_ready_sample: offsetof(npc_ready_sample, repeat) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(0u) != (uint64_t)(sizeof(npc_deadline_sample))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: sizeof(npc_deadline_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(1u) != (uint64_t)(offsetof(npc_deadline_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(2u) != (uint64_t)(offsetof(npc_deadline_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(3u) != (uint64_t)(offsetof(npc_deadline_sample, enqueue))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, enqueue) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(4u) != (uint64_t)(offsetof(npc_deadline_sample, origin))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, origin) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(5u) != (uint64_t)(offsetof(npc_deadline_sample, saved))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, saved) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(6u) != (uint64_t)(offsetof(npc_deadline_sample, start))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(7u) != (uint64_t)(offsetof(npc_deadline_sample, duration))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(8u) != (uint64_t)(offsetof(npc_deadline_sample, clock))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, clock) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(9u) != (uint64_t)(offsetof(npc_deadline_sample, page))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(10u) != (uint64_t)(offsetof(npc_deadline_sample, line))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_npc_deadline_sample(11u) != (uint64_t)(offsetof(npc_deadline_sample, early))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: npc_deadline_sample: offsetof(npc_deadline_sample, early) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(0u) != (uint64_t)(sizeof(speech_time_row_t))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: sizeof(speech_time_row_t) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(1u) != (uint64_t)(offsetof(speech_time_row_t, tick))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(2u) != (uint64_t)(offsetof(speech_time_row_t, key))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(3u) != (uint64_t)(offsetof(speech_time_row_t, duration))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, duration) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(4u) != (uint64_t)(offsetof(speech_time_row_t, start))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, start) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(5u) != (uint64_t)(offsetof(speech_time_row_t, clock))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, clock) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(6u) != (uint64_t)(offsetof(speech_time_row_t, page))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, page) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(7u) != (uint64_t)(offsetof(speech_time_row_t, line))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, line) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(8u) != (uint64_t)(offsetof(speech_time_row_t, klass))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, klass) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4npcs_layout_speech_time_row_t(9u) != (uint64_t)(offsetof(speech_time_row_t, early))) {
+        printf("rust shells: determinism/scripts/npc/npc_speak: speech_time_row_t: offsetof(speech_time_row_t, early) differs\n");
         abort();
     }
     ++checked;

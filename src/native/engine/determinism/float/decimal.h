@@ -5,6 +5,7 @@
  * Limits: stops the gate (stop 159) if an entry or stub changes; refuses a selected-Wait manifest.
  * History: docs/native/history/decimal.md */
 
+#ifndef X4MP_RUST_DECIMAL /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Each reader entry's first five bytes become a jmp to a 16-byte stub on a private page within reach, which
  * jumps on to pdec_read64 or pdec_read32. The switch is written with every other thread suspended and none
@@ -24,38 +25,8 @@
  *   native_gate_decimal  true: on in every session
  * Stop reason PDEC_STOP_REASON: an entry or a stub changed. */
 
-#include "../portable_math/portable_decimal.h"
-#define PDEC_STOP_REASON 159u
-#define PDEC_COUNT 2u
-
-/* ---- The readers: X4's calling convention, the fallback value is the fifth argument ---- */
-
-static double pdec_read64(const char *text, void *unused1, void *unused2, void *unused3, double fallback) {
-    (void)unused1;
-    (void)unused2;
-    (void)unused3;
-    return x4pd_parse64(text, ';', NULL, NULL, fallback);
-}
-static float pdec_read32(const char *text, void *unused1, void *unused2, void *unused3, float fallback) {
-    (void)unused1;
-    (void)unused2;
-    (void)unused3;
-    return x4pd_parse32(text, ';', NULL, NULL, fallback);
-}
-
-/* ---- Sites: the two pinned readers ---- */
-
-typedef struct {
-    unsigned rva, size;
-    const char *sha;
-    void *target;
-} pdec_site;
-static const pdec_site pdec_sites[PDEC_COUNT] = {
-        {0x14c3090u, 0x4b4u, "2cdc7e8eb8fe0a5de5594a3ef478e1cf3381777a7d3ac0adf7beba54e12ec944",
-         (void *)pdec_read64},
-        {0x14c2bd0u, 0x4b8u, "dad25ab672216a403a8d765e4fb2f5875121939000480425c7dafa402f732af6",
-         (void *)pdec_read32},
-};
+#include "determinism/float/decimal/types.h"
+#include "determinism/float/decimal/c_kept.h"
 
 /* ---- State ---- */
 
@@ -360,3 +331,6 @@ static int pdec_status(char *out, size_t capacity) {
     status_i64(&row, "failures", pdec_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/float/decimal/rust.h"
+#endif
