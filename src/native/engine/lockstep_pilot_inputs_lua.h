@@ -193,6 +193,7 @@ static int pilot_why_text(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity && pslot_armed) n+=snprintf(out+n,capacity-(size_t)n," slots=%s slots_why=%s leave=%s",pslot_stage,pslot_why,
         pslot_leave_last?pslot_leave_last:"-");
     if(n>0 && (size_t)n<capacity && pslot_armed) {int more=pslot_refusal_text(out+n,capacity-(size_t)n);if(more<0) return 0;n+=more;}
+    if(n>0 && (size_t)n<capacity && pslot_armed) {int more=pslot_present_text(out+n,capacity-(size_t)n);if(more>0) n+=more;else out[n]=0;}   /* optional: never costs the why */
     if(n>0 && (size_t)n<capacity && pdeath_armed) n+=snprintf(out+n,capacity-(size_t)n," death=%s death_why=%s",pdeath_stage,pdeath_why);
     if(n>0 && (size_t)n<capacity && pres_armed) n+=snprintf(out+n,capacity-(size_t)n," present=%s present_why=%s",pres_stage,pres_why);
     if(n>0 && (size_t)n<capacity && psctx_armed_any()) n+=snprintf(out+n,capacity-(size_t)n," sound_context=%s",psctx_check_why);   /* stop 223's why */

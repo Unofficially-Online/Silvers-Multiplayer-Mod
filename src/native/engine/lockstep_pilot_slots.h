@@ -618,9 +618,30 @@ static int pslot_scope_begin(unsigned k,pslot_slot *s,const char *why) {
 static int pslot_switch_on=1;   /* 0: refused as before 27 Nov (tests; the repro build of stop 161) */
 static int (*pslot_switch_enter)(unsigned)=pslot_enter;   /* tests */
 static int (*pslot_switch_leave)(unsigned)=pslot_leave;
+/* X4's calls into slot k's controller (slots 33..36) from a presentation scope (lockstep_pilot_present.h: this client's
+ * own slot's UI, render, picks and local inputs; X4's player then shows P_k, with C_k's controller vector). Such a call
+ * exists on this client alone: the other clients, whose X4 never presented slot k, never make it, so it is no part of
+ * the simulation. It was refused into slot k's scope (pslot_enter refuses while pres_open) and stopped this client with
+ * 161, every other client playing on in sync (11 Dec, the owner's game, twice: player 2 placing a station plot on the
+ * map, about 4 steps after the click, the build batch not applied yet). Skipped now, as on the other clients:
+ * counted, the first one kept for the status (slot_present_skips=count/tick/slot/why/caller RVAs). */
+static volatile LONG64 pslot_present_skips;
+static struct {uint64_t tick;unsigned slot;const char *why;unsigned frames;uint32_t rva[6];} pslot_present_first;
+static void pslot_present_skip(unsigned k,const char *why) {
+    if(InterlockedIncrement64(&pslot_present_skips)!=1) return;
+    void *frames[16];USHORT got=0;
+    __try {got=pslot_capture_test?pslot_capture_test(1,16,frames,NULL):unwind_capture(1,16,frames,NULL);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {got=0;}
+    pslot_present_first.tick=stats.issued;pslot_present_first.slot=k;pslot_present_first.why=why;pslot_present_first.frames=0;
+    for(USHORT i=0;i<got && pslot_present_first.frames<6;i++) {
+        const uintptr_t at=(uintptr_t)frames[i],base=(uintptr_t)image;
+        if(base && at>base && X4RB(base,at)<0x8000000u) pslot_present_first.rva[pslot_present_first.frames++]=(uint32_t)(X4RB(base,at));
+    }
+}
 static int pslot_call_begin(unsigned k,pslot_slot *s,const char *why,unsigned *outer) {
     *outer=0;
     const unsigned j=pstk_scope_slot;
+    if(!j && pres_open && pslot_frame_thread()) {pslot_present_skip(k,why);return 0;}   /* presentation only: skipped (above) */
     if(!pslot_frame_thread() || (j && (!pslot_switch_on || j<2 || j>PILOT_SLOTS || j==k))) {InterlockedIncrement64(&s->refused);pslot_note_refusal(k,why);pslot_async(why);return 0;}
     if(j) {
         if(!pslot_switch_leave(j)) {InterlockedIncrement64(&s->refused);pslot_note_refusal(k,why);pslot_async(why);return 0;}
@@ -650,6 +671,18 @@ static int pslot_refusal_text(char *out,size_t capacity) {
     for(unsigned i=0;i<pslot_refusal.frames && (size_t)n<capacity;i++) {more=snprintf(out+n,capacity-(size_t)n,"%s%x",i?",":"",pslot_refusal.rva[i]);if(more<0) return 0;n+=more;}
     if(!pslot_refusal.frames && (size_t)n<capacity) {more=snprintf(out+n,capacity-(size_t)n,"-");if(more<0) return 0;n+=more;}
     return n;
+}
+/* The status's part: the presentation calls skipped (pslot_present_skip), the first one's tick/slot/why/callers. */
+static int pslot_present_text(char *out,size_t capacity) {
+    int n=snprintf(out,capacity," slot_present_skips=%lld",(long long)pslot_present_skips);
+    if(n<0 || (size_t)n>=capacity) return 0;   /* 0: it did not fit */
+    if(!pslot_present_first.why) return n;
+    int more=snprintf(out+n,capacity-(size_t)n,"/%llu/%u/%s/",(unsigned long long)pslot_present_first.tick,pslot_present_first.slot,pslot_present_first.why);
+    if(more<0) return 0;
+    n+=more;
+    for(unsigned i=0;i<pslot_present_first.frames && (size_t)n<capacity;i++) {more=snprintf(out+n,capacity-(size_t)n,"%s%x",i?",":"",pslot_present_first.rva[i]);if(more<0) return 0;n+=more;}
+    if(!pslot_present_first.frames && (size_t)n<capacity) {more=snprintf(out+n,capacity-(size_t)n,"-");if(more<0) return 0;n+=more;}
+    return (size_t)n<capacity?n:0;
 }
 /* Slots 49, 50, 14, 23: pure reads of slot state (the player's assist fields, flight control,
  * autopilot, highway, the smoothed throttle). Scripts reach 49 (EvaluateComponentProperty ->
@@ -1789,6 +1822,7 @@ static int pslot_status(char *out,size_t capacity) {
             (long long)pslot_unseat_kept):-1;
         if(more<0) return 0;
         n+=more;}
+    if(n>0 && (size_t)n<capacity) {int more=pslot_present_text(out+n,capacity-(size_t)n);if(more>0) n+=more;else out[n]=0;}
     n=prat_status(out,capacity,n);
     for(unsigned i=0,first=1;n>0 && (size_t)n<capacity && i<PSLOT_VT_SLOTS;i++) {
         if(!pslot_getter_out[i]) continue;

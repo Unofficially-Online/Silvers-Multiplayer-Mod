@@ -504,9 +504,24 @@ static void test_pilot_slot_switch(void) {
     {HANDLE t=CreateThread(NULL,0,test_pswitch_thread,NULL,0,NULL);assert(t);WaitForSingleObject(t,INFINITE);CloseHandle(t);}
     assert(!test_pswitch_n && pstk_scope_slot==3 && pslot_failed && pslot_refusals==3);
     pslot_failed=0;pnat_failed=0;pnat_fail_stage=NULL;pslot_why="-";pilot_failures=0;
+    /* From this client's presentation scope (stop 161 at a station plot, 11 Dec): skipped, no stop, no scope left or
+     * entered, the first one kept with its callers; slots 2, 3 and 8 alike. Inside a slot scope the switch rule holds. */
+    {   const LONG saved_pres=pres_open;
+        pres_open=1;pstk_scope_slot=0;pslot_present_skips=0;memset(&pslot_present_first,0,sizeof(pslot_present_first));stats.issued=4363;
+        for(unsigned k=2;k<=8;k+=k==3?5:1) {
+            test_pswitch_n=0;outer=9;
+            assert(!pslot_call_begin(k,&pslots[k],k==2?"environment_scope":"owner_scope",&outer) && !outer && !test_pswitch_n && !pstk_scope_slot);
+            assert(!pslot_failed && !pnat_failed && pslot_refusals==3 && !strcmp(pslot_why,"-"));
+        }
+        assert(pslot_present_skips==3 && pslot_present_first.slot==2 && pslot_present_first.tick==4363 &&
+               !strcmp(pslot_present_first.why,"environment_scope") && pslot_present_first.frames==2);
+        assert(pslot_present_text(text,sizeof(text))>0 && !strcmp(text," slot_present_skips=3/4363/2/environment_scope/5f0400,5ff998"));
+        {char tiny[8];assert(!pslot_present_text(tiny,sizeof(tiny)));}
+        pres_open=saved_pres;pslot_present_skips=0;memset(&pslot_present_first,0,sizeof(pslot_present_first));
+        assert(pslot_present_text(text,sizeof(text))>0 && !strcmp(text," slot_present_skips=0"));}
     pslot_switch_enter=enter_was;pslot_switch_leave=leave_was;pslot_capture_test=NULL;pstk_scope_slot=scope_was;stats.issued=0;
     memset(&pslot_refusal,0,sizeof(pslot_refusal));pslot_refusals=pslot_switches=pslot_switch_back_fails=0;pslots[8].refused=pslots[3].refused=0;
-    printf("pilot slot switch (a slot's controller called inside another slot's scope runs in its own: slots 3 and 8; refused off the frame thread or on a refused entry, with the row) PASS\n");
+    printf("pilot slot switch (a slot's controller called inside another slot's scope runs in its own: slots 3 and 8; refused off the frame thread or on a refused entry, with the row; skipped from a presentation scope) PASS\n");
 }
 /* One stock record of capture tick c for slot k, staged as the wire does at c (lockstep_pilot_stock.h pstk_stage). */
 static int test_absent_stage(unsigned k,uint64_t c) {
