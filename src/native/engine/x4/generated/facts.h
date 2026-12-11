@@ -129,6 +129,7 @@ typedef struct { uintptr_t raw; } x4_jolt_physics_system; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_contact_constraint_manager; /*  */
 typedef struct { uintptr_t raw; } x4_x_job_system; /*  */
 typedef struct { uintptr_t raw; } x4_npc; /*  */
+typedef struct { uintptr_t raw; } x4_spatial_query; /*  */
 typedef struct { uintptr_t raw; } x4_scene; /*  */
 typedef struct { uintptr_t raw; } x4_x_phys; /*  */
 typedef struct { uintptr_t raw; } x4_signal_leak; /*  */
@@ -659,7 +660,6 @@ typedef struct { uintptr_t raw; } x4_signal_leak_repaired_event; /*  */
 typedef struct { uintptr_t raw; } x4_skeleton; /*  */
 typedef struct { uintptr_t raw; } x4_small_faction_vector; /*  */
 typedef struct { uintptr_t raw; } x4_solver; /*  */
-typedef struct { uintptr_t raw; } x4_spatial_query; /*  */
 typedef struct { uintptr_t raw; } x4_sphere_boundary; /*  */
 typedef struct { uintptr_t raw; } x4_spiral_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_spline_flow_force_effect; /*  */
@@ -4727,6 +4727,10 @@ static const x4_function x4_fn_gravidar_mapped_bounds_map_insert = {0x10beb90u, 
 /* ---- sector ---- */
 
 #define X4_CLASS_SECTOR 0x58
+/* unverified: the interface the area body's post source releases through: the last reference (component reference_count 2 -> 3 in reference_state) calls its vtable slot 0 with it */
+#define X4_OFF_SECTOR_RELEASE_INTERFACE 0x38u
+/* unverified: slot 0 of the release interface's vtable: called with the interface when the last reference of the post source goes */
+#define X4_SLOT_SECTOR_RELEASE_LAST_REFERENCE 0u
 /* unverified: U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word */
 #define X4_SECTOR_MOVE_FULL_ATTENTION 0x5
 #define X4_RVA_SECTOR_COMPUTE_ATTENTION 0x78d6a0u /* its slot 703 */
@@ -7157,6 +7161,17 @@ static const x4_function x4_fn_npc_greeting_test = {0x6c5690u, 0x0u, "", "npc.gr
 /* unverified: a render-scope lookup's stack (comment only) */
 #define X4_NPC_RENDER_LOOKUP_RETURN_SITE 0x6bf40au
 #define X4_RVA_NPC_VTABLE 0x2b38a48u /* checked: U::NPC virtual table */
+
+/* ---- spatial_query ---- */
+
+/* unverified: bytes of the query result the area body writes (+0x38..+0x80): two flags, six bytes of padding, the transform */
+#define X4_SPATIAL_QUERY_RESULT_BYTES 0x48u
+/* unverified: the result's two flag bytes (+0x38, +0x39); the six bytes after them are padding the heap left */
+#define X4_SPATIAL_QUERY_RESULT_FLAG_BYTES 0x2u
+/* unverified: the transform the area body's tries found (+0x40..+0x80), the end of the result */
+#define X4_OFF_SPATIAL_QUERY_RESULT_TRANSFORM 0x40u
+/* unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80 */
+#define X4_OFF_SPATIAL_QUERY_RESULT 0x38u
 
 /* ---- scene ---- */
 
@@ -12959,11 +12974,6 @@ static const x4_function x4_fn_signal_cue_action_execute = {0x1123610u, 0x0u, ""
 #define X4_OFF_SOLVER_ANGULAR_REQUESTS 0x12cd0u
 /* unverified: bytes=1 6 2 0 6 b2 2 30; unwind codes of the copied 6-byte prologue (thunk 2304) */
 #define X4_SOLVER_DISPATCH 0x1197fe0u
-
-/* ---- spatial_query ---- */
-
-/* unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80 */
-#define X4_OFF_SPATIAL_QUERY_RESULT 0x38u
 
 /* ---- sphere_boundary ---- */
 
@@ -20737,6 +20747,8 @@ static inline void *x4_sector_pointer(x4_sector sector) {
 static inline int x4_sector_is_handle(x4_sector handle) {
     return handle.raw != 0;
 }
+#define x4_sector_read_release_interface(handle, out, size) ((void)sizeof(x4_sector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SECTOR_RELEASE_INTERFACE), (out), (size)))
+#define x4_sector_read_release_interface_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SECTOR_RELEASE_INTERFACE, (out), (size))
 #define x4_sector_read_objects(handle, out, size) ((void)sizeof(x4_sector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SECTOR_OBJECTS), (out), (size)))
 #define x4_sector_read_objects_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SECTOR_OBJECTS, (out), (size))
 #define x4_sector_read_safe_pos_boxes(handle, out, size) ((void)sizeof(x4_sector_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SECTOR_SAFE_POS_BOXES), (out), (size)))
@@ -23078,6 +23090,33 @@ static inline int x4_npc_is_handle(x4_npc handle) {
 #define x4_npc_read_next_greeting_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_NEXT_GREETING_TIME, (out), (size))
 #define x4_npc_read_physics_body(handle, out, size) ((void)sizeof(x4_npc_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NPC_PHYSICS_BODY), (out), (size)))
 #define x4_npc_read_physics_body_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NPC_PHYSICS_BODY, (out), (size))
+
+/* ---- spatial_query: sites, tables and accessors ---- */
+
+static inline x4_spatial_query x4_spatial_query_none(void) {
+    x4_spatial_query none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_spatial_query x4_spatial_query_from_raw(uintptr_t raw) {
+    x4_spatial_query handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_spatial_query x4_spatial_query_from_pointer(const void *pointer) {
+    x4_spatial_query handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_spatial_query_pointer(x4_spatial_query spatial_query) {
+    return (void *)spatial_query.raw;
+}
+static inline int x4_spatial_query_is_handle(x4_spatial_query handle) {
+    return handle.raw != 0;
+}
+#define x4_spatial_query_read_result_transform(handle, out, size) ((void)sizeof(x4_spatial_query_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPATIAL_QUERY_RESULT_TRANSFORM), (out), (size)))
+#define x4_spatial_query_read_result_transform_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPATIAL_QUERY_RESULT_TRANSFORM, (out), (size))
+#define x4_spatial_query_read_result(handle, out, size) ((void)sizeof(x4_spatial_query_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPATIAL_QUERY_RESULT), (out), (size)))
+#define x4_spatial_query_read_result_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPATIAL_QUERY_RESULT, (out), (size))
 
 /* ---- scene: sites, tables and accessors ---- */
 
@@ -39916,31 +39955,6 @@ static inline int x4_solver_is_handle(x4_solver handle) {
 #define x4_solver_read_linear_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SOLVER_LINEAR_REQUESTS, (out), (size))
 #define x4_solver_read_angular_requests(handle, out, size) ((void)sizeof(x4_solver_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SOLVER_ANGULAR_REQUESTS), (out), (size)))
 #define x4_solver_read_angular_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SOLVER_ANGULAR_REQUESTS, (out), (size))
-
-/* ---- spatial_query: sites, tables and accessors ---- */
-
-static inline x4_spatial_query x4_spatial_query_none(void) {
-    x4_spatial_query none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_spatial_query x4_spatial_query_from_raw(uintptr_t raw) {
-    x4_spatial_query handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_spatial_query x4_spatial_query_from_pointer(const void *pointer) {
-    x4_spatial_query handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_spatial_query_pointer(x4_spatial_query spatial_query) {
-    return (void *)spatial_query.raw;
-}
-static inline int x4_spatial_query_is_handle(x4_spatial_query handle) {
-    return handle.raw != 0;
-}
-#define x4_spatial_query_read_result(handle, out, size) ((void)sizeof(x4_spatial_query_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPATIAL_QUERY_RESULT), (out), (size)))
-#define x4_spatial_query_read_result_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPATIAL_QUERY_RESULT, (out), (size))
 
 /* ---- sphere_boundary: sites, tables and accessors ---- */
 

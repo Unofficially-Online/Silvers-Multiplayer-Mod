@@ -90,3 +90,12 @@ field batches_capacity  0x190  status=proposed  -- capacity end of the first bat
 class npc
 pin greeting_test_head  0x6c5690  len=0x78  in=greeting_test  status=proposed  -- the greeting test's head through its first test (cmp byte [rax+0x371],0); checked before the gate takes the test's two GetWorldTransform calls
 pin greeting_test_npc_transform_setup  0x6c5c83  len=0x20  in=greeting_test  status=proposed  -- the argument setup and the call GetWorldTransform(other, m, npc, 0) at 0x6c5c90 (another NPC of the room in this NPC's frame); checked before the gate takes that call
+
+class spatial_query
+const result_bytes  0x48  status=proposed  -- bytes of the query result the area body writes (+0x38..+0x80): two flags, six bytes of padding, the transform
+const result_flag_bytes  0x2  status=proposed  -- the result's two flag bytes (+0x38, +0x39); the six bytes after them are padding the heap left
+field result_transform  0x40  status=proposed  -- the transform the area body's tries found (+0x40..+0x80), the end of the result
+
+class sector
+field release_interface  0x38  status=proposed  -- the interface the area body's post source releases through: the last reference (component reference_count 2 -> 3 in reference_state) calls its vtable slot 0 with it
+slot release_last_reference  0x0  status=proposed  -- slot 0 of the release interface's vtable: called with the interface when the last reference of the post source goes

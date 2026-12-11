@@ -7,6 +7,7 @@
  * Limits: a job still running 30 s after its release stops the session (stop 259).
  * History: docs/native/history/area_jobs.md */
 
+#ifndef X4MP_RUST_AREA_JOBS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The three QueueJob calls go through stubs on the slots' near page to areaj_queue. A site's own job runs at
  * once on the asking thread with a job thread's context: game time 0, the published view, a stream keyed by
@@ -36,72 +37,8 @@
 
 /* ---- Sites and X4 facts ---- */
 
-#define AREAJ_QUEUE 0x14bc2d0u /* JobThreadManager's QueueJob: the call of the three sites */
-#define AREAJ_DOMAIN 0x58344c415245414aULL /* "X4LAREAJ" */
-#define AREAJ_SITES 3u
-typedef int (*areaj_queue_fn)(void *, void *, void *, unsigned, unsigned);
-typedef void (*areaj_job_fn)(void *, void *);
-/* A site: its QueueJob call and the pinned code around it (written at arm and stop; inlined Interlocked). */
-typedef struct {
-    const char *name;
-    unsigned site, stub; /* the QueueJob call; its stub on the slots' near page */
-    unsigned ask, ask_size;
-    const char *ask_sha; /* the code that builds the payload and queues */
-    unsigned thunk, thunk_size;
-    const char *thunk_sha; /* the callback: body(object), then the cleanup */
-    unsigned body, body_size;
-    const char *body_sha;
-    int installed;
-    unsigned char patched[5];
-    volatile LONG64 inlined;
-} areaj_site;
-static areaj_site areaj_sites[AREAJ_SITES] = {
-        {"area",
-         0x78057au,
-         0x4a0u,
-         0x7801c0u,
-         0x3e0u,
-         "227707011b5f879eb1e91ac0a76578e6fc226f32318ea24575b627389c43bdcd",
-         0x7bbc70u,
-         0x57u,
-         "a281241342e75fb3de7910e0a0ddf72110e1cb0e2046d2eafada5b0774a1ae03",
-         0x77e200u,
-         0x55cu,
-         "b0ed49645b0749e767e322ccf9557eb6feee811a2cc46173df8869ce2e7bf29d",
-         0,
-         {0},
-         0},
-        {"construction",
-         0xc25003u,
-         0x4c0u,
-         0xc24fb0u,
-         0x60u,
-         "e51b5a71d9ebaf72477cb7ca5af0277b0e7a7594e3c79cb5c4134e51d6732037",
-         0xe77630u,
-         0x61u,
-         "3f98153845f025bf797323d26b2e1aa47a04ceba99cf5c2a90fe77449a0ce65b",
-         0xd5c6f0u,
-         0x3080u,
-         "f12d5b8271f1b47c01266fadca61322e98b50a08f66ce361ac1f0329327169bc",
-         0,
-         {0},
-         0},
-        {"probe",
-         0x76b288u,
-         0x4e0u,
-         0x76af50u,
-         0x3ebu,
-         "a0fdd6338defd38262a1e52276e5c351116f7d5339870d09f9570ef4bef3bcfe",
-         0x7bb5d0u,
-         0x7bu,
-         "3a40f020fab2bafd1e44bbfa831a7ddf3ff5f40641391bca5f990c5f5597e2e7",
-         0x76ae40u,
-         0x10du,
-         "655a4bcee772c939282bf480f614ff31e329ab0deadf939f78fc9d59d731a944",
-         0,
-         {0},
-         0},
-};
+#include "determinism/threads/area_jobs/types.h"
+#include "determinism/threads/area_jobs/c_shared.h"
 
 /* ---- State ---- */
 
@@ -221,42 +158,6 @@ static __attribute__((noinline)) int areaj_queue(void *mgr, void *cb, void *payl
  * What its body reads is set at the request and never changed by a step, as when X4 runs it beside the
  * simulation. A job still running at its release tick is waited for, so no client posts early, late or in
  * part. A full table, a refused QueueJob or a request outside an admitted frame runs at once as before. */
-#define AREAJ_POST 0x99a720u /* U::EventSource::PostEventDeferred(source, event, time) */
-#define AREAJ_POST_SITE 0x77e693u /* the area body's only post: the sector's event */
-#define AREAJ_DEFER_TICKS 30u /* a request's post is made this many ticks later */
-#define AREAJ_DEFER_MAX 64u /* jobs in flight at most */
-#define AREAJ_WINDOW_BEFORE 6u /* ticks before a save in which requests run at once */
-#define AREAJ_JOIN_MS 30000u /* the longest wait for a job at its release */
-#define AREAJ_STOP_REASON 259u
-#define AREAJ_PAYLOAD 0x98u /* QueueJob copies this much of a payload */
-#define AREAJ_ROWS 256u
-typedef void (*areaj_post_fn)(void *, void *, double);
-typedef void (*areaj_body_fn)(void *);
-enum {
-    AREAJ_FREE,
-    AREAJ_QUEUED,
-    AREAJ_DONE,
-    AREAJ_FAILED
-};
-/* A deferred job: the request writes a free one (simulation thread), a job thread runs it, the main thread
- * releases it; `state` hands it over (Interlocked). */
-typedef struct {
-    volatile LONG state;
-    uint64_t tick, release, key, hash;
-    uint32_t ordinal, us;
-    unsigned char result[0x48]; /* the query +0x38..+0x80 after the body (rows: q=) */
-    void *cb;
-    unsigned char payload[AREAJ_PAYLOAD], jtm[AREAJ_PAYLOAD];
-    void *sector, *event;
-    double time;
-    int posted;
-} areaj_job;
-typedef struct {
-    uint64_t tick, release, done_tick, hash;
-    uint32_t ordinal, us, wait_us;
-    uint8_t posted, failed;
-    unsigned char result[0x48];
-} areaj_row;
 static areaj_job areaj_jobs[AREAJ_DEFER_MAX];
 /* Rows: written by the main thread at a release, read by the UI thread. */
 static areaj_row areaj_rows[AREAJ_ROWS];
@@ -589,66 +490,7 @@ static int areaj_row_next(char *out, size_t capacity) {
 
 /* ---- Install ---- */
 
-/* The body's post site through our page (a call: rcx, rdx, xmm2 as X4 passes them). */
-static int areaj_post_install(void) {
-    if (areaj_post_installed) {
-        return 1;
-    }
-    if (!pnat_base) {
-        areaj_defer_why = "no_image";
-        return 0;
-    }
-    int32_t rel = (int32_t)((intptr_t)(X4B(pnat_base, AREAJ_POST)) -
-                            (intptr_t)(X4B(pnat_base, AREAJ_POST_SITE) + 5));
-    unsigned char original[5] = {0xe8, 0, 0, 0, 0};
-    memcpy(original + 1, &rel, 4);
-    if (memcmp(X4B(pnat_base, AREAJ_POST_SITE), original, 5)) {
-        areaj_defer_why = "post_site";
-        return 0;
-    }
-    if (!areaj_page && !(areaj_page = pslot_alloc_page())) {
-        areaj_defer_why = "page";
-        return 0;
-    }
-    const intptr_t d = (intptr_t)areaj_page - (intptr_t)(X4B(pnat_base, AREAJ_POST_SITE) + 5);
-    if (d <= INT32_MIN || d >= INT32_MAX) {
-        areaj_defer_why = "page_far";
-        return 0;
-    }
-    DWORD old, ignored;
-    if (!VirtualProtect(areaj_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
-        areaj_defer_why = "page_protect";
-        return 0;
-    }
-    memset(areaj_page, 0xcc, 0x20);
-    pview_abs_jump(areaj_page, (void *)areaj_post);
-    if (!VirtualProtect(areaj_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
-        areaj_defer_why = "page_protect";
-        return 0;
-    }
-    FlushInstructionCache(GetCurrentProcess(), areaj_page, PVIEW_PAGE);
-    rel = (int32_t)d;
-    areaj_post_patched[0] = 0xe8;
-    memcpy(areaj_post_patched + 1, &rel, 4);
-    if (!pview_cas(AREAJ_POST_SITE, original, areaj_post_patched, 5)) {
-        areaj_defer_why = "post_write";
-        return 0;
-    }
-    areaj_post_installed = 1;
-    return 1;
-}
-static void areaj_post_uninstall(void) {
-    if (!areaj_post_installed) {
-        return;
-    }
-    int32_t rel = (int32_t)((intptr_t)(X4B(pnat_base, AREAJ_POST)) -
-                            (intptr_t)(X4B(pnat_base, AREAJ_POST_SITE) + 5));
-    unsigned char original[5] = {0xe8, 0, 0, 0, 0};
-    memcpy(original + 1, &rel, 4);
-    if (pview_cas(AREAJ_POST_SITE, areaj_post_patched, original, 5)) {
-        areaj_post_installed = 0;
-    }
-}
+#include "determinism/threads/area_jobs/c_kept_post.h"
 /* gate.area_jobs_defer(on), after gate.area_jobs(1): 1 when the post site is ours (on) or deferral is off. */
 static int areaj_defer_set(int on) {
     if (!on) {
@@ -759,3 +601,6 @@ static int areaj_status(char *out, size_t capacity) {
     status_i64(&row, "bg_failed", areaj_bg_failed);
     return status_length(&row);
 }
+#else
+#include "determinism/threads/area_jobs/rust.h"
+#endif

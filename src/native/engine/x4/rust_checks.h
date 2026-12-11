@@ -3848,6 +3848,22 @@ int64_t x4death_const_WRECK_CLOCK_POSE(void);
 int64_t x4death_const_DEATH_EVENTS(void);
 int64_t x4death_const_ACTOR_CAPACITY(void);
 uint64_t x4death_layout_death_event(uint32_t index);
+int64_t x4areaj_const_AREAJ_SITES(void);
+int64_t x4areaj_const_AREAJ_DOMAIN(void);
+int64_t x4areaj_const_AREAJ_DEFER_TICKS(void);
+int64_t x4areaj_const_AREAJ_DEFER_MAX(void);
+int64_t x4areaj_const_AREAJ_WINDOW_BEFORE(void);
+int64_t x4areaj_const_AREAJ_JOIN_MS(void);
+int64_t x4areaj_const_AREAJ_STOP_REASON(void);
+int64_t x4areaj_const_AREAJ_PAYLOAD(void);
+int64_t x4areaj_const_AREAJ_ROWS(void);
+int64_t x4areaj_const_AREAJ_FREE(void);
+int64_t x4areaj_const_AREAJ_QUEUED(void);
+int64_t x4areaj_const_AREAJ_DONE(void);
+int64_t x4areaj_const_AREAJ_FAILED(void);
+int64_t x4areaj_const_AREAJ_QUEUE(void);
+int64_t x4areaj_const_AREAJ_POST(void);
+uint64_t x4areaj_layout_areaj_job(uint32_t index);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37222,6 +37238,161 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4death_layout_death_event(7u) != (uint64_t)(offsetof(death_event, reason))) {
         printf("rust shells: determinism/random/death: death_event: offsetof(death_event, reason) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_SITES() != X4_RUST_CONST_BITS(AREAJ_SITES)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_DOMAIN() != X4_RUST_CONST_BITS(AREAJ_DOMAIN)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_DOMAIN differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_DEFER_TICKS() != X4_RUST_CONST_BITS(AREAJ_DEFER_TICKS)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_DEFER_TICKS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_DEFER_MAX() != X4_RUST_CONST_BITS(AREAJ_DEFER_MAX)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_DEFER_MAX differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_WINDOW_BEFORE() != X4_RUST_CONST_BITS(AREAJ_WINDOW_BEFORE)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_WINDOW_BEFORE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_JOIN_MS() != X4_RUST_CONST_BITS(AREAJ_JOIN_MS)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_JOIN_MS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_STOP_REASON() != X4_RUST_CONST_BITS(AREAJ_STOP_REASON)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_PAYLOAD() != X4_RUST_CONST_BITS(AREAJ_PAYLOAD)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_PAYLOAD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_ROWS() != X4_RUST_CONST_BITS(AREAJ_ROWS)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_ROWS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_FREE() != X4_RUST_CONST_BITS(AREAJ_FREE)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_FREE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_QUEUED() != X4_RUST_CONST_BITS(AREAJ_QUEUED)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_QUEUED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_DONE() != X4_RUST_CONST_BITS(AREAJ_DONE)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_DONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_FAILED() != X4_RUST_CONST_BITS(AREAJ_FAILED)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_FAILED differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_QUEUE() != X4_RUST_CONST_BITS(AREAJ_QUEUE)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_QUEUE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_const_AREAJ_POST() != X4_RUST_CONST_BITS(AREAJ_POST)) {
+        printf("rust shells: determinism/threads/area_jobs: AREAJ_POST differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(0u) != (uint64_t)(sizeof(areaj_job))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: sizeof(areaj_job) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(1u) != (uint64_t)(offsetof(areaj_job, state))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, state) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(2u) != (uint64_t)(offsetof(areaj_job, tick))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(3u) != (uint64_t)(offsetof(areaj_job, release))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, release) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(4u) != (uint64_t)(offsetof(areaj_job, key))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, key) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(5u) != (uint64_t)(offsetof(areaj_job, hash))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(6u) != (uint64_t)(offsetof(areaj_job, ordinal))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(7u) != (uint64_t)(offsetof(areaj_job, us))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, us) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(8u) != (uint64_t)(offsetof(areaj_job, result))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, result) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(9u) != (uint64_t)(offsetof(areaj_job, cb))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, cb) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(10u) != (uint64_t)(offsetof(areaj_job, payload))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, payload) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(11u) != (uint64_t)(offsetof(areaj_job, jtm))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, jtm) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(12u) != (uint64_t)(offsetof(areaj_job, sector))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, sector) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(13u) != (uint64_t)(offsetof(areaj_job, event))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(14u) != (uint64_t)(offsetof(areaj_job, time))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, time) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4areaj_layout_areaj_job(15u) != (uint64_t)(offsetof(areaj_job, posted))) {
+        printf("rust shells: determinism/threads/area_jobs: areaj_job: offsetof(areaj_job, posted) differs\n");
         abort();
     }
     ++checked;

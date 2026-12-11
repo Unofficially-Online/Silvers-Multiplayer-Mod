@@ -27148,4 +27148,128 @@ X4_API int x4death_c_srow_done_c(char *out, size_t capacity, int answer) {
     (void)answer;
     return srow_done("death_all_status", out, capacity, answer);
 }
+
+/* ---- determinism/threads/area_jobs ---- */
+
+X4_API uint64_t x4areaj_c_issued_tick(void);
+X4_API uint64_t x4areaj_c_issued_tick(void) {
+    return stats.issued;
+}
+X4_API uint32_t x4areaj_c_session_active(void);
+X4_API uint32_t x4areaj_c_session_active(void) {
+    return stats.active;
+}
+X4_API int x4areaj_c_boot_phase(void);
+X4_API int x4areaj_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API uint32_t x4areaj_c_ui_thread(void);
+X4_API uint32_t x4areaj_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API unsigned char *x4areaj_c_native_base(void);
+X4_API unsigned char *x4areaj_c_native_base(void) {
+    return pnat_base;
+}
+X4_API int x4areaj_c_accept_ui(void);
+X4_API int x4areaj_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API uint64_t x4areaj_c_lockstep_seed(uint64_t domain, uint64_t tick, uint64_t actor, uint64_t stream, uint64_t ordinal, uint64_t detail);
+X4_API uint64_t x4areaj_c_lockstep_seed(uint64_t domain, uint64_t tick, uint64_t actor, uint64_t stream, uint64_t ordinal, uint64_t detail) {
+    (void)domain;
+    (void)tick;
+    (void)actor;
+    (void)stream;
+    (void)ordinal;
+    (void)detail;
+    return lockstep_seed(domain, tick, actor, stream, ordinal, detail);
+}
+X4_API int x4areaj_c_site_installed_c(unsigned kind);
+X4_API int x4areaj_c_site_installed_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].installed;
+}
+X4_API void x4areaj_c_site_installed_set_c(unsigned kind, int on);
+X4_API void x4areaj_c_site_installed_set_c(unsigned kind, int on) {
+    (void)kind;
+    (void)on;
+    (areaj_sites[kind].installed = on);
+}
+X4_API int64_t x4areaj_c_site_inlined_c(unsigned kind);
+X4_API int64_t x4areaj_c_site_inlined_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].inlined;
+}
+X4_API int64_t x4areaj_c_site_inlined_count_c(unsigned kind);
+X4_API int64_t x4areaj_c_site_inlined_count_c(unsigned kind) {
+    (void)kind;
+    return InterlockedIncrement64(&areaj_sites[kind].inlined);
+}
+X4_API uint32_t x4areaj_c_site_rva_c(unsigned kind);
+X4_API uint32_t x4areaj_c_site_rva_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].site;
+}
+X4_API uint32_t x4areaj_c_site_stub_c(unsigned kind);
+X4_API uint32_t x4areaj_c_site_stub_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].stub;
+}
+X4_API uint32_t x4areaj_c_site_thunk_c(unsigned kind);
+X4_API uint32_t x4areaj_c_site_thunk_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].thunk;
+}
+X4_API uint32_t x4areaj_c_site_body_c(unsigned kind);
+X4_API uint32_t x4areaj_c_site_body_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].body;
+}
+X4_API int x4areaj_c_site_ask_ok_c(unsigned kind);
+X4_API int x4areaj_c_site_ask_ok_c(unsigned kind) {
+    (void)kind;
+    return hash_ok(X4P(areaj_sites[kind].ask), areaj_sites[kind].ask_size, areaj_sites[kind].ask_sha);
+}
+X4_API int x4areaj_c_site_thunk_ok_c(unsigned kind);
+X4_API int x4areaj_c_site_thunk_ok_c(unsigned kind) {
+    (void)kind;
+    return hash_ok(X4P(areaj_sites[kind].thunk), areaj_sites[kind].thunk_size, areaj_sites[kind].thunk_sha);
+}
+X4_API int x4areaj_c_site_body_ok_c(unsigned kind);
+X4_API int x4areaj_c_site_body_ok_c(unsigned kind) {
+    (void)kind;
+    return hash_ok(X4P(areaj_sites[kind].body), areaj_sites[kind].body_size, areaj_sites[kind].body_sha);
+}
+X4_API uint8_t *x4areaj_c_site_patched_c(unsigned kind);
+X4_API uint8_t *x4areaj_c_site_patched_c(unsigned kind) {
+    (void)kind;
+    return areaj_sites[kind].patched;
+}
+X4_API int x4areaj_c_slots_page_ready_c(void);
+X4_API int x4areaj_c_slots_page_ready_c(void) {
+    return (pslot_page || (pslot_page = pslot_alloc_page())) ? 1 : 0;
+}
+X4_API int x4areaj_c_site_install_c(uint32_t site, uint32_t target, uint32_t stub, const void *wrapper, uint8_t *patched);
+X4_API int x4areaj_c_site_install_c(uint32_t site, uint32_t target, uint32_t stub, const void *wrapper, uint8_t *patched) {
+    (void)site;
+    (void)target;
+    (void)stub;
+    (void)wrapper;
+    (void)patched;
+    return pres_site_install(site, target, stub, (void *)wrapper, patched);
+}
+X4_API int x4areaj_c_site_uninstall_c(unsigned kind);
+X4_API int x4areaj_c_site_uninstall_c(unsigned kind) {
+    (void)kind;
+    return pres_site_uninstall(areaj_sites[kind].site, AREAJ_QUEUE, areaj_sites[kind].patched);
+}
+X4_API int x4areaj_c_post_install_c(void);
+X4_API int x4areaj_c_post_install_c(void) {
+    return areaj_post_install();
+}
+X4_API void x4areaj_c_post_uninstall_c(void);
+X4_API void x4areaj_c_post_uninstall_c(void) {
+    areaj_post_uninstall();
+}
 #endif

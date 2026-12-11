@@ -388,6 +388,102 @@ void x4animl_c_world_key_none_c(void);
 void x4animl_c_world_key_none_c(void) {
     __builtin_trap();
 }
+void x4areaj_c_accept_ui(void);
+void x4areaj_c_accept_ui(void) {
+    __builtin_trap();
+}
+void x4areaj_c_boot_phase(void);
+void x4areaj_c_boot_phase(void) {
+    __builtin_trap();
+}
+void x4areaj_c_issued_tick(void);
+void x4areaj_c_issued_tick(void) {
+    __builtin_trap();
+}
+void x4areaj_c_lockstep_seed(void);
+void x4areaj_c_lockstep_seed(void) {
+    __builtin_trap();
+}
+void x4areaj_c_native_base(void);
+void x4areaj_c_native_base(void) {
+    __builtin_trap();
+}
+void x4areaj_c_post_install_c(void);
+void x4areaj_c_post_install_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_post_uninstall_c(void);
+void x4areaj_c_post_uninstall_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_session_active(void);
+void x4areaj_c_session_active(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_ask_ok_c(void);
+void x4areaj_c_site_ask_ok_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_body_c(void);
+void x4areaj_c_site_body_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_body_ok_c(void);
+void x4areaj_c_site_body_ok_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_inlined_c(void);
+void x4areaj_c_site_inlined_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_inlined_count_c(void);
+void x4areaj_c_site_inlined_count_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_install_c(void);
+void x4areaj_c_site_install_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_installed_c(void);
+void x4areaj_c_site_installed_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_installed_set_c(void);
+void x4areaj_c_site_installed_set_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_patched_c(void);
+void x4areaj_c_site_patched_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_rva_c(void);
+void x4areaj_c_site_rva_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_stub_c(void);
+void x4areaj_c_site_stub_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_thunk_c(void);
+void x4areaj_c_site_thunk_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_thunk_ok_c(void);
+void x4areaj_c_site_thunk_ok_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_site_uninstall_c(void);
+void x4areaj_c_site_uninstall_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_slots_page_ready_c(void);
+void x4areaj_c_slots_page_ready_c(void) {
+    __builtin_trap();
+}
+void x4areaj_c_ui_thread(void);
+void x4areaj_c_ui_thread(void) {
+    __builtin_trap();
+}
 void x4att_c_accept_ui(void);
 void x4att_c_accept_ui(void) {
     __builtin_trap();

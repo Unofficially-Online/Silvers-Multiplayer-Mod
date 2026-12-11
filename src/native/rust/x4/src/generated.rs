@@ -362,6 +362,9 @@ crate::handle!(
     Npc
 );
 crate::handle!(
+    SpatialQuery
+);
+crate::handle!(
     Scene
 );
 crate::handle!(
@@ -1950,9 +1953,6 @@ crate::handle!(
 );
 crate::handle!(
     Solver
-);
-crate::handle!(
-    SpatialQuery
 );
 crate::handle!(
     SphereBoundary
@@ -10863,6 +10863,8 @@ pub mod sector {
     /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
     pub mod proposed {
         use super::*;
+        /// unverified: the interface the area body's post source releases through: the last reference (component reference_count 2 -> 3 in reference_state) calls its vtable slot 0 with it
+        pub const RELEASE_INTERFACE: usize = 0x38;
         /// unverified: U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word
         pub const MOVE_FULL_ATTENTION: i32 = 0x5;
         /// unverified: class id of a sector (HYB_SECTOR_CLASS)
@@ -10891,6 +10893,11 @@ pub mod sector {
         pub const FIND_OR_CREATE_TEMP_ZONE_CREATE_PART: u32 = 0x785df6;
         /// unverified: the solver init's allocation site inside CreateTempZone (comment): the pin stops before it
         pub const CREATE_TEMP_ZONE_SOLVER_INIT_SITE: u32 = 0x7876d2;
+        pub mod slot {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: slot 0 of the release interface's vtable: called with the interface when the last reference of the post source goes
+            pub const RELEASE_LAST_REFERENCE: Slot = Slot(0);
+        }
         pub mod function {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: the spatial query body; posts the sector event
@@ -16058,6 +16065,24 @@ pub mod npc {
                 0x00,
             );
         }
+    }
+}
+
+pub mod spatial_query {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: bytes of the query result the area body writes (+0x38..+0x80): two flags, six bytes of padding, the transform
+        pub const RESULT_BYTES: u32 = 0x48;
+        /// unverified: the result's two flag bytes (+0x38, +0x39); the six bytes after them are padding the heap left
+        pub const RESULT_FLAG_BYTES: u32 = 0x2;
+        /// unverified: the transform the area body's tries found (+0x40..+0x80), the end of the result
+        pub const RESULT_TRANSFORM: usize = 0x40;
+        /// unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80
+        pub const RESULT: usize = 0x38;
     }
 }
 
@@ -38859,18 +38884,6 @@ pub mod solver {
         pub const ANGULAR_REQUESTS: usize = 0x12cd0;
         /// unverified: bytes=1 6 2 0 6 b2 2 30; unwind codes of the copied 6-byte prologue (thunk 2304)
         pub const DISPATCH: u32 = 0x1197fe0;
-    }
-}
-
-pub mod spatial_query {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: query result: two flags +0x38/+0x39, transform +0x40..+0x80
-        pub const RESULT: usize = 0x38;
     }
 }
 

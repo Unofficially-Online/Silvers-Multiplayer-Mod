@@ -2,6 +2,7 @@
  * Module: determinism/threads/area_jobs.h. core/gate.c includes this file where they stood.
  * History: docs/native/history/area_jobs.md */
 
+#ifndef X4MP_RUST_AREA_JOBS /* the C Lua methods; Rust: rust_lua.h */
 /* area_jobs(1), once the pilot modules are armed. */
 static int lua_area_jobs(lua_State *L) {
     p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && areaj_arm());
@@ -40,3 +41,9 @@ static int lua_area_jobs_status(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/threads/area_jobs/rust_check.h"
+#endif
+#else
+#include "determinism/threads/area_jobs/rust_lua.h"
+#endif

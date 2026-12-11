@@ -195,3 +195,4 @@ presentation/render/render_frames c
 determinism/attention/region_camera c
 determinism/physics/body_pose c
 determinism/random/death c
+determinism/threads/area_jobs c
