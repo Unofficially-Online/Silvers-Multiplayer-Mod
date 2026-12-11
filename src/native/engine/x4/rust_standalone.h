@@ -23954,54 +23954,6 @@ void x4pstk_c_aim_armed_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_calls(void);
-void x4pstk_c_aim_calls(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_foreign(void);
-void x4pstk_c_aim_foreign(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_installed(void);
-void x4pstk_c_aim_installed(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_neutral(void);
-void x4pstk_c_aim_neutral(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_replaced(void);
-void x4pstk_c_aim_replaced(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_sample_failures(void);
-void x4pstk_c_aim_sample_failures(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_samples(void);
-void x4pstk_c_aim_samples(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_aim_unfocused(void);
-void x4pstk_c_aim_unfocused(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_axis_recorded(void);
 void x4pstk_c_axis_recorded(void) {
     __builtin_trap();
@@ -24044,50 +23996,8 @@ void x4pstk_c_build_event_value_set(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_capture_slot(void);
-void x4pstk_c_capture_slot(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_capture_start(void);
-void x4pstk_c_capture_start(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_capturing_c(void);
-void x4pstk_c_capturing_c(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_count_overflow(void);
-void x4pstk_c_count_overflow(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_count_recorded(void);
-void x4pstk_c_count_recorded(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_cursor_calls(void);
-void x4pstk_c_cursor_calls(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_cursor_own(void);
 void x4pstk_c_cursor_own(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_cursor_unfocused(void);
-void x4pstk_c_cursor_unfocused(void) {
     __builtin_trap();
 }
 #endif
@@ -24134,12 +24044,6 @@ void x4pstk_c_drop_from_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_dropped(void);
-void x4pstk_c_dropped(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_fail_overflow(void);
 void x4pstk_c_fail_overflow(void) {
     __builtin_trap();
@@ -24152,12 +24056,6 @@ void x4pstk_c_families(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_fire2_scripted_c(void);
-void x4pstk_c_fire2_scripted_c(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_fire_armed_c(void);
 void x4pstk_c_fire_armed_c(void) {
     __builtin_trap();
@@ -24166,24 +24064,6 @@ void x4pstk_c_fire_armed_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_fire_buttons(void);
 void x4pstk_c_fire_buttons(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_first_apply(void);
-void x4pstk_c_first_apply(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_flight(void);
-void x4pstk_c_flight(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_flight_known(void);
-void x4pstk_c_flight_known(void) {
     __builtin_trap();
 }
 #endif
@@ -24242,24 +24122,6 @@ void x4pstk_c_foot_status_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_frame_events(void);
-void x4pstk_c_frame_events(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_frame_hash(void);
-void x4pstk_c_frame_hash(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_frame_tick(void);
-void x4pstk_c_frame_tick(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_from_c(void);
 void x4pstk_c_from_c(void) {
     __builtin_trap();
@@ -24278,32 +24140,8 @@ void x4pstk_c_hybrid_private_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_injected(void);
-void x4pstk_c_injected(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_issued_tick(void);
 void x4pstk_c_issued_tick(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_local_unfocused(void);
-void x4pstk_c_local_unfocused(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_max_events(void);
-void x4pstk_c_max_events(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_max_events_set(void);
-void x4pstk_c_max_events_set(void) {
     __builtin_trap();
 }
 #endif
@@ -24344,12 +24182,6 @@ void x4pstk_c_native_live_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_overflows(void);
-void x4pstk_c_overflows(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_pcov_key_replayed_c(void);
 void x4pstk_c_pcov_key_replayed_c(void) {
     __builtin_trap();
@@ -24370,30 +24202,6 @@ void x4pstk_c_present_armed_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_present_status_c(void);
 void x4pstk_c_present_status_c(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_receipt_settings(void);
-void x4pstk_c_receipt_settings(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_recorded(void);
-void x4pstk_c_recorded(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_records(void);
-void x4pstk_c_records(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_replayed(void);
-void x4pstk_c_replayed(void) {
     __builtin_trap();
 }
 #endif
@@ -24458,36 +24266,6 @@ void x4pstk_c_slot_dropped_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_slot_frame_count(void);
-void x4pstk_c_slot_frame_count(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_slot_frame_flight(void);
-void x4pstk_c_slot_frame_flight(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_slot_frame_hash(void);
-void x4pstk_c_slot_frame_hash(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_slot_frame_tick(void);
-void x4pstk_c_slot_frame_tick(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_slot_mask(void);
-void x4pstk_c_slot_mask(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_slots_armed_c(void);
 void x4pstk_c_slots_armed_c(void) {
     __builtin_trap();
@@ -24500,32 +24278,8 @@ void x4pstk_c_slots_status_c(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_space_local(void);
-void x4pstk_c_space_local(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_space_replayed(void);
-void x4pstk_c_space_replayed(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_staged_count(void);
-void x4pstk_c_staged_count(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_stock_live_c(void);
 void x4pstk_c_stock_live_c(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_stock_slot(void);
-void x4pstk_c_stock_slot(void) {
     __builtin_trap();
 }
 #endif
@@ -24538,12 +24292,6 @@ void x4pstk_c_teleport_armed_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_teleport_status_c(void);
 void x4pstk_c_teleport_status_c(void) {
-    __builtin_trap();
-}
-#endif
-#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
-void x4pstk_c_unfocused(void);
-void x4pstk_c_unfocused(void) {
     __builtin_trap();
 }
 #endif

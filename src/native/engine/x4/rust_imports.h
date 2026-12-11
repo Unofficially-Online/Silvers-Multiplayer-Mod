@@ -26415,10 +26415,6 @@ X4_API uint64_t x4pstk_c_issued_tick(void);
 X4_API uint64_t x4pstk_c_issued_tick(void) {
     return (uint64_t)stats.issued;
 }
-X4_API int x4pstk_c_fire2_scripted_c(void);
-X4_API int x4pstk_c_fire2_scripted_c(void) {
-    return pstk_fire2_scripted != 0;
-}
 X4_API unsigned x4pstk_c_delay_c(void);
 X4_API unsigned x4pstk_c_delay_c(void) {
     return pilot_delay;
@@ -26549,50 +26545,6 @@ X4_API float x4pstk_c_curve_c(unsigned char *points, float x) {
     (void)x;
     return pstk_fn.curve(points, x);
 }
-X4_API uint64_t x4pstk_c_frame_tick(void);
-X4_API uint64_t x4pstk_c_frame_tick(void) {
-    return pstk_frame_tick;
-}
-X4_API unsigned x4pstk_c_frame_events(void);
-X4_API unsigned x4pstk_c_frame_events(void) {
-    return pstk_frame_events;
-}
-X4_API uint64_t x4pstk_c_frame_hash(void);
-X4_API uint64_t x4pstk_c_frame_hash(void) {
-    return pstk_frame_hash;
-}
-X4_API unsigned x4pstk_c_flight(void);
-X4_API unsigned x4pstk_c_flight(void) {
-    return pstk_flight;
-}
-X4_API uint64_t x4pstk_c_receipt_settings(void);
-X4_API uint64_t x4pstk_c_receipt_settings(void) {
-    return pstk_settings;
-}
-X4_API unsigned x4pstk_c_slot_mask(void);
-X4_API unsigned x4pstk_c_slot_mask(void) {
-    return pstk_slot_mask;
-}
-X4_API uint64_t x4pstk_c_slot_frame_tick(unsigned i);
-X4_API uint64_t x4pstk_c_slot_frame_tick(unsigned i) {
-    (void)i;
-    return pstk_slot_frames[i].tick;
-}
-X4_API unsigned x4pstk_c_slot_frame_count(unsigned i);
-X4_API unsigned x4pstk_c_slot_frame_count(unsigned i) {
-    (void)i;
-    return pstk_slot_frames[i].r.count;
-}
-X4_API uint64_t x4pstk_c_slot_frame_hash(unsigned i);
-X4_API uint64_t x4pstk_c_slot_frame_hash(unsigned i) {
-    (void)i;
-    return pstk_slot_frames[i].hash;
-}
-X4_API unsigned x4pstk_c_slot_frame_flight(unsigned i);
-X4_API unsigned x4pstk_c_slot_frame_flight(unsigned i) {
-    (void)i;
-    return pstk_slot_frames[i].flight;
-}
 X4_API int x4pstk_c_hybrid_private_c(unsigned slot);
 X4_API int x4pstk_c_hybrid_private_c(unsigned slot) {
     (void)slot;
@@ -26624,83 +26576,6 @@ X4_API int x4pstk_c_seta_frame_text_c(char *out, size_t capacity) {
     (void)capacity;
     return seta_frame_text(out, capacity);
 }
-X4_API int x4pstk_c_capturing_c(void);
-X4_API int x4pstk_c_capturing_c(void) {
-    return pstk_capturing != 0;
-}
-X4_API unsigned x4pstk_c_capture_slot(void);
-X4_API unsigned x4pstk_c_capture_slot(void) {
-    return pstk_capture_slot;
-}
-X4_API unsigned x4pstk_c_stock_slot(void);
-X4_API unsigned x4pstk_c_stock_slot(void) {
-    return pstk_slot;
-}
-X4_API unsigned x4pstk_c_flight_known(void);
-X4_API unsigned x4pstk_c_flight_known(void) {
-    return pstk_flight_known;
-}
-X4_API uint64_t x4pstk_c_capture_start(void);
-X4_API uint64_t x4pstk_c_capture_start(void) {
-    return pstk_capture_start;
-}
-X4_API uint64_t x4pstk_c_first_apply(void);
-X4_API uint64_t x4pstk_c_first_apply(void) {
-    return pstk_first_apply;
-}
-X4_API int64_t x4pstk_c_recorded(void);
-X4_API int64_t x4pstk_c_recorded(void) {
-    return pstk_recorded;
-}
-X4_API int64_t x4pstk_c_dropped(void);
-X4_API int64_t x4pstk_c_dropped(void) {
-    return pstk_dropped;
-}
-X4_API int64_t x4pstk_c_replayed(void);
-X4_API int64_t x4pstk_c_replayed(void) {
-    return pstk_replayed;
-}
-X4_API int64_t x4pstk_c_records(void);
-X4_API int64_t x4pstk_c_records(void) {
-    return pstk_records;
-}
-X4_API int64_t x4pstk_c_staged_count(void);
-X4_API int64_t x4pstk_c_staged_count(void) {
-    return pstk_staged_count;
-}
-X4_API int64_t x4pstk_c_space_local(void);
-X4_API int64_t x4pstk_c_space_local(void) {
-    return pstk_space_local;
-}
-X4_API int64_t x4pstk_c_space_replayed(void);
-X4_API int64_t x4pstk_c_space_replayed(void) {
-    return pstk_space_replayed;
-}
-X4_API int64_t x4pstk_c_cursor_calls(void);
-X4_API int64_t x4pstk_c_cursor_calls(void) {
-    return pstk_cursor_calls;
-}
-X4_API int64_t x4pstk_c_injected(void);
-X4_API int64_t x4pstk_c_injected(void) {
-    return pstk_injected;
-}
-X4_API int64_t x4pstk_c_unfocused(void);
-X4_API int64_t x4pstk_c_unfocused(void) {
-    return pstk_unfocused;
-}
-X4_API int64_t x4pstk_c_overflows(void);
-X4_API int64_t x4pstk_c_overflows(void) {
-    return pstk_overflows;
-}
-X4_API int64_t x4pstk_c_max_events(void);
-X4_API int64_t x4pstk_c_max_events(void) {
-    return pstk_max_events;
-}
-X4_API void x4pstk_c_max_events_set(int64_t events);
-X4_API void x4pstk_c_max_events_set(int64_t events) {
-    (void)events;
-    (void)(pstk_max_events = events);
-}
 X4_API unsigned x4pstk_c_build_count(void);
 X4_API unsigned x4pstk_c_build_count(void) {
     return pstk_build.count;
@@ -26728,57 +26603,9 @@ X4_API void x4pstk_c_build_event_value_set(unsigned i, uint32_t value) {
     (void)value;
     (void)(pstk_build.events[i].value = value);
 }
-X4_API void x4pstk_c_count_overflow(void);
-X4_API void x4pstk_c_count_overflow(void) {
-    (void)InterlockedIncrement64(&pstk_overflows);
-}
-X4_API void x4pstk_c_count_recorded(void);
-X4_API void x4pstk_c_count_recorded(void) {
-    (void)InterlockedIncrement64(&pstk_recorded);
-}
 X4_API void x4pstk_c_fail_overflow(void);
 X4_API void x4pstk_c_fail_overflow(void) {
     pstk_async_fail("stock_overflow");
-}
-X4_API int x4pstk_c_aim_installed(void);
-X4_API int x4pstk_c_aim_installed(void) {
-    return pstk_aim_installed;
-}
-X4_API int64_t x4pstk_c_aim_calls(void);
-X4_API int64_t x4pstk_c_aim_calls(void) {
-    return pstk_aim_calls;
-}
-X4_API int64_t x4pstk_c_aim_replaced(void);
-X4_API int64_t x4pstk_c_aim_replaced(void) {
-    return pstk_aim_replaced;
-}
-X4_API int64_t x4pstk_c_aim_neutral(void);
-X4_API int64_t x4pstk_c_aim_neutral(void) {
-    return pstk_aim_neutral;
-}
-X4_API int64_t x4pstk_c_aim_samples(void);
-X4_API int64_t x4pstk_c_aim_samples(void) {
-    return pstk_aim_samples;
-}
-X4_API int64_t x4pstk_c_aim_sample_failures(void);
-X4_API int64_t x4pstk_c_aim_sample_failures(void) {
-    return pstk_aim_sample_failures;
-}
-X4_API int64_t x4pstk_c_aim_foreign(void);
-X4_API int64_t x4pstk_c_aim_foreign(void) {
-    return pstk_aim_foreign;
-}
-X4_API int64_t x4pstk_c_cursor_unfocused(void);
-X4_API int64_t x4pstk_c_cursor_unfocused(void) {
-    return pstk_cursor_unfocused;
-}
-X4_API int64_t x4pstk_c_aim_unfocused(void);
-X4_API int64_t x4pstk_c_aim_unfocused(void) {
-    return pstk_aim_unfocused;
-}
-X4_API int64_t x4pstk_c_local_unfocused(void);
-X4_API int64_t x4pstk_c_local_unfocused(void) {
-    return pstk_local_unfocused;
 }
 X4_API int x4pstk_c_menu_hold_on(void);
 X4_API int x4pstk_c_menu_hold_on(void) {

@@ -3,14 +3,16 @@
 /* ---- State ---- */
 
 static pstk_fns pstk_fn;
+/* 2..N inside a slot scope (players/slots/pilot_slots.h), else 0; C in both builds: pilot_foot declares it */
+static unsigned pstk_scope_slot;
+static pstk_record pstk_build; /* the tick being captured (the capture's) */
+#ifndef X4MP_RUST_PILOT_STOCK /* the rest: Rust's state.rs in the Rust build */
 static int pstk_capturing; /* this client records its own slot's input */
 static unsigned pstk_slot; /* 1: the slot flown through the canonical player */
 static unsigned pstk_capture_slot; /* the slot this client records (1 in slot-1 mode) */
 static unsigned pstk_slot_mask; /* bit s-1: slot s is flown through the stock path */
-static unsigned pstk_scope_slot; /* 2..N inside a slot scope (players/slots/pilot_slots.h), else 0 */
 /* 1 while the gate's frame replays this step's records (players/input/pilot_native.h) */
 static volatile LONG pstk_replay_phase;
-static pstk_record pstk_build; /* the tick being captured */
 static float pstk_cursor_live[3];
 static int pstk_cursor_live_set, pstk_local_active = -1;
 static float pstk_cursor_script[3];
@@ -30,9 +32,7 @@ static volatile LONG64 pstk_recorded, pstk_dropped, pstk_replayed, pstk_records,
 /* The trigger of the record applied at each slot's last tick (native_gate_pilot_fire). */
 static uint64_t pstk_fire_tick[PILOT_SLOTS];
 /* Each slot's camera pick of the replayed tick (PSTK_FLAG_PICK, pilot_bomb): tick, portable ID (0 none). */
-#ifndef X4MP_RUST_PILOT_STOCK /* Rust: state.rs */
 static pstk_pick_state pstk_picks[PILOT_SLOTS];
-#endif
 static unsigned char pstk_fire_on[PILOT_SLOTS], pstk_fire2_on[PILOT_SLOTS];
 /* gate.ui_replay_missile_hold: a scripted secondary trigger for runs without people */
 static int pstk_fire2_scripted;
@@ -44,6 +44,7 @@ static uint64_t pstk_aim_tick;
 static volatile LONG pstk_aim_on;
 static volatile LONG64 pstk_aim_calls, pstk_aim_replaced, pstk_aim_neutral, pstk_aim_samples,
         pstk_aim_sample_failures, pstk_aim_foreign, pstk_aim_scoped;
+#endif
 
 /* ---- The held settings' names (settings.h; the tests read them, the Rust part through its import) ---- */
 

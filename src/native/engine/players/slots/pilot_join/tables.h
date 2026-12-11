@@ -29,26 +29,24 @@ static void pjoin_stock_unpack(void) {
 }
 static pstk_staged pjoin_pstk_ring[PILOT_SLOTS][PSTK_RING];
 static pilot_staged pjoin_pilot_ring[PILOT_RING];
-/* pilot_stock's held tables: in its Rust build they are Rust state whose address an accessor answers (no
- * constant for the table below): entries 2 and 3 start empty there; pjoin_held_bind fills them before use. */
+/* pilot_stock's rings and tables: in its Rust build they are Rust state whose address an accessor answers (no
+ * constant for the table below): entries 1..8 start empty there; pjoin_held_bind fills them before use. */
 #ifndef X4MP_RUST_PILOT_STOCK
-#define PJOIN_HELD_STATES pstk_held_states
-#define PJOIN_HELD_RANGES pstk_held_ranges
+#define PJOIN_STOCK(table) (table)
 #define pjoin_held_bind() ((void)0)
 #else
-#define PJOIN_HELD_STATES NULL
-#define PJOIN_HELD_RANGES NULL
+#define PJOIN_STOCK(table) NULL
 #endif
 /* The blobs, in a fixed order. The rings are copies filtered to apply ticks after T (pjoin_rings_pack). */
 static pjoin_blob pjoin_blobs[] = {{"stock", pjoin_stock_scalars, sizeof(pjoin_stock_scalars)},
-                                   {"frames", pstk_slot_frames, sizeof(pstk_slot_frames)},
-                                   {"held_states", PJOIN_HELD_STATES, sizeof(pstk_held_states)},
-                                   {"held_ranges", PJOIN_HELD_RANGES, sizeof(pstk_held_ranges)},
-                                   {"fire_tick", pstk_fire_tick, sizeof(pstk_fire_tick)},
-                                   {"fire_on", pstk_fire_on, sizeof(pstk_fire_on)},
-                                   {"fire2_on", pstk_fire2_on, sizeof(pstk_fire2_on)},
-                                   {"aim", pstk_aim_replay, sizeof(pstk_aim_replay)},
-                                   {"cursor", pstk_cursor_replay, sizeof(pstk_cursor_replay)},
+                                   {"frames", PJOIN_STOCK(pstk_slot_frames), sizeof(pstk_slot_frames)},
+                                   {"held_states", PJOIN_STOCK(pstk_held_states), sizeof(pstk_held_states)},
+                                   {"held_ranges", PJOIN_STOCK(pstk_held_ranges), sizeof(pstk_held_ranges)},
+                                   {"fire_tick", PJOIN_STOCK(pstk_fire_tick), sizeof(pstk_fire_tick)},
+                                   {"fire_on", PJOIN_STOCK(pstk_fire_on), sizeof(pstk_fire_on)},
+                                   {"fire2_on", PJOIN_STOCK(pstk_fire2_on), sizeof(pstk_fire2_on)},
+                                   {"aim", PJOIN_STOCK(pstk_aim_replay), sizeof(pstk_aim_replay)},
+                                   {"cursor", PJOIN_STOCK(pstk_cursor_replay), sizeof(pstk_cursor_replay)},
                                    {"view_state", (void *)pview_state, sizeof(pview_state)},
                                    {"view_target", pview_target_replay, sizeof(pview_target_replay)},
                                    {"view_tick", pview_target_tick, sizeof(pview_target_tick)},
@@ -58,8 +56,14 @@ static pjoin_blob pjoin_blobs[] = {{"stock", pjoin_stock_scalars, sizeof(pjoin_s
 #define PJOIN_BLOBS (sizeof(pjoin_blobs) / sizeof(*pjoin_blobs))
 #ifdef X4MP_RUST_PILOT_STOCK
 static void pjoin_held_bind(void) {
+    pjoin_blobs[1].data = pstk_slot_frames;
     pjoin_blobs[2].data = pstk_held_states;
     pjoin_blobs[3].data = pstk_held_ranges;
+    pjoin_blobs[4].data = pstk_fire_tick;
+    pjoin_blobs[5].data = pstk_fire_on;
+    pjoin_blobs[6].data = pstk_fire2_on;
+    pjoin_blobs[7].data = pstk_aim_replay;
+    pjoin_blobs[8].data = pstk_cursor_replay;
 }
 #endif
 static void pjoin_rings_pack(uint64_t t) {

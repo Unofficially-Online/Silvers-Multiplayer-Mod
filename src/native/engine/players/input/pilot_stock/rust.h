@@ -45,6 +45,116 @@ volatile int64_t *x4pstk_state_pstk_held_back(void);
 #define pstk_held_back (*x4pstk_state_pstk_held_back())
 const char **x4pstk_state_pstk_held_last(void);
 #define pstk_held_last (*x4pstk_state_pstk_held_last())
+int *x4pstk_state_pstk_capturing(void);
+#define pstk_capturing (*x4pstk_state_pstk_capturing())
+unsigned *x4pstk_state_pstk_slot(void);
+#define pstk_slot (*x4pstk_state_pstk_slot())
+unsigned *x4pstk_state_pstk_capture_slot(void);
+#define pstk_capture_slot (*x4pstk_state_pstk_capture_slot())
+unsigned *x4pstk_state_pstk_slot_mask(void);
+#define pstk_slot_mask (*x4pstk_state_pstk_slot_mask())
+volatile long *x4pstk_state_pstk_replay_phase(void);
+#define pstk_replay_phase (*x4pstk_state_pstk_replay_phase())
+float (*x4pstk_state_pstk_cursor_live(void))[3];
+#define pstk_cursor_live (*x4pstk_state_pstk_cursor_live())
+int *x4pstk_state_pstk_cursor_live_set(void);
+#define pstk_cursor_live_set (*x4pstk_state_pstk_cursor_live_set())
+int *x4pstk_state_pstk_local_active(void);
+#define pstk_local_active (*x4pstk_state_pstk_local_active())
+float (*x4pstk_state_pstk_cursor_script(void))[3];
+#define pstk_cursor_script (*x4pstk_state_pstk_cursor_script())
+int *x4pstk_state_pstk_cursor_scripted(void);
+#define pstk_cursor_scripted (*x4pstk_state_pstk_cursor_scripted())
+pstk_staged (*x4pstk_state_pstk_ring(void))[PILOT_SLOTS][PSTK_RING];
+#define pstk_ring (*x4pstk_state_pstk_ring())
+pstk_slot_frame (*x4pstk_state_pstk_slot_frames(void))[PILOT_SLOTS];
+#define pstk_slot_frames (*x4pstk_state_pstk_slot_frames())
+pstk_local (*x4pstk_state_pstk_locals(void))[PSTK_RING];
+#define pstk_locals (*x4pstk_state_pstk_locals())
+float (*x4pstk_state_pstk_cursor_replay(void))[3];
+#define pstk_cursor_replay (*x4pstk_state_pstk_cursor_replay())
+uint64_t *x4pstk_state_pstk_cursor_tick(void);
+#define pstk_cursor_tick (*x4pstk_state_pstk_cursor_tick())
+uint64_t *x4pstk_state_pstk_capture_start(void);
+#define pstk_capture_start (*x4pstk_state_pstk_capture_start())
+uint64_t *x4pstk_state_pstk_first_apply(void);
+#define pstk_first_apply (*x4pstk_state_pstk_first_apply())
+uint64_t *x4pstk_state_pstk_frame_tick(void);
+#define pstk_frame_tick (*x4pstk_state_pstk_frame_tick())
+uint64_t *x4pstk_state_pstk_frame_hash(void);
+#define pstk_frame_hash (*x4pstk_state_pstk_frame_hash())
+uint64_t *x4pstk_state_pstk_settings(void);
+#define pstk_settings (*x4pstk_state_pstk_settings())
+unsigned *x4pstk_state_pstk_frame_events(void);
+#define pstk_frame_events (*x4pstk_state_pstk_frame_events())
+unsigned *x4pstk_state_pstk_flight(void);
+#define pstk_flight (*x4pstk_state_pstk_flight())
+unsigned *x4pstk_state_pstk_flight_known(void);
+#define pstk_flight_known (*x4pstk_state_pstk_flight_known())
+volatile int64_t *x4pstk_state_pstk_recorded(void);
+#define pstk_recorded (*x4pstk_state_pstk_recorded())
+volatile int64_t *x4pstk_state_pstk_dropped(void);
+#define pstk_dropped (*x4pstk_state_pstk_dropped())
+volatile int64_t *x4pstk_state_pstk_replayed(void);
+#define pstk_replayed (*x4pstk_state_pstk_replayed())
+volatile int64_t *x4pstk_state_pstk_records(void);
+#define pstk_records (*x4pstk_state_pstk_records())
+volatile int64_t *x4pstk_state_pstk_staged_count(void);
+#define pstk_staged_count (*x4pstk_state_pstk_staged_count())
+volatile int64_t *x4pstk_state_pstk_space_local(void);
+#define pstk_space_local (*x4pstk_state_pstk_space_local())
+volatile int64_t *x4pstk_state_pstk_space_replayed(void);
+#define pstk_space_replayed (*x4pstk_state_pstk_space_replayed())
+volatile int64_t *x4pstk_state_pstk_cursor_calls(void);
+#define pstk_cursor_calls (*x4pstk_state_pstk_cursor_calls())
+volatile int64_t *x4pstk_state_pstk_injected(void);
+#define pstk_injected (*x4pstk_state_pstk_injected())
+volatile int64_t *x4pstk_state_pstk_overflows(void);
+#define pstk_overflows (*x4pstk_state_pstk_overflows())
+volatile int64_t *x4pstk_state_pstk_max_events(void);
+#define pstk_max_events (*x4pstk_state_pstk_max_events())
+volatile int64_t *x4pstk_state_pstk_unfocused(void);
+#define pstk_unfocused (*x4pstk_state_pstk_unfocused())
+volatile int64_t *x4pstk_state_pstk_cursor_unfocused(void);
+#define pstk_cursor_unfocused (*x4pstk_state_pstk_cursor_unfocused())
+volatile int64_t *x4pstk_state_pstk_aim_unfocused(void);
+#define pstk_aim_unfocused (*x4pstk_state_pstk_aim_unfocused())
+volatile int64_t *x4pstk_state_pstk_local_unfocused(void);
+#define pstk_local_unfocused (*x4pstk_state_pstk_local_unfocused())
+uint64_t (*x4pstk_state_pstk_fire_tick(void))[PILOT_SLOTS];
+#define pstk_fire_tick (*x4pstk_state_pstk_fire_tick())
+uint8_t (*x4pstk_state_pstk_fire_on(void))[PILOT_SLOTS];
+#define pstk_fire_on (*x4pstk_state_pstk_fire_on())
+uint8_t (*x4pstk_state_pstk_fire2_on(void))[PILOT_SLOTS];
+#define pstk_fire2_on (*x4pstk_state_pstk_fire2_on())
+int *x4pstk_state_pstk_fire2_scripted(void);
+#define pstk_fire2_scripted (*x4pstk_state_pstk_fire2_scripted())
+float (*x4pstk_state_pstk_aim_replay(void))[3];
+#define pstk_aim_replay (*x4pstk_state_pstk_aim_replay())
+uint8_t *x4pstk_state_pstk_aim_steer_replay(void);
+#define pstk_aim_steer_replay (*x4pstk_state_pstk_aim_steer_replay())
+int *x4pstk_state_pstk_aim_valid_replay(void);
+#define pstk_aim_valid_replay (*x4pstk_state_pstk_aim_valid_replay())
+int *x4pstk_state_pstk_aim_installed(void);
+#define pstk_aim_installed (*x4pstk_state_pstk_aim_installed())
+uint64_t *x4pstk_state_pstk_aim_tick(void);
+#define pstk_aim_tick (*x4pstk_state_pstk_aim_tick())
+volatile long *x4pstk_state_pstk_aim_on(void);
+#define pstk_aim_on (*x4pstk_state_pstk_aim_on())
+volatile int64_t *x4pstk_state_pstk_aim_calls(void);
+#define pstk_aim_calls (*x4pstk_state_pstk_aim_calls())
+volatile int64_t *x4pstk_state_pstk_aim_replaced(void);
+#define pstk_aim_replaced (*x4pstk_state_pstk_aim_replaced())
+volatile int64_t *x4pstk_state_pstk_aim_neutral(void);
+#define pstk_aim_neutral (*x4pstk_state_pstk_aim_neutral())
+volatile int64_t *x4pstk_state_pstk_aim_samples(void);
+#define pstk_aim_samples (*x4pstk_state_pstk_aim_samples())
+volatile int64_t *x4pstk_state_pstk_aim_sample_failures(void);
+#define pstk_aim_sample_failures (*x4pstk_state_pstk_aim_sample_failures())
+volatile int64_t *x4pstk_state_pstk_aim_foreign(void);
+#define pstk_aim_foreign (*x4pstk_state_pstk_aim_foreign())
+volatile int64_t *x4pstk_state_pstk_aim_scoped(void);
+#define pstk_aim_scoped (*x4pstk_state_pstk_aim_scoped())
 
 /* ---- Functions ---- */
 

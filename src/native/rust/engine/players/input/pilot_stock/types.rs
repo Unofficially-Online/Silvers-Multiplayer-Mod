@@ -170,3 +170,105 @@ pub struct LocalKey {
     /// C's padding at the end.
     pub pad: [u8; 4],
 }
+
+/// The staging rings' length: a record is staged at its apply tick % RING (PSTK_RING).
+pub const RING: usize = 64;
+
+impl Event {
+    /// An empty event (C's zeroed static).
+    pub const ZERO: Event = Event { kind: 0, pad: 0, id: 0, value: 0 };
+}
+
+impl Record {
+    /// An empty record (C's zeroed static).
+    pub const ZERO: Record = Record {
+        flags: 0,
+        pad_flags: 0,
+        capture16: 0,
+        cursor: [0.0; 3],
+        aim: [0.0; 3],
+        steer: 0,
+        view: 0,
+        pad_view: [0; 2],
+        fov: 0.0,
+        pad_fov: [0; 4],
+        target: 0,
+        count: 0,
+        events: [Event::ZERO; EVENTS_MAX],
+        pad_events: [0; 4],
+        pick: 0,
+        pick_point: [0.0; 4],
+        pick_vector: [0.0; 4],
+        pick_distance: 0.0,
+        has_ledger: 0,
+        pad_ledger: [0; 3],
+        ledger: 0,
+        pad_end: [0; 4],
+    };
+}
+
+/// A slot's record staged for its apply tick (C: pstk_staged), C's padding as a zero field.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Staged {
+    /// The apply tick.
+    pub tick: u64,
+    /// The record's encoded length.
+    pub length: u32,
+    /// 1: the entry holds a record.
+    pub present: u32,
+    /// The encoded record.
+    pub bytes: [u8; BYTES_MAX],
+    /// C's padding at the end.
+    pub pad: [u8; 3],
+}
+
+impl Staged {
+    /// An empty entry (C's zeroed static).
+    pub const ZERO: Staged = Staged { tick: 0, length: 0, present: 0, bytes: [0; BYTES_MAX], pad: [0; 3] };
+}
+
+/// A record this client captured, by capture tick (C: pstk_local), C's padding as a zero field.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Local {
+    /// The capture tick.
+    pub capture: u64,
+    /// The apply tick.
+    pub apply: u64,
+    /// The record's encoded length.
+    pub length: u32,
+    /// 1: the entry is in use.
+    pub used: u32,
+    /// The encoded record.
+    pub bytes: [u8; BYTES_MAX],
+    /// C's padding at the end.
+    pub pad: [u8; 3],
+}
+
+impl Local {
+    /// An empty entry (C's zeroed static).
+    pub const ZERO: Local =
+        Local { capture: 0, apply: 0, length: 0, used: 0, bytes: [0; BYTES_MAX], pad: [0; 3] };
+}
+
+/// Slots 2..N: a slot's record of this tick (C: pstk_slot_frame).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SlotFrame {
+    /// The tick.
+    pub tick: u64,
+    /// The record's FNV-1a 64.
+    pub hash: u64,
+    /// The decoded record.
+    pub r: Record,
+    /// 1: the slot holds its flight controls (its last replayed SPACE edge).
+    pub flight: u32,
+    /// A SPACE edge set `flight`.
+    pub flight_known: u32,
+}
+
+impl SlotFrame {
+    /// An empty frame (C's zeroed static).
+    pub const ZERO: SlotFrame = SlotFrame { tick: 0, hash: 0, r: Record::ZERO, flight: 0, flight_known: 0 };
+}

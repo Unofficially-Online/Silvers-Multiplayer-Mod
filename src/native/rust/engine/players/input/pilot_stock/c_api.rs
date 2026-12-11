@@ -11,7 +11,7 @@
 use core::ffi::{c_char, c_int, c_uint};
 
 use x4::c::*;
-use x4::{Address, CText};
+use x4::{Address, CText, Ordering};
 
 use super::event_record::record_event;
 use super::focus_check::{engages, focused, is_fire};
@@ -27,8 +27,9 @@ use super::status_row::status;
 use super::types::{
     ACTION_STOP, BYTES_MAX, DOMAIN, EVENT, EVENTS_MAX, Event, FLAG_ACTIVE, FLAG_AIM, FLAG_CURSOR, FLAG_FIRE,
     FLAG_FIRE2, FLAG_HITCH, FLAG_PICK, FLAG_VIEW, FLAGS_KNOWN, HEAD, HELD, HITCH_MS, KIND_ACTION, KIND_RANGE,
-    KIND_SPACE, KIND_STATE, LOCAL, LOCAL_KEYS, LocalKey, PICK, PICK_EVENTS_MAX, PickState, REFUSE, REPLAY,
-    REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT, Record, STEER_ASSIST, STEER_MANUAL, VERSION,
+    KIND_SPACE, KIND_STATE, LOCAL, LOCAL_KEYS, Local, LocalKey, PICK, PICK_EVENTS_MAX, PickState, REFUSE,
+    REPLAY, REPLAY_RANGE_COUNT, REPLAY_STATE_COUNT, RING, Record, STEER_ASSIST, STEER_MANUAL, SlotFrame,
+    Staged, VERSION,
 };
 use super::verdict_decide::{listed, slot_record_ok, verdict, verdict_slot};
 
@@ -38,6 +39,8 @@ pub const PILOT_SLOTS: usize = 8;
 pub const PSTK_REPLAY_STATES: usize = REPLAY_STATE_COUNT;
 /// The held ranges' table width, C's name (PSTK_REPLAY_RANGES).
 pub const PSTK_REPLAY_RANGES: usize = REPLAY_RANGE_COUNT;
+/// The staging rings' length, C's name (PSTK_RING).
+pub const PSTK_RING: usize = RING;
 /// The local keys' ring length, C's name (PSTK_LOCAL_KEYS).
 pub const PSTK_LOCAL_KEYS: usize = LOCAL_KEYS;
 /// pilot_foot's id class: a walking id that rides the record (PFOOT_WALK_ID).
@@ -152,9 +155,9 @@ pub fn fire_armed() -> bool {
     fire_armed_c() != 0
 }
 
-/// The UI replay's scripted secondary trigger for runs without people.
+/// The UI replay's scripted secondary trigger for runs without people (pstk_fire2_scripted).
 pub fn fire2_scripted() -> bool {
-    fire2_scripted_c() != 0
+    STATE.fire2_scripted.get() != 0
 }
 
 /// pilot_native is live (C's pnat_is_live()).
@@ -226,7 +229,7 @@ pub fn death_armed() -> bool {
 
 /// This client records its own slot's input (pstk_capturing).
 pub fn capturing() -> bool {
-    capturing_c() != 0
+    STATE.capturing.get() != 0
 }
 
 /// pilot_slots is armed (pslot_armed).
@@ -287,6 +290,206 @@ pub fn foot_slots_status(out: &mut [u8]) -> c_int {
 /// pilot_teleport's status fields into `out` (ptele_status).
 pub fn teleport_status(out: &mut [u8]) -> c_int {
     teleport_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// The tick of the last replayed frame (pstk_frame_tick).
+pub fn frame_tick() -> u64 {
+    STATE.frame_tick.get()
+}
+
+/// Slot 1's events of that frame (pstk_frame_events).
+pub fn frame_events() -> c_uint {
+    STATE.frame_events.get()
+}
+
+/// Slot 1's record's FNV-1a 64 of that frame (pstk_frame_hash).
+pub fn frame_hash() -> u64 {
+    STATE.frame_hash.get()
+}
+
+/// 1: slot 1 holds its flight controls (pstk_flight).
+pub fn flight() -> c_uint {
+    STATE.flight.get()
+}
+
+/// The control options' hash in the receipt (pstk_settings).
+pub fn receipt_settings() -> u64 {
+    STATE.settings.get()
+}
+
+/// Bit s-1: slot s is a stock slot (pstk_slot_mask).
+pub fn slot_mask() -> c_uint {
+    STATE.slot_mask.get()
+}
+
+/// The slot this client records (pstk_capture_slot).
+pub fn capture_slot() -> c_uint {
+    STATE.capture_slot.get()
+}
+
+/// 1: the slot flown through the canonical player (pstk_slot).
+pub fn stock_slot() -> c_uint {
+    STATE.slot.get()
+}
+
+/// A SPACE edge set slot 1's flight (pstk_flight_known).
+pub fn flight_known() -> c_uint {
+    STATE.flight_known.get()
+}
+
+/// The first captured tick (pstk_capture_start).
+pub fn capture_start() -> u64 {
+    STATE.capture_start.get()
+}
+
+/// The first apply tick staged (pstk_first_apply).
+pub fn first_apply() -> u64 {
+    STATE.first_apply.get()
+}
+
+/// The aim vtable slot is ours (pstk_aim_installed).
+pub fn aim_installed() -> c_int {
+    STATE.aim_installed.get()
+}
+
+/// Slot frame `i`'s tick (pstk_slot_frames[i].tick).
+pub fn slot_frame_tick(i: c_uint) -> u64 {
+    STATE.slot_frames.at(usize::try_from(i).expect("slot frame")).tick
+}
+
+/// Slot frame `i`'s count (pstk_slot_frames[i].r.count).
+pub fn slot_frame_count(i: c_uint) -> c_uint {
+    STATE.slot_frames.at(usize::try_from(i).expect("slot frame")).r.count
+}
+
+/// Slot frame `i`'s hash (pstk_slot_frames[i].hash).
+pub fn slot_frame_hash(i: c_uint) -> u64 {
+    STATE.slot_frames.at(usize::try_from(i).expect("slot frame")).hash
+}
+
+/// Slot frame `i`'s flight (pstk_slot_frames[i].flight).
+pub fn slot_frame_flight(i: c_uint) -> c_uint {
+    STATE.slot_frames.at(usize::try_from(i).expect("slot frame")).flight
+}
+
+/// The counter pstk_recorded (C's volatile read).
+pub fn recorded() -> i64 {
+    STATE.recorded.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_dropped (C's volatile read).
+pub fn dropped() -> i64 {
+    STATE.dropped.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_replayed (C's volatile read).
+pub fn replayed() -> i64 {
+    STATE.replayed.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_records (C's volatile read).
+pub fn records() -> i64 {
+    STATE.records.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_staged_count (C's volatile read).
+pub fn staged_count() -> i64 {
+    STATE.staged_count.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_space_local (C's volatile read).
+pub fn space_local() -> i64 {
+    STATE.space_local.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_space_replayed (C's volatile read).
+pub fn space_replayed() -> i64 {
+    STATE.space_replayed.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_cursor_calls (C's volatile read).
+pub fn cursor_calls() -> i64 {
+    STATE.cursor_calls.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_injected (C's volatile read).
+pub fn injected() -> i64 {
+    STATE.injected.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_unfocused (C's volatile read).
+pub fn unfocused() -> i64 {
+    STATE.unfocused.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_overflows (C's volatile read).
+pub fn overflows() -> i64 {
+    STATE.overflows.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_max_events (C's volatile read).
+pub fn max_events() -> i64 {
+    STATE.max_events.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_calls (C's volatile read).
+pub fn aim_calls() -> i64 {
+    STATE.aim_calls.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_replaced (C's volatile read).
+pub fn aim_replaced() -> i64 {
+    STATE.aim_replaced.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_neutral (C's volatile read).
+pub fn aim_neutral() -> i64 {
+    STATE.aim_neutral.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_samples (C's volatile read).
+pub fn aim_samples() -> i64 {
+    STATE.aim_samples.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_sample_failures (C's volatile read).
+pub fn aim_sample_failures() -> i64 {
+    STATE.aim_sample_failures.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_foreign (C's volatile read).
+pub fn aim_foreign() -> i64 {
+    STATE.aim_foreign.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_cursor_unfocused (C's volatile read).
+pub fn cursor_unfocused() -> i64 {
+    STATE.cursor_unfocused.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_aim_unfocused (C's volatile read).
+pub fn aim_unfocused() -> i64 {
+    STATE.aim_unfocused.load(Ordering::Relaxed)
+}
+
+/// The counter pstk_local_unfocused (C's volatile read).
+pub fn local_unfocused() -> i64 {
+    STATE.local_unfocused.load(Ordering::Relaxed)
+}
+
+/// C's `pstk_max_events = events` (a plain store).
+pub fn max_events_set(events: i64) {
+    STATE.max_events.store(events, Ordering::Relaxed);
+}
+
+/// C's `InterlockedIncrement64(&pstk_overflows)`.
+pub fn count_overflow() {
+    STATE.overflows.fetch_add(1, Ordering::SeqCst);
+}
+
+/// C's `InterlockedIncrement64(&pstk_recorded)`.
+pub fn count_recorded() {
+    STATE.recorded.fetch_add(1, Ordering::SeqCst);
 }
 
 /// pstk_frame_text for C: `capacity` bytes at `out`.
@@ -364,6 +567,61 @@ x4::c_api! {
         pstk_held_set: c_int = STATE.held_set;
         pstk_held_back: Volatile<i64> = STATE.held_back;
         pstk_held_last: CText = STATE.held_last;
+        pstk_capturing: c_int = STATE.capturing;
+        pstk_slot: c_uint = STATE.slot;
+        pstk_capture_slot: c_uint = STATE.capture_slot;
+        pstk_slot_mask: c_uint = STATE.slot_mask;
+        pstk_replay_phase: Volatile<c_long> = STATE.replay_phase;
+        pstk_cursor_live: [f32; 3] = STATE.cursor_live;
+        pstk_cursor_live_set: c_int = STATE.cursor_live_set;
+        pstk_local_active: c_int = STATE.local_active;
+        pstk_cursor_script: [f32; 3] = STATE.cursor_script;
+        pstk_cursor_scripted: c_int = STATE.cursor_scripted;
+        pstk_ring: [[Staged; PSTK_RING]; PILOT_SLOTS] = STATE.ring;
+        pstk_slot_frames: [SlotFrame; PILOT_SLOTS] = STATE.slot_frames;
+        pstk_locals: [Local; PSTK_RING] = STATE.locals;
+        pstk_cursor_replay: [f32; 3] = STATE.cursor_replay;
+        pstk_cursor_tick: u64 = STATE.cursor_tick;
+        pstk_capture_start: u64 = STATE.capture_start;
+        pstk_first_apply: u64 = STATE.first_apply;
+        pstk_frame_tick: u64 = STATE.frame_tick;
+        pstk_frame_hash: u64 = STATE.frame_hash;
+        pstk_settings: u64 = STATE.settings;
+        pstk_frame_events: c_uint = STATE.frame_events;
+        pstk_flight: c_uint = STATE.flight;
+        pstk_flight_known: c_uint = STATE.flight_known;
+        pstk_recorded: Volatile<i64> = STATE.recorded;
+        pstk_dropped: Volatile<i64> = STATE.dropped;
+        pstk_replayed: Volatile<i64> = STATE.replayed;
+        pstk_records: Volatile<i64> = STATE.records;
+        pstk_staged_count: Volatile<i64> = STATE.staged_count;
+        pstk_space_local: Volatile<i64> = STATE.space_local;
+        pstk_space_replayed: Volatile<i64> = STATE.space_replayed;
+        pstk_cursor_calls: Volatile<i64> = STATE.cursor_calls;
+        pstk_injected: Volatile<i64> = STATE.injected;
+        pstk_overflows: Volatile<i64> = STATE.overflows;
+        pstk_max_events: Volatile<i64> = STATE.max_events;
+        pstk_unfocused: Volatile<i64> = STATE.unfocused;
+        pstk_cursor_unfocused: Volatile<i64> = STATE.cursor_unfocused;
+        pstk_aim_unfocused: Volatile<i64> = STATE.aim_unfocused;
+        pstk_local_unfocused: Volatile<i64> = STATE.local_unfocused;
+        pstk_fire_tick: [u64; PILOT_SLOTS] = STATE.fire_tick;
+        pstk_fire_on: [u8; PILOT_SLOTS] = STATE.fire_on;
+        pstk_fire2_on: [u8; PILOT_SLOTS] = STATE.fire2_on;
+        pstk_fire2_scripted: c_int = STATE.fire2_scripted;
+        pstk_aim_replay: [f32; 3] = STATE.aim_replay;
+        pstk_aim_steer_replay: u8 = STATE.aim_steer_replay;
+        pstk_aim_valid_replay: c_int = STATE.aim_valid_replay;
+        pstk_aim_installed: c_int = STATE.aim_installed;
+        pstk_aim_tick: u64 = STATE.aim_tick;
+        pstk_aim_on: Volatile<c_long> = STATE.aim_on;
+        pstk_aim_calls: Volatile<i64> = STATE.aim_calls;
+        pstk_aim_replaced: Volatile<i64> = STATE.aim_replaced;
+        pstk_aim_neutral: Volatile<i64> = STATE.aim_neutral;
+        pstk_aim_samples: Volatile<i64> = STATE.aim_samples;
+        pstk_aim_sample_failures: Volatile<i64> = STATE.aim_sample_failures;
+        pstk_aim_foreign: Volatile<i64> = STATE.aim_foreign;
+        pstk_aim_scoped: Volatile<i64> = STATE.aim_scoped;
     }
     functions {
         fn pstk_settings_hold(base: Address) = settings_hold(base);
@@ -398,7 +656,6 @@ x4::c_api! {
         fn fire_armed_c() -> c_int = "pfire_armed != 0";
         fn fire_buttons() -> u8 = "pnat_fire_buttons()";
         fn issued_tick() -> u64 = "(uint64_t)stats.issued";
-        fn fire2_scripted_c() -> c_int = "pstk_fire2_scripted != 0";
         fn delay_c() -> c_uint = "pilot_delay";
         fn slot_dropped_c(slot: c_uint, tick: u64) -> c_int = "pilot_slot_dropped(slot, tick)";
         fn drop_from_c(i: c_uint) -> u64 = "pilot_drop_from[i]";
@@ -427,16 +684,6 @@ x4::c_api! {
         fn held_name_c(i: c_uint) -> CText = "pstk_held_names[i]";
         fn curve_known_c() -> c_int = "pstk_fn.curve != 0";
         fn curve_c(points: Address, x: f32) -> f32 = "pstk_fn.curve(points, x)";
-        fn frame_tick() -> u64 = "pstk_frame_tick";
-        fn frame_events() -> c_uint = "pstk_frame_events";
-        fn frame_hash() -> u64 = "pstk_frame_hash";
-        fn flight() -> c_uint = "pstk_flight";
-        fn receipt_settings() -> u64 = "pstk_settings";
-        fn slot_mask() -> c_uint = "pstk_slot_mask";
-        fn slot_frame_tick(i: c_uint) -> u64 = "pstk_slot_frames[i].tick";
-        fn slot_frame_count(i: c_uint) -> c_uint = "pstk_slot_frames[i].r.count";
-        fn slot_frame_hash(i: c_uint) -> u64 = "pstk_slot_frames[i].hash";
-        fn slot_frame_flight(i: c_uint) -> c_uint = "pstk_slot_frames[i].flight";
         fn hybrid_private_c(slot: c_uint) -> c_int = "hyb_slot_private(slot)";
         fn death_armed_c() -> c_int = "pdeath_armed != 0";
         fn death_dead() -> c_uint = "pdeath_dead";
@@ -444,43 +691,12 @@ x4::c_api! {
         fn foot_slots_frame_text_c(out: *mut c_char, capacity: usize) -> c_int =
             "pfslot_frame_text(out, capacity)";
         fn seta_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "seta_frame_text(out, capacity)";
-        fn capturing_c() -> c_int = "pstk_capturing != 0";
-        fn capture_slot() -> c_uint = "pstk_capture_slot";
-        fn stock_slot() -> c_uint = "pstk_slot";
-        fn flight_known() -> c_uint = "pstk_flight_known";
-        fn capture_start() -> u64 = "pstk_capture_start";
-        fn first_apply() -> u64 = "pstk_first_apply";
-        fn recorded() -> i64 = "pstk_recorded";
-        fn dropped() -> i64 = "pstk_dropped";
-        fn replayed() -> i64 = "pstk_replayed";
-        fn records() -> i64 = "pstk_records";
-        fn staged_count() -> i64 = "pstk_staged_count";
-        fn space_local() -> i64 = "pstk_space_local";
-        fn space_replayed() -> i64 = "pstk_space_replayed";
-        fn cursor_calls() -> i64 = "pstk_cursor_calls";
-        fn injected() -> i64 = "pstk_injected";
-        fn unfocused() -> i64 = "pstk_unfocused";
-        fn overflows() -> i64 = "pstk_overflows";
-        fn max_events() -> i64 = "pstk_max_events";
-        fn max_events_set(events: i64) = "(void)(pstk_max_events = events)";
         fn build_count() -> c_uint = "pstk_build.count";
         fn build_count_set(count: c_uint) = "(void)(pstk_build.count = count)";
         fn build_event_kind_set(i: c_uint, kind: u8) = "(void)(pstk_build.events[i].kind = kind)";
         fn build_event_id_set(i: c_uint, id: u16) = "(void)(pstk_build.events[i].id = id)";
         fn build_event_value_set(i: c_uint, value: u32) = "(void)(pstk_build.events[i].value = value)";
-        fn count_overflow() = "(void)InterlockedIncrement64(&pstk_overflows)";
-        fn count_recorded() = "(void)InterlockedIncrement64(&pstk_recorded)";
         fn fail_overflow() = "pstk_async_fail(\"stock_overflow\")";
-        fn aim_installed() -> c_int = "pstk_aim_installed";
-        fn aim_calls() -> i64 = "pstk_aim_calls";
-        fn aim_replaced() -> i64 = "pstk_aim_replaced";
-        fn aim_neutral() -> i64 = "pstk_aim_neutral";
-        fn aim_samples() -> i64 = "pstk_aim_samples";
-        fn aim_sample_failures() -> i64 = "pstk_aim_sample_failures";
-        fn aim_foreign() -> i64 = "pstk_aim_foreign";
-        fn cursor_unfocused() -> i64 = "pstk_cursor_unfocused";
-        fn aim_unfocused() -> i64 = "pstk_aim_unfocused";
-        fn local_unfocused() -> i64 = "pstk_local_unfocused";
         fn menu_hold_on() -> c_int = "pstk_menu_hold_on";
         fn menu_holds() -> i64 = "pstk_menu_holds";
         fn menu_hold_ends() -> i64 = "pstk_menu_hold_ends";
@@ -551,6 +767,10 @@ x4::c_api! {
     layouts {
         type pstk_event = Event { kind: kind, id: id, value: value };
         type pstk_local_key = LocalKey { tick: tick, id: id, kind: kind, scripted: scripted };
+        type pstk_staged = Staged { tick: tick, length: length, present: present, bytes: bytes };
+        type pstk_local = Local { capture: capture, apply: apply, length: length, used: used, bytes: bytes };
+        type pstk_slot_frame = SlotFrame { tick: tick, hash: hash, r: r, flight: flight,
+                                           flight_known: flight_known };
         type pstk_pick_state = PickState { tick: tick, pick: pick, point: point, vector: vector, distance: distance };
         type pstk_record = Record { flags: flags, capture16: capture16, cursor: cursor, aim: aim, steer: steer,
                                     view: view, fov: fov, target: target, count: count, events: events, pick: pick,

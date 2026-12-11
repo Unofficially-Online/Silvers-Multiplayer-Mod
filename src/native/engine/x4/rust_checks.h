@@ -3708,6 +3708,9 @@ int64_t x4pstk_const_UIREP_FAMILY_MISSILES(void);
 int64_t x4pstk_const_UIREP_FAMILY_FLIGHT(void);
 uint64_t x4pstk_layout_pstk_event(uint32_t index);
 uint64_t x4pstk_layout_pstk_local_key(uint32_t index);
+uint64_t x4pstk_layout_pstk_staged(uint32_t index);
+uint64_t x4pstk_layout_pstk_local(uint32_t index);
+uint64_t x4pstk_layout_pstk_slot_frame(uint32_t index);
 uint64_t x4pstk_layout_pstk_pick_state(uint32_t index);
 uint64_t x4pstk_layout_pstk_record(uint32_t index);
 int64_t x4rrng_const_RENDER_RNG_ENTRY(void);
@@ -36268,6 +36271,91 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pstk_layout_pstk_local_key(4u) != (uint64_t)(offsetof(pstk_local_key, scripted))) {
         printf("rust shells: players/input/pilot_stock: pstk_local_key: offsetof(pstk_local_key, scripted) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_staged(0u) != (uint64_t)(sizeof(pstk_staged))) {
+        printf("rust shells: players/input/pilot_stock: pstk_staged: sizeof(pstk_staged) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_staged(1u) != (uint64_t)(offsetof(pstk_staged, tick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_staged: offsetof(pstk_staged, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_staged(2u) != (uint64_t)(offsetof(pstk_staged, length))) {
+        printf("rust shells: players/input/pilot_stock: pstk_staged: offsetof(pstk_staged, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_staged(3u) != (uint64_t)(offsetof(pstk_staged, present))) {
+        printf("rust shells: players/input/pilot_stock: pstk_staged: offsetof(pstk_staged, present) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_staged(4u) != (uint64_t)(offsetof(pstk_staged, bytes))) {
+        printf("rust shells: players/input/pilot_stock: pstk_staged: offsetof(pstk_staged, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(0u) != (uint64_t)(sizeof(pstk_local))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: sizeof(pstk_local) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(1u) != (uint64_t)(offsetof(pstk_local, capture))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: offsetof(pstk_local, capture) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(2u) != (uint64_t)(offsetof(pstk_local, apply))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: offsetof(pstk_local, apply) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(3u) != (uint64_t)(offsetof(pstk_local, length))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: offsetof(pstk_local, length) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(4u) != (uint64_t)(offsetof(pstk_local, used))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: offsetof(pstk_local, used) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_local(5u) != (uint64_t)(offsetof(pstk_local, bytes))) {
+        printf("rust shells: players/input/pilot_stock: pstk_local: offsetof(pstk_local, bytes) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(0u) != (uint64_t)(sizeof(pstk_slot_frame))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: sizeof(pstk_slot_frame) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(1u) != (uint64_t)(offsetof(pstk_slot_frame, tick))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: offsetof(pstk_slot_frame, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(2u) != (uint64_t)(offsetof(pstk_slot_frame, hash))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: offsetof(pstk_slot_frame, hash) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(3u) != (uint64_t)(offsetof(pstk_slot_frame, r))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: offsetof(pstk_slot_frame, r) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(4u) != (uint64_t)(offsetof(pstk_slot_frame, flight))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: offsetof(pstk_slot_frame, flight) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4pstk_layout_pstk_slot_frame(5u) != (uint64_t)(offsetof(pstk_slot_frame, flight_known))) {
+        printf("rust shells: players/input/pilot_stock: pstk_slot_frame: offsetof(pstk_slot_frame, flight_known) differs\n");
         abort();
     }
     ++checked;
