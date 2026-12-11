@@ -589,6 +589,25 @@ static void test_ro_r16(void) {
            (unsigned long long)out[2]);
 }
 
+/* Batch R22 (core/tick's pacing nap, core/timer_resolution's winmm and power calls): the waitable timer set
+ * relative and waited, the process pseudo-handle, LoadLibraryW and GetProcAddress on its base, as C's. */
+void x4_test_r22(const wchar_t *dll, size_t units, const char *name, uint64_t *out);
+static void test_ro_r22(void) {
+    static const wchar_t dll[] = L"kernel32.dll";
+    uint64_t out[7] = {0};
+    x4_test_r22(dll, sizeof(dll) / sizeof(dll[0]), "GetTickCount", out);
+    HMODULE kernel = LoadLibraryW(dll);
+    assert(out[0] == 1 && out[1] == 1 && out[2] == WAIT_OBJECT_0);
+    assert(out[3] == (uint64_t)(uintptr_t)GetCurrentProcess());
+    assert(kernel && out[4] == (uint64_t)(uintptr_t)kernel);
+    assert(out[5] == (uint64_t)(uintptr_t)(void *)GetProcAddress(kernel, "GetTickCount") && out[5]);
+    assert(out[6] <= 1);
+    x4_test_r22(dll, sizeof(dll) / sizeof(dll[0]) - 1, "GetTickCount", out); /* no terminating 0: refused */
+    assert(out[4] == 0 && out[5] == 0);
+    printf("rust os: R22 waitable timer (high resolution) set 100 us ahead and waited, YieldProcessor / "
+           "SwitchToThread, GetCurrentProcess, LoadLibraryW + GetProcAddress on its base as C's PASS\n");
+}
+
 static void test_rs_os(void) {
     test_ro_wait_any();
     test_ro_heap_and_pages();
@@ -600,6 +619,7 @@ static void test_rs_os(void) {
     test_ro_files_r9();
     test_ro_r16();
     test_ro_r10();
+    test_ro_r22();
     test_ro_lua_text();
     test_ro_walk();
     test_ro_figures();

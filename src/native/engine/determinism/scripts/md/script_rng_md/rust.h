@@ -2,6 +2,8 @@
 
 /* determinism/scripts/md/script_rng_md in Rust (src/native/rust/engine/determinism/scripts/md/script_rng_md): what the C unit sees of it while it is selected
  * (X4MP_RUST_SCRIPT_RNG_MD). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SCRIPT_RNG_MD_H
+#define X4_RUST_SHELL_SCRIPT_RNG_MD_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/md/script_rng_md in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -66,3 +68,4 @@ static inline int md_timed_status(char *out, size_t capacity) {
 
 #include "determinism/scripts/md/script_rng_md/c_kept_blocks.h"
 #include "determinism/scripts/md/script_rng_md/c_kept.h"
+#endif /* X4_RUST_SHELL_SCRIPT_RNG_MD_H */

@@ -2,6 +2,8 @@
 
 /* diagnostics/watches/step_watch in Rust (src/native/rust/engine/diagnostics/watches/step_watch): what the C unit sees of it while it is selected
  * (X4MP_RUST_STEP_WATCH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_STEP_WATCH_H
+#define X4_RUST_SHELL_STEP_WATCH_H
 #ifndef X4_RUST_BRIDGE
 #error "diagnostics/watches/step_watch in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -113,3 +115,4 @@ static inline int swatch_text(uint64_t tick, uint64_t ms, unsigned sample, const
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "diagnostics/watches/step_watch/c_kept.h"
+#endif /* X4_RUST_SHELL_STEP_WATCH_H */

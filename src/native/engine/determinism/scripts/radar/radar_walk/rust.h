@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/radar_walk in Rust (src/native/rust/engine/determinism/scripts/radar/radar_walk): what the C unit sees of it while it is selected
  * (X4MP_RUST_RADAR_WALK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RADAR_WALK_H
+#define X4_RUST_SHELL_RADAR_WALK_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/radar_walk in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -65,3 +67,4 @@ static inline int rwalk_status(char *out, size_t capacity) {
 #include "determinism/scripts/radar/radar_walk/c_kept_site.h"
 #include "determinism/scripts/radar/radar_walk/c_kept_copy.h"
 #include "determinism/scripts/radar/radar_walk/c_kept.h"
+#endif /* X4_RUST_SHELL_RADAR_WALK_H */

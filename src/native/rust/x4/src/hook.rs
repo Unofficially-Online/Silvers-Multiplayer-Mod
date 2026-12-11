@@ -432,3 +432,34 @@ macro_rules! rbx_entry {
         }
     };
 }
+
+/// An entry that notes registers of X4's call in a module's state words, then jumps to another entry
+/// (warp_rng's wr_construct: the poster's ship in rdi and its gate in r12 go to wr_regs, then the
+/// return-address entry). `x4::register_note!(entry, STATE, State, field, [rdi => 0, r12 => 1], next)`
+/// makes the naked function `entry` (exported under that name) that stores each named register into
+/// `STATE.field[i]` (8 bytes each, a RIP-relative store; `State` is `#[repr(C)]`, the field an array of
+/// 8-byte atomics) and jumps to `next`. Nothing else is touched: X4's registers, stack arguments and return
+/// address reach `next` as X4's call left them, so `next` may be a `return_address_hook!` entry. No frame,
+/// so no unwind entry (as C's).
+/// ```ignore
+/// x4::register_note!(wr_construct, STATE, State, regs, [rdi => 0, r12 => 1], wr_construct_entry);
+/// x4::return_address_hook!(wr_construct_entry, construct, 6);
+/// ```
+#[macro_export]
+macro_rules! register_note {
+    ($entry:ident, $state:path, $State:ty, $field:ident, [$($register:ident => $index:literal),+],
+     $next:path) => {
+        /// # Safety
+        /// Only X4's call reaches it (a patched site or entry), with the arguments `next` takes.
+        #[unsafe(naked)]
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $entry() {
+            ::core::arch::naked_asm!(
+                $(concat!("mov qword ptr [rip + {} + {}], ", stringify!($register)),)+
+                "jmp {next}",
+                $(sym $state, const ::core::mem::offset_of!($State, $field) + 8 * $index,)+
+                next = sym $next,
+            )
+        }
+    };
+}

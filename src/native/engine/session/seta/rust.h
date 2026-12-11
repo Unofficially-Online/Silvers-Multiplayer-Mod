@@ -2,6 +2,8 @@
 
 /* session/seta in Rust (src/native/rust/engine/session/seta): what the C unit sees of it while it is selected
  * (X4MP_RUST_SETA). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SETA_H
+#define X4_RUST_SHELL_SETA_H
 #ifndef X4_RUST_BRIDGE
 #error "session/seta in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -147,3 +149,4 @@ int x4seta_seta_md_available(void *player, void *unused, uint8_t check);
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "session/seta/c_kept.h"
+#endif /* X4_RUST_SHELL_SETA_H */

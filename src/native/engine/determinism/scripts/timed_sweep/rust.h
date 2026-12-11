@@ -2,6 +2,8 @@
 
 /* determinism/scripts/timed_sweep in Rust (src/native/rust/engine/determinism/scripts/timed_sweep): what the C unit sees of it while it is selected
  * (X4MP_RUST_TIMED_SWEEP). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TIMED_SWEEP_H
+#define X4_RUST_SHELL_TIMED_SWEEP_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/timed_sweep in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -60,3 +62,4 @@ static inline int tsw_row_text(uint64_t index, char *out, size_t capacity) {
 #include "determinism/scripts/timed_sweep/c_shared_ring.h"
 #include "determinism/scripts/timed_sweep/c_kept_row.h"
 #include "determinism/scripts/timed_sweep/c_kept.h"
+#endif /* X4_RUST_SHELL_TIMED_SWEEP_H */

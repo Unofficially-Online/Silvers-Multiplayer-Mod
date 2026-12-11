@@ -23,9 +23,6 @@ unsafe extern "C" {
         context: *mut c_void,
     ) -> *mut c_void;
     fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
-    fn malloc(size: usize) -> *mut c_void;
-    fn realloc(block: *mut c_void, size: usize) -> *mut c_void;
-    fn free(block: *mut c_void);
     fn _msize(block: *mut c_void) -> usize;
 }
 
@@ -104,7 +101,8 @@ pub fn parse_f64(text: &[u8]) -> (f64, usize) {
 /// A block of the C heap (C's `malloc`) of `T` records whose count is known only at run time: userdata's shadow
 /// strings and key list, which C reads by pointer and frees with `free`. A State field `Cell<Option<CBlock<T>>>` is
 /// C's `T *` (null: none). The room is the block's own (UCRT's `_msize`), so no count the module keeps can reach
-/// past it; the module keeps its count as C does.
+/// past it; the module keeps its count as C does. malloc, realloc and free are mem_count's counting wrappers
+/// (the gate's x4c_malloc / x4c_realloc / x4c_free) as every C module's: memory_status counts the blocks.
 #[repr(transparent)]
 pub struct CBlock<T: Plain>(NonNull<T>);
 
@@ -126,7 +124,7 @@ impl<T: Plain> CBlock<T> {
     pub fn allocate(count: usize) -> Option<Self> {
         let bytes = count.checked_mul(size_of::<T>())?;
         // SAFETY: a fresh block; malloc answers NULL on failure.
-        NonNull::new(unsafe { malloc(bytes) }.cast::<T>()).map(Self)
+        NonNull::new(unsafe { crate::bridge::x4c_malloc(bytes) }.cast::<T>()).map(Self)
     }
 
     /// C's `realloc(block, count * sizeof(T))`: the grown (or moved) block, its first records kept; None when the
@@ -135,7 +133,8 @@ impl<T: Plain> CBlock<T> {
     pub fn resize(self, count: usize) -> Option<Self> {
         let bytes = count.checked_mul(size_of::<T>())?;
         // SAFETY: our block of the C heap; realloc answers NULL and leaves it alone on failure.
-        NonNull::new(unsafe { realloc(self.0.as_ptr().cast(), bytes) }.cast::<T>()).map(Self)
+        let moved = unsafe { crate::bridge::x4c_realloc(self.0.as_ptr().cast(), bytes) };
+        NonNull::new(moved.cast::<T>()).map(Self)
     }
 
     /// How many records the block holds (UCRT's `_msize` / sizeof(T); at least the count asked for).
@@ -171,7 +170,7 @@ impl<T: Plain> CBlock<T> {
     /// C's `free(block)`: the block is gone (the caller drops every copy of the handle).
     pub fn free(self) {
         // SAFETY: our block of the C heap, given back once.
-        unsafe { free(self.0.as_ptr().cast()) }
+        unsafe { crate::bridge::x4c_free(self.0.as_ptr().cast()) }
     }
 
     /// A block C hands over (a C pointer of the C heap): c_api.rs and the core only.

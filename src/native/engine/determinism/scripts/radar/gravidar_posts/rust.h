@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_posts in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_posts): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_POSTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_POSTS_H
+#define X4_RUST_SHELL_GRAVIDAR_POSTS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_posts in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -81,3 +83,4 @@ int x4gpost_gpost_row(uint64_t index, char *out, size_t capacity);
 static inline int gpost_row(uint64_t index, char *out, size_t capacity) {
     return x4gpost_gpost_row(index, out, capacity);
 }
+#endif /* X4_RUST_SHELL_GRAVIDAR_POSTS_H */

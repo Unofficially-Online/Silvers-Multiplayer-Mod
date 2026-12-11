@@ -203,8 +203,11 @@ determinism/scripts/interrupt_step c
 diagnostics/crash_note c
 determinism/flight/near_solver c
 determinism/navigation/path_budget c
+determinism/navigation/agent c
 determinism/scripts/radar/radar c
 determinism/scripts/radar/gravidar_turn c
 core/tick_rate c
 players/ui_reload_hold c
 determinism/physics/physics_calls c
+determinism/scripts/world_wait c
+determinism/scripts/npc/npc_action c

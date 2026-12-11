@@ -2,6 +2,8 @@
 
 /* presentation/ui/undock_screen in Rust (src/native/rust/engine/presentation/ui/undock_screen): what the C unit sees of it while it is selected
  * (X4MP_RUST_UNDOCK_SCREEN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UNDOCK_SCREEN_H
+#define X4_RUST_SHELL_UNDOCK_SCREEN_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/undock_screen in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -78,3 +80,4 @@ static inline int udscr_status(char *out, size_t capacity) {
 #include "presentation/ui/undock_screen/c_kept.h"
 #include "presentation/ui/undock_screen/c_kept_plan.h"
 #include "presentation/ui/undock_screen/c_kept_swap.h"
+#endif /* X4_RUST_SHELL_UNDOCK_SCREEN_H */

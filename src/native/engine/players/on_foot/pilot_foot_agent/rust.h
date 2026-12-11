@@ -2,6 +2,8 @@
 
 /* players/on_foot/pilot_foot_agent in Rust (src/native/rust/engine/players/on_foot/pilot_foot_agent): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FOOT_AGENT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FOOT_AGENT_H
+#define X4_RUST_SHELL_PILOT_FOOT_AGENT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/on_foot/pilot_foot_agent in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -37,3 +39,4 @@ void x4pfagent_pfagent_install(int on);
 static inline void pfagent_install(int on) {
     x4pfagent_pfagent_install(on);
 }
+#endif /* X4_RUST_SHELL_PILOT_FOOT_AGENT_H */

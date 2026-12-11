@@ -2,6 +2,8 @@
 
 /* determinism/creation/runtime_ids in Rust (src/native/rust/engine/determinism/creation/runtime_ids): what the C unit sees of it while it is selected
  * (X4MP_RUST_RUNTIME_IDS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RUNTIME_IDS_H
+#define X4_RUST_SHELL_RUNTIME_IDS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/creation/runtime_ids in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -362,3 +364,4 @@ static inline int rid_caller_row(unsigned index, char *out, size_t capacity) {
 #include "determinism/creation/runtime_ids/c_kept_patch.h"
 #include "determinism/creation/guidance_local.h"
 #include "determinism/creation/runtime_ids/c_kept.h"
+#endif /* X4_RUST_SHELL_RUNTIME_IDS_H */

@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_attack in Rust (src/native/rust/engine/players/slots/pilot_attack): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_ATTACK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_ATTACK_H
+#define X4_RUST_SHELL_PILOT_ATTACK_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_attack in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -119,3 +121,4 @@ static inline int patk_status(char *out, size_t capacity) {
 
 #include "players/slots/pilot_attack/c_shared_relations.h"
 #include "players/slots/pilot_attack/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_ATTACK_H */

@@ -2,6 +2,8 @@
 
 /* presentation/ui/menus/player_settings in Rust (src/native/rust/engine/presentation/ui/menus/player_settings): what the C unit sees of it while it is selected
  * (X4MP_RUST_PLAYER_SETTINGS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PLAYER_SETTINGS_H
+#define X4_RUST_SHELL_PLAYER_SETTINGS_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/menus/player_settings in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -158,3 +160,4 @@ static inline int pss_unwind(void) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/ui/menus/player_settings/c_kept.h"
+#endif /* X4_RUST_SHELL_PLAYER_SETTINGS_H */

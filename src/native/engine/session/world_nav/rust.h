@@ -2,6 +2,8 @@
 
 /* session/world_nav in Rust (src/native/rust/engine/session/world_nav): what the C unit sees of it while it is selected
  * (X4MP_RUST_WORLD_NAV). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WORLD_NAV_H
+#define X4_RUST_SHELL_WORLD_NAV_H
 #ifndef X4_RUST_BRIDGE
 #error "session/world_nav in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -28,3 +30,4 @@ void x4wnav_world_nav_encode(const world_nav_snapshot *s, uint8_t *timing, uint8
 static inline void world_nav_encode(const world_nav_snapshot *s, uint8_t *timing, uint8_t *motion, uint8_t *raw, unsigned *flags) {
     x4wnav_world_nav_encode(s, timing, motion, raw, flags);
 }
+#endif /* X4_RUST_SHELL_WORLD_NAV_H */

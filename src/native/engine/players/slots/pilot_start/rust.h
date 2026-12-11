@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_start in Rust (src/native/rust/engine/players/slots/pilot_start): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_START). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_START_H
+#define X4_RUST_SHELL_PILOT_START_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_start in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -25,3 +27,4 @@ void x4pstart_pstart_posrot(const float *place, float *out);
 static inline void pstart_posrot(const float *place, float *out) {
     x4pstart_pstart_posrot(place, out);
 }
+#endif /* X4_RUST_SHELL_PILOT_START_H */

@@ -2,6 +2,8 @@
 
 /* determinism/random/move_rng in Rust (src/native/rust/engine/determinism/random/move_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_MOVE_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MOVE_RNG_H
+#define X4_RUST_SHELL_MOVE_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/move_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -146,3 +148,4 @@ uint64_t x4mrng_bclk_play_npc(uint64_t character, int sim, int *outside);
 static inline uint64_t bclk_play_npc(uint64_t character, int sim, int *outside) {
     return x4mrng_bclk_play_npc(character, sim, outside);
 }
+#endif /* X4_RUST_SHELL_MOVE_RNG_H */

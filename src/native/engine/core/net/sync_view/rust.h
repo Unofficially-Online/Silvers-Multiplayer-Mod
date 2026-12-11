@@ -2,6 +2,8 @@
 
 /* core/net/sync_view in Rust (src/native/rust/engine/core/net/sync_view): what the C unit sees of it while it is selected
  * (X4MP_RUST_SYNC_VIEW). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SYNC_VIEW_H
+#define X4_RUST_SHELL_SYNC_VIEW_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/sync_view in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -33,3 +35,4 @@ void x4sv_sync_view_reset(void);
 static inline void sync_view_reset(void) {
     x4sv_sync_view_reset();
 }
+#endif /* X4_RUST_SHELL_SYNC_VIEW_H */

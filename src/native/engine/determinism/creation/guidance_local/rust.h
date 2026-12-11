@@ -2,6 +2,8 @@
 
 /* determinism/creation/guidance_local in Rust (src/native/rust/engine/determinism/creation/guidance_local): what the C unit sees of it while it is selected
  * (X4MP_RUST_GUIDANCE_LOCAL). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GUIDANCE_LOCAL_H
+#define X4_RUST_SHELL_GUIDANCE_LOCAL_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/creation/guidance_local in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -47,3 +49,4 @@ int x4glocal_glocal_status(char *out, size_t capacity);
 static inline int glocal_status(char *out, size_t capacity) {
     return x4glocal_glocal_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_GUIDANCE_LOCAL_H */

@@ -2,6 +2,8 @@
 
 /* determinism/navigation/nav_search in Rust (src/native/rust/engine/determinism/navigation/nav_search): what the C unit sees of it while it is selected
  * (X4MP_RUST_NAV_SEARCH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_NAV_SEARCH_H
+#define X4_RUST_SHELL_NAV_SEARCH_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/nav_search in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -113,3 +115,4 @@ static inline int navs_status(char *out, size_t capacity) {
 #include "determinism/navigation/nav_search/c_kept_site.h"
 #include "determinism/navigation/nav_search/c_kept_hook.h"
 #include "determinism/navigation/nav_search/c_kept.h"
+#endif /* X4_RUST_SHELL_NAV_SEARCH_H */

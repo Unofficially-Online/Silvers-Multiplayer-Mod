@@ -2,6 +2,8 @@
 
 /* players/factions/company_accounts in Rust (src/native/rust/engine/players/factions/company_accounts): what the C unit sees of it while it is selected
  * (X4MP_RUST_COMPANY_ACCOUNTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_COMPANY_ACCOUNTS_H
+#define X4_RUST_SHELL_COMPANY_ACCOUNTS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/factions/company_accounts in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -52,3 +54,4 @@ int x4cacc_cacc_status(char *out, size_t capacity);
 static inline int cacc_status(char *out, size_t capacity) {
     return x4cacc_cacc_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_COMPANY_ACCOUNTS_H */

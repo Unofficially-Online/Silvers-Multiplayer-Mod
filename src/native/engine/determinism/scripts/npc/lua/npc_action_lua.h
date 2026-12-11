@@ -3,6 +3,7 @@
  * row n and npc_action_clear() empties them (UI thread).
  * Module: determinism/scripts/npc/npc_action.h. */
 
+#ifndef X4MP_RUST_NPC_ACTION /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Turn on ---- */
 
 static int lua_npc_action_rows(lua_State *L) {
@@ -66,3 +67,9 @@ static int lua_npc_action_clear(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/npc/npc_action/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/npc/npc_action/rust_lua.h"
+#endif

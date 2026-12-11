@@ -2,6 +2,8 @@
 
 /* determinism/threads/traffic_signal in Rust (src/native/rust/engine/determinism/threads/traffic_signal): what the C unit sees of it while it is selected
  * (X4MP_RUST_TRAFFIC_SIGNAL). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TRAFFIC_SIGNAL_H
+#define X4_RUST_SHELL_TRAFFIC_SIGNAL_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/threads/traffic_signal in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -61,3 +63,4 @@ int x4tsig_tsig_status(char *out, size_t capacity);
 static inline int tsig_status(char *out, size_t capacity) {
     return x4tsig_tsig_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_TRAFFIC_SIGNAL_H */

@@ -2,6 +2,8 @@
 
 /* determinism/flight/spline_phase in Rust (src/native/rust/engine/determinism/flight/spline_phase): what the C unit sees of it while it is selected
  * (X4MP_RUST_SPLINE_PHASE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SPLINE_PHASE_H
+#define X4_RUST_SHELL_SPLINE_PHASE_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/flight/spline_phase in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -235,3 +237,4 @@ static inline int scw_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/flight/spline_phase/c_kept.h"
+#endif /* X4_RUST_SHELL_SPLINE_PHASE_H */

@@ -2,6 +2,8 @@
 
 /* determinism/creation/world_identity in Rust (src/native/rust/engine/determinism/creation/world_identity): what the C unit sees of it while it is selected
  * (X4MP_RUST_WORLD_IDENTITY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WORLD_IDENTITY_H
+#define X4_RUST_SHELL_WORLD_IDENTITY_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/creation/world_identity in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -108,3 +110,4 @@ int x4wid_world_identity_install(void);
 static inline int world_identity_install(void) {
     return x4wid_world_identity_install();
 }
+#endif /* X4_RUST_SHELL_WORLD_IDENTITY_H */

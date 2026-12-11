@@ -2,6 +2,8 @@
 
 /* session/boot_hold in Rust (src/native/rust/engine/session/boot_hold): what the C unit sees of it while it is selected
  * (X4MP_RUST_BOOT_HOLD). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_BOOT_HOLD_H
+#define X4_RUST_SHELL_BOOT_HOLD_H
 #ifndef X4_RUST_BRIDGE
 #error "session/boot_hold in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -83,3 +85,4 @@ int x4bh_boot_hold_status(char *out, size_t cap);
 static inline int boot_hold_status(char *out, size_t cap) {
     return x4bh_boot_hold_status(out, cap);
 }
+#endif /* X4_RUST_SHELL_BOOT_HOLD_H */

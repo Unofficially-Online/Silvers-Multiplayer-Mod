@@ -2,6 +2,8 @@
 
 /* presentation/ui/menus/ui_compslot in Rust (src/native/rust/engine/presentation/ui/menus/ui_compslot): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_COMPSLOT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_COMPSLOT_H
+#define X4_RUST_SHELL_UI_COMPSLOT_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/menus/ui_compslot in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -292,3 +294,4 @@ int x4uics_uics_run(unsigned slot, const uint8_t *data, const char **why);
 static inline int uics_run(unsigned slot, const uint8_t *data, const char **why) {
     return x4uics_uics_run(slot, data, why);
 }
+#endif /* X4_RUST_SHELL_UI_COMPSLOT_H */

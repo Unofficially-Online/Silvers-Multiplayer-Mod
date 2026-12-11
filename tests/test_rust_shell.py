@@ -204,6 +204,16 @@ class SharedPartTests(WrapTests):
         api.prefix = 'x4s'
         self.assertIn('#include "d/s/c_shared.h"', rust_shell.shell(api, {}))
 
+    def test_the_shell_guards_itself(self):
+        # core R22: core/sha256.h is included twice in the gate unit; its shell must define its wrappers once
+        self.write('d/s.h', '/* S. */\n')
+        api = rust_shell.Api('d/s', ROOT / 'src/native/rust/engine/d/s/c_api.rs')
+        api.prefix = 'x4s'
+        text = rust_shell.shell(api, {})
+        self.assertIn('\n#ifndef X4_RUST_SHELL_S_H\n#define X4_RUST_SHELL_S_H\n#ifndef X4_RUST_BRIDGE\n',
+                      text)
+        self.assertTrue(text.endswith('\n#endif /* X4_RUST_SHELL_S_H */\n'))
+
 
 class SectionTests(WrapTests):
     """B3e: hubs, hook targets, C includes, raw identifiers, volatile, the umbrella in its own folder."""
@@ -227,7 +237,8 @@ class SectionTests(WrapTests):
         self.assertIn('int x4h_h_attention(void *object);\n#define h_attention x4h_h_attention\n', shell)
         self.assertNotIn('static inline int h_attention', shell)
         self.assertIn('static inline int h_arm(int on) {', shell)
-        self.assertTrue(shell.endswith('#include "d/h/sites.h"\n#include "d/cameras.h"\n'))
+        self.assertTrue(shell.endswith('#include "d/h/sites.h"\n#include "d/cameras.h"\n'
+                                       '#endif /* X4_RUST_SHELL_H_H */\n'))
         check = rust_shell.check(api, {})
         self.assertIn('__typeof__(actor_ids), volatile uint64_t[64])', check)
         self.assertIn('_Generic(&(actor_ids), volatile uint64_t (*)[64]: 1, default: 0) == 1', check)
@@ -278,6 +289,15 @@ class SectionTests(WrapTests):
                       text)
         self.assertIn('cleanup(context, _abnormal_termination() ? 1 : 0);', text)
         self.assertNotIn('EXCEPTION_POINTERS', ''.join(rust_shell.STANDALONE_BODIES.values()))
+
+    def test_standalone_counted_allocations(self):
+        # core R23: x4c_virtual_alloc / _free / x4c_malloc / _realloc / _free are plain calls without core/gate.c
+        text = (ROOT / 'src/native/engine/x4/rust_standalone.h').read_text(encoding='utf-8')
+        for call in ('(VirtualAlloc)(at, size, type, protect);', '(VirtualFree)(at, size, type);', '(malloc)(n);',
+                     '(realloc)(p, n);', '(free)(p);'):
+            self.assertIn(call, text)
+        for name in ('x4c_virtual_alloc', 'x4c_virtual_free', 'x4c_malloc', 'x4c_realloc', 'x4c_free'):
+            self.assertNotIn(f'void {name}(void) {{\n    __builtin_trap();', text)
 
     def test_raw_identifiers_are_c_names(self):
         api = self.api()

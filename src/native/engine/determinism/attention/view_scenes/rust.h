@@ -2,6 +2,8 @@
 
 /* determinism/attention/view_scenes in Rust (src/native/rust/engine/determinism/attention/view_scenes): what the C unit sees of it while it is selected
  * (X4MP_RUST_VIEW_SCENES). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_VIEW_SCENES_H
+#define X4_RUST_SHELL_VIEW_SCENES_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/view_scenes in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -187,3 +189,4 @@ void x4vsc_vsc_status(char *out, size_t capacity);
 static inline void vsc_status(char *out, size_t capacity) {
     x4vsc_vsc_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_VIEW_SCENES_H */

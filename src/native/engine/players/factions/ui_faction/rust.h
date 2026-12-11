@@ -2,6 +2,8 @@
 
 /* players/factions/ui_faction in Rust (src/native/rust/engine/players/factions/ui_faction): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_FACTION). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_FACTION_H
+#define X4_RUST_SHELL_UI_FACTION_H
 #ifndef X4_RUST_BRIDGE
 #error "players/factions/ui_faction in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -123,3 +125,4 @@ int x4uifac_uifac_cstr(const char *s, char *out, unsigned *length);
 static inline int uifac_cstr(const char *s, char *out, unsigned *length) {
     return x4uifac_uifac_cstr(s, out, length);
 }
+#endif /* X4_RUST_SHELL_UI_FACTION_H */

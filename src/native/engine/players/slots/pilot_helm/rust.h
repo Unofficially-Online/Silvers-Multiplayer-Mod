@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_helm in Rust (src/native/rust/engine/players/slots/pilot_helm): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_HELM). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_HELM_H
+#define X4_RUST_SHELL_PILOT_HELM_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_helm in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -57,3 +59,4 @@ int x4phelm_phelm_arm_using(void);
 static inline int phelm_arm_using(void) {
     return x4phelm_phelm_arm_using();
 }
+#endif /* X4_RUST_SHELL_PILOT_HELM_H */

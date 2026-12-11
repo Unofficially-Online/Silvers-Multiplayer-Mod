@@ -2,6 +2,8 @@
 
 /* presentation/render/anim_listeners in Rust (src/native/rust/engine/presentation/render/anim_listeners): what the C unit sees of it while it is selected
  * (X4MP_RUST_ANIM_LISTENERS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ANIM_LISTENERS_H
+#define X4_RUST_SHELL_ANIM_LISTENERS_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/anim_listeners in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -95,3 +97,4 @@ static inline int animl_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/render/anim_listeners/c_kept.h"
+#endif /* X4_RUST_SHELL_ANIM_LISTENERS_H */

@@ -299,6 +299,9 @@ crate::handle!(
     Animation
 );
 crate::handle!(
+    NavigationAgent
+);
+crate::handle!(
     ScriptValueTable
 );
 crate::handle!(
@@ -2259,9 +2262,6 @@ crate::handle!(
 );
 crate::handle!(
     NavSplineCalculator
-);
-crate::handle!(
-    NavigationAgent
 );
 crate::handle!(
     NavigationCommandBlock
@@ -8677,6 +8677,9 @@ pub mod pathing_manager {
             /// unverified: UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes
             pub const UPDATE_BATCH_CLOCK_BLOCK_WHOLE: Function =
                 Function::new(0xeaeda6, 0x56, c"3ae2bb137978a0e5817c2fd42abb8c2911841298ce23338f302e625c72042dc6", c"pathing_manager.update_batch_clock_block_whole");
+            /// unverified: 48 bytes of UpdateBatch around its call of the Agent update (the call's rel32 at 0xeaed70 is aimed at thunk slot 256)
+            pub const UPDATE_BATCH_CALL_AGENT_WINDOW: Function =
+                Function::new(0xeaed50, 0x30, c"b7217cf64eecbc09931e473bd1ad2eecc9fb32c6fcf5ed940484233f954a06b2", c"pathing_manager.update_batch_call_agent_window");
             /// unverified: the constructor's layout from the worker count (+0x11 into ctor_budget 0xeabb8d), pin 215 bytes (WLAY_CTOR_BLOCK)
             pub const CONSTRUCT_LAYOUT: Function =
                 Function::new(0xeabb9e, 0xd7, c"1d2a5d094b5eea5ff4dceac3425a346095793b15099dbab5c6605e9eb441f253", c"pathing_manager.construct_layout");
@@ -14484,6 +14487,286 @@ pub mod animation {
             pub const TRIGGER_TABLE_CHAIRCONFIG_DEFAULT: Global = Global { rva: 0x22b8730 };
             /// unverified: trigger table entry {name 0x2a11078, id 0x25}
             pub const TRIGGER_TABLE_DEACTIVATE_CHAIR: Global = Global { rva: 0x22b8870 };
+        }
+    }
+}
+
+pub mod navigation_agent {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// audited: bytes of the two pathing-state banks at +0xad0 (2 * 0x1a0)
+    pub const STATE_BANKS_SIZE: u32 = 0x340;
+    /// audited: the update's limits (0x140 bytes read)
+    pub const LIMITS: usize = 0x340;
+    /// audited: first path vector {begin +0x6a8, end +0x6b0}
+    pub const PATH_FIRST: usize = 0x6a8;
+    /// audited: the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8)
+    pub const PATH_PENDING: usize = 0x6c0;
+    /// audited: the dock's ID at +0xa90 + read bank * 8
+    pub const DOCK_IDS: usize = 0xa90;
+    /// audited: the approach vector at +0xaa0 + bank*0x10
+    pub const APPROACH: usize = 0xaa0;
+    /// audited: the Agent's two pathing-state banks (0x1a0 each)
+    pub const STATE_BANKS: usize = 0xad0;
+    /// audited: the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0)
+    pub const BANK_PATH_POINT_COUNT: usize = 0xb90;
+    /// audited: the formation state banks: 0xe953b0 fills them from the formation pointers (+0xf20 / +0xf18)
+    pub const FORMATION_BANKS: usize = 0xe10;
+    /// audited: zone and component transitions along the path (ID and count; 0xe89b90, 0xe8f250), handed to the controller +0x50 transitions
+    pub const TRANSITIONS: usize = 0xed0;
+    /// audited: the ship whose Agent it is (registry owner; path_transforms names it)
+    pub const COMPONENT: usize = 0xef0;
+    /// audited: the Agent's flight model (+0xf10)
+    pub const FLIGHT_MODEL: usize = 0xf10;
+    /// audited: the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader
+    pub const FORMATION: usize = 0xf20;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: checks each path point target (+0x10); posts TargetInvalidEvent and clears the path when one is gone or out of range
+        pub const CHECK_PATH_TARGETS: Function =
+            Function::new(0xe8d850, 0x764, c"e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79", c"navigation_agent.check_path_targets");
+        /// audited: prepares one queued FlightPoint (agent +0x6c0) and appends it to the path +0x6a8 through 0xe89ed0
+        pub const APPEND_QUEUED_FLIGHT_POINT: Function =
+            Function::new(0xe8dfc0, 0x1054, c"3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c", c"navigation_agent.append_queued_flight_point");
+        /// audited: nav layout pin, whole
+        pub const UPDATE: Function =
+            Function::new(0xe8f250, 0x2975, c"ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52", c"navigation_agent.update");
+        /// audited: queues the agent's approaching and arrived waypoint events
+        pub const QUEUE_WAYPOINT_EVENTS: Function =
+            Function::new(0xe8f020, 0x0, c"", c"navigation_agent.queue_waypoint_events");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the agent step's call of get_transform_in_space for a point
+        pub const POINT_SPACE_TRANSFORM_CALL: Site = Site::new(
+            0xe8d5ea,
+            &[],
+            Some(&crate::generated::navigation_agent::proposed::function::FOLLOW_WAYPOINTS),
+            0x0,
+            SiteKind::Other,
+            0x00,
+        );
+        /// checked: the Steering step's call of the motion solver (e8 rel32; the rel32 is swapped)
+        pub const UPDATE_FLIGHT_CALL_SOLVE: Site = Site::new(
+            0xec92c0,
+            &[],
+            Some(&crate::generated::steering_flight_control_model::function::STEP),
+            0x1197fe0,
+            SiteKind::Call,
+            0x00,
+        );
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: first parameter slot, 416 bytes from the Agent's start
+        pub const PARAMETERS: usize = 0x0;
+        /// unverified: pinned bytes of navigation_agent_is_linear_model
+        pub const IS_LINEAR_MODEL_SIZE: u32 = 0x2e;
+        /// unverified: bytes of the Agent's limits copied
+        pub const LIMITS_SIZE: u32 = 0x60;
+        /// unverified: bytes of one path entry
+        pub const PATH_ENTRY_SIZE: u32 = 0x90;
+        /// unverified: compared length (223 bytes)
+        pub const SWITCH_ZONE_TEMP_ZONE_REQUEST_SIZE: u32 = 0xdf;
+        /// unverified: one pathing-state bank
+        pub const STATE_BANK_SIZE: u32 = 0x1a0;
+        /// unverified: compared length (501 bytes)
+        pub const UPDATE_TEMP_ZONE_REQUEST_SIZE: u32 = 0x1f5;
+        /// unverified: pinned bytes of navigation_agent_update_tail
+        pub const UPDATE_TAIL_SIZE: u32 = 0x22d;
+        /// unverified: AGCB block bytes
+        pub const COMMAND_BLOCK_SIZE: u32 = 0x400;
+        /// unverified: the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots
+        pub const PARAMETER_SLOTS_SIZE: u32 = 0x540;
+        /// unverified: pinned length, 1368 bytes
+        pub const CONSTRUCT_SIZE: u32 = 0x558;
+        /// unverified: the obstacle-probe block (its address is the controller's probe +0x48)
+        pub const PROBE: usize = 0x6e0;
+        /// unverified: pinned length, 2048 bytes
+        pub const PREPARE_SOLVER_SIZE: u32 = 0x800;
+        /// unverified: obstacle-probe deadline (comment)
+        pub const PROBE_DUE: usize = 0xac0;
+        /// unverified: agent+0xac8 (dock branch input)
+        pub const PROBE_ENABLED: usize = 0xac8;
+        /// unverified: travel decisions throttled to 1 s or 5 s (comment)
+        pub const TRAVEL_THROTTLE: usize = 0xf40;
+        /// unverified: two avoidance flags +0xf5c/+0xf5d of the flight behaviour
+        pub const AVOID_FLAGS: usize = 0xf5c;
+        /// unverified: the leader's waypoint flag, rewritten by the leader's own update (comment)
+        pub const WAYPOINT_TRAVEL_FLAG: usize = 0xf7b;
+        /// unverified: the Agent's motion solver (NSOLV_AGENT_BLOCK)
+        pub const MOTION_SOLVER: usize = 0xf80;
+        /// unverified: allocation padding after the last field (+0xf80) of the 0xf90-byte agent
+        pub const PADDING: usize = 0xf88;
+        /// unverified: pinned length, 4760 bytes
+        pub const SWITCH_ZONE_SIZE: u32 = 0x1298;
+        /// unverified: pinned bytes of navigation_agent_follow_waypoints
+        pub const FOLLOW_WAYPOINTS_SIZE: u32 = 0x14aa;
+        /// unverified: pinned length, 10613 bytes
+        pub const UPDATE_SIZE: u32 = 0x2975;
+        /// unverified: the zone switch's create=1 call (comment)
+        pub const SWITCH_ZONE_TEMP_ZONE_CREATE_CALL: u32 = 0xe890a1;
+        /// unverified: return address of the zone switch's create=1 request
+        pub const SWITCH_ZONE_TEMP_ZONE_CREATE_RETURN: u32 = 0xe890a6;
+        /// unverified: the zone switch's create=0 call (comment)
+        pub const SWITCH_ZONE_TEMP_ZONE_FIND_CALL: u32 = 0xe89131;
+        /// unverified: return address of the zone switch's create=0 request
+        pub const SWITCH_ZONE_TEMP_ZONE_FIND_RETURN: u32 = 0xe89136;
+        /// unverified: argument setup (0x18 pinned)
+        pub const UPDATE_POINT_SPACE_SETUP: u32 = 0xe8d5dc;
+        /// unverified: the winning job's create=1 request under the slot lock, to 0xe911d7 (comment)
+        pub const UPDATE_TEMP_ZONE_GRANT_BLOCK: u32 = 0xe9108a;
+        /// unverified: Agent_UpdatePathing's create=1 call (comment)
+        pub const UPDATE_TEMP_ZONE_CREATE_CALL: u32 = 0xe910a1;
+        /// unverified: return address of Agent_UpdatePathing's create=1 request
+        pub const UPDATE_TEMP_ZONE_CREATE_RETURN: u32 = 0xe910a6;
+        /// unverified: the reference a slot store takes, to 0xe911bd (comment)
+        pub const UPDATE_TEMP_ZONE_STORE_ADDREF: u32 = 0xe911a9;
+        /// unverified: Agent_UpdatePathing's create=0 call (comment)
+        pub const UPDATE_TEMP_ZONE_FIND_CALL: u32 = 0xe9123c;
+        /// unverified: return address of its create=0 request
+        pub const UPDATE_TEMP_ZONE_FIND_RETURN: u32 = 0xe91241;
+        /// unverified: a wingman reads its leader's waypoint flag here (comment)
+        pub const UPDATE_LEADER_FLAG_READ: u32 = 0xe918d5;
+        /// unverified: argument setup (0x12 pinned)
+        pub const AGENT_SPACE_SETUP: u32 = 0xe94835;
+        /// unverified: its allocation call (comment)
+        pub const PREPARE_SOLVER_ALLOCATE: u32 = 0xe96023;
+        /// unverified: its constructor call (comment)
+        pub const PREPARE_SOLVER_CONSTRUCT: u32 = 0xe9603c;
+        /// unverified: argument setup (0x11 pinned)
+        pub const WINGMAN_TARGET_SETUP: u32 = 0xe9a707;
+        /// unverified: return address after the flight update's solver call (0xec7200 + 0x20c5)
+        pub const UPDATE_FLIGHT_RETURN_SOLVE: u32 = 0xec92c5;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SHA-256 pin of its first 0x2e bytes on 9.00
+            pub const IS_LINEAR_MODEL: Function =
+                Function::new(0xe848c0, 0x2e, c"ed0c1d6a7560bbadeea18ce0b32fe3ca943d8b2e6d3980e8230da9799470ad60", c"navigation_agent.is_linear_model");
+            /// unverified: the agent makes its flight control model of the asked kind; pin, whole
+            pub const SET_FLIGHT_CONTROL_MODEL: Function =
+                Function::new(0xe87cf0, 0x464, c"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", c"navigation_agent.set_flight_control_model");
+            /// unverified: SHA-256 pin of its 4760 bytes (0e48033b...)
+            pub const SWITCH_ZONE: Function =
+                Function::new(0xe88160, 0x1298, c"0e48033bdb74b55f24f2a490504340d445cc70b07c8606105c97778b99bf84ab", c"navigation_agent.switch_zone");
+            /// unverified: SHA-256 pin of its first 0x14aa bytes on 9.00
+            pub const FOLLOW_WAYPOINTS: Function =
+                Function::new(0xe8c380, 0x14aa, c"dc87fd5afeef267174e674d1aa60a25e803c6571822ecbc7f4aa91344fbe6f49", c"navigation_agent.follow_waypoints");
+            /// unverified: SHA-256 pin of its first 2048 bytes (c72b4932...)
+            pub const PREPARE_SOLVER: Function =
+                Function::new(0xe95fb0, 0x800, c"c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d", c"navigation_agent.prepare_solver");
+            /// unverified: the pathing code's hierarchy walk (matrix, velocity, &a, &b) (pinned 0x383)
+            pub const PATHING_HIERARCHY_WALK: Function =
+                Function::new(0xe8a110, 0x0, c"", c"navigation_agent.pathing_hierarchy_walk");
+            /// unverified: Agent::UpdateAvoidance (comment)
+            pub const UPDATE_AVOIDANCE: Function =
+                Function::new(0xe91e60, 0x0, c"", c"navigation_agent.update_avoidance");
+            /// unverified: reads a target's live velocity (comment)
+            pub const LIVE_VELOCITY: Function =
+                Function::new(0xeadc70, 0x0, c"", c"navigation_agent.live_velocity");
+        }
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the first 32 bytes of the Agent update the agent module's thunk calls
+            pub const UPDATE_HEAD: Function =
+                Function::new(0xe8f250, 0x20, c"2b6565dd2dcb1f98be975bb39d5722950f962be5c9d21edd7de343910ee27405", c"navigation_agent.update_head");
+            /// unverified: nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes)
+            pub const CONSTRUCT: Function =
+                Function::new(0xe85368, 0x550, c"4ffffa48ec9049508f62919f72914d5c88149a1e4a1f291a3b9fd0433a2e2e32", c"navigation_agent.construct");
+            /// unverified: fingerprint, 34 bytes: the constructor's tail ends at +0xf88
+            pub const CONSTRUCTOR_TAIL: Function =
+                Function::new(0xe85772, 0x22, c"dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc", c"navigation_agent.constructor_tail");
+            /// unverified: SHA-256 pin of its first 0x22d bytes on 9.00
+            pub const UPDATE_TAIL: Function =
+                Function::new(0xe8f020, 0x22d, c"9e011538ae051f6bd3e6d97a6f9ca4d6c5134114eeba5e209c9d34dbafbaa7f9", c"navigation_agent.update_tail");
+            /// unverified: fingerprint, 89 bytes: the travel decision block
+            pub const TRAVEL_BLOCK: Function =
+                Function::new(0xe9189d, 0x59, c"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a", c"navigation_agent.travel_block");
+            /// unverified: fingerprint, 18 bytes: the 0xf90-byte agent allocation
+            pub const ALLOCATION_SIZE_SITE: Function =
+                Function::new(0xeac5d0, 0x12, c"faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18", c"navigation_agent.allocation_size_site");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the zone switch's same request block (compared, not patched)
+            pub const SWITCH_ZONE_TEMP_ZONE_REQUEST: Site = Site::new(
+                0xe8905c,
+                &[],
+                Some(&crate::generated::navigation_agent::proposed::function::SWITCH_ZONE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: site 'walk': the walk's call up to the next agent
+            pub const PATHING_HIERARCHY_WALK_CALL_NEXT: Site = Site::new(
+                0xe8a221,
+                &[],
+                Some(&crate::generated::navigation_agent::proposed::function::PATHING_HIERARCHY_WALK),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: site 'walk_end': up to the common ancestor
+            pub const PATHING_HIERARCHY_WALK_CALL_END: Site = Site::new(
+                0xe8a416,
+                &[],
+                Some(&crate::generated::navigation_agent::proposed::function::PATHING_HIERARCHY_WALK),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched)
+            pub const UPDATE_TEMP_ZONE_REQUEST: Site = Site::new(
+                0xe91051,
+                &[],
+                Some(&crate::generated::navigation_agent::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too)
+            pub const UPDATE_FORMATION_READS: Site = Site::new(
+                0xe9189d,
+                &[],
+                Some(&crate::generated::navigation_agent::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5
+            pub const UPDATE_LEADER_TRAVEL_READ_WORD: Site = Site::new(
+                0xe918d0,
+                &[],
+                Some(&crate::generated::navigation_agent::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: site 'agent_space': 0xe93fd0's agent space
+            pub const FN_E93FD0_CALL_AGENT_SPACE: Site = Site::new(
+                0xe94842,
+                &[],
+                None,
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+            /// unverified: site 'formation': GetTargetPositionForWingMan
+            pub const WINGMAN_TARGET_CALL: Site = Site::new(
+                0xe9a713,
+                &[],
+                Some(&crate::generated::formation::proposed::function::GET_TARGET_POSITION_FOR_WINGMAN),
+                0x3dde10,
+                SiteKind::Call,
+                0x00,
+            );
+        }
+        pub mod rva {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: return address of the FloatState call in the Agent constructor
+            pub const CONSTRUCT_RANDOM_RETURN: u32 = 0xe85531;
         }
     }
 }
@@ -41960,283 +42243,6 @@ pub mod nav_spline_calculator {
         pub const REQUEST_BOX_RETURN: u32 = 0xec0db8;
         /// unverified: the sweep test's query sphere (pathing job) (route view)
         pub const SWEEP_SPHERE_RETURN: u32 = 0xecc728;
-    }
-}
-
-pub mod navigation_agent {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// audited: bytes of the two pathing-state banks at +0xad0 (2 * 0x1a0)
-    pub const STATE_BANKS_SIZE: u32 = 0x340;
-    /// audited: the update's limits (0x140 bytes read)
-    pub const LIMITS: usize = 0x340;
-    /// audited: first path vector {begin +0x6a8, end +0x6b0}
-    pub const PATH_FIRST: usize = 0x6a8;
-    /// audited: the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8)
-    pub const PATH_PENDING: usize = 0x6c0;
-    /// audited: the dock's ID at +0xa90 + read bank * 8
-    pub const DOCK_IDS: usize = 0xa90;
-    /// audited: the approach vector at +0xaa0 + bank*0x10
-    pub const APPROACH: usize = 0xaa0;
-    /// audited: the Agent's two pathing-state banks (0x1a0 each)
-    pub const STATE_BANKS: usize = 0xad0;
-    /// audited: the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0)
-    pub const BANK_PATH_POINT_COUNT: usize = 0xb90;
-    /// audited: the formation state banks: 0xe953b0 fills them from the formation pointers (+0xf20 / +0xf18)
-    pub const FORMATION_BANKS: usize = 0xe10;
-    /// audited: zone and component transitions along the path (ID and count; 0xe89b90, 0xe8f250), handed to the controller +0x50 transitions
-    pub const TRANSITIONS: usize = 0xed0;
-    /// audited: the ship whose Agent it is (registry owner; path_transforms names it)
-    pub const COMPONENT: usize = 0xef0;
-    /// audited: the Agent's flight model (+0xf10)
-    pub const FLIGHT_MODEL: usize = 0xf10;
-    /// audited: the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader
-    pub const FORMATION: usize = 0xf20;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: checks each path point target (+0x10); posts TargetInvalidEvent and clears the path when one is gone or out of range
-        pub const CHECK_PATH_TARGETS: Function =
-            Function::new(0xe8d850, 0x764, c"e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79", c"navigation_agent.check_path_targets");
-        /// audited: prepares one queued FlightPoint (agent +0x6c0) and appends it to the path +0x6a8 through 0xe89ed0
-        pub const APPEND_QUEUED_FLIGHT_POINT: Function =
-            Function::new(0xe8dfc0, 0x1054, c"3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c", c"navigation_agent.append_queued_flight_point");
-        /// audited: nav layout pin, whole
-        pub const UPDATE: Function =
-            Function::new(0xe8f250, 0x2975, c"ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52", c"navigation_agent.update");
-        /// audited: queues the agent's approaching and arrived waypoint events
-        pub const QUEUE_WAYPOINT_EVENTS: Function =
-            Function::new(0xe8f020, 0x0, c"", c"navigation_agent.queue_waypoint_events");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the agent step's call of get_transform_in_space for a point
-        pub const POINT_SPACE_TRANSFORM_CALL: Site = Site::new(
-            0xe8d5ea,
-            &[],
-            Some(&crate::generated::navigation_agent::proposed::function::FOLLOW_WAYPOINTS),
-            0x0,
-            SiteKind::Other,
-            0x00,
-        );
-        /// checked: the Steering step's call of the motion solver (e8 rel32; the rel32 is swapped)
-        pub const UPDATE_FLIGHT_CALL_SOLVE: Site = Site::new(
-            0xec92c0,
-            &[],
-            Some(&crate::generated::steering_flight_control_model::function::STEP),
-            0x1197fe0,
-            SiteKind::Call,
-            0x00,
-        );
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: first parameter slot, 416 bytes from the Agent's start
-        pub const PARAMETERS: usize = 0x0;
-        /// unverified: pinned bytes of navigation_agent_is_linear_model
-        pub const IS_LINEAR_MODEL_SIZE: u32 = 0x2e;
-        /// unverified: bytes of the Agent's limits copied
-        pub const LIMITS_SIZE: u32 = 0x60;
-        /// unverified: bytes of one path entry
-        pub const PATH_ENTRY_SIZE: u32 = 0x90;
-        /// unverified: compared length (223 bytes)
-        pub const SWITCH_ZONE_TEMP_ZONE_REQUEST_SIZE: u32 = 0xdf;
-        /// unverified: one pathing-state bank
-        pub const STATE_BANK_SIZE: u32 = 0x1a0;
-        /// unverified: compared length (501 bytes)
-        pub const UPDATE_TEMP_ZONE_REQUEST_SIZE: u32 = 0x1f5;
-        /// unverified: pinned bytes of navigation_agent_update_tail
-        pub const UPDATE_TAIL_SIZE: u32 = 0x22d;
-        /// unverified: AGCB block bytes
-        pub const COMMAND_BLOCK_SIZE: u32 = 0x400;
-        /// unverified: the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots
-        pub const PARAMETER_SLOTS_SIZE: u32 = 0x540;
-        /// unverified: pinned length, 1368 bytes
-        pub const CONSTRUCT_SIZE: u32 = 0x558;
-        /// unverified: the obstacle-probe block (its address is the controller's probe +0x48)
-        pub const PROBE: usize = 0x6e0;
-        /// unverified: pinned length, 2048 bytes
-        pub const PREPARE_SOLVER_SIZE: u32 = 0x800;
-        /// unverified: obstacle-probe deadline (comment)
-        pub const PROBE_DUE: usize = 0xac0;
-        /// unverified: agent+0xac8 (dock branch input)
-        pub const PROBE_ENABLED: usize = 0xac8;
-        /// unverified: travel decisions throttled to 1 s or 5 s (comment)
-        pub const TRAVEL_THROTTLE: usize = 0xf40;
-        /// unverified: two avoidance flags +0xf5c/+0xf5d of the flight behaviour
-        pub const AVOID_FLAGS: usize = 0xf5c;
-        /// unverified: the leader's waypoint flag, rewritten by the leader's own update (comment)
-        pub const WAYPOINT_TRAVEL_FLAG: usize = 0xf7b;
-        /// unverified: the Agent's motion solver (NSOLV_AGENT_BLOCK)
-        pub const MOTION_SOLVER: usize = 0xf80;
-        /// unverified: allocation padding after the last field (+0xf80) of the 0xf90-byte agent
-        pub const PADDING: usize = 0xf88;
-        /// unverified: pinned length, 4760 bytes
-        pub const SWITCH_ZONE_SIZE: u32 = 0x1298;
-        /// unverified: pinned bytes of navigation_agent_follow_waypoints
-        pub const FOLLOW_WAYPOINTS_SIZE: u32 = 0x14aa;
-        /// unverified: pinned length, 10613 bytes
-        pub const UPDATE_SIZE: u32 = 0x2975;
-        /// unverified: the zone switch's create=1 call (comment)
-        pub const SWITCH_ZONE_TEMP_ZONE_CREATE_CALL: u32 = 0xe890a1;
-        /// unverified: return address of the zone switch's create=1 request
-        pub const SWITCH_ZONE_TEMP_ZONE_CREATE_RETURN: u32 = 0xe890a6;
-        /// unverified: the zone switch's create=0 call (comment)
-        pub const SWITCH_ZONE_TEMP_ZONE_FIND_CALL: u32 = 0xe89131;
-        /// unverified: return address of the zone switch's create=0 request
-        pub const SWITCH_ZONE_TEMP_ZONE_FIND_RETURN: u32 = 0xe89136;
-        /// unverified: argument setup (0x18 pinned)
-        pub const UPDATE_POINT_SPACE_SETUP: u32 = 0xe8d5dc;
-        /// unverified: the winning job's create=1 request under the slot lock, to 0xe911d7 (comment)
-        pub const UPDATE_TEMP_ZONE_GRANT_BLOCK: u32 = 0xe9108a;
-        /// unverified: Agent_UpdatePathing's create=1 call (comment)
-        pub const UPDATE_TEMP_ZONE_CREATE_CALL: u32 = 0xe910a1;
-        /// unverified: return address of Agent_UpdatePathing's create=1 request
-        pub const UPDATE_TEMP_ZONE_CREATE_RETURN: u32 = 0xe910a6;
-        /// unverified: the reference a slot store takes, to 0xe911bd (comment)
-        pub const UPDATE_TEMP_ZONE_STORE_ADDREF: u32 = 0xe911a9;
-        /// unverified: Agent_UpdatePathing's create=0 call (comment)
-        pub const UPDATE_TEMP_ZONE_FIND_CALL: u32 = 0xe9123c;
-        /// unverified: return address of its create=0 request
-        pub const UPDATE_TEMP_ZONE_FIND_RETURN: u32 = 0xe91241;
-        /// unverified: a wingman reads its leader's waypoint flag here (comment)
-        pub const UPDATE_LEADER_FLAG_READ: u32 = 0xe918d5;
-        /// unverified: argument setup (0x12 pinned)
-        pub const AGENT_SPACE_SETUP: u32 = 0xe94835;
-        /// unverified: its allocation call (comment)
-        pub const PREPARE_SOLVER_ALLOCATE: u32 = 0xe96023;
-        /// unverified: its constructor call (comment)
-        pub const PREPARE_SOLVER_CONSTRUCT: u32 = 0xe9603c;
-        /// unverified: argument setup (0x11 pinned)
-        pub const WINGMAN_TARGET_SETUP: u32 = 0xe9a707;
-        /// unverified: return address after the flight update's solver call (0xec7200 + 0x20c5)
-        pub const UPDATE_FLIGHT_RETURN_SOLVE: u32 = 0xec92c5;
-        pub mod function {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: SHA-256 pin of its first 0x2e bytes on 9.00
-            pub const IS_LINEAR_MODEL: Function =
-                Function::new(0xe848c0, 0x2e, c"ed0c1d6a7560bbadeea18ce0b32fe3ca943d8b2e6d3980e8230da9799470ad60", c"navigation_agent.is_linear_model");
-            /// unverified: the agent makes its flight control model of the asked kind; pin, whole
-            pub const SET_FLIGHT_CONTROL_MODEL: Function =
-                Function::new(0xe87cf0, 0x464, c"c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", c"navigation_agent.set_flight_control_model");
-            /// unverified: SHA-256 pin of its 4760 bytes (0e48033b...)
-            pub const SWITCH_ZONE: Function =
-                Function::new(0xe88160, 0x1298, c"0e48033bdb74b55f24f2a490504340d445cc70b07c8606105c97778b99bf84ab", c"navigation_agent.switch_zone");
-            /// unverified: SHA-256 pin of its first 0x14aa bytes on 9.00
-            pub const FOLLOW_WAYPOINTS: Function =
-                Function::new(0xe8c380, 0x14aa, c"dc87fd5afeef267174e674d1aa60a25e803c6571822ecbc7f4aa91344fbe6f49", c"navigation_agent.follow_waypoints");
-            /// unverified: SHA-256 pin of its first 2048 bytes (c72b4932...)
-            pub const PREPARE_SOLVER: Function =
-                Function::new(0xe95fb0, 0x800, c"c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d", c"navigation_agent.prepare_solver");
-            /// unverified: the pathing code's hierarchy walk (matrix, velocity, &a, &b) (pinned 0x383)
-            pub const PATHING_HIERARCHY_WALK: Function =
-                Function::new(0xe8a110, 0x0, c"", c"navigation_agent.pathing_hierarchy_walk");
-            /// unverified: Agent::UpdateAvoidance (comment)
-            pub const UPDATE_AVOIDANCE: Function =
-                Function::new(0xe91e60, 0x0, c"", c"navigation_agent.update_avoidance");
-            /// unverified: reads a target's live velocity (comment)
-            pub const LIVE_VELOCITY: Function =
-                Function::new(0xeadc70, 0x0, c"", c"navigation_agent.live_velocity");
-        }
-        pub mod pin {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes)
-            pub const CONSTRUCT: Function =
-                Function::new(0xe85368, 0x550, c"4ffffa48ec9049508f62919f72914d5c88149a1e4a1f291a3b9fd0433a2e2e32", c"navigation_agent.construct");
-            /// unverified: fingerprint, 34 bytes: the constructor's tail ends at +0xf88
-            pub const CONSTRUCTOR_TAIL: Function =
-                Function::new(0xe85772, 0x22, c"dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc", c"navigation_agent.constructor_tail");
-            /// unverified: SHA-256 pin of its first 0x22d bytes on 9.00
-            pub const UPDATE_TAIL: Function =
-                Function::new(0xe8f020, 0x22d, c"9e011538ae051f6bd3e6d97a6f9ca4d6c5134114eeba5e209c9d34dbafbaa7f9", c"navigation_agent.update_tail");
-            /// unverified: fingerprint, 89 bytes: the travel decision block
-            pub const TRAVEL_BLOCK: Function =
-                Function::new(0xe9189d, 0x59, c"16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a", c"navigation_agent.travel_block");
-            /// unverified: fingerprint, 18 bytes: the 0xf90-byte agent allocation
-            pub const ALLOCATION_SIZE_SITE: Function =
-                Function::new(0xeac5d0, 0x12, c"faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18", c"navigation_agent.allocation_size_site");
-        }
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: the zone switch's same request block (compared, not patched)
-            pub const SWITCH_ZONE_TEMP_ZONE_REQUEST: Site = Site::new(
-                0xe8905c,
-                &[],
-                Some(&crate::generated::navigation_agent::proposed::function::SWITCH_ZONE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: site 'walk': the walk's call up to the next agent
-            pub const PATHING_HIERARCHY_WALK_CALL_NEXT: Site = Site::new(
-                0xe8a221,
-                &[],
-                Some(&crate::generated::navigation_agent::proposed::function::PATHING_HIERARCHY_WALK),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: site 'walk_end': up to the common ancestor
-            pub const PATHING_HIERARCHY_WALK_CALL_END: Site = Site::new(
-                0xe8a416,
-                &[],
-                Some(&crate::generated::navigation_agent::proposed::function::PATHING_HIERARCHY_WALK),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched)
-            pub const UPDATE_TEMP_ZONE_REQUEST: Site = Site::new(
-                0xe91051,
-                &[],
-                Some(&crate::generated::navigation_agent::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too)
-            pub const UPDATE_FORMATION_READS: Site = Site::new(
-                0xe9189d,
-                &[],
-                Some(&crate::generated::navigation_agent::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5
-            pub const UPDATE_LEADER_TRAVEL_READ_WORD: Site = Site::new(
-                0xe918d0,
-                &[],
-                Some(&crate::generated::navigation_agent::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: site 'agent_space': 0xe93fd0's agent space
-            pub const FN_E93FD0_CALL_AGENT_SPACE: Site = Site::new(
-                0xe94842,
-                &[],
-                None,
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-            /// unverified: site 'formation': GetTargetPositionForWingMan
-            pub const WINGMAN_TARGET_CALL: Site = Site::new(
-                0xe9a713,
-                &[],
-                Some(&crate::generated::formation::proposed::function::GET_TARGET_POSITION_FOR_WINGMAN),
-                0x3dde10,
-                SiteKind::Call,
-                0x00,
-            );
-        }
-        pub mod rva {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: return address of the FloatState call in the Agent constructor
-            pub const CONSTRUCT_RANDOM_RETURN: u32 = 0xe85531;
-        }
     }
 }
 

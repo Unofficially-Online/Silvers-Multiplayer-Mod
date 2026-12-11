@@ -108,6 +108,7 @@ typedef struct { uintptr_t raw; } x4_player_shoot_controller; /*  */
 typedef struct { uintptr_t raw; } x4_engine; /*  */
 typedef struct { uintptr_t raw; } x4_missile_launcher; /*  */
 typedef struct { uintptr_t raw; } x4_animation; /*  */
+typedef struct { uintptr_t raw; } x4_navigation_agent; /*  */
 typedef struct { uintptr_t raw; } x4_script_value_table; /*  */
 typedef struct { uintptr_t raw; } x4_ai_wake_tree; /*  */
 typedef struct { uintptr_t raw; } x4_component_handle; /*  */
@@ -762,7 +763,6 @@ typedef struct { uintptr_t raw; } x4_nav_octree_builder; /*  */
 typedef struct { uintptr_t raw; } x4_nav_octree_cache; /*  */
 typedef struct { uintptr_t raw; } x4_nav_point; /*  */
 typedef struct { uintptr_t raw; } x4_nav_spline_calculator; /*  */
-typedef struct { uintptr_t raw; } x4_navigation_agent; /*  */
 typedef struct { uintptr_t raw; } x4_navigation_command_block; /*  */
 typedef struct { uintptr_t raw; } x4_navigation_probe; /*  */
 typedef struct { uintptr_t raw; } x4_path_agent; /*  */
@@ -3575,6 +3575,9 @@ static const x4_function x4_pin_pathing_manager_construct_budget_store = {0xeabb
 /* unverified: UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes */
 #define X4_RVA_PATHING_MANAGER_UPDATE_BATCH_CLOCK_BLOCK_WHOLE 0xeaeda6u
 static const x4_function x4_pin_pathing_manager_update_batch_clock_block_whole = {0xeaeda6u, 0x56u, "3ae2bb137978a0e5817c2fd42abb8c2911841298ce23338f302e625c72042dc6", "pathing_manager.update_batch_clock_block_whole"};
+/* unverified: 48 bytes of UpdateBatch around its call of the Agent update (the call's rel32 at 0xeaed70 is aimed at thunk slot 256) */
+#define X4_RVA_PATHING_MANAGER_UPDATE_BATCH_CALL_AGENT_WINDOW 0xeaed50u
+static const x4_function x4_pin_pathing_manager_update_batch_call_agent_window = {0xeaed50u, 0x30u, "b7217cf64eecbc09931e473bd1ad2eecc9fb32c6fcf5ed940484233f954a06b2", "pathing_manager.update_batch_call_agent_window"};
 /* unverified: capacity end of the first batch vector {begin +0x180, end +0x188, capacity +0x190}: the batch vector's _Reallocate_exactly 0xf1fad0 stores the new capacity end at vector+0x10 */
 #define X4_OFF_PATHING_MANAGER_BATCHES_CAPACITY 0x190u
 /* unverified: sha256=4acf143b3200d1632cd984d9881f2a43a07d3d6786059c4dd0d8659821dbbc9e; SHA of 0xe89e40's 0x8d bytes (appends to the pending points +0x6c0) */
@@ -6527,6 +6530,149 @@ static const x4_function x4_fn_animation_trigger_id_3148d0 = {0x3148d0u, 0x0u, "
 #define X4_RVA_ANIMATION_TRIGGER_TABLE_CHAIRCONFIG_DEFAULT 0x22b8730u
 /* unverified: trigger table entry {name 0x2a11078, id 0x25} */
 #define X4_RVA_ANIMATION_TRIGGER_TABLE_DEACTIVATE_CHAIR 0x22b8870u
+
+/* ---- navigation_agent ---- */
+
+/* unverified: the first 32 bytes of the Agent update the agent module's thunk calls */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_HEAD 0xe8f250u
+static const x4_function x4_pin_navigation_agent_update_head = {0xe8f250u, 0x20u, "2b6565dd2dcb1f98be975bb39d5722950f962be5c9d21edd7de343910ee27405", "navigation_agent.update_head"};
+/* unverified: SHA-256 pin of its first 0x2e bytes on 9.00 */
+#define X4_RVA_NAVIGATION_AGENT_IS_LINEAR_MODEL 0xe848c0u
+static const x4_function x4_fn_navigation_agent_is_linear_model = {0xe848c0u, 0x2eu, "ed0c1d6a7560bbadeea18ce0b32fe3ca943d8b2e6d3980e8230da9799470ad60", "navigation_agent.is_linear_model"};
+/* unverified: nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes) */
+#define X4_RVA_NAVIGATION_AGENT_CONSTRUCT 0xe85368u
+static const x4_function x4_pin_navigation_agent_construct = {0xe85368u, 0x550u, "4ffffa48ec9049508f62919f72914d5c88149a1e4a1f291a3b9fd0433a2e2e32", "navigation_agent.construct"};
+/* unverified: fingerprint, 34 bytes: the constructor's tail ends at +0xf88 */
+#define X4_RVA_NAVIGATION_AGENT_CONSTRUCTOR_TAIL 0xe85772u
+static const x4_function x4_pin_navigation_agent_constructor_tail = {0xe85772u, 0x22u, "dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc", "navigation_agent.constructor_tail"};
+/* unverified: the agent makes its flight control model of the asked kind; pin, whole */
+#define X4_RVA_NAVIGATION_AGENT_SET_FLIGHT_CONTROL_MODEL 0xe87cf0u
+static const x4_function x4_fn_navigation_agent_set_flight_control_model = {0xe87cf0u, 0x464u, "c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", "navigation_agent.set_flight_control_model"};
+/* unverified: SHA-256 pin of its 4760 bytes (0e48033b...) */
+#define X4_RVA_NAVIGATION_AGENT_SWITCH_ZONE 0xe88160u
+static const x4_function x4_fn_navigation_agent_switch_zone = {0xe88160u, 0x1298u, "0e48033bdb74b55f24f2a490504340d445cc70b07c8606105c97778b99bf84ab", "navigation_agent.switch_zone"};
+/* unverified: SHA-256 pin of its first 0x14aa bytes on 9.00 */
+#define X4_RVA_NAVIGATION_AGENT_FOLLOW_WAYPOINTS 0xe8c380u
+static const x4_function x4_fn_navigation_agent_follow_waypoints = {0xe8c380u, 0x14aau, "dc87fd5afeef267174e674d1aa60a25e803c6571822ecbc7f4aa91344fbe6f49", "navigation_agent.follow_waypoints"};
+/* audited: checks each path point target (+0x10); posts TargetInvalidEvent and clears the path when one is gone or out of range */
+#define X4_RVA_NAVIGATION_AGENT_CHECK_PATH_TARGETS 0xe8d850u
+static const x4_function x4_fn_navigation_agent_check_path_targets = {0xe8d850u, 0x764u, "e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79", "navigation_agent.check_path_targets"};
+/* audited: prepares one queued FlightPoint (agent +0x6c0) and appends it to the path +0x6a8 through 0xe89ed0 */
+#define X4_RVA_NAVIGATION_AGENT_APPEND_QUEUED_FLIGHT_POINT 0xe8dfc0u
+static const x4_function x4_fn_navigation_agent_append_queued_flight_point = {0xe8dfc0u, 0x1054u, "3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c", "navigation_agent.append_queued_flight_point"};
+/* unverified: SHA-256 pin of its first 0x22d bytes on 9.00 */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_TAIL 0xe8f020u
+static const x4_function x4_pin_navigation_agent_update_tail = {0xe8f020u, 0x22du, "9e011538ae051f6bd3e6d97a6f9ca4d6c5134114eeba5e209c9d34dbafbaa7f9", "navigation_agent.update_tail"};
+#define X4_RVA_NAVIGATION_AGENT_UPDATE 0xe8f250u /* audited: nav layout pin, whole */
+static const x4_function x4_fn_navigation_agent_update = {0xe8f250u, 0x2975u, "ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52", "navigation_agent.update"};
+/* unverified: fingerprint, 89 bytes: the travel decision block */
+#define X4_RVA_NAVIGATION_AGENT_TRAVEL_BLOCK 0xe9189du
+static const x4_function x4_pin_navigation_agent_travel_block = {0xe9189du, 0x59u, "16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a", "navigation_agent.travel_block"};
+/* unverified: SHA-256 pin of its first 2048 bytes (c72b4932...) */
+#define X4_RVA_NAVIGATION_AGENT_PREPARE_SOLVER 0xe95fb0u
+static const x4_function x4_fn_navigation_agent_prepare_solver = {0xe95fb0u, 0x800u, "c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d", "navigation_agent.prepare_solver"};
+/* unverified: fingerprint, 18 bytes: the 0xf90-byte agent allocation */
+#define X4_RVA_NAVIGATION_AGENT_ALLOCATION_SIZE_SITE 0xeac5d0u
+static const x4_function x4_pin_navigation_agent_allocation_size_site = {0xeac5d0u, 0x12u, "faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18", "navigation_agent.allocation_size_site"};
+/* unverified: return address of the FloatState call in the Agent constructor */
+#define X4_RVA_NAVIGATION_AGENT_CONSTRUCT_RANDOM_RETURN 0xe85531u
+/* unverified: the pathing code's hierarchy walk (matrix, velocity, &a, &b) (pinned 0x383) */
+#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK 0xe8a110u
+static const x4_function x4_fn_navigation_agent_pathing_hierarchy_walk = {0xe8a110u, 0x0u, "", "navigation_agent.pathing_hierarchy_walk"};
+/* audited: queues the agent's approaching and arrived waypoint events */
+#define X4_RVA_NAVIGATION_AGENT_QUEUE_WAYPOINT_EVENTS 0xe8f020u
+static const x4_function x4_fn_navigation_agent_queue_waypoint_events = {0xe8f020u, 0x0u, "", "navigation_agent.queue_waypoint_events"};
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_AVOIDANCE 0xe91e60u /* unverified: Agent::UpdateAvoidance (comment) */
+static const x4_function x4_fn_navigation_agent_update_avoidance = {0xe91e60u, 0x0u, "", "navigation_agent.update_avoidance"};
+/* unverified: reads a target's live velocity (comment) */
+#define X4_RVA_NAVIGATION_AGENT_LIVE_VELOCITY 0xeadc70u
+static const x4_function x4_fn_navigation_agent_live_velocity = {0xeadc70u, 0x0u, "", "navigation_agent.live_velocity"};
+/* unverified: first parameter slot, 416 bytes from the Agent's start */
+#define X4_OFF_NAVIGATION_AGENT_PARAMETERS 0x0u
+/* unverified: pinned bytes of navigation_agent_is_linear_model */
+#define X4_NAVIGATION_AGENT_IS_LINEAR_MODEL_SIZE 0x2eu
+#define X4_NAVIGATION_AGENT_LIMITS_SIZE 0x60u /* unverified: bytes of the Agent's limits copied */
+#define X4_NAVIGATION_AGENT_PATH_ENTRY_SIZE 0x90u /* unverified: bytes of one path entry */
+/* unverified: compared length (223 bytes) */
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_REQUEST_SIZE 0xdfu
+#define X4_NAVIGATION_AGENT_STATE_BANK_SIZE 0x1a0u /* unverified: one pathing-state bank */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_REQUEST_SIZE 0x1f5u /* unverified: compared length (501 bytes) */
+/* unverified: pinned bytes of navigation_agent_update_tail */
+#define X4_NAVIGATION_AGENT_UPDATE_TAIL_SIZE 0x22du
+/* audited: bytes of the two pathing-state banks at +0xad0 (2 * 0x1a0) */
+#define X4_NAVIGATION_AGENT_STATE_BANKS_SIZE 0x340u
+#define X4_OFF_NAVIGATION_AGENT_LIMITS 0x340u /* audited: the update's limits (0x140 bytes read) */
+#define X4_NAVIGATION_AGENT_COMMAND_BLOCK_SIZE 0x400u /* unverified: AGCB block bytes */
+/* unverified: the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots */
+#define X4_NAVIGATION_AGENT_PARAMETER_SLOTS_SIZE 0x540u
+#define X4_NAVIGATION_AGENT_CONSTRUCT_SIZE 0x558u /* unverified: pinned length, 1368 bytes */
+#define X4_OFF_NAVIGATION_AGENT_PATH_FIRST 0x6a8u /* audited: first path vector {begin +0x6a8, end +0x6b0} */
+/* audited: the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8) */
+#define X4_OFF_NAVIGATION_AGENT_PATH_PENDING 0x6c0u
+/* unverified: the obstacle-probe block (its address is the controller's probe +0x48) */
+#define X4_OFF_NAVIGATION_AGENT_PROBE 0x6e0u
+#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_SIZE 0x800u /* unverified: pinned length, 2048 bytes */
+#define X4_OFF_NAVIGATION_AGENT_DOCK_IDS 0xa90u /* audited: the dock's ID at +0xa90 + read bank * 8 */
+#define X4_OFF_NAVIGATION_AGENT_APPROACH 0xaa0u /* audited: the approach vector at +0xaa0 + bank*0x10 */
+#define X4_OFF_NAVIGATION_AGENT_PROBE_DUE 0xac0u /* unverified: obstacle-probe deadline (comment) */
+#define X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED 0xac8u /* unverified: agent+0xac8 (dock branch input) */
+/* audited: the Agent's two pathing-state banks (0x1a0 each) */
+#define X4_OFF_NAVIGATION_AGENT_STATE_BANKS 0xad0u
+/* audited: the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0) */
+#define X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT 0xb90u
+/* audited: the formation state banks: 0xe953b0 fills them from the formation pointers (+0xf20 / +0xf18) */
+#define X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS 0xe10u
+/* audited: zone and component transitions along the path (ID and count; 0xe89b90, 0xe8f250), handed to the controller +0x50 transitions */
+#define X4_OFF_NAVIGATION_AGENT_TRANSITIONS 0xed0u
+/* audited: the ship whose Agent it is (registry owner; path_transforms names it) */
+#define X4_OFF_NAVIGATION_AGENT_COMPONENT 0xef0u
+#define X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL 0xf10u /* audited: the Agent's flight model (+0xf10) */
+/* audited: the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader */
+#define X4_OFF_NAVIGATION_AGENT_FORMATION 0xf20u
+/* unverified: travel decisions throttled to 1 s or 5 s (comment) */
+#define X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE 0xf40u
+/* unverified: two avoidance flags +0xf5c/+0xf5d of the flight behaviour */
+#define X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS 0xf5cu
+/* unverified: the leader's waypoint flag, rewritten by the leader's own update (comment) */
+#define X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG 0xf7bu
+/* unverified: the Agent's motion solver (NSOLV_AGENT_BLOCK) */
+#define X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER 0xf80u
+/* unverified: allocation padding after the last field (+0xf80) of the 0xf90-byte agent */
+#define X4_OFF_NAVIGATION_AGENT_PADDING 0xf88u
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_SIZE 0x1298u /* unverified: pinned length, 4760 bytes */
+/* unverified: pinned bytes of navigation_agent_follow_waypoints */
+#define X4_NAVIGATION_AGENT_FOLLOW_WAYPOINTS_SIZE 0x14aau
+#define X4_NAVIGATION_AGENT_UPDATE_SIZE 0x2975u /* unverified: pinned length, 10613 bytes */
+/* unverified: the zone switch's create=1 call (comment) */
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_CREATE_CALL 0xe890a1u
+/* unverified: return address of the zone switch's create=1 request */
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_CREATE_RETURN 0xe890a6u
+/* unverified: the zone switch's create=0 call (comment) */
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_FIND_CALL 0xe89131u
+/* unverified: return address of the zone switch's create=0 request */
+#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_FIND_RETURN 0xe89136u
+#define X4_NAVIGATION_AGENT_UPDATE_POINT_SPACE_SETUP 0xe8d5dcu /* unverified: argument setup (0x18 pinned) */
+/* unverified: the winning job's create=1 request under the slot lock, to 0xe911d7 (comment) */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_GRANT_BLOCK 0xe9108au
+/* unverified: Agent_UpdatePathing's create=1 call (comment) */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_CREATE_CALL 0xe910a1u
+/* unverified: return address of Agent_UpdatePathing's create=1 request */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_CREATE_RETURN 0xe910a6u
+/* unverified: the reference a slot store takes, to 0xe911bd (comment) */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_STORE_ADDREF 0xe911a9u
+/* unverified: Agent_UpdatePathing's create=0 call (comment) */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_FIND_CALL 0xe9123cu
+/* unverified: return address of its create=0 request */
+#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_FIND_RETURN 0xe91241u
+/* unverified: a wingman reads its leader's waypoint flag here (comment) */
+#define X4_NAVIGATION_AGENT_UPDATE_LEADER_FLAG_READ 0xe918d5u
+#define X4_NAVIGATION_AGENT_AGENT_SPACE_SETUP 0xe94835u /* unverified: argument setup (0x12 pinned) */
+#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_ALLOCATE 0xe96023u /* unverified: its allocation call (comment) */
+/* unverified: its constructor call (comment) */
+#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_CONSTRUCT 0xe9603cu
+#define X4_NAVIGATION_AGENT_WINGMAN_TARGET_SETUP 0xe9a707u /* unverified: argument setup (0x11 pinned) */
+/* unverified: return address after the flight update's solver call (0xec7200 + 0x20c5) */
+#define X4_NAVIGATION_AGENT_UPDATE_FLIGHT_RETURN_SOLVE 0xec92c5u
 
 /* ---- script_value_table ---- */
 
@@ -13908,146 +14054,6 @@ static const x4_function x4_fn_nav_octree_cache_find_by_root = {0x1093e60u, 0x0u
 #define X4_NAV_SPLINE_CALCULATOR_REQUEST_BOX_RETURN 0xec0db8u
 /* unverified: the sweep test's query sphere (pathing job) (route view) */
 #define X4_NAV_SPLINE_CALCULATOR_SWEEP_SPHERE_RETURN 0xecc728u
-
-/* ---- navigation_agent ---- */
-
-/* unverified: SHA-256 pin of its first 0x2e bytes on 9.00 */
-#define X4_RVA_NAVIGATION_AGENT_IS_LINEAR_MODEL 0xe848c0u
-static const x4_function x4_fn_navigation_agent_is_linear_model = {0xe848c0u, 0x2eu, "ed0c1d6a7560bbadeea18ce0b32fe3ca943d8b2e6d3980e8230da9799470ad60", "navigation_agent.is_linear_model"};
-/* unverified: nav layout pin from +8 of 0xe85360 (a creation hook owns the first eight bytes) */
-#define X4_RVA_NAVIGATION_AGENT_CONSTRUCT 0xe85368u
-static const x4_function x4_pin_navigation_agent_construct = {0xe85368u, 0x550u, "4ffffa48ec9049508f62919f72914d5c88149a1e4a1f291a3b9fd0433a2e2e32", "navigation_agent.construct"};
-/* unverified: fingerprint, 34 bytes: the constructor's tail ends at +0xf88 */
-#define X4_RVA_NAVIGATION_AGENT_CONSTRUCTOR_TAIL 0xe85772u
-static const x4_function x4_pin_navigation_agent_constructor_tail = {0xe85772u, 0x22u, "dc342dd5ff59ee45fa9d04ff57ba6208063c751841577ec92b55ee2add3a75dc", "navigation_agent.constructor_tail"};
-/* unverified: the agent makes its flight control model of the asked kind; pin, whole */
-#define X4_RVA_NAVIGATION_AGENT_SET_FLIGHT_CONTROL_MODEL 0xe87cf0u
-static const x4_function x4_fn_navigation_agent_set_flight_control_model = {0xe87cf0u, 0x464u, "c9d5c8e4b36b4814dc9bf479faa0c8921aeaf4904465cb827f4f4a0634779f5b", "navigation_agent.set_flight_control_model"};
-/* unverified: SHA-256 pin of its 4760 bytes (0e48033b...) */
-#define X4_RVA_NAVIGATION_AGENT_SWITCH_ZONE 0xe88160u
-static const x4_function x4_fn_navigation_agent_switch_zone = {0xe88160u, 0x1298u, "0e48033bdb74b55f24f2a490504340d445cc70b07c8606105c97778b99bf84ab", "navigation_agent.switch_zone"};
-/* unverified: SHA-256 pin of its first 0x14aa bytes on 9.00 */
-#define X4_RVA_NAVIGATION_AGENT_FOLLOW_WAYPOINTS 0xe8c380u
-static const x4_function x4_fn_navigation_agent_follow_waypoints = {0xe8c380u, 0x14aau, "dc87fd5afeef267174e674d1aa60a25e803c6571822ecbc7f4aa91344fbe6f49", "navigation_agent.follow_waypoints"};
-/* audited: checks each path point target (+0x10); posts TargetInvalidEvent and clears the path when one is gone or out of range */
-#define X4_RVA_NAVIGATION_AGENT_CHECK_PATH_TARGETS 0xe8d850u
-static const x4_function x4_fn_navigation_agent_check_path_targets = {0xe8d850u, 0x764u, "e32a6ed0c9172b1d4c28fdc3880a0b1aff3b7678e96e9d47fa0c0b765f6efa79", "navigation_agent.check_path_targets"};
-/* audited: prepares one queued FlightPoint (agent +0x6c0) and appends it to the path +0x6a8 through 0xe89ed0 */
-#define X4_RVA_NAVIGATION_AGENT_APPEND_QUEUED_FLIGHT_POINT 0xe8dfc0u
-static const x4_function x4_fn_navigation_agent_append_queued_flight_point = {0xe8dfc0u, 0x1054u, "3ceb3030f466a8d7346de9359a97b67e0fc1098593d0ed14188b434527b2306c", "navigation_agent.append_queued_flight_point"};
-/* unverified: SHA-256 pin of its first 0x22d bytes on 9.00 */
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_TAIL 0xe8f020u
-static const x4_function x4_pin_navigation_agent_update_tail = {0xe8f020u, 0x22du, "9e011538ae051f6bd3e6d97a6f9ca4d6c5134114eeba5e209c9d34dbafbaa7f9", "navigation_agent.update_tail"};
-#define X4_RVA_NAVIGATION_AGENT_UPDATE 0xe8f250u /* audited: nav layout pin, whole */
-static const x4_function x4_fn_navigation_agent_update = {0xe8f250u, 0x2975u, "ae0d8b729a39a75f83b1c3d783585f587de1cc2e5eff846620f2f0c482504f52", "navigation_agent.update"};
-/* unverified: fingerprint, 89 bytes: the travel decision block */
-#define X4_RVA_NAVIGATION_AGENT_TRAVEL_BLOCK 0xe9189du
-static const x4_function x4_pin_navigation_agent_travel_block = {0xe9189du, 0x59u, "16bd114b404ed99f27ca3953c15fde2ca6bb44881a6645b437cfec9e5711db8a", "navigation_agent.travel_block"};
-/* unverified: SHA-256 pin of its first 2048 bytes (c72b4932...) */
-#define X4_RVA_NAVIGATION_AGENT_PREPARE_SOLVER 0xe95fb0u
-static const x4_function x4_fn_navigation_agent_prepare_solver = {0xe95fb0u, 0x800u, "c72b49324fed4c46ad78a1b40c100ec7c710e9ae636e6f5cfe6ccd19d258e20d", "navigation_agent.prepare_solver"};
-/* unverified: fingerprint, 18 bytes: the 0xf90-byte agent allocation */
-#define X4_RVA_NAVIGATION_AGENT_ALLOCATION_SIZE_SITE 0xeac5d0u
-static const x4_function x4_pin_navigation_agent_allocation_size_site = {0xeac5d0u, 0x12u, "faed0276da9c4138faeb84258066f98c05d2a1e62fff0f76900a3f9d452e4c18", "navigation_agent.allocation_size_site"};
-/* unverified: return address of the FloatState call in the Agent constructor */
-#define X4_RVA_NAVIGATION_AGENT_CONSTRUCT_RANDOM_RETURN 0xe85531u
-/* unverified: the pathing code's hierarchy walk (matrix, velocity, &a, &b) (pinned 0x383) */
-#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK 0xe8a110u
-static const x4_function x4_fn_navigation_agent_pathing_hierarchy_walk = {0xe8a110u, 0x0u, "", "navigation_agent.pathing_hierarchy_walk"};
-/* audited: queues the agent's approaching and arrived waypoint events */
-#define X4_RVA_NAVIGATION_AGENT_QUEUE_WAYPOINT_EVENTS 0xe8f020u
-static const x4_function x4_fn_navigation_agent_queue_waypoint_events = {0xe8f020u, 0x0u, "", "navigation_agent.queue_waypoint_events"};
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_AVOIDANCE 0xe91e60u /* unverified: Agent::UpdateAvoidance (comment) */
-static const x4_function x4_fn_navigation_agent_update_avoidance = {0xe91e60u, 0x0u, "", "navigation_agent.update_avoidance"};
-/* unverified: reads a target's live velocity (comment) */
-#define X4_RVA_NAVIGATION_AGENT_LIVE_VELOCITY 0xeadc70u
-static const x4_function x4_fn_navigation_agent_live_velocity = {0xeadc70u, 0x0u, "", "navigation_agent.live_velocity"};
-/* unverified: first parameter slot, 416 bytes from the Agent's start */
-#define X4_OFF_NAVIGATION_AGENT_PARAMETERS 0x0u
-/* unverified: pinned bytes of navigation_agent_is_linear_model */
-#define X4_NAVIGATION_AGENT_IS_LINEAR_MODEL_SIZE 0x2eu
-#define X4_NAVIGATION_AGENT_LIMITS_SIZE 0x60u /* unverified: bytes of the Agent's limits copied */
-#define X4_NAVIGATION_AGENT_PATH_ENTRY_SIZE 0x90u /* unverified: bytes of one path entry */
-/* unverified: compared length (223 bytes) */
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_REQUEST_SIZE 0xdfu
-#define X4_NAVIGATION_AGENT_STATE_BANK_SIZE 0x1a0u /* unverified: one pathing-state bank */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_REQUEST_SIZE 0x1f5u /* unverified: compared length (501 bytes) */
-/* unverified: pinned bytes of navigation_agent_update_tail */
-#define X4_NAVIGATION_AGENT_UPDATE_TAIL_SIZE 0x22du
-/* audited: bytes of the two pathing-state banks at +0xad0 (2 * 0x1a0) */
-#define X4_NAVIGATION_AGENT_STATE_BANKS_SIZE 0x340u
-#define X4_OFF_NAVIGATION_AGENT_LIMITS 0x340u /* audited: the update's limits (0x140 bytes read) */
-#define X4_NAVIGATION_AGENT_COMMAND_BLOCK_SIZE 0x400u /* unverified: AGCB block bytes */
-/* unverified: the Agent's first 0x540 bytes: three 0x1a0 flight parameter slots */
-#define X4_NAVIGATION_AGENT_PARAMETER_SLOTS_SIZE 0x540u
-#define X4_NAVIGATION_AGENT_CONSTRUCT_SIZE 0x558u /* unverified: pinned length, 1368 bytes */
-#define X4_OFF_NAVIGATION_AGENT_PATH_FIRST 0x6a8u /* audited: first path vector {begin +0x6a8, end +0x6b0} */
-/* audited: the pending path's points {begin, end +0x6c8} (moved into the current path +0x6a8) */
-#define X4_OFF_NAVIGATION_AGENT_PATH_PENDING 0x6c0u
-/* unverified: the obstacle-probe block (its address is the controller's probe +0x48) */
-#define X4_OFF_NAVIGATION_AGENT_PROBE 0x6e0u
-#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_SIZE 0x800u /* unverified: pinned length, 2048 bytes */
-#define X4_OFF_NAVIGATION_AGENT_DOCK_IDS 0xa90u /* audited: the dock's ID at +0xa90 + read bank * 8 */
-#define X4_OFF_NAVIGATION_AGENT_APPROACH 0xaa0u /* audited: the approach vector at +0xaa0 + bank*0x10 */
-#define X4_OFF_NAVIGATION_AGENT_PROBE_DUE 0xac0u /* unverified: obstacle-probe deadline (comment) */
-#define X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED 0xac8u /* unverified: agent+0xac8 (dock branch input) */
-/* audited: the Agent's two pathing-state banks (0x1a0 each) */
-#define X4_OFF_NAVIGATION_AGENT_STATE_BANKS 0xad0u
-/* audited: the count of 0x90-byte path points in pathing bank 0 (+ bank * 0x1a0) */
-#define X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT 0xb90u
-/* audited: the formation state banks: 0xe953b0 fills them from the formation pointers (+0xf20 / +0xf18) */
-#define X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS 0xe10u
-/* audited: zone and component transitions along the path (ID and count; 0xe89b90, 0xe8f250), handed to the controller +0x50 transitions */
-#define X4_OFF_NAVIGATION_AGENT_TRANSITIONS 0xed0u
-/* audited: the ship whose Agent it is (registry owner; path_transforms names it) */
-#define X4_OFF_NAVIGATION_AGENT_COMPONENT 0xef0u
-#define X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL 0xf10u /* audited: the Agent's flight model (+0xf10) */
-/* audited: the Agent's formation (NULL: none); travel_determinism's row calls +0xf20 formation_leader */
-#define X4_OFF_NAVIGATION_AGENT_FORMATION 0xf20u
-/* unverified: travel decisions throttled to 1 s or 5 s (comment) */
-#define X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE 0xf40u
-/* unverified: two avoidance flags +0xf5c/+0xf5d of the flight behaviour */
-#define X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS 0xf5cu
-/* unverified: the leader's waypoint flag, rewritten by the leader's own update (comment) */
-#define X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG 0xf7bu
-/* unverified: the Agent's motion solver (NSOLV_AGENT_BLOCK) */
-#define X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER 0xf80u
-/* unverified: allocation padding after the last field (+0xf80) of the 0xf90-byte agent */
-#define X4_OFF_NAVIGATION_AGENT_PADDING 0xf88u
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_SIZE 0x1298u /* unverified: pinned length, 4760 bytes */
-/* unverified: pinned bytes of navigation_agent_follow_waypoints */
-#define X4_NAVIGATION_AGENT_FOLLOW_WAYPOINTS_SIZE 0x14aau
-#define X4_NAVIGATION_AGENT_UPDATE_SIZE 0x2975u /* unverified: pinned length, 10613 bytes */
-/* unverified: the zone switch's create=1 call (comment) */
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_CREATE_CALL 0xe890a1u
-/* unverified: return address of the zone switch's create=1 request */
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_CREATE_RETURN 0xe890a6u
-/* unverified: the zone switch's create=0 call (comment) */
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_FIND_CALL 0xe89131u
-/* unverified: return address of the zone switch's create=0 request */
-#define X4_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_FIND_RETURN 0xe89136u
-#define X4_NAVIGATION_AGENT_UPDATE_POINT_SPACE_SETUP 0xe8d5dcu /* unverified: argument setup (0x18 pinned) */
-/* unverified: the winning job's create=1 request under the slot lock, to 0xe911d7 (comment) */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_GRANT_BLOCK 0xe9108au
-/* unverified: Agent_UpdatePathing's create=1 call (comment) */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_CREATE_CALL 0xe910a1u
-/* unverified: return address of Agent_UpdatePathing's create=1 request */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_CREATE_RETURN 0xe910a6u
-/* unverified: the reference a slot store takes, to 0xe911bd (comment) */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_STORE_ADDREF 0xe911a9u
-/* unverified: Agent_UpdatePathing's create=0 call (comment) */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_FIND_CALL 0xe9123cu
-/* unverified: return address of its create=0 request */
-#define X4_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_FIND_RETURN 0xe91241u
-/* unverified: a wingman reads its leader's waypoint flag here (comment) */
-#define X4_NAVIGATION_AGENT_UPDATE_LEADER_FLAG_READ 0xe918d5u
-#define X4_NAVIGATION_AGENT_AGENT_SPACE_SETUP 0xe94835u /* unverified: argument setup (0x12 pinned) */
-#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_ALLOCATE 0xe96023u /* unverified: its allocation call (comment) */
-/* unverified: its constructor call (comment) */
-#define X4_NAVIGATION_AGENT_PREPARE_SOLVER_CONSTRUCT 0xe9603cu
-#define X4_NAVIGATION_AGENT_WINGMAN_TARGET_SETUP 0xe9a707u /* unverified: argument setup (0x11 pinned) */
-/* unverified: return address after the flight update's solver call (0xec7200 + 0x20c5) */
-#define X4_NAVIGATION_AGENT_UPDATE_FLIGHT_RETURN_SOLVE 0xec92c5u
 
 /* ---- navigation_command_block ---- */
 
@@ -22246,6 +22252,101 @@ static inline void *x4_animation_pointer(x4_animation animation) {
 static inline int x4_animation_is_handle(x4_animation handle) {
     return handle.raw != 0;
 }
+
+/* ---- navigation_agent: sites, tables and accessors ---- */
+
+/* unverified: the zone switch's same request block (compared, not patched) */
+#define X4_RVA_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_REQUEST 0xe8905cu
+static const x4_site x4_site_navigation_agent_switch_zone_temp_zone_request = {0xe8905cu, 0u, NULL, &x4_fn_navigation_agent_switch_zone, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: site 'walk': the walk's call up to the next agent */
+#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK_CALL_NEXT 0xe8a221u
+static const x4_site x4_site_navigation_agent_pathing_hierarchy_walk_call_next = {0xe8a221u, 0u, NULL, &x4_fn_navigation_agent_pathing_hierarchy_walk, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: site 'walk_end': up to the common ancestor */
+#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK_CALL_END 0xe8a416u
+static const x4_site x4_site_navigation_agent_pathing_hierarchy_walk_call_end = {0xe8a416u, 0u, NULL, &x4_fn_navigation_agent_pathing_hierarchy_walk, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* audited: the agent step's call of get_transform_in_space for a point */
+#define X4_RVA_NAVIGATION_AGENT_POINT_SPACE_TRANSFORM_CALL 0xe8d5eau
+static const x4_site x4_site_navigation_agent_point_space_transform_call = {0xe8d5eau, 0u, NULL, &x4_fn_navigation_agent_follow_waypoints, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched) */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_REQUEST 0xe91051u
+static const x4_site x4_site_navigation_agent_update_temp_zone_request = {0xe91051u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too) */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_FORMATION_READS 0xe9189du
+static const x4_site x4_site_navigation_agent_update_formation_reads = {0xe9189du, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5 */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_LEADER_TRAVEL_READ_WORD 0xe918d0u
+static const x4_site x4_site_navigation_agent_update_leader_travel_read_word = {0xe918d0u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: site 'agent_space': 0xe93fd0's agent space */
+#define X4_RVA_NAVIGATION_AGENT_FN_E93FD0_CALL_AGENT_SPACE 0xe94842u
+static const x4_site x4_site_navigation_agent_fn_e93fd0_call_agent_space = {0xe94842u, 0u, NULL, NULL, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* unverified: site 'formation': GetTargetPositionForWingMan */
+#define X4_RVA_NAVIGATION_AGENT_WINGMAN_TARGET_CALL 0xe9a713u
+static const x4_site x4_site_navigation_agent_wingman_target_call = {0xe9a713u, 0u, NULL, &x4_fn_formation_get_target_position_for_wingman, 0x3dde10u, X4_SITE_CALL, 0x00};
+/* checked: the Steering step's call of the motion solver (e8 rel32; the rel32 is swapped) */
+#define X4_RVA_NAVIGATION_AGENT_UPDATE_FLIGHT_CALL_SOLVE 0xec92c0u
+static const x4_site x4_site_navigation_agent_update_flight_call_solve = {0xec92c0u, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x1197fe0u, X4_SITE_CALL, 0x00};
+static inline x4_navigation_agent x4_navigation_agent_none(void) {
+    x4_navigation_agent none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_navigation_agent x4_navigation_agent_from_raw(uintptr_t raw) {
+    x4_navigation_agent handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_navigation_agent x4_navigation_agent_from_pointer(const void *pointer) {
+    x4_navigation_agent handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_navigation_agent_pointer(x4_navigation_agent navigation_agent) {
+    return (void *)navigation_agent.raw;
+}
+static inline int x4_navigation_agent_is_handle(x4_navigation_agent handle) {
+    return handle.raw != 0;
+}
+#define x4_navigation_agent_read_parameters(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PARAMETERS), (out), (size)))
+#define x4_navigation_agent_read_parameters_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PARAMETERS, (out), (size))
+#define x4_navigation_agent_read_limits(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_LIMITS), (out), (size)))
+#define x4_navigation_agent_read_limits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_LIMITS, (out), (size))
+#define x4_navigation_agent_read_path_first(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PATH_FIRST), (out), (size)))
+#define x4_navigation_agent_read_path_first_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PATH_FIRST, (out), (size))
+#define x4_navigation_agent_read_path_pending(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PATH_PENDING), (out), (size)))
+#define x4_navigation_agent_read_path_pending_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PATH_PENDING, (out), (size))
+#define x4_navigation_agent_read_probe(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE), (out), (size)))
+#define x4_navigation_agent_read_probe_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE, (out), (size))
+#define x4_navigation_agent_read_dock_ids(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_DOCK_IDS), (out), (size)))
+#define x4_navigation_agent_read_dock_ids_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_DOCK_IDS, (out), (size))
+#define x4_navigation_agent_read_approach(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_APPROACH), (out), (size)))
+#define x4_navigation_agent_read_approach_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_APPROACH, (out), (size))
+#define x4_navigation_agent_read_probe_due(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE_DUE), (out), (size)))
+#define x4_navigation_agent_read_probe_due_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE_DUE, (out), (size))
+#define x4_navigation_agent_read_probe_enabled(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED), (out), (size)))
+#define x4_navigation_agent_read_probe_enabled_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED, (out), (size))
+#define x4_navigation_agent_read_state_banks(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_STATE_BANKS), (out), (size)))
+#define x4_navigation_agent_read_state_banks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_STATE_BANKS, (out), (size))
+#define x4_navigation_agent_read_bank_path_point_count(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT), (out), (size)))
+#define x4_navigation_agent_read_bank_path_point_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT, (out), (size))
+#define x4_navigation_agent_read_formation_banks(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS), (out), (size)))
+#define x4_navigation_agent_read_formation_banks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS, (out), (size))
+#define x4_navigation_agent_read_transitions(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_TRANSITIONS), (out), (size)))
+#define x4_navigation_agent_read_transitions_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_TRANSITIONS, (out), (size))
+#define x4_navigation_agent_read_component(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_COMPONENT), (out), (size)))
+#define x4_navigation_agent_read_component_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_COMPONENT, (out), (size))
+#define x4_navigation_agent_read_flight_model(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL), (out), (size)))
+#define x4_navigation_agent_read_flight_model_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL, (out), (size))
+#define x4_navigation_agent_read_formation(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FORMATION), (out), (size)))
+#define x4_navigation_agent_read_formation_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FORMATION, (out), (size))
+#define x4_navigation_agent_read_travel_throttle(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE), (out), (size)))
+#define x4_navigation_agent_read_travel_throttle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE, (out), (size))
+#define x4_navigation_agent_read_avoid_flags(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS), (out), (size)))
+#define x4_navigation_agent_read_avoid_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS, (out), (size))
+#define x4_navigation_agent_read_waypoint_travel_flag(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG), (out), (size)))
+#define x4_navigation_agent_read_waypoint_travel_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG, (out), (size))
+#define x4_navigation_agent_read_motion_solver(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER), (out), (size)))
+#define x4_navigation_agent_read_motion_solver_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER, (out), (size))
+#define x4_navigation_agent_read_padding(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PADDING), (out), (size)))
+#define x4_navigation_agent_read_padding_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PADDING, (out), (size))
 
 /* ---- script_value_table: sites, tables and accessors ---- */
 
@@ -42866,101 +42967,6 @@ static inline void *x4_nav_spline_calculator_pointer(x4_nav_spline_calculator na
 static inline int x4_nav_spline_calculator_is_handle(x4_nav_spline_calculator handle) {
     return handle.raw != 0;
 }
-
-/* ---- navigation_agent: sites, tables and accessors ---- */
-
-/* unverified: the zone switch's same request block (compared, not patched) */
-#define X4_RVA_NAVIGATION_AGENT_SWITCH_ZONE_TEMP_ZONE_REQUEST 0xe8905cu
-static const x4_site x4_site_navigation_agent_switch_zone_temp_zone_request = {0xe8905cu, 0u, NULL, &x4_fn_navigation_agent_switch_zone, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: site 'walk': the walk's call up to the next agent */
-#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK_CALL_NEXT 0xe8a221u
-static const x4_site x4_site_navigation_agent_pathing_hierarchy_walk_call_next = {0xe8a221u, 0u, NULL, &x4_fn_navigation_agent_pathing_hierarchy_walk, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: site 'walk_end': up to the common ancestor */
-#define X4_RVA_NAVIGATION_AGENT_PATHING_HIERARCHY_WALK_CALL_END 0xe8a416u
-static const x4_site x4_site_navigation_agent_pathing_hierarchy_walk_call_end = {0xe8a416u, 0u, NULL, &x4_fn_navigation_agent_pathing_hierarchy_walk, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* audited: the agent step's call of get_transform_in_space for a point */
-#define X4_RVA_NAVIGATION_AGENT_POINT_SPACE_TRANSFORM_CALL 0xe8d5eau
-static const x4_site x4_site_navigation_agent_point_space_transform_call = {0xe8d5eau, 0u, NULL, &x4_fn_navigation_agent_follow_waypoints, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched) */
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_REQUEST 0xe91051u
-static const x4_site x4_site_navigation_agent_update_temp_zone_request = {0xe91051u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too) */
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_FORMATION_READS 0xe9189du
-static const x4_site x4_site_navigation_agent_update_formation_reads = {0xe9189du, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5 */
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_LEADER_TRAVEL_READ_WORD 0xe918d0u
-static const x4_site x4_site_navigation_agent_update_leader_travel_read_word = {0xe918d0u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: site 'agent_space': 0xe93fd0's agent space */
-#define X4_RVA_NAVIGATION_AGENT_FN_E93FD0_CALL_AGENT_SPACE 0xe94842u
-static const x4_site x4_site_navigation_agent_fn_e93fd0_call_agent_space = {0xe94842u, 0u, NULL, NULL, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* unverified: site 'formation': GetTargetPositionForWingMan */
-#define X4_RVA_NAVIGATION_AGENT_WINGMAN_TARGET_CALL 0xe9a713u
-static const x4_site x4_site_navigation_agent_wingman_target_call = {0xe9a713u, 0u, NULL, &x4_fn_formation_get_target_position_for_wingman, 0x3dde10u, X4_SITE_CALL, 0x00};
-/* checked: the Steering step's call of the motion solver (e8 rel32; the rel32 is swapped) */
-#define X4_RVA_NAVIGATION_AGENT_UPDATE_FLIGHT_CALL_SOLVE 0xec92c0u
-static const x4_site x4_site_navigation_agent_update_flight_call_solve = {0xec92c0u, 0u, NULL, &x4_fn_steering_flight_control_model_step, 0x1197fe0u, X4_SITE_CALL, 0x00};
-static inline x4_navigation_agent x4_navigation_agent_none(void) {
-    x4_navigation_agent none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_navigation_agent x4_navigation_agent_from_raw(uintptr_t raw) {
-    x4_navigation_agent handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_navigation_agent x4_navigation_agent_from_pointer(const void *pointer) {
-    x4_navigation_agent handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_navigation_agent_pointer(x4_navigation_agent navigation_agent) {
-    return (void *)navigation_agent.raw;
-}
-static inline int x4_navigation_agent_is_handle(x4_navigation_agent handle) {
-    return handle.raw != 0;
-}
-#define x4_navigation_agent_read_parameters(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PARAMETERS), (out), (size)))
-#define x4_navigation_agent_read_parameters_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PARAMETERS, (out), (size))
-#define x4_navigation_agent_read_limits(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_LIMITS), (out), (size)))
-#define x4_navigation_agent_read_limits_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_LIMITS, (out), (size))
-#define x4_navigation_agent_read_path_first(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PATH_FIRST), (out), (size)))
-#define x4_navigation_agent_read_path_first_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PATH_FIRST, (out), (size))
-#define x4_navigation_agent_read_path_pending(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PATH_PENDING), (out), (size)))
-#define x4_navigation_agent_read_path_pending_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PATH_PENDING, (out), (size))
-#define x4_navigation_agent_read_probe(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE), (out), (size)))
-#define x4_navigation_agent_read_probe_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE, (out), (size))
-#define x4_navigation_agent_read_dock_ids(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_DOCK_IDS), (out), (size)))
-#define x4_navigation_agent_read_dock_ids_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_DOCK_IDS, (out), (size))
-#define x4_navigation_agent_read_approach(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_APPROACH), (out), (size)))
-#define x4_navigation_agent_read_approach_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_APPROACH, (out), (size))
-#define x4_navigation_agent_read_probe_due(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE_DUE), (out), (size)))
-#define x4_navigation_agent_read_probe_due_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE_DUE, (out), (size))
-#define x4_navigation_agent_read_probe_enabled(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED), (out), (size)))
-#define x4_navigation_agent_read_probe_enabled_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PROBE_ENABLED, (out), (size))
-#define x4_navigation_agent_read_state_banks(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_STATE_BANKS), (out), (size)))
-#define x4_navigation_agent_read_state_banks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_STATE_BANKS, (out), (size))
-#define x4_navigation_agent_read_bank_path_point_count(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT), (out), (size)))
-#define x4_navigation_agent_read_bank_path_point_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_BANK_PATH_POINT_COUNT, (out), (size))
-#define x4_navigation_agent_read_formation_banks(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS), (out), (size)))
-#define x4_navigation_agent_read_formation_banks_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FORMATION_BANKS, (out), (size))
-#define x4_navigation_agent_read_transitions(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_TRANSITIONS), (out), (size)))
-#define x4_navigation_agent_read_transitions_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_TRANSITIONS, (out), (size))
-#define x4_navigation_agent_read_component(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_COMPONENT), (out), (size)))
-#define x4_navigation_agent_read_component_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_COMPONENT, (out), (size))
-#define x4_navigation_agent_read_flight_model(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL), (out), (size)))
-#define x4_navigation_agent_read_flight_model_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FLIGHT_MODEL, (out), (size))
-#define x4_navigation_agent_read_formation(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_FORMATION), (out), (size)))
-#define x4_navigation_agent_read_formation_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_FORMATION, (out), (size))
-#define x4_navigation_agent_read_travel_throttle(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE), (out), (size)))
-#define x4_navigation_agent_read_travel_throttle_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_TRAVEL_THROTTLE, (out), (size))
-#define x4_navigation_agent_read_avoid_flags(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS), (out), (size)))
-#define x4_navigation_agent_read_avoid_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_AVOID_FLAGS, (out), (size))
-#define x4_navigation_agent_read_waypoint_travel_flag(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG), (out), (size)))
-#define x4_navigation_agent_read_waypoint_travel_flag_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_WAYPOINT_TRAVEL_FLAG, (out), (size))
-#define x4_navigation_agent_read_motion_solver(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER), (out), (size)))
-#define x4_navigation_agent_read_motion_solver_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_MOTION_SOLVER, (out), (size))
-#define x4_navigation_agent_read_padding(handle, out, size) ((void)sizeof(x4_navigation_agent_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_NAVIGATION_AGENT_PADDING), (out), (size)))
-#define x4_navigation_agent_read_padding_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_NAVIGATION_AGENT_PADDING, (out), (size))
 
 /* ---- navigation_command_block: sites, tables and accessors ---- */
 

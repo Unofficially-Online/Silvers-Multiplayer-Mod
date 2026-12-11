@@ -2,6 +2,8 @@
 
 /* players/on_foot/pilot_foot_transport in Rust (src/native/rust/engine/players/on_foot/pilot_foot_transport): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FOOT_TRANSPORT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FOOT_TRANSPORT_H
+#define X4_RUST_SHELL_PILOT_FOOT_TRANSPORT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/on_foot/pilot_foot_transport in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -51,3 +53,4 @@ void x4pftr_pftr_install(int on);
 static inline void pftr_install(int on) {
     x4pftr_pftr_install(on);
 }
+#endif /* X4_RUST_SHELL_PILOT_FOOT_TRANSPORT_H */

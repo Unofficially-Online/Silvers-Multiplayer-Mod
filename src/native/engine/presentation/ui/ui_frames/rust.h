@@ -2,6 +2,8 @@
 
 /* presentation/ui/ui_frames in Rust (src/native/rust/engine/presentation/ui/ui_frames): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_FRAMES). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_FRAMES_H
+#define X4_RUST_SHELL_UI_FRAMES_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/ui_frames in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -139,3 +141,4 @@ void x4uif_uif_ui_pass(void *object);
 static inline void uif_ui_pass(void *object) {
     x4uif_uif_ui_pass(object);
 }
+#endif /* X4_RUST_SHELL_UI_FRAMES_H */

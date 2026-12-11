@@ -385,6 +385,9 @@ def shell(api, structs):
     lines = [GENERATED.format(source=api.source.relative_to(ROOT).as_posix()),
              f'/* {m} in Rust (src/native/rust/engine/{m}): what the C unit sees of it while it is selected',
              f' * ({define_of(m)}). Variables are the Rust state\'s fields; functions are the Rust exports. */',
+             # its own include guard: an umbrella included twice in one unit (core/sha256.h: nat's digest.h
+             # and hybrid.h) keeps its guard inside the Rust switch, so the shell guards itself (core R22)
+             f'#ifndef {shell_guard(m)}', f'#define {shell_guard(m)}',
              '#ifndef X4_RUST_BRIDGE', f'#error "{m} in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"', '#endif',
              '#ifndef X4_GATE_UNIT', '#include "x4/rust_standalone.h" /* a test program without core/gate.c */', '#endif']
     types = ENGINE / m / 'types.h'
@@ -430,7 +433,13 @@ def shell(api, structs):
     if api.includes:
         lines += ['', '/* ---- C headers the Rust module still needs, in this order ---- */', '']
         lines += [f'#include "{path}"' for path in api.includes]
+    lines.append(f'#endif /* {shell_guard(m)} */')
     return '\n'.join(lines) + '\n'
+
+
+def shell_guard(module):
+    """The include guard of a module's generated rust.h (X4_RUST_SHELL_<NAME>_H)."""
+    return f'X4_RUST_SHELL_{Path(module).name.upper()}_H'
 
 
 def lua_wrappers(api):
@@ -606,6 +615,16 @@ STANDALONE_FORWARDS = {
         '__declspec(dllimport) int VirtualProtect(void *, unsigned long long, unsigned long, unsigned long *)',
         'int x4c_code_protect(void *address, unsigned long long size, unsigned long protect, unsigned long *old)',
         'VirtualProtect(address, size, protect, old)'),
+    # the Rust core's allocations (core R23): counted by mem_count's wrappers in the gate, plain calls here;
+    # the names in parentheses: a C module's mem_count macros of the same names never expand them
+    'x4c_virtual_alloc': (
+        '__declspec(dllimport) void *(VirtualAlloc)(void *, unsigned long long, unsigned long, unsigned long)',
+        'void *x4c_virtual_alloc(void *at, unsigned long long size, unsigned long type, unsigned long protect)',
+        '(VirtualAlloc)(at, size, type, protect)'),
+    'x4c_virtual_free': (
+        '__declspec(dllimport) int (VirtualFree)(void *, unsigned long long, unsigned long)',
+        'int x4c_virtual_free(void *at, unsigned long long size, unsigned long type)',
+        '(VirtualFree)(at, size, type)'),
 }
 # The bridge's SEH shells (rust_bridge.h's x4c_try, x4c_try_finally, x4c_try_finally_flow: plain C over
 # function pointers, no gate state), the same C in plain types: x4::guard's catch / finally / finally_flow work
@@ -672,6 +691,20 @@ void x4c_try_finally_flow(void (*body)(void *), void (*cleanup)(void *, int), vo
     }
 }''',
 }
+# The C heap of such a program (core R23): <stdlib.h>'s malloc, realloc, free (parenthesized, as above).
+STANDALONE_HEAP = '''#include <stdlib.h>
+void *x4c_malloc(unsigned long long n);
+void *x4c_malloc(unsigned long long n) {
+    return (malloc)(n);
+}
+void *x4c_realloc(void *p, unsigned long long n);
+void *x4c_realloc(void *p, unsigned long long n) {
+    return (realloc)(p, n);
+}
+void x4c_free(void *p);
+void x4c_free(void *p) {
+    (free)(p);
+}'''
 
 
 def standalone(apis):
@@ -696,6 +729,11 @@ def standalone(apis):
             continue
         if name in STANDALONE_BODIES:
             lines.append(STANDALONE_BODIES[name])
+            continue
+        if name in ('x4c_realloc', 'x4c_free'):   # written with x4c_malloc
+            continue
+        if name == 'x4c_malloc':
+            lines.append(STANDALONE_HEAP)
             continue
         if name in STANDALONE_ANSWERS:
             kind, value = STANDALONE_ANSWERS[name]

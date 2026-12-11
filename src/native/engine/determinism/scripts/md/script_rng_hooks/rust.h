@@ -2,6 +2,8 @@
 
 /* determinism/scripts/md/script_rng_hooks in Rust (src/native/rust/engine/determinism/scripts/md/script_rng_hooks): what the C unit sees of it while it is selected
  * (X4MP_RUST_SCRIPT_RNG_HOOKS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SCRIPT_RNG_HOOKS_H
+#define X4_RUST_SHELL_SCRIPT_RNG_HOOKS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/md/script_rng_hooks in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -59,3 +61,4 @@ int x4srh_script_rng_status(char *out, size_t capacity);
 static inline int script_rng_status(char *out, size_t capacity) {
     return x4srh_script_rng_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_SCRIPT_RNG_HOOKS_H */

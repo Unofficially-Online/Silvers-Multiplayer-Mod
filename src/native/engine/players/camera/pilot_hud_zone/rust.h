@@ -2,6 +2,8 @@
 
 /* players/camera/pilot_hud_zone in Rust (src/native/rust/engine/players/camera/pilot_hud_zone): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_HUD_ZONE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_HUD_ZONE_H
+#define X4_RUST_SHELL_PILOT_HUD_ZONE_H
 #ifndef X4_RUST_BRIDGE
 #error "players/camera/pilot_hud_zone in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -72,3 +74,4 @@ static inline int phz_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/camera/pilot_hud_zone/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_HUD_ZONE_H */

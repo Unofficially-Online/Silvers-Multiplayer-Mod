@@ -2,6 +2,8 @@
 
 /* presentation/ui/menus/order_drag in Rust (src/native/rust/engine/presentation/ui/menus/order_drag): what the C unit sees of it while it is selected
  * (X4MP_RUST_ORDER_DRAG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ORDER_DRAG_H
+#define X4_RUST_SHELL_ORDER_DRAG_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/menus/order_drag in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -60,3 +62,4 @@ void x4odrag_odrag_restore(void);
 static inline void odrag_restore(void) {
     x4odrag_odrag_restore();
 }
+#endif /* X4_RUST_SHELL_ORDER_DRAG_H */

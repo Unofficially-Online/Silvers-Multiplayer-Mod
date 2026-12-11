@@ -2,6 +2,8 @@
 
 /* determinism/physics/contact_orient in Rust (src/native/rust/engine/determinism/physics/contact_orient): what the C unit sees of it while it is selected
  * (X4MP_RUST_CONTACT_ORIENT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_CONTACT_ORIENT_H
+#define X4_RUST_SHELL_CONTACT_ORIENT_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/contact_orient in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -79,3 +81,4 @@ int x4corient_corient_status(char *out, size_t capacity);
 static inline int corient_status(char *out, size_t capacity) {
     return x4corient_corient_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_CONTACT_ORIENT_H */

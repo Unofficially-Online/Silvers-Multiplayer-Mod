@@ -7,8 +7,8 @@ use core::ffi::c_void;
 use x4::c::*;
 use x4::crt::CBlock;
 use x4::data::{
-    ai_director, ai_script_context, ai_wake_tree, body, cue, event, event_system, image, md_scheduler,
-    pathing_manager, return_unit_event, script_value_table, trade_cargo_arrived_event,
+    ai_director, ai_script_context, ai_wake_tree, body, cue, event, event_system, image, job_engine,
+    md_scheduler, pathing_manager, return_unit_event, script_value_table, trade_cargo_arrived_event,
 };
 use x4::{Address, CText, Row};
 
@@ -2935,6 +2935,7 @@ x4::c_api! {
         join_bootev_nclasses: c_uint = STATE.bootev_class_count;
         join_bootev_all: c_int = STATE.bootev_all;
         join_bootev_installed: [c_int; 2] = STATE.bootev_installed;
+        join_jobinit_installed: c_int = STATE.jobinit_installed;
         join_write_us: u64 = STATE.write_us;
         join_gzip_us: u64 = STATE.gzip_us;
         psave_level_test: Address = STATE.level_test;
@@ -3036,6 +3037,8 @@ x4::c_api! {
         fn join_pcf_restore() = patches_install::pcf_restore();
         fn join_pcf_install() -> c_int = flag(patches_install::pcf_install());
         fn join_attn_post_swap_native(on: c_int) -> c_int = flag(patches_install::attn_post_swap(on != 0));
+        fn join_jobinit_install() -> c_int = flag(patches_install::jobinit_install());
+        fn join_jobinit_restore() = patches_install::jobinit_restore();
         fn join_writer_start(path: *const u16, t: *mut JoinTables, raw: *const u16, gz: *const u16) -> c_int =
             writer_start_c(path, t, raw, gz);
         fn join_writer_poll() = jobs_write::write_poll();
@@ -4176,6 +4179,9 @@ x4::c_api! {
         JOIN_BOOTEV_FN = event_system::function::PROCESS_DUE_EVENTS.rva;
         JOIN_BOOTEV_THUNK = patches_install::BOOTEV_SLOT;
         JOIN_BOOTEV_SITES = patches_install::BOOTEV_SITES.len();
+        JOIN_JOBINIT_THUNK = patches_install::JOBINIT_SLOT;
+        JOIN_JOBINIT_SITE = patches_install::JOBINIT_SITE.rva;
+        JOIN_JOBINIT_FN = job_engine::proposed::function::INIT.rva;
         JOIN_EVQT_RUNTIME = EVQT_RUNTIME;
         JOIN_EVQT_PAYLOAD = EVQT_PAYLOAD;
         JOIN_IDMAP_BITS = ids_map::MAP_BITS;

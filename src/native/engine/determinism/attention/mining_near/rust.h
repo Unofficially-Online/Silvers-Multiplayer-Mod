@@ -2,6 +2,8 @@
 
 /* determinism/attention/mining_near in Rust (src/native/rust/engine/determinism/attention/mining_near): what the C unit sees of it while it is selected
  * (X4MP_RUST_MINING_NEAR). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MINING_NEAR_H
+#define X4_RUST_SHELL_MINING_NEAR_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/mining_near in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -20,3 +22,4 @@ int x4mnear_rc_mining_is_near(float best);
 static inline int rc_mining_is_near(float best) {
     return x4mnear_rc_mining_is_near(best);
 }
+#endif /* X4_RUST_SHELL_MINING_NEAR_H */

@@ -2,6 +2,8 @@
 
 /* presentation/render/head_own in Rust (src/native/rust/engine/presentation/render/head_own): what the C unit sees of it while it is selected
  * (X4MP_RUST_HEAD_OWN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_HEAD_OWN_H
+#define X4_RUST_SHELL_HEAD_OWN_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/head_own in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -78,3 +80,4 @@ void x4hown_hown_make(void *controller);
 #define hown_make x4hown_hown_make
 void x4hown_hown_drop(void);
 #define hown_drop x4hown_hown_drop
+#endif /* X4_RUST_SHELL_HEAD_OWN_H */

@@ -2,6 +2,8 @@
 
 /* core/net/adaptive in Rust (src/native/rust/engine/core/net/adaptive): what the C unit sees of it while it is selected
  * (X4MP_RUST_ADAPTIVE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ADAPTIVE_H
+#define X4_RUST_SHELL_ADAPTIVE_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/adaptive in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -148,3 +150,4 @@ void x4ad_adapt_push(lua_State *l);
 static inline void adapt_push(lua_State *l) {
     x4ad_adapt_push(l);
 }
+#endif /* X4_RUST_SHELL_ADAPTIVE_H */

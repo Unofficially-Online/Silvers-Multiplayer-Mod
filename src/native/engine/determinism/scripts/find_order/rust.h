@@ -2,6 +2,8 @@
 
 /* determinism/scripts/find_order in Rust (src/native/rust/engine/determinism/scripts/find_order): what the C unit sees of it while it is selected
  * (X4MP_RUST_FIND_ORDER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_FIND_ORDER_H
+#define X4_RUST_SHELL_FIND_ORDER_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/find_order in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -134,3 +136,4 @@ static inline int find_order_row(uint64_t index, char *out, size_t capacity) {
 
 #include "determinism/scripts/find_order/c_kept.h"
 #include "determinism/scripts/find_order/c_kept_swap.h"
+#endif /* X4_RUST_SHELL_FIND_ORDER_H */

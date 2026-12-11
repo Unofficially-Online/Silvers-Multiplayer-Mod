@@ -2,6 +2,8 @@
 
 /* determinism/flight/near_solver in Rust (src/native/rust/engine/determinism/flight/near_solver): what the C unit sees of it while it is selected
  * (X4MP_RUST_NEAR_SOLVER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_NEAR_SOLVER_H
+#define X4_RUST_SHELL_NEAR_SOLVER_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/flight/near_solver in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -107,3 +109,4 @@ int x4nsolv_nsolv_arm(unsigned count);
 static inline int nsolv_arm(unsigned count) {
     return x4nsolv_nsolv_arm(count);
 }
+#endif /* X4_RUST_SHELL_NEAR_SOLVER_H */

@@ -2,6 +2,8 @@
 
 /* presentation/ui/speech_clock in Rust (src/native/rust/engine/presentation/ui/speech_clock): what the C unit sees of it while it is selected
  * (X4MP_RUST_SPEECH_CLOCK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SPEECH_CLOCK_H
+#define X4_RUST_SHELL_SPEECH_CLOCK_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/speech_clock in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -51,3 +53,4 @@ int x4sclock_sclock_status(char *out, size_t capacity);
 static inline int sclock_status(char *out, size_t capacity) {
     return x4sclock_sclock_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_SPEECH_CLOCK_H */

@@ -7,12 +7,8 @@
 /* Entry point: world_wait_pins(), 1 when every pin holds. Caller: ai_wait_rng.h (ai_wait_arm), on the UI
  * thread before the load. None of the pinned functions is called. */
 
-/* ---- The pinned code: rva, size, SHA-256 of the 9.00 bytes ---- */
+/* ---- The pinned code: rva, size, SHA-256 of the 9.00 bytes (world_wait_pin: world_wait/types.h) ---- */
 
-typedef struct {
-    unsigned rva, size;
-    const char *sha;
-} world_wait_pin;
 static const world_wait_pin world_wait_pin_list[] = {
         {0x1069000, 4804, "a467e6dfa7fe07f49e9f9424147ffbe54c8f4ab52f024db0ca1b6a0282405969"},
         {0xb5a060, 1833, "e47ee5624a5cfc775b5e02dffbdc2836a8646c49374bcbd069e5e2a2d7afdf4b"},
@@ -47,6 +43,7 @@ static const world_wait_pin world_wait_pin_list[] = {
         /* ---- The check ---- */
 
         {0x106d5b1, 40, "98cec6c522690356d88f9c9b8be8ef9e0cd59054dc9c2ea9db26b123bcd5b154"}};
+#ifndef X4MP_RUST_WORLD_WAIT /* the C checks; Rust: src/native/rust/engine/determinism/scripts/world_wait */
 /* FrameTick, the loading-mode switches, GameClass::Load and the game clock setters (the load's frame). */
 static int world_wait_load_pins(void) {
     /* FrameTick holds only our fixed-step branch patch: hash it with X4's word put back, refuse any other. */
@@ -86,3 +83,4 @@ static int world_wait_pins(void) {
            read_local(X4P(WORLD_WAIT_VTABLE) + 8, &predicate, 8) &&
            predicate == (uintptr_t)(X4P(X4_RVA_BLOCKING_ACTION_IS_BLOCKING));
 }
+#endif

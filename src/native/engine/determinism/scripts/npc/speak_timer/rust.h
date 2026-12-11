@@ -2,6 +2,8 @@
 
 /* determinism/scripts/npc/speak_timer in Rust (src/native/rust/engine/determinism/scripts/npc/speak_timer): what the C unit sees of it while it is selected
  * (X4MP_RUST_SPEAK_TIMER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SPEAK_TIMER_H
+#define X4_RUST_SHELL_SPEAK_TIMER_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/npc/speak_timer in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -73,3 +75,4 @@ int x4spt_speak_timer_status(char *out, size_t capacity);
 static inline int speak_timer_status(char *out, size_t capacity) {
     return x4spt_speak_timer_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_SPEAK_TIMER_H */

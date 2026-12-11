@@ -2,6 +2,8 @@
 
 /* determinism/navigation/gate_sweep in Rust (src/native/rust/engine/determinism/navigation/gate_sweep): what the C unit sees of it while it is selected
  * (X4MP_RUST_GATE_SWEEP). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GATE_SWEEP_H
+#define X4_RUST_SHELL_GATE_SWEEP_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/gate_sweep in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -63,3 +65,4 @@ static inline int gsw_status(char *out, size_t capacity) {
 #include "determinism/navigation/gate_sweep/c_kept_fns.h"
 #include "determinism/navigation/gate_sweep/c_kept_pins.h"
 #include "determinism/navigation/gate_sweep/c_kept.h"
+#endif /* X4_RUST_SHELL_GATE_SWEEP_H */

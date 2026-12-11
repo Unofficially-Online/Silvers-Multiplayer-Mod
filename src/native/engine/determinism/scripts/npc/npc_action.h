@@ -6,6 +6,7 @@
  * Limits: UI thread only; NPC_ACTION_LIMIT rows between drains, then counted as dropped.
  * History: docs/native/history/npc_action.md */
 
+#ifndef X4MP_RUST_NPC_ACTION /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/npc_action_lua.h.
  *   npc_action_observe(...)       npc/nested_action.h: every script action, at the end of the chain
@@ -21,17 +22,7 @@
 
 /* ---- Samples and the speech owner ---- */
 
-#define NPC_ACTION_LIMIT 16384u
-#define NPC_NAME_LIMIT 512u
-typedef struct {
-    nested_action_sample state;
-    unsigned named;
-    char cue[256];
-} npc_action_sample;
-typedef struct {
-    uintptr_t definition;
-    char cue[256];
-} npc_name_entry;
+#include "determinism/scripts/npc/npc_action/types.h"
 static npc_action_sample npc_actions[NPC_ACTION_LIMIT], *npc_current, *npc_speech_owner;
 static npc_name_entry npc_names[NPC_NAME_LIMIT];
 static unsigned npc_action_count;
@@ -43,8 +34,11 @@ static int npc_action_wanted(void) {
 }
 
 /* ---- Cue names and layout pins ---- */
-
+#else
+#include "determinism/scripts/npc/npc_action/rust.h"
+#endif
 #include "determinism/scripts/md/cue_name.h"
+#ifndef X4MP_RUST_NPC_ACTION
 static int npc_cue_name_ex(void *exec, char out[256], int npc_only) {
     return npc_cue_name_with(read_local, exec, out, npc_only);
 }
@@ -151,3 +145,4 @@ static void npc_action_observe(nested_action_fn original, void *node, void *exec
         }
     }
 }
+#endif

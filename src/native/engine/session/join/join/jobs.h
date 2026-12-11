@@ -11,8 +11,10 @@
 #define JOIN_JOBINIT_SITE 0x9eb8cbu
 #define JOIN_JOBINIT_FN 0xf0b340u
 #define JOIN_JOBINIT_THUNK 64u
+#ifndef X4MP_RUST_JOIN /* in Rust: patches_install.rs */
 static int32_t join_jobinit_original_rel, join_jobinit_patched_rel;
 static int join_jobinit_installed;
+#endif /* X4MP_RUST_JOIN */
 static volatile LONG64 join_jobinit_calls, join_jobinit_empty;
 static uint32_t join_jobinit_cleared, join_jobinit_jobs;
 /* The job DB: a tree with each job inside its node. The job update runs a job's spawn branch with the initial
@@ -80,6 +82,7 @@ static __attribute__((noinline)) uint64_t join_job_init(void *engine, void *filt
     return result;
 }
 #ifndef JOIN_OWN_PLATFORM
+#ifndef X4MP_RUST_JOIN /* in Rust: patches_install.rs */
 /* The rel32 at site+1 inside one 64-byte line: one locked CAS. */
 static int join_jobinit_swap(int32_t expected, int32_t value) {
     unsigned char *rel = X4P(JOIN_JOBINIT_SITE) + 1;
@@ -123,6 +126,7 @@ static void join_jobinit_restore(void) {
         join_jobinit_installed = 0;
     }
 }
+#endif /* X4MP_RUST_JOIN */
 #else
 static int join_jobinit_install(void) {
     return 1;

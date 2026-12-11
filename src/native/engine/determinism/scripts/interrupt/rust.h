@@ -2,6 +2,8 @@
 
 /* determinism/scripts/interrupt in Rust (src/native/rust/engine/determinism/scripts/interrupt): what the C unit sees of it while it is selected
  * (X4MP_RUST_INTERRUPT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_INTERRUPT_H
+#define X4_RUST_SHELL_INTERRUPT_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/interrupt in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -69,3 +71,4 @@ static inline int interrupt_install(int seed) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/interrupt/c_kept_hook.h"
+#endif /* X4_RUST_SHELL_INTERRUPT_H */

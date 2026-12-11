@@ -2,6 +2,8 @@
 
 /* session/join/join_precise in Rust (src/native/rust/engine/session/join/join_precise): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN_PRECISE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_PRECISE_H
+#define X4_RUST_SHELL_JOIN_PRECISE_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join_precise in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -29,3 +31,4 @@ static inline int join_precise_names(double v, const char *digits, unsigned n, i
 
 #include "session/join/join_precise/c_kept_fmt.h"
 #include "session/join/join_precise/c_kept_parse.h"
+#endif /* X4_RUST_SHELL_JOIN_PRECISE_H */

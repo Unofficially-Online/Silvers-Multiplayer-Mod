@@ -2,6 +2,8 @@
 
 /* determinism/creation/registry in Rust (src/native/rust/engine/determinism/creation/registry): what the C unit sees of it while it is selected
  * (X4MP_RUST_REGISTRY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_REGISTRY_H
+#define X4_RUST_SHELL_REGISTRY_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/creation/registry in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -49,3 +51,4 @@ int x4reg_registry_is_observing(void);
 static inline int registry_is_observing(void) {
     return x4reg_registry_is_observing();
 }
+#endif /* X4_RUST_SHELL_REGISTRY_H */

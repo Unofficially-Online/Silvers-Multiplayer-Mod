@@ -2,6 +2,8 @@
 
 /* players/input/pilot_aim in Rust (src/native/rust/engine/players/input/pilot_aim): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_AIM). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_AIM_H
+#define X4_RUST_SHELL_PILOT_AIM_H
 #ifndef X4_RUST_BRIDGE
 #error "players/input/pilot_aim in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -302,3 +304,4 @@ static int lua_pilot_aim_status(lua_State *L) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/input/pilot_aim/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_AIM_H */

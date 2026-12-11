@@ -2,6 +2,8 @@
 
 /* presentation/ui/mode_tint in Rust (src/native/rust/engine/presentation/ui/mode_tint): what the C unit sees of it while it is selected
  * (X4MP_RUST_MODE_TINT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MODE_TINT_H
+#define X4_RUST_SHELL_MODE_TINT_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/mode_tint in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -43,3 +45,4 @@ int x4mtint_mtint_look(char *out, size_t capacity);
 static inline int mtint_look(char *out, size_t capacity) {
     return x4mtint_mtint_look(out, capacity);
 }
+#endif /* X4_RUST_SHELL_MODE_TINT_H */

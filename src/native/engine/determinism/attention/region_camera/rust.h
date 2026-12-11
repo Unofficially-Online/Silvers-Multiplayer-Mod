@@ -2,6 +2,8 @@
 
 /* determinism/attention/region_camera in Rust (src/native/rust/engine/determinism/attention/region_camera): what the C unit sees of it while it is selected
  * (X4MP_RUST_REGION_CAMERA). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_REGION_CAMERA_H
+#define X4_RUST_SHELL_REGION_CAMERA_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/region_camera in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -489,3 +491,4 @@ int x4rc_rc_site_ours(unsigned i);
 static inline int rc_site_ours(unsigned i) {
     return x4rc_rc_site_ours(i);
 }
+#endif /* X4_RUST_SHELL_REGION_CAMERA_H */

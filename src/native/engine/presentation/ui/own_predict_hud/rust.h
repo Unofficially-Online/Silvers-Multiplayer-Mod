@@ -2,6 +2,8 @@
 
 /* presentation/ui/own_predict_hud in Rust (src/native/rust/engine/presentation/ui/own_predict_hud): what the C unit sees of it while it is selected
  * (X4MP_RUST_OWN_PREDICT_HUD). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_OWN_PREDICT_HUD_H
+#define X4_RUST_SHELL_OWN_PREDICT_HUD_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/own_predict_hud in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -67,3 +69,4 @@ int x4ophud_ophud_status(char *out, size_t cap);
 static inline int ophud_status(char *out, size_t cap) {
     return x4ophud_ophud_status(out, cap);
 }
+#endif /* X4_RUST_SHELL_OWN_PREDICT_HUD_H */

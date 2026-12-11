@@ -2,6 +2,8 @@
 
 /* presentation/ui/speech_local in Rust (src/native/rust/engine/presentation/ui/speech_local): what the C unit sees of it while it is selected
  * (X4MP_RUST_SPEECH_LOCAL). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SPEECH_LOCAL_H
+#define X4_RUST_SHELL_SPEECH_LOCAL_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/speech_local in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -252,3 +254,4 @@ static inline int spl_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/ui/speech_local/c_kept.h"
+#endif /* X4_RUST_SHELL_SPEECH_LOCAL_H */

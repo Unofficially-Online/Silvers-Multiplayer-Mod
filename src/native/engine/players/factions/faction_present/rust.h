@@ -2,6 +2,8 @@
 
 /* players/factions/faction_present in Rust (src/native/rust/engine/players/factions/faction_present): what the C unit sees of it while it is selected
  * (X4MP_RUST_FACTION_PRESENT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_FACTION_PRESENT_H
+#define X4_RUST_SHELL_FACTION_PRESENT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/factions/faction_present in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -138,3 +140,4 @@ int x4fpres_fpres_pins(void);
 static inline int fpres_pins(void) {
     return x4fpres_fpres_pins();
 }
+#endif /* X4_RUST_SHELL_FACTION_PRESENT_H */

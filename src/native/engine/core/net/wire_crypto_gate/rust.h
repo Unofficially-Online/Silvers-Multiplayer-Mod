@@ -2,6 +2,8 @@
 
 /* core/net/wire_crypto_gate in Rust (src/native/rust/engine/core/net/wire_crypto_gate): what the C unit sees of it while it is selected
  * (X4MP_RUST_WIRE_CRYPTO_GATE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WIRE_CRYPTO_GATE_H
+#define X4_RUST_SHELL_WIRE_CRYPTO_GATE_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/wire_crypto_gate in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -53,3 +55,4 @@ int x4wcg_wcg_status(char *out, size_t capacity);
 static inline int wcg_status(char *out, size_t capacity) {
     return x4wcg_wcg_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_WIRE_CRYPTO_GATE_H */

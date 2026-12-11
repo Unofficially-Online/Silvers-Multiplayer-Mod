@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_turn in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_turn): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_TURN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_TURN_H
+#define X4_RUST_SHELL_GRAVIDAR_TURN_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_turn in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -41,3 +43,4 @@ void x4gturn_gturn_restore(void);
 static inline void gturn_restore(void) {
     x4gturn_gturn_restore();
 }
+#endif /* X4_RUST_SHELL_GRAVIDAR_TURN_H */

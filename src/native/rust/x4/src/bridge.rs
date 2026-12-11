@@ -10,6 +10,16 @@ use crate::c::CVar;
 
 unsafe extern "C" {
     pub(crate) fn x4c_read(source: *const c_void, dest: *mut c_void, bytes: usize) -> c_int;
+    pub(crate) fn x4c_virtual_alloc(
+        address: *mut c_void,
+        size: usize,
+        kind: u32,
+        protect: u32,
+    ) -> *mut c_void;
+    pub(crate) fn x4c_virtual_free(address: *mut c_void, size: usize, kind: u32) -> c_int;
+    pub(crate) fn x4c_malloc(size: usize) -> *mut c_void;
+    pub(crate) fn x4c_realloc(block: *mut c_void, size: usize) -> *mut c_void;
+    pub(crate) fn x4c_free(block: *mut c_void);
     pub(crate) fn x4c_rva(rva: usize) -> usize;
     pub(crate) fn x4c_rva900(rva: usize) -> usize;
     pub(crate) fn x4c_image() -> *mut u8;

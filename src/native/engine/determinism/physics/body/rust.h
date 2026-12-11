@@ -2,6 +2,8 @@
 
 /* determinism/physics/body in Rust (src/native/rust/engine/determinism/physics/body): what the C unit sees of it while it is selected
  * (X4MP_RUST_BODY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_BODY_H
+#define X4_RUST_SHELL_BODY_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/body in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -15,3 +17,4 @@ int x4body_body_state(unsigned char *object, unsigned which, char *out);
 static inline int body_state(unsigned char *object, unsigned which, char *out) {
     return x4body_body_state(object, which, out);
 }
+#endif /* X4_RUST_SHELL_BODY_H */

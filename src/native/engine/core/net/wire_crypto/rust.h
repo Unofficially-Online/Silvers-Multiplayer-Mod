@@ -2,6 +2,8 @@
 
 /* core/net/wire_crypto in Rust (src/native/rust/engine/core/net/wire_crypto): what the C unit sees of it while it is selected
  * (X4MP_RUST_WIRE_CRYPTO). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WIRE_CRYPTO_H
+#define X4_RUST_SHELL_WIRE_CRYPTO_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/wire_crypto in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -176,3 +178,4 @@ int x4wc_wc_selftest(void);
 static inline int wc_selftest(void) {
     return x4wc_wc_selftest();
 }
+#endif /* X4_RUST_SHELL_WIRE_CRYPTO_H */

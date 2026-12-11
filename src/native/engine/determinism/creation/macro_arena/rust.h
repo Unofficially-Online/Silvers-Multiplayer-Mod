@@ -2,6 +2,8 @@
 
 /* determinism/creation/macro_arena in Rust (src/native/rust/engine/determinism/creation/macro_arena): what the C unit sees of it while it is selected
  * (X4MP_RUST_MACRO_ARENA). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MACRO_ARENA_H
+#define X4_RUST_SHELL_MACRO_ARENA_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/creation/macro_arena in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -126,3 +128,4 @@ static inline int ma_status(char *out, size_t capacity) {
 
 #include "determinism/creation/macro_arena/c_kept_memory.h"
 #include "determinism/creation/macro_arena/c_kept.h"
+#endif /* X4_RUST_SHELL_MACRO_ARENA_H */

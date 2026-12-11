@@ -2,6 +2,8 @@
 
 /* presentation/render/own_throttle in Rust (src/native/rust/engine/presentation/render/own_throttle): what the C unit sees of it while it is selected
  * (X4MP_RUST_OWN_THROTTLE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_OWN_THROTTLE_H
+#define X4_RUST_SHELL_OWN_THROTTLE_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/own_throttle in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -134,3 +136,4 @@ static inline int othr_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/render/own_throttle/c_kept.h"
+#endif /* X4_RUST_SHELL_OWN_THROTTLE_H */

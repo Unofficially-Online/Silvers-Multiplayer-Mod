@@ -2,6 +2,8 @@
 
 /* determinism/scripts/interrupt_origin in Rust (src/native/rust/engine/determinism/scripts/interrupt_origin): what the C unit sees of it while it is selected
  * (X4MP_RUST_INTERRUPT_ORIGIN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_INTERRUPT_ORIGIN_H
+#define X4_RUST_SHELL_INTERRUPT_ORIGIN_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/interrupt_origin in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -35,3 +37,4 @@ interrupt_origin x4iorg_interrupt_origin_read(size_t address);
 static inline interrupt_origin interrupt_origin_read(size_t address) {
     return x4iorg_interrupt_origin_read(address);
 }
+#endif /* X4_RUST_SHELL_INTERRUPT_ORIGIN_H */

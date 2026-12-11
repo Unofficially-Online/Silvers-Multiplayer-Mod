@@ -2,6 +2,8 @@
 
 /* determinism/attention/attention in Rust (src/native/rust/engine/determinism/attention/attention): what the C unit sees of it while it is selected
  * (X4MP_RUST_ATTENTION). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ATTENTION_H
+#define X4_RUST_SHELL_ATTENTION_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/attention in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -97,3 +99,4 @@ void x4att_attention_restore(void);
 static inline void attention_restore(void) {
     x4att_attention_restore();
 }
+#endif /* X4_RUST_SHELL_ATTENTION_H */

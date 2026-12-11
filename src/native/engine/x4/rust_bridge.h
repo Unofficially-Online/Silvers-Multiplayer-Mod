@@ -62,6 +62,33 @@ X4_API int x4c_hash_ok(const void *data, uint32_t length, const char *expected) 
     return hash_ok(data, (ULONG)length, expected);
 }
 
+/* ---- The Rust core's allocations, counted as every C module's (mem_count's wrappers, memory_status) ---- */
+
+X4_API void *x4c_virtual_alloc(void *at, size_t size, unsigned long type, unsigned long protect);
+X4_API void *x4c_virtual_alloc(void *at, size_t size, unsigned long type, unsigned long protect) {
+    return memc_virtual_alloc(at, size, type, protect);
+}
+
+X4_API int x4c_virtual_free(void *at, size_t size, unsigned long type);
+X4_API int x4c_virtual_free(void *at, size_t size, unsigned long type) {
+    return memc_virtual_free(at, size, type);
+}
+
+X4_API void *x4c_malloc(size_t n);
+X4_API void *x4c_malloc(size_t n) {
+    return memc_malloc(n);
+}
+
+X4_API void *x4c_realloc(void *p, size_t n);
+X4_API void *x4c_realloc(void *p, size_t n) {
+    return memc_realloc(p, n);
+}
+
+X4_API void x4c_free(void *p);
+X4_API void x4c_free(void *p) {
+    memc_free(p);
+}
+
 /* ---- SEH the Rust side cannot write: a lock left on every exit, an unwind included ---- */
 
 X4_API int x4c_call_locked(CRITICAL_SECTION *lock, int (*body)(void *), void *context);

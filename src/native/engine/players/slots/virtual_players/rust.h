@@ -2,6 +2,8 @@
 
 /* players/slots/virtual_players in Rust (src/native/rust/engine/players/slots/virtual_players): what the C unit sees of it while it is selected
  * (X4MP_RUST_VIRTUAL_PLAYERS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_VIRTUAL_PLAYERS_H
+#define X4_RUST_SHELL_VIRTUAL_PLAYERS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/virtual_players in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -189,3 +191,4 @@ static inline int vpl_census_text(char *out, size_t capacity) {
 #include "players/slots/virtual_players/c_kept_construct.h"
 #include "players/slots/virtual_players/c_kept_construct_status.h"
 #include "players/slots/virtual_players/c_kept_construct_arm.h"
+#endif /* X4_RUST_SHELL_VIRTUAL_PLAYERS_H */

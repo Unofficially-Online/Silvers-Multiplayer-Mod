@@ -4,35 +4,21 @@
  * Limits: armed before the load; X4's original call runs exactly once on every path.
  * History: docs/native/history/world_wait.md */
 
+#ifndef X4MP_RUST_WORLD_WAIT /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   world_wait_restore_call(self, exec, value)   called by X4 through the thunk at every WaitAction Reattach
  *   world_wait_restore()                    core/gate.c at the stop, before ai_wait_restore (shared entry)
  *   world_wait_prepare_thunk(page)          x4/thunk_emit.h, while the thunk page is unpublished
  * Shared with ai_wait_rng.h: world_wait_guard_read, world_wait_swap, world_wait_thunk_matches, world_wait_pins
- * and the installation state below. */
+ * and the installation state (c_shared.h). */
 
 /* ---- Records ---- */
 
-#define WORLD_WAIT_ENTRY X4_RVA_WAIT_ACTION_REATTACH /* WaitAction's Reattach: the restore of a saved Wait */
-#define WORLD_WAIT_CALLER X4_AI_DIRECTOR_IMPORT_REATTACH_RETURN /* the importer's call of it */
-#define WORLD_WAIT_VTABLE X4_RVA_WAIT_ACTION_VTABLE /* WaitAction's vtable */
-typedef unsigned char (*world_wait_fn)(void *, void *, void *);
-typedef struct {
-    uintptr_t self, exec, value, context, context_vtable, entity, script, program, begin, end, vtable;
-    uint64_t lifetime, runtime, saved, pc, slot, time;
-    unsigned version, since, tag;
-    unsigned char blocking;
-    uintptr_t listeners;
-    unsigned char timeout[16], expression[X4_WAIT_ACTION_DURATION_EXPRESSION_SIZE];
-    char name[96];
-} world_wait_guard;
+#include "determinism/scripts/world_wait/types.h"
 
 /* ---- State ---- */
 
-static unsigned world_wait_installed;
-static int world_wait_restoring;
-static SRWLOCK world_wait_lock = SRWLOCK_INIT;
-static uint64_t world_wait_original, world_wait_patched;
+#include "determinism/scripts/world_wait/c_shared.h"
 
 /* ---- Reading a Wait ---- */
 
@@ -91,65 +77,21 @@ static int world_wait_guard_read(void *self, void *exec, void *value, world_wait
 }
 
 /* ---- The AI wait RNG (it needs the above) ---- */
-
+#else
+#include "determinism/scripts/world_wait/rust.h"
+#endif
 #include "determinism/scripts/text_hash.h"
 #include "determinism/scripts/ai_wait_rng.h"
 
-/* ---- The hooked call ---- */
-
-static unsigned char world_wait_restore_call(void *self, void *exec, void *value) {
-    return ai_wait_call((world_wait_fn)(thunk + 2752), self, exec, value,
-                        (uintptr_t)__builtin_return_address(0));
-}
-
-/* ---- Entry patch and thunk ---- */
-
-static int world_wait_swap(uint64_t expected, uint64_t value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(WORLD_WAIT_ENTRY), 8, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    uint64_t actual = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(X4P(WORLD_WAIT_ENTRY)),
-                                                             (LONG64)value, (LONG64)expected);
-    VirtualProtect(X4P(WORLD_WAIT_ENTRY), 8, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(WORLD_WAIT_ENTRY), 8);
-    return actual == expected;
-}
-static void world_wait_restore(void) {
-    AcquireSRWLockExclusive(&world_wait_lock);
-    world_wait_restoring = 1;
-    if (world_wait_installed && world_wait_swap(world_wait_patched, world_wait_original)) {
-        world_wait_installed = 0;
-    }
-    ReleaseSRWLockExclusive(&world_wait_lock);
-}
-static void world_wait_build_thunk(unsigned char stub[64], unsigned char *entry, void *target) {
-    memset(stub, 0, 64);
-    memcpy(stub, "\x48\x89\x5c\x24\x08", 5);
-    stub[5] = 0xff;
-    stub[6] = 0x25;
-    void *next = entry + 5;
-    memcpy(stub + 11, &next, 8);
-    stub[32] = 0xff;
-    stub[33] = 0x25;
-    memcpy(stub + 38, &target, 8);
-}
-/* make_thunk owns an unpublished writable page here: no X4 entry jumps to it yet. An unarmed hook does not
- * depend on its pins. */
-static void world_wait_prepare_thunk(unsigned char *page) {
-    world_wait_build_thunk(page + 2752, X4P(WORLD_WAIT_ENTRY), (void *)world_wait_restore_call);
-}
-static int world_wait_thunk_matches(void) {
-    unsigned char expected[64], actual[64];
-    MEMORY_BASIC_INFORMATION info;
-    world_wait_build_thunk(expected, X4P(WORLD_WAIT_ENTRY), (void *)world_wait_restore_call);
-    if (!thunk || !VirtualQuery(thunk + 2752, &info, sizeof(info)) || info.State != MEM_COMMIT ||
-        info.Protect != PAGE_EXECUTE_READ || (uintptr_t)info.BaseAddress > (uintptr_t)(thunk + 2752) ||
-        (uintptr_t)(thunk + 2816) - (uintptr_t)info.BaseAddress > info.RegionSize) {
-        return 0;
-    }
-    return read_local(thunk + 2752, actual, sizeof(actual)) && !memcmp(expected, actual, sizeof(actual));
-}
-/* Full contiguous image pins, including the descriptor+58 saved-version store
- * and exact importer call. This never invokes the pinned engine functions. */
+#ifndef X4MP_RUST_WORLD_WAIT /* an own part between other modules: C only */
+#include "determinism/scripts/world_wait/entry.h"
+#endif
+/* Full contiguous image pins, including the descriptor+58 saved-version store and exact importer call. */
+/* This never invokes the pinned engine functions. The list stays C's in both builds (the tests read it). */
 #include "determinism/scripts/world_wait_pins.h"
+#ifndef X4MP_RUST_WORLD_WAIT
+
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/world_wait/rust_check.h"
+#endif
+#endif

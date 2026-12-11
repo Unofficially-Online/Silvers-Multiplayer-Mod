@@ -2,6 +2,8 @@
 
 /* determinism/physics/physics_calls in Rust (src/native/rust/engine/determinism/physics/physics_calls): what the C unit sees of it while it is selected
  * (X4MP_RUST_PHYSICS_CALLS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PHYSICS_CALLS_H
+#define X4_RUST_SHELL_PHYSICS_CALLS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/physics_calls in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -60,3 +62,4 @@ static inline int phyc_status(char *out, size_t capacity) {
 #include "determinism/physics/physics_calls/c_shared_test.h"
 #include "determinism/physics/physics_calls/c_kept.h"
 #include "determinism/physics/physics_calls/c_kept_site.h"
+#endif /* X4_RUST_SHELL_PHYSICS_CALLS_H */

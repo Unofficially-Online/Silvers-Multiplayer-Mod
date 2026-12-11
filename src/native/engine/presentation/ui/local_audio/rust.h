@@ -2,6 +2,8 @@
 
 /* presentation/ui/local_audio in Rust (src/native/rust/engine/presentation/ui/local_audio): what the C unit sees of it while it is selected
  * (X4MP_RUST_LOCAL_AUDIO). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_LOCAL_AUDIO_H
+#define X4_RUST_SHELL_LOCAL_AUDIO_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/local_audio in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -105,3 +107,4 @@ static inline int laud_status(char *out, size_t capacity) {
 #include "presentation/ui/local_audio/c_kept_pin.h"
 #include "presentation/ui/local_audio/c_kept_entry.h"
 #include "presentation/ui/local_audio/c_kept.h"
+#endif /* X4_RUST_SHELL_LOCAL_AUDIO_H */

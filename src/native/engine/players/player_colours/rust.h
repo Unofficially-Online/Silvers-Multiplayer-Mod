@@ -2,6 +2,8 @@
 
 /* players/player_colours in Rust (src/native/rust/engine/players/player_colours): what the C unit sees of it while it is selected
  * (X4MP_RUST_PLAYER_COLOURS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PLAYER_COLOURS_H
+#define X4_RUST_SHELL_PLAYER_COLOURS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/player_colours in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -123,3 +125,4 @@ static int lua_player_colours_status(lua_State *L) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/player_colours/c_kept.h"
+#endif /* X4_RUST_SHELL_PLAYER_COLOURS_H */

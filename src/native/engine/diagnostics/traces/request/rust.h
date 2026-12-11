@@ -2,6 +2,8 @@
 
 /* diagnostics/traces/request in Rust (src/native/rust/engine/diagnostics/traces/request): what the C unit sees of it while it is selected
  * (X4MP_RUST_REQUEST). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_REQUEST_H
+#define X4_RUST_SHELL_REQUEST_H
 #ifndef X4_RUST_BRIDGE
 #error "diagnostics/traces/request in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -24,3 +26,4 @@ int x4req_request_emit_thunks(uint8_t *trampoline, uint8_t *dispatch, const uint
 static inline int request_emit_thunks(uint8_t *trampoline, uint8_t *dispatch, const uint8_t *entry, void *target) {
     return x4req_request_emit_thunks(trampoline, dispatch, entry, target);
 }
+#endif /* X4_RUST_SHELL_REQUEST_H */

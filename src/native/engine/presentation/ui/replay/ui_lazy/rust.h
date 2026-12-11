@@ -2,6 +2,8 @@
 
 /* presentation/ui/replay/ui_lazy in Rust (src/native/rust/engine/presentation/ui/replay/ui_lazy): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_LAZY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_LAZY_H
+#define X4_RUST_SHELL_UI_LAZY_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/replay/ui_lazy in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -112,3 +114,4 @@ static inline int ul_status(char *out, size_t cap) {
 #include "presentation/ui/replay/ui_lazy/c_kept_code.h"
 #include "presentation/ui/replay/ui_lazy/c_kept_module.h"
 #include "presentation/ui/replay/ui_lazy/c_kept_row.h"
+#endif /* X4_RUST_SHELL_UI_LAZY_H */

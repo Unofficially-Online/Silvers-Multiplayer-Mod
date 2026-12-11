@@ -2,6 +2,8 @@
 
 /* determinism/scripts/md/md_resume_rng in Rust (src/native/rust/engine/determinism/scripts/md/md_resume_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_MD_RESUME_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MD_RESUME_RNG_H
+#define X4_RUST_SHELL_MD_RESUME_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/md/md_resume_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -79,3 +81,4 @@ static inline int md_resume_row(uint64_t index, char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/md/md_resume_rng/c_kept.h"
+#endif /* X4_RUST_SHELL_MD_RESUME_RNG_H */

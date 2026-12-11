@@ -2,6 +2,8 @@
 
 /* presentation/ui/map_fresh in Rust (src/native/rust/engine/presentation/ui/map_fresh): what the C unit sees of it while it is selected
  * (X4MP_RUST_MAP_FRESH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MAP_FRESH_H
+#define X4_RUST_SHELL_MAP_FRESH_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/map_fresh in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -41,3 +43,4 @@ int x4mfresh_mfresh_status(char *out, size_t capacity);
 static inline int mfresh_status(char *out, size_t capacity) {
     return x4mfresh_mfresh_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_MAP_FRESH_H */

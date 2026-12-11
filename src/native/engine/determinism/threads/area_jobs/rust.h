@@ -2,6 +2,8 @@
 
 /* determinism/threads/area_jobs in Rust (src/native/rust/engine/determinism/threads/area_jobs): what the C unit sees of it while it is selected
  * (X4MP_RUST_AREA_JOBS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_AREA_JOBS_H
+#define X4_RUST_SHELL_AREA_JOBS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/threads/area_jobs in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -132,3 +134,4 @@ static inline int areaj_row_next(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/threads/area_jobs/c_kept_post.h"
+#endif /* X4_RUST_SHELL_AREA_JOBS_H */

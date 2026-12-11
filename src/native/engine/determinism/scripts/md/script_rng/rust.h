@@ -2,6 +2,8 @@
 
 /* determinism/scripts/md/script_rng in Rust (src/native/rust/engine/determinism/scripts/md/script_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_SCRIPT_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SCRIPT_RNG_H
+#define X4_RUST_SHELL_SCRIPT_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/md/script_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -159,3 +161,4 @@ uint64_t x4srng_script_rng_us(uint64_t ticks);
 static inline uint64_t script_rng_us(uint64_t ticks) {
     return x4srng_script_rng_us(ticks);
 }
+#endif /* X4_RUST_SHELL_SCRIPT_RNG_H */

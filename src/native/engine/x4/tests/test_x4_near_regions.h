@@ -558,6 +558,57 @@ static void test_xr_r19(void) {
            "PASS\n");
 }
 
+/* Batch R21: register_note! (warp_rng's naked wr_construct): rdi and r12 at X4's call stored into a state's
+ * words, then a jump to the one-argument return-address entry (its answer as when called directly). */
+void x4_test_noted_entry(void);
+void x4_test_noted_words(uint64_t *out);
+/* Calls `entry` with rcx = x and the given rdi / r12 (rsp 16-aligned, shadow space); *back = the return
+ * address. */
+__attribute__((noinline)) static uint64_t test_xr_call_noted(void (*entry)(void), uint64_t x, uint64_t rdi,
+                                                             uint64_t r12, uint64_t *back) {
+    uint64_t answer, at, cx = x, di = rdi;
+    register uint64_t twelve __asm__("r12") = r12;
+    __asm__ volatile("mov %%rsp, %%rbx\n\tand $-16, %%rsp\n\tsub $0x20, %%rsp\n\tlea 1f(%%rip), %%rsi\n\t"
+                     "call *%[f]\n1:\n\tmov %%rbx, %%rsp"
+                     : "=a"(answer), "=&S"(at), "+c"(cx), "+D"(di), "+r"(twelve)
+                     : [f] "r"(entry)
+                     : "rbx", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5",
+                       "memory", "cc");
+    (void)cx, (void)di, (void)twelve; /* read back by nobody: the call changed them */
+    *back = at;
+    return answer;
+}
+static void test_xr_r21(void) {
+    uint64_t back = 0, words[3] = {1, 1, 1};
+    const uint64_t rdi = 0x1122334455667788ull, r12 = 0x99aabbccddeeff00ull;
+    const uint64_t answer = test_xr_call_noted(x4_test_noted_entry, 0x5a5a, rdi, r12, &back);
+    x4_test_noted_words(words);
+    assert(back && answer == (back ^ 0x5a5a) && words[0] == 0 && words[1] == rdi && words[2] == r12);
+    assert(test_xr_call_noted(x4_test_noted_entry, 7, 3, 4, &back) == (back ^ 7));
+    x4_test_noted_words(words);
+    assert(words[0] == 0 && words[1] == 3 && words[2] == 4);
+    printf("x4 near: R21 register_note! (rdi and r12 of the call into a state's words, then the "
+           "return-address entry with the arguments and return address as the call left them) PASS\n");
+}
+
+/* Batch R23: the Rust core's pages and C-heap blocks go through mem_count's counting wrappers, as every C
+ * module's: memory_status's virtual / regions / heap blocks move by them and come back when freed. */
+unsigned char *x4_test_r23_pages(size_t bytes);
+int x4_test_r23_release(unsigned char *pages);
+static void test_xr_r23(void) {
+    const LONG64 live0 = memc_virtual_live, regions0 = memc_virtual_regions, blocks0 = memc_heap_blocks;
+    unsigned char *pages = x4_test_r23_pages(3 * 4096 + 1);
+    assert(pages && memc_virtual_live - live0 == 4 * 4096 && memc_virtual_regions - regions0 == 1);
+    assert(x4_test_r23_release(pages) && memc_virtual_live == live0 && memc_virtual_regions == regions0);
+    size_t room = 0;
+    uint64_t *block = x4_test_c_block(0, NULL, 5, NULL, &room);
+    assert(block && memc_heap_blocks - blocks0 == 1);
+    free(block); /* C's free (mem_count's) of a block the Rust made: counted out as it was counted in */
+    assert(memc_heap_blocks == blocks0);
+    printf("x4 near: R23 the Rust core's VirtualAlloc / VirtualFree / malloc through mem_count's counting "
+           "wrappers (virtual bytes, regions and heap blocks in and out as a C module's) PASS\n");
+}
+
 static void test_xn_regions(void) {
     test_xr_regions();
     test_xr_exports();
@@ -568,6 +619,8 @@ static void test_xn_regions(void) {
     test_xr_r9();
     test_xr_r17();
     test_xr_r19();
+    test_xr_r21();
+    test_xr_r23();
     printf("x4 near: R4 code regions (near_in as uiguard_alloc, above as udv_alloc_page, the write "
            "session as uiguard_region_write) and C-heap blocks (malloc, realloc, free shared with C) PASS\n");
 }

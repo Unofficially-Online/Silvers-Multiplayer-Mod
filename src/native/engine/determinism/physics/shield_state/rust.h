@@ -2,6 +2,8 @@
 
 /* determinism/physics/shield_state in Rust (src/native/rust/engine/determinism/physics/shield_state): what the C unit sees of it while it is selected
  * (X4MP_RUST_SHIELD_STATE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SHIELD_STATE_H
+#define X4_RUST_SHELL_SHIELD_STATE_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/shield_state in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -46,3 +48,4 @@ int x4shield_shield_state_at(unsigned char *object, char *out, const double *now
 static inline int shield_state_at(unsigned char *object, char *out, const double *now) {
     return x4shield_shield_state_at(object, out, now);
 }
+#endif /* X4_RUST_SHELL_SHIELD_STATE_H */

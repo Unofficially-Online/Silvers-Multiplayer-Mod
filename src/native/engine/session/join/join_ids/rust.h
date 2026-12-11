@@ -2,6 +2,8 @@
 
 /* session/join/join_ids in Rust (src/native/rust/engine/session/join/join_ids): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN_IDS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_IDS_H
+#define X4_RUST_SHELL_JOIN_IDS_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join_ids in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -76,3 +78,4 @@ static inline int join_ids_replay_end(void) {
 
 #include "session/join/join_ids/c_kept_place.h"
 #include "session/join/join_ids/c_kept_arm.h"
+#endif /* X4_RUST_SHELL_JOIN_IDS_H */

@@ -2,6 +2,8 @@
 
 /* determinism/scripts/loadout_order in Rust (src/native/rust/engine/determinism/scripts/loadout_order): what the C unit sees of it while it is selected
  * (X4MP_RUST_LOADOUT_ORDER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_LOADOUT_ORDER_H
+#define X4_RUST_SHELL_LOADOUT_ORDER_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/loadout_order in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -123,3 +125,4 @@ static inline int ll_status(char *out, size_t capacity) {
 
 #include "determinism/scripts/loadout_order/c_kept.h"
 #include "determinism/scripts/loadout_order/c_kept_arm.h"
+#endif /* X4_RUST_SHELL_LOADOUT_ORDER_H */

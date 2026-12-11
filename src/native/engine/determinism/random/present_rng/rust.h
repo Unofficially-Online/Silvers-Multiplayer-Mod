@@ -2,6 +2,8 @@
 
 /* determinism/random/present_rng in Rust (src/native/rust/engine/determinism/random/present_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_PRESENT_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PRESENT_RNG_H
+#define X4_RUST_SHELL_PRESENT_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/present_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -99,3 +101,4 @@ static inline int prng_status(char *out, size_t capacity) {
 #include "determinism/random/present_rng/c_kept_entries.h"
 #include "determinism/random/present_rng/c_kept_shim.h"
 #include "determinism/random/present_rng/c_kept.h"
+#endif /* X4_RUST_SHELL_PRESENT_RNG_H */

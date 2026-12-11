@@ -3,6 +3,7 @@
  * native_gate_agent_diag. core/gate.c includes this file where the function stood in the unit.
  * History: docs/native/history/agent.md */
 
+#ifndef X4MP_RUST_AGENT /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Fixture rows (diagnostic) ---- */
 
 /* gate.agent(actor): fixture ship actor's last Agent update, the AGENT row; nil when not installed. */
@@ -36,3 +37,9 @@ static int lua_agent(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/navigation/agent/rust_check.h"
+#endif
+#else
+#include "determinism/navigation/agent/rust_lua.h"
+#endif

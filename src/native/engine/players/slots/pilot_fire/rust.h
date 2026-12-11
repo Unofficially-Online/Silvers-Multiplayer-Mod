@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_fire in Rust (src/native/rust/engine/players/slots/pilot_fire): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FIRE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FIRE_H
+#define X4_RUST_SHELL_PILOT_FIRE_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_fire in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -162,3 +164,4 @@ static inline int pfire_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/slots/pilot_fire/c_kept_pins.h"
+#endif /* X4_RUST_SHELL_PILOT_FIRE_H */

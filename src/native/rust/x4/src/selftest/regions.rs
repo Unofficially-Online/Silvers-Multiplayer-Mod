@@ -301,3 +301,15 @@ pub extern "C" fn x4_test_r19(
         u64::from(bytes.len() == 5 && crate::patch::write_code_checked(Address::new(code as usize), bytes));
     c_int::from(ok)
 }
+
+/// Batch R23: os::alloc(bytes) (read back against mem_count's counters by test_xr_r23); NULL when it failed.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r23_pages(bytes: usize) -> *mut u8 {
+    crate::os::alloc(bytes).map_or(core::ptr::null_mut(), |pages| pages.as_c())
+}
+
+/// Batch R23: os::release(pages): 1 when Windows released them.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r23_release(pages: *mut u8) -> c_int {
+    c_int::from(crate::os::release(pages))
+}

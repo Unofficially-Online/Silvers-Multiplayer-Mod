@@ -2,6 +2,8 @@
 
 /* core/net/wire in Rust (src/native/rust/engine/core/net/wire): what the C unit sees of it while it is selected
  * (X4MP_RUST_WIRE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WIRE_H
+#define X4_RUST_SHELL_WIRE_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/wire in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -36,3 +38,4 @@ int x4wire_gate_permit_blobs(const char *reply, size_t length, const char *prefi
 static inline int gate_permit_blobs(const char *reply, size_t length, const char *prefix, unsigned slot, unsigned clients, const char *proposal, char (*blobs)[481]) {
     return x4wire_gate_permit_blobs(reply, length, prefix, slot, clients, proposal, blobs);
 }
+#endif /* X4_RUST_SHELL_WIRE_H */

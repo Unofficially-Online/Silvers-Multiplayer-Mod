@@ -2,6 +2,8 @@
 
 /* determinism/scripts/engine_event in Rust (src/native/rust/engine/determinism/scripts/engine_event): what the C unit sees of it while it is selected
  * (X4MP_RUST_ENGINE_EVENT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ENGINE_EVENT_H
+#define X4_RUST_SHELL_ENGINE_EVENT_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/engine_event in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -77,3 +79,4 @@ static inline int eev_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/engine_event/c_kept.h"
+#endif /* X4_RUST_SHELL_ENGINE_EVENT_H */

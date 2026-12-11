@@ -2,6 +2,8 @@
 
 /* players/factions/research_owner in Rust (src/native/rust/engine/players/factions/research_owner): what the C unit sees of it while it is selected
  * (X4MP_RUST_RESEARCH_OWNER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RESEARCH_OWNER_H
+#define X4_RUST_SHELL_RESEARCH_OWNER_H
 #ifndef X4_RUST_BRIDGE
 #error "players/factions/research_owner in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -134,3 +136,4 @@ int x4rsch_rsch_notices_check(const uint8_t *image_at);
 static inline int rsch_notices_check(const uint8_t *image_at) {
     return x4rsch_rsch_notices_check(image_at);
 }
+#endif /* X4_RUST_SHELL_RESEARCH_OWNER_H */

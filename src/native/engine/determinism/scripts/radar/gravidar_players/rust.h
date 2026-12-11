@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_players in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_players): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_PLAYERS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_PLAYERS_H
+#define X4_RUST_SHELL_GRAVIDAR_PLAYERS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_players in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -82,3 +84,4 @@ static inline int gplay_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/radar/gravidar_players/sites.h"
+#endif /* X4_RUST_SHELL_GRAVIDAR_PLAYERS_H */

@@ -2,6 +2,8 @@
 
 /* determinism/physics/hit_claims in Rust (src/native/rust/engine/determinism/physics/hit_claims): what the C unit sees of it while it is selected
  * (X4MP_RUST_HIT_CLAIMS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_HIT_CLAIMS_H
+#define X4_RUST_SHELL_HIT_CLAIMS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/hit_claims in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -89,3 +91,4 @@ int x4hitc_hit_within(const int64_t *a, const int64_t *b, int64_t bound);
 static inline int hit_within(const int64_t *a, const int64_t *b, int64_t bound) {
     return x4hitc_hit_within(a, b, bound);
 }
+#endif /* X4_RUST_SHELL_HIT_CLAIMS_H */

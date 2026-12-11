@@ -2,6 +2,8 @@
 
 /* determinism/scripts/npc/npc_speak in Rust (src/native/rust/engine/determinism/scripts/npc/npc_speak): what the C unit sees of it while it is selected
  * (X4MP_RUST_NPC_SPEAK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_NPC_SPEAK_H
+#define X4_RUST_SHELL_NPC_SPEAK_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/npc/npc_speak in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -191,3 +193,4 @@ static inline int speech_time_row_text(uint64_t index, char *out, size_t capacit
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/npc/npc_speak/c_kept_hook.h"
+#endif /* X4_RUST_SHELL_NPC_SPEAK_H */

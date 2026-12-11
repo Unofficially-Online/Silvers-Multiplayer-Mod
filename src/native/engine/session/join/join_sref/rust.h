@@ -2,6 +2,8 @@
 
 /* session/join/join_sref in Rust (src/native/rust/engine/session/join/join_sref): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN_SREF). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_SREF_H
+#define X4_RUST_SHELL_JOIN_SREF_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join_sref in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -78,3 +80,4 @@ static inline void join_sref_load_end(void) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "session/join/join_sref/c_kept.h"
+#endif /* X4_RUST_SHELL_JOIN_SREF_H */

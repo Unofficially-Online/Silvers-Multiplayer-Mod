@@ -2,6 +2,8 @@
 
 /* players/input/pilot_native in Rust (src/native/rust/engine/players/input/pilot_native): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_NATIVE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_NATIVE_H
+#define X4_RUST_SHELL_PILOT_NATIVE_H
 #ifndef X4_RUST_BRIDGE
 #error "players/input/pilot_native in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -255,3 +257,4 @@ static inline int pnat_time_tls(double *now) {
 
 #include "players/input/pilot_native/c_kept.h"
 #include "players/input/pilot_native/c_shared_suit.h"
+#endif /* X4_RUST_SHELL_PILOT_NATIVE_H */

@@ -2,6 +2,8 @@
 
 /* determinism/navigation/travel_determinism in Rust (src/native/rust/engine/determinism/navigation/travel_determinism): what the C unit sees of it while it is selected
  * (X4MP_RUST_TRAVEL_DETERMINISM). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TRAVEL_DETERMINISM_H
+#define X4_RUST_SHELL_TRAVEL_DETERMINISM_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/travel_determinism in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -122,3 +124,4 @@ static inline int travel_queue(void *mgr, void *cb, void *payload, unsigned cat,
 
 #include "determinism/navigation/travel_determinism/c_kept_pins.h"
 #include "determinism/navigation/travel_determinism/c_kept.h"
+#endif /* X4_RUST_SHELL_TRAVEL_DETERMINISM_H */

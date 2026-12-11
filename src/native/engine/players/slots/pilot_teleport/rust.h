@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_teleport in Rust (src/native/rust/engine/players/slots/pilot_teleport): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_TELEPORT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_TELEPORT_H
+#define X4_RUST_SHELL_PILOT_TELEPORT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_teleport in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -119,3 +121,4 @@ int x4ptele_ptele_status(char *out, size_t capacity);
 static inline int ptele_status(char *out, size_t capacity) {
     return x4ptele_ptele_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_PILOT_TELEPORT_H */

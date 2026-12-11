@@ -2,6 +2,8 @@
 
 /* determinism/random/turret_boot in Rust (src/native/rust/engine/determinism/random/turret_boot): what the C unit sees of it while it is selected
  * (X4MP_RUST_TURRET_BOOT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TURRET_BOOT_H
+#define X4_RUST_SHELL_TURRET_BOOT_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/turret_boot in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -57,3 +59,4 @@ static inline int tboot_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/random/turret_boot/c_kept.h"
+#endif /* X4_RUST_SHELL_TURRET_BOOT_H */

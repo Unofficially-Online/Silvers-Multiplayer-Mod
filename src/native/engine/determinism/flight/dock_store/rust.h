@@ -2,6 +2,8 @@
 
 /* determinism/flight/dock_store in Rust (src/native/rust/engine/determinism/flight/dock_store): what the C unit sees of it while it is selected
  * (X4MP_RUST_DOCK_STORE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_DOCK_STORE_H
+#define X4_RUST_SHELL_DOCK_STORE_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/flight/dock_store in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -69,3 +71,4 @@ static inline int dks_status(char *out, size_t capacity) {
 
 #include "determinism/flight/dock_store/c_kept.h"
 #include "determinism/flight/dock_store/c_kept_pins.h"
+#endif /* X4_RUST_SHELL_DOCK_STORE_H */

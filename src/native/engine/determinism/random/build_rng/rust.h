@@ -2,6 +2,8 @@
 
 /* determinism/random/build_rng in Rust (src/native/rust/engine/determinism/random/build_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_BUILD_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_BUILD_RNG_H
+#define X4_RUST_SHELL_BUILD_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/build_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -69,3 +71,4 @@ static inline int brng_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/random/build_rng/c_kept.h"
+#endif /* X4_RUST_SHELL_BUILD_RNG_H */

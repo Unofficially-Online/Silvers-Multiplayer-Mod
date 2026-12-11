@@ -488,6 +488,84 @@ void x4ad_c_wire_version(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_actor_component(void);
+void x4agt_c_actor_component(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_actor_id(void);
+void x4agt_c_actor_id(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_actor_seed(void);
+void x4agt_c_actor_seed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_agent_current_at(void);
+void x4agt_c_agent_current_at(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_all_execute(void);
+void x4agt_c_all_execute(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_all_on(void);
+void x4agt_c_all_on(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_all_tls_rng(void);
+void x4agt_c_all_tls_rng(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_depth_c(void);
+void x4agt_c_depth_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_registry_observe(void);
+void x4agt_c_registry_observe(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_set_depth_c(void);
+void x4agt_c_set_depth_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_ship_actor(void);
+void x4agt_c_ship_actor(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_ship_number(void);
+void x4agt_c_ship_number(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_AGENT
+void x4agt_c_vtable_is_copy(void);
+void x4agt_c_vtable_is_copy(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_ANIM_LISTENERS
 void x4animl_c_accept_ui_c(void);
 void x4animl_c_accept_ui_c(void) {
@@ -1171,6 +1249,19 @@ void x4c_lua_touserdata(void);
 void x4c_lua_touserdata(void) {
     __builtin_trap();
 }
+#include <stdlib.h>
+void *x4c_malloc(unsigned long long n);
+void *x4c_malloc(unsigned long long n) {
+    return (malloc)(n);
+}
+void *x4c_realloc(void *p, unsigned long long n);
+void *x4c_realloc(void *p, unsigned long long n) {
+    return (realloc)(p, n);
+}
+void x4c_free(void *p);
+void x4c_free(void *p) {
+    (free)(p);
+}
 void x4c_patch_aim_call(void);
 void x4c_patch_aim_call(void) {
     __builtin_trap();
@@ -1326,6 +1417,16 @@ void x4c_unwind_capture(void) {
 void x4c_unwind_stub_add_in(void);
 void x4c_unwind_stub_add_in(void) {
     __builtin_trap();
+}
+__declspec(dllimport) void *(VirtualAlloc)(void *, unsigned long long, unsigned long, unsigned long);
+void *x4c_virtual_alloc(void *at, unsigned long long size, unsigned long type, unsigned long protect);
+void *x4c_virtual_alloc(void *at, unsigned long long size, unsigned long type, unsigned long protect) {
+    return (VirtualAlloc)(at, size, type, protect);
+}
+__declspec(dllimport) int (VirtualFree)(void *, unsigned long long, unsigned long);
+int x4c_virtual_free(void *at, unsigned long long size, unsigned long type);
+int x4c_virtual_free(void *at, unsigned long long size, unsigned long type) {
+    return (VirtualFree)(at, size, type);
 }
 #ifndef X4_RUST_OWN_IMPORTS_COMPANY_ACCOUNTS
 void x4cacc_c_a_dest_bytes(void);
@@ -13180,6 +13281,126 @@ void x4ncad_c_world_identity_key_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_NAV_CADENCE
 void x4ncad_c_world_identity_lookup_c(void);
 void x4ncad_c_world_identity_lookup_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_boot_options(void);
+void x4npca_c_boot_options(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_boot_phase(void);
+void x4npca_c_boot_phase(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_cue_name_with_c(void);
+void x4npca_c_cue_name_with_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_cue_pin_count(void);
+void x4npca_c_cue_pin_count(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_cue_pin_rva(void);
+void x4npca_c_cue_pin_rva(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_cue_pin_sha(void);
+void x4npca_c_cue_pin_sha(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_cue_pin_size(void);
+void x4npca_c_cue_pin_size(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_dropped_bump(void);
+void x4npca_c_dropped_bump(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_fault_c(void);
+void x4npca_c_fault_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_fault_site_c(void);
+void x4npca_c_fault_site_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_gate_play_mode(void);
+void x4npca_c_gate_play_mode(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_nested_observe_c(void);
+void x4npca_c_nested_observe_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_nested_read_c(void);
+void x4npca_c_nested_read_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_stats_active(void);
+void x4npca_c_stats_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_stats_issued(void);
+void x4npca_c_stats_issued(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_step_active(void);
+void x4npca_c_step_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_step_actor(void);
+void x4npca_c_step_actor(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_step_ordinal(void);
+void x4npca_c_step_ordinal(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_step_parent(void);
+void x4npca_c_step_parent(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NPC_ACTION
+void x4npca_c_ui_thread(void);
+void x4npca_c_ui_thread(void) {
     __builtin_trap();
 }
 #endif
@@ -34288,6 +34509,114 @@ void x4wid_c_snapshot_import_capture_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_WORKER_LAYOUT
 void x4wlay_c_accept_ui_c(void);
 void x4wlay_c_accept_ui_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_ai_script_c(void);
+void x4ww_c_ai_script_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_ai_wait_call_c(void);
+void x4ww_c_ai_wait_call_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_dt_installed_c(void);
+void x4ww_c_dt_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_installed_c(void);
+void x4ww_c_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_lock_c(void);
+void x4ww_c_lock_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_original_c(void);
+void x4ww_c_original_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_patched_c(void);
+void x4ww_c_patched_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_pin_count_c(void);
+void x4ww_c_pin_count_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_pin_rva_c(void);
+void x4ww_c_pin_rva_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_pin_sha_c(void);
+void x4ww_c_pin_sha_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_pin_size_c(void);
+void x4ww_c_pin_size_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_region_execute_read_c(void);
+void x4ww_c_region_execute_read_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_restore_call_address_c(void);
+void x4ww_c_restore_call_address_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_set_installed_c(void);
+void x4ww_c_set_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_set_restoring_c(void);
+void x4ww_c_set_restoring_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_thunk_page_c(void);
+void x4ww_c_thunk_page_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_unlock_c(void);
+void x4ww_c_unlock_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_WORLD_WAIT
+void x4ww_c_world_identity_lookup_c(void);
+void x4ww_c_world_identity_lookup_c(void) {
     __builtin_trap();
 }
 #endif

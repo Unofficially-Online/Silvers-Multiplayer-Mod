@@ -395,3 +395,30 @@ pub extern "C" fn x4_test_r16(
     bits |= ((seen & 1) << 1) | ((seen & 2) << 1);
     bits
 }
+
+/// Batch R22 (core/tick, core/timer_resolution): out[0] a timer made, out[1] set 100 us ahead, out[2] its
+/// wait, out[3] the process pseudo-handle, out[4] load_library(`dll`), out[5] export_of(that, `name`), out[6]
+/// switch_to_thread (after yield_processor).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r22(dll: *const u16, units: usize, name: *const core::ffi::c_char, out: *mut u64) {
+    use crate::thread;
+    let out = ffi::slice_mut(out, 7);
+    if out.len() != 7 || name.is_null() {
+        return;
+    }
+    let timer = thread::waitable_timer_create(true).or_else(|| thread::waitable_timer_create(false));
+    if let Some(timer) = timer {
+        out[0] = 1;
+        out[1] = u64::from(timer.set_timer_relative(-1000));
+        out[2] = u64::from(timer.wait(1000));
+        timer.close();
+    }
+    out[3] = crate::os::current_process().raw() as u64;
+    let module = crate::os::load_library(ffi::slice(dll, units));
+    out[4] = module.map_or(0, |m| m.value() as u64);
+    // SAFETY: the C test passes a NUL-terminated name.
+    let name = unsafe { core::ffi::CStr::from_ptr(name) };
+    out[5] = module.and_then(|m| crate::os::export_of(m, name)).map_or(0, |f| f.value() as u64);
+    thread::yield_processor();
+    out[6] = u64::from(thread::switch_to_thread());
+}

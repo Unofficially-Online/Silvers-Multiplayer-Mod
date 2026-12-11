@@ -2,6 +2,8 @@
 
 /* players/inventory/ui_inventory in Rust (src/native/rust/engine/players/inventory/ui_inventory): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_INVENTORY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_INVENTORY_H
+#define X4_RUST_SHELL_UI_INVENTORY_H
 #ifndef X4_RUST_BRIDGE
 #error "players/inventory/ui_inventory in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -74,3 +76,4 @@ int x4uiinv_uiinv_status(char *out, size_t capacity);
 static inline int uiinv_status(char *out, size_t capacity) {
     return x4uiinv_uiinv_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_UI_INVENTORY_H */

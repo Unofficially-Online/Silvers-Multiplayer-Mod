@@ -2,6 +2,8 @@
 
 /* presentation/ui/hud_boxes in Rust (src/native/rust/engine/presentation/ui/hud_boxes): what the C unit sees of it while it is selected
  * (X4MP_RUST_HUD_BOXES). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_HUD_BOXES_H
+#define X4_RUST_SHELL_HUD_BOXES_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/hud_boxes in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -155,3 +157,4 @@ static int lua_hud_boxes_status(lua_State *L) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/ui/hud_boxes/c_kept.h"
+#endif /* X4_RUST_SHELL_HUD_BOXES_H */

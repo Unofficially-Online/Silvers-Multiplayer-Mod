@@ -2,6 +2,8 @@
 
 /* players/slots/cover_slots in Rust (src/native/rust/engine/players/slots/cover_slots): what the C unit sees of it while it is selected
  * (X4MP_RUST_COVER_SLOTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_COVER_SLOTS_H
+#define X4_RUST_SHELL_COVER_SLOTS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/cover_slots in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -92,3 +94,4 @@ static inline int pcov_look(unsigned k, char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "players/slots/cover_slots/c_kept.h"
+#endif /* X4_RUST_SHELL_COVER_SLOTS_H */

@@ -2,6 +2,8 @@
 
 /* presentation/render/render_rng in Rust (src/native/rust/engine/presentation/render/render_rng): what the C unit sees of it while it is selected
  * (X4MP_RUST_RENDER_RNG). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RENDER_RNG_H
+#define X4_RUST_SHELL_RENDER_RNG_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/render_rng in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -98,3 +100,4 @@ static inline int render_rng_status(char *out, size_t capacity) {
 }
 void x4rrng_render_rng_move(void *object);
 #define render_rng_move x4rrng_render_rng_move
+#endif /* X4_RUST_SHELL_RENDER_RNG_H */

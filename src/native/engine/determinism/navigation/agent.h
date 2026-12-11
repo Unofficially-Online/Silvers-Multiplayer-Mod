@@ -5,6 +5,7 @@
  * On in every session: native_gate_agent_rng, _agent_full, _params_init (AGENT rows: native_gate_agent_diag).
  * History: docs/native/history/agent.md */
 
+#ifndef X4MP_RUST_AGENT /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  *   agent_install(seed, full)          boot, with boot option 128, 256 or 512; stop 31 if it fails
  *   agent_update(self, commands, ...)  called by X4 from UpdateBatch through the thunk (pathing threads)
@@ -22,20 +23,10 @@
  *   native_gate_params_init   on: the first parameter refresh at a fixed point (params_enabled)
  * Stop reason 31: the install failed. Status: none here; gate.agent gives the AGENT rows. */
 
-/* ---- X4 facts ---- */
-
-#define AGENT_REL 0xeaed70u
-#define AGENT_ORIGINAL X4_RVA_NAVIGATION_AGENT_UPDATE
-typedef void (*agent_fn)(void *, void *, float, double, unsigned char);
+#include "determinism/navigation/agent/types.h"
 
 /* ---- Samples and state ---- */
 
-typedef struct {
-    void *agent;
-    uint64_t tick, calls, cheap, applied_cheap, rng_before, rng_after, time;
-    uint64_t tls_time;
-    uint32_t dt, tls_view, limits_before[24], limits_after[24];
-} agent_sample;
 static agent_sample agent_samples[ACTOR_CAPACITY];
 /* Set on the UI thread at install and restore. */
 static int32_t agent_original_rel, agent_patched_rel;
@@ -48,7 +39,6 @@ static uint64_t agent_calls, agent_failures;
 /* params_enabled: set by core/gate.c at boot; the rest on the UI thread. */
 static int params_enabled;
 static unsigned params_done[ACTOR_CAPACITY], params_calls;
-typedef void (*params_fn)(void *, void *, unsigned char);
 static int params_once(params_fn original, unsigned actor, void *controller, void *destination) {
     if (!actor_is_ship(actor) || !controller || !destination) {
         return 0;
@@ -226,3 +216,6 @@ static void agent_restore(void) {
         agent_installed = 0;
     }
 }
+#else
+#include "determinism/navigation/agent/rust.h"
+#endif

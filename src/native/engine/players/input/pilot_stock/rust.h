@@ -2,6 +2,8 @@
 
 /* players/input/pilot_stock in Rust (src/native/rust/engine/players/input/pilot_stock): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_STOCK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_STOCK_H
+#define X4_RUST_SHELL_PILOT_STOCK_H
 #ifndef X4_RUST_BRIDGE
 #error "players/input/pilot_stock in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -271,3 +273,4 @@ static inline int pstk_slot_record_ok(const pstk_record *r, unsigned slot) {
 #include "players/input/pilot_stock/c_kept_cursor_aim.h"
 #include "players/input/pilot_stock/c_kept_scripted.h"
 #include "players/input/pilot_stock/c_kept_replay.h"
+#endif /* X4_RUST_SHELL_PILOT_STOCK_H */

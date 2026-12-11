@@ -2,6 +2,8 @@
 
 /* players/on_foot/pilot_foot_doors in Rust (src/native/rust/engine/players/on_foot/pilot_foot_doors): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FOOT_DOORS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FOOT_DOORS_H
+#define X4_RUST_SHELL_PILOT_FOOT_DOORS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/on_foot/pilot_foot_doors in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -40,3 +42,4 @@ void x4pfdoor_pfdoor_install(int on);
 static inline void pfdoor_install(int on) {
     x4pfdoor_pfdoor_install(on);
 }
+#endif /* X4_RUST_SHELL_PILOT_FOOT_DOORS_H */

@@ -2,6 +2,8 @@
 
 /* session/join/join_body in Rust (src/native/rust/engine/session/join/join_body): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN_BODY). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_BODY_H
+#define X4_RUST_SHELL_JOIN_BODY_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join_body in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -60,3 +62,4 @@ void x4jbd_join_admit_body(const join_tables *s, const join_tables *mine);
 static inline void join_admit_body(const join_tables *s, const join_tables *mine) {
     x4jbd_join_admit_body(s, mine);
 }
+#endif /* X4_RUST_SHELL_JOIN_BODY_H */

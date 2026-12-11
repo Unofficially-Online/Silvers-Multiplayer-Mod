@@ -2,6 +2,8 @@
 
 /* session/join/join in Rust (src/native/rust/engine/session/join/join): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_H
+#define X4_RUST_SHELL_JOIN_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -82,6 +84,8 @@ int *x4join_state_join_bootev_all(void);
 #define join_bootev_all (*x4join_state_join_bootev_all())
 int (*x4join_state_join_bootev_installed(void))[2];
 #define join_bootev_installed (*x4join_state_join_bootev_installed())
+int *x4join_state_join_jobinit_installed(void);
+#define join_jobinit_installed (*x4join_state_join_jobinit_installed())
 uint64_t *x4join_state_join_write_us(void);
 #define join_write_us (*x4join_state_join_write_us())
 uint64_t *x4join_state_join_gzip_us(void);
@@ -373,6 +377,14 @@ int x4join_join_attn_post_swap_native(int on);
 static inline int join_attn_post_swap_native(int on) {
     return x4join_join_attn_post_swap_native(on);
 }
+int x4join_join_jobinit_install(void);
+static inline int join_jobinit_install(void) {
+    return x4join_join_jobinit_install();
+}
+void x4join_join_jobinit_restore(void);
+static inline void join_jobinit_restore(void) {
+    x4join_join_jobinit_restore();
+}
 int x4join_join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz);
 static inline int join_writer_start(const uint16_t *path, join_tables *t, const uint16_t *raw, const uint16_t *gz) {
     return x4join_join_writer_start(path, t, raw, gz);
@@ -405,3 +417,4 @@ void x4join_join_cue_detail(const join_engine *e, size_t cue, char *out, size_t 
 static inline void join_cue_detail(const join_engine *e, size_t cue, char *out, size_t cap) {
     x4join_join_cue_detail(e, cue, out, cap);
 }
+#endif /* X4_RUST_SHELL_JOIN_H */

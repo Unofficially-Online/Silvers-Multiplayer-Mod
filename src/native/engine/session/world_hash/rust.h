@@ -2,6 +2,8 @@
 
 /* session/world_hash in Rust (src/native/rust/engine/session/world_hash): what the C unit sees of it while it is selected
  * (X4MP_RUST_WORLD_HASH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_WORLD_HASH_H
+#define X4_RUST_SHELL_WORLD_HASH_H
 #ifndef X4_RUST_BRIDGE
 #error "session/world_hash in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -323,3 +325,4 @@ int x4whash_world_controller_row(unsigned index, uint64_t tick, char *out, size_
 static inline int world_controller_row(unsigned index, uint64_t tick, char *out, size_t size) {
     return x4whash_world_controller_row(index, tick, out, size);
 }
+#endif /* X4_RUST_SHELL_WORLD_HASH_H */

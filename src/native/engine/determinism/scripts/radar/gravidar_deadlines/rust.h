@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_deadlines in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_deadlines): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_DEADLINES). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_DEADLINES_H
+#define X4_RUST_SHELL_GRAVIDAR_DEADLINES_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_deadlines in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -101,3 +103,4 @@ static inline int gdl_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/scripts/radar/gravidar_deadlines/c_kept.h"
+#endif /* X4_RUST_SHELL_GRAVIDAR_DEADLINES_H */

@@ -2,6 +2,8 @@
 
 /* determinism/navigation/highway_players in Rust (src/native/rust/engine/determinism/navigation/highway_players): what the C unit sees of it while it is selected
  * (X4MP_RUST_HIGHWAY_PLAYERS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_HIGHWAY_PLAYERS_H
+#define X4_RUST_SHELL_HIGHWAY_PLAYERS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/highway_players in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -130,3 +132,4 @@ static inline int hwp_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/navigation/highway_players/c_kept.h"
+#endif /* X4_RUST_SHELL_HIGHWAY_PLAYERS_H */

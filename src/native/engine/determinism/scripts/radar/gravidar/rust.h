@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_H
+#define X4_RUST_SHELL_GRAVIDAR_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -213,3 +215,4 @@ static inline int gravidar_watched(uint64_t saved) {
 
 #include "determinism/scripts/radar/gravidar/c_kept.h"
 #include "determinism/scripts/radar/gravidar/c_kept_hold.h"
+#endif /* X4_RUST_SHELL_GRAVIDAR_H */

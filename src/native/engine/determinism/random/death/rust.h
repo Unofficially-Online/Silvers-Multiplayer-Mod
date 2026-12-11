@@ -2,6 +2,8 @@
 
 /* determinism/random/death in Rust (src/native/rust/engine/determinism/random/death): what the C unit sees of it while it is selected
  * (X4MP_RUST_DEATH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_DEATH_H
+#define X4_RUST_SHELL_DEATH_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/death in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -91,3 +93,4 @@ static inline int wreck_clock_arm(uint64_t first, uint64_t last) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/random/death/c_kept.h"
+#endif /* X4_RUST_SHELL_DEATH_H */

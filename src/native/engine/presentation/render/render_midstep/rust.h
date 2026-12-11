@@ -2,6 +2,8 @@
 
 /* presentation/render/render_midstep in Rust (src/native/rust/engine/presentation/render/render_midstep): what the C unit sees of it while it is selected
  * (X4MP_RUST_RENDER_MIDSTEP). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RENDER_MIDSTEP_H
+#define X4_RUST_SHELL_RENDER_MIDSTEP_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/render_midstep in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -271,3 +273,4 @@ static inline int rmid_status(char *out, size_t capacity) {
 #include "presentation/render/render_midstep/c_kept_conditions.h"
 #include "presentation/render/render_midstep/c_kept_worker.h"
 #include "presentation/render/render_midstep/c_kept_main.h"
+#endif /* X4_RUST_SHELL_RENDER_MIDSTEP_H */

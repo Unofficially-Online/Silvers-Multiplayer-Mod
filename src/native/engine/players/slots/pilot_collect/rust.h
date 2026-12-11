@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_collect in Rust (src/native/rust/engine/players/slots/pilot_collect): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_COLLECT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_COLLECT_H
+#define X4_RUST_SHELL_PILOT_COLLECT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_collect in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -68,3 +70,4 @@ static inline int pkup_status(char *out, size_t capacity) {
 #include "players/slots/pilot_collect/c_shared_fn.h"
 #include "players/slots/pilot_collect/c_kept_touches.h"
 #include "players/slots/pilot_collect/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_COLLECT_H */

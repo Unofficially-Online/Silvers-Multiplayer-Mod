@@ -2,6 +2,8 @@
 
 /* presentation/ui/ship_sound in Rust (src/native/rust/engine/presentation/ui/ship_sound): what the C unit sees of it while it is selected
  * (X4MP_RUST_SHIP_SOUND). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_SHIP_SOUND_H
+#define X4_RUST_SHELL_SHIP_SOUND_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/ship_sound in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -81,3 +83,4 @@ int x4ss_ss_status(char *out, size_t capacity);
 static inline int ss_status(char *out, size_t capacity) {
     return x4ss_ss_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_SHIP_SOUND_H */

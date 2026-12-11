@@ -2,6 +2,8 @@
 
 /* determinism/navigation/nav_player in Rust (src/native/rust/engine/determinism/navigation/nav_player): what the C unit sees of it while it is selected
  * (X4MP_RUST_NAV_PLAYER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_NAV_PLAYER_H
+#define X4_RUST_SHELL_NAV_PLAYER_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/nav_player in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -80,3 +82,4 @@ static inline int nav_player_status(char *out, size_t capacity) {
 
 #include "determinism/navigation/nav_player/c_kept_pins.h"
 #include "determinism/navigation/nav_player/c_kept.h"
+#endif /* X4_RUST_SHELL_NAV_PLAYER_H */

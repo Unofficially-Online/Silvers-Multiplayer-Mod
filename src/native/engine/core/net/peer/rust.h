@@ -2,6 +2,8 @@
 
 /* core/net/peer in Rust (src/native/rust/engine/core/net/peer): what the C unit sees of it while it is selected
  * (X4MP_RUST_PEER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PEER_H
+#define X4_RUST_SHELL_PEER_H
 #ifndef X4_RUST_BRIDGE
 #error "core/net/peer in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -133,3 +135,4 @@ static inline int peer_status(char *out, size_t capacity) {
 
 #include "core/net/peer/c_stubs.h"
 #include "core/net/peer/c_traversal.h"
+#endif /* X4_RUST_SHELL_PEER_H */

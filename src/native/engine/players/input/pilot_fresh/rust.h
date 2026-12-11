@@ -2,6 +2,8 @@
 
 /* players/input/pilot_fresh in Rust (src/native/rust/engine/players/input/pilot_fresh): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FRESH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FRESH_H
+#define X4_RUST_SHELL_PILOT_FRESH_H
 #ifndef X4_RUST_BRIDGE
 #error "players/input/pilot_fresh in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -42,3 +44,4 @@ int x4pfresh_pfresh_status(char *out, size_t capacity);
 static inline int pfresh_status(char *out, size_t capacity) {
     return x4pfresh_pfresh_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_PILOT_FRESH_H */

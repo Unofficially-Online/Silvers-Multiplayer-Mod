@@ -2,6 +2,8 @@
 
 /* diagnostics/crash_note in Rust (src/native/rust/engine/diagnostics/crash_note): what the C unit sees of it while it is selected
  * (X4MP_RUST_CRASH_NOTE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_CRASH_NOTE_H
+#define X4_RUST_SHELL_CRASH_NOTE_H
 #ifndef X4_RUST_BRIDGE
 #error "diagnostics/crash_note in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -69,3 +71,4 @@ long x4cnote_crash_note_first_chance(EXCEPTION_POINTERS *info);
 static inline long crash_note_first_chance(EXCEPTION_POINTERS *info) {
     return x4cnote_crash_note_first_chance(info);
 }
+#endif /* X4_RUST_SHELL_CRASH_NOTE_H */

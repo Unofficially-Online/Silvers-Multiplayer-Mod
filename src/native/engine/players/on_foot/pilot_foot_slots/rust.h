@@ -2,6 +2,8 @@
 
 /* players/on_foot/pilot_foot_slots in Rust (src/native/rust/engine/players/on_foot/pilot_foot_slots): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FOOT_SLOTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FOOT_SLOTS_H
+#define X4_RUST_SHELL_PILOT_FOOT_SLOTS_H
 #ifndef X4_RUST_BRIDGE
 #error "players/on_foot/pilot_foot_slots in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -283,3 +285,4 @@ static inline int pchair_status(char *out, size_t capacity) {
 
 #include "players/on_foot/pilot_foot_slots/forward.h"
 #include "players/on_foot/pilot_foot_slots/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_FOOT_SLOTS_H */

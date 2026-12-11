@@ -2,6 +2,8 @@
 
 /* presentation/ui/replay/conversation_owner in Rust (src/native/rust/engine/presentation/ui/replay/conversation_owner): what the C unit sees of it while it is selected
  * (X4MP_RUST_CONVERSATION_OWNER). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_CONVERSATION_OWNER_H
+#define X4_RUST_SHELL_CONVERSATION_OWNER_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/replay/conversation_owner in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -153,3 +155,4 @@ uint64_t x4cvo_cvo_dispatch_3(void *e, void *l, void *s, double t);
 #include "presentation/ui/replay/conversation_owner/c_kept_slots.h"
 #include "presentation/ui/replay/conversation_owner/c_kept_screen.h"
 #include "presentation/ui/replay/conversation_owner/c_kept_join.h"
+#endif /* X4_RUST_SHELL_CONVERSATION_OWNER_H */

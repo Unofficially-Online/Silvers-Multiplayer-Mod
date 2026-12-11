@@ -2,6 +2,8 @@
 
 /* players/factions/faction_notices in Rust (src/native/rust/engine/players/factions/faction_notices): what the C unit sees of it while it is selected
  * (X4MP_RUST_FACTION_NOTICES). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_FACTION_NOTICES_H
+#define X4_RUST_SHELL_FACTION_NOTICES_H
 #ifndef X4_RUST_BRIDGE
 #error "players/factions/faction_notices in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -168,3 +170,4 @@ static inline int fnot_stubs_intact(void) {
 
 #include "players/factions/faction_notices/c_shared_cell.h"
 #include "players/factions/faction_notices/c_kept.h"
+#endif /* X4_RUST_SHELL_FACTION_NOTICES_H */

@@ -2,6 +2,8 @@
 
 /* session/join/join_pctl in Rust (src/native/rust/engine/session/join/join_pctl): what the C unit sees of it while it is selected
  * (X4MP_RUST_JOIN_PCTL). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_JOIN_PCTL_H
+#define X4_RUST_SHELL_JOIN_PCTL_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/join_pctl in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -42,3 +44,4 @@ int x4jpc_jpctl_status(char *out, size_t capacity);
 static inline int jpctl_status(char *out, size_t capacity) {
     return x4jpc_jpctl_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_JOIN_PCTL_H */

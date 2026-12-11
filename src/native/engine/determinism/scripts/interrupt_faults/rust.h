@@ -2,6 +2,8 @@
 
 /* determinism/scripts/interrupt_faults in Rust (src/native/rust/engine/determinism/scripts/interrupt_faults): what the C unit sees of it while it is selected
  * (X4MP_RUST_INTERRUPT_FAULTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_INTERRUPT_FAULTS_H
+#define X4_RUST_SHELL_INTERRUPT_FAULTS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/interrupt_faults in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -45,3 +47,4 @@ int x4ifault_ifault_row(uint64_t index, char *out, size_t capacity);
 static inline int ifault_row(uint64_t index, char *out, size_t capacity) {
     return x4ifault_ifault_row(index, out, capacity);
 }
+#endif /* X4_RUST_SHELL_INTERRUPT_FAULTS_H */

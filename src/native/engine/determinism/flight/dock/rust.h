@@ -2,6 +2,8 @@
 
 /* determinism/flight/dock in Rust (src/native/rust/engine/determinism/flight/dock): what the C unit sees of it while it is selected
  * (X4MP_RUST_DOCK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_DOCK_H
+#define X4_RUST_SHELL_DOCK_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/flight/dock in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -20,3 +22,4 @@ int x4dock_dock_controller_state(unsigned char *controller, void *object, char *
 static inline int dock_controller_state(unsigned char *controller, void *object, char *out) {
     return x4dock_dock_controller_state(controller, object, out);
 }
+#endif /* X4_RUST_SHELL_DOCK_H */

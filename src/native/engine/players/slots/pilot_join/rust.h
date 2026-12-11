@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_join in Rust (src/native/rust/engine/players/slots/pilot_join): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_JOIN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_JOIN_H
+#define X4_RUST_SHELL_PILOT_JOIN_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_join in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -91,3 +93,4 @@ int x4pjoin_pjoin_hex_get(const char *hex, size_t chars, uint8_t *data, size_t s
 static inline int pjoin_hex_get(const char *hex, size_t chars, uint8_t *data, size_t size) {
     return x4pjoin_pjoin_hex_get(hex, chars, data, size);
 }
+#endif /* X4_RUST_SHELL_PILOT_JOIN_H */

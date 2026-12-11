@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_digest in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_digest): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_DIGEST). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_DIGEST_H
+#define X4_RUST_SHELL_GRAVIDAR_DIGEST_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_digest in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -85,3 +87,4 @@ int x4gdig_gdig_tree(const uint8_t *head, int (*visit)(unsigned char *));
 static inline int gdig_tree(const uint8_t *head, int (*visit)(unsigned char *)) {
     return x4gdig_gdig_tree(head, visit);
 }
+#endif /* X4_RUST_SHELL_GRAVIDAR_DIGEST_H */

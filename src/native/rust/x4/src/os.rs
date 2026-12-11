@@ -9,11 +9,31 @@ pub(crate) const PAGE_READWRITE: u32 = 0x04;
 pub(crate) const PAGE_EXECUTE_READ: u32 = 0x20;
 pub(crate) const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 
+/// C's `VirtualAlloc(address, size, kind, protect)` as every C module of the gate makes it: mem_count's
+/// counting wrapper (memc_virtual_alloc; the plain call without core/gate.c), so memory_status counts it.
+///
+/// # Safety
+/// As Windows' VirtualAlloc: the caller owns what it maps at `address`.
+#[allow(non_snake_case)]
+pub(crate) unsafe fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
+    // SAFETY: the C wrapper is VirtualAlloc with mem_count's interlocked counters around it.
+    unsafe { crate::bridge::x4c_virtual_alloc(address, size, kind, protect) }
+}
+
+/// C's `VirtualFree(address, size, kind)` through mem_count's counting wrapper (memc_virtual_free: a released
+/// allocation's committed bytes subtracted), as every C module of the gate makes it.
+///
+/// # Safety
+/// As Windows' VirtualFree: nothing of ours uses the memory afterwards.
+#[allow(non_snake_case)]
+pub(crate) unsafe fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32 {
+    // SAFETY: the C wrapper is VirtualFree with mem_count's counters around it.
+    unsafe { crate::bridge::x4c_virtual_free(address, size, kind) }
+}
+
 unsafe extern "system" {
     fn GetCurrentThreadId() -> u32;
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
-    pub(crate) fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
-    pub(crate) fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
     pub(crate) fn FlushInstructionCache(process: *mut c_void, address: *const c_void, size: usize) -> i32;
     pub(crate) fn GetCurrentProcess() -> *mut c_void;
     pub(crate) fn RtlCaptureStackBackTrace(
@@ -93,6 +113,33 @@ pub fn export(module: &[u16], name: &core::ffi::CStr) -> Option<crate::Address> 
     (!function.is_null()).then(|| crate::Address::new(function as usize))
 }
 
+/// C's `LoadLibraryW(name)` (core/timer_resolution's winmm.dll; `name` UTF-16 with a terminating 0, refused
+/// otherwise): the DLL's base, loaded if it was not; None when Windows could not load it.
+pub fn load_library(name: &[u16]) -> Option<crate::Address> {
+    if name.last() != Some(&0) {
+        return None;
+    }
+    // SAFETY: a NUL-terminated wide string that lives for the call.
+    let handle = unsafe { LoadLibraryW(name.as_ptr()) };
+    (!handle.is_null()).then(|| crate::Address::new(handle as usize))
+}
+
+/// C's `GetProcAddress(module, name)` on a DLL's base (`load_library`'s or `module_handle`'s answer); None
+/// when it has no such export.
+pub fn export_of(module: crate::Address, name: &core::ffi::CStr) -> Option<crate::Address> {
+    // SAFETY: a module base Windows gave (GetProcAddress checks it) and a NUL-terminated name.
+    let function = unsafe { GetProcAddress(module.as_c().cast(), name.as_ptr()) };
+    (!function.is_null()).then(|| crate::Address::new(function as usize))
+}
+
+/// C's `GetCurrentProcess()`: this process's pseudo-handle (for SetProcessInformation and the like; never
+/// close it).
+pub fn current_process() -> crate::thread::Handle {
+    // SAFETY: a plain Windows call; the pseudo-handle is a constant (-1), never NULL.
+    let raw = unsafe { GetCurrentProcess() };
+    crate::thread::Handle::from_raw(raw).unwrap_or_else(crate::thread::current)
+}
+
 /// A DLL of that name is loaded (C's `GetModuleHandleA(name) != NULL`).
 #[inline]
 pub fn module_loaded_c(name: &core::ffi::CStr) -> bool {
@@ -163,6 +210,7 @@ pub fn capture_rtl(skip: u32, frames: &mut [*mut c_void]) -> usize {
 unsafe extern "system" {
     fn GetModuleHandleA(name: *const core::ffi::c_char) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void;
+    fn LoadLibraryW(name: *const u16) -> *mut c_void;
     fn GetAsyncKeyState(key: i32) -> i16;
     fn GetForegroundWindow() -> *mut c_void;
     fn GetWindowThreadProcessId(window: *mut c_void, process: *mut u32) -> u32;

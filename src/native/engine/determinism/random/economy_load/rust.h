@@ -2,6 +2,8 @@
 
 /* determinism/random/economy_load in Rust (src/native/rust/engine/determinism/random/economy_load): what the C unit sees of it while it is selected
  * (X4MP_RUST_ECONOMY_LOAD). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ECONOMY_LOAD_H
+#define X4_RUST_SHELL_ECONOMY_LOAD_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/random/economy_load in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -71,3 +73,4 @@ static inline int eco_status(char *out, size_t cap) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/random/economy_load/c_kept.h"
+#endif /* X4_RUST_SHELL_ECONOMY_LOAD_H */

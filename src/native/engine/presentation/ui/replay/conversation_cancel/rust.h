@@ -2,6 +2,8 @@
 
 /* presentation/ui/replay/conversation_cancel in Rust (src/native/rust/engine/presentation/ui/replay/conversation_cancel): what the C unit sees of it while it is selected
  * (X4MP_RUST_CONVERSATION_CANCEL). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_CONVERSATION_CANCEL_H
+#define X4_RUST_SHELL_CONVERSATION_CANCEL_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/replay/conversation_cancel in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -56,3 +58,4 @@ static inline uint8_t cvc_dispatch(size_t ret_rva, void *manager, uint8_t force)
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/ui/replay/conversation_cancel/c_kept.h"
+#endif /* X4_RUST_SHELL_CONVERSATION_CANCEL_H */

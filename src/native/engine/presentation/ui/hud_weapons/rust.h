@@ -2,6 +2,8 @@
 
 /* presentation/ui/hud_weapons in Rust (src/native/rust/engine/presentation/ui/hud_weapons): what the C unit sees of it while it is selected
  * (X4MP_RUST_HUD_WEAPONS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_HUD_WEAPONS_H
+#define X4_RUST_SHELL_HUD_WEAPONS_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/hud_weapons in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -70,3 +72,4 @@ static inline int hudw_status(char *out, size_t capacity) {
 
 #include "presentation/ui/hud_weapons/c_kept_call.h"
 #include "presentation/ui/hud_weapons/c_kept.h"
+#endif /* X4_RUST_SHELL_HUD_WEAPONS_H */

@@ -2,6 +2,8 @@
 
 /* determinism/scripts/text_hash in Rust (src/native/rust/engine/determinism/scripts/text_hash): what the C unit sees of it while it is selected
  * (X4MP_RUST_TEXT_HASH). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TEXT_HASH_H
+#define X4_RUST_SHELL_TEXT_HASH_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/text_hash in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -15,3 +17,4 @@ uint64_t x4thash_world_wait_rng_hash(const char *text);
 static inline uint64_t world_wait_rng_hash(const char *text) {
     return x4thash_world_wait_rng_hash(text);
 }
+#endif /* X4_RUST_SHELL_TEXT_HASH_H */

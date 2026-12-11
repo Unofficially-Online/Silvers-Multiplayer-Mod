@@ -2,6 +2,8 @@
 
 /* presentation/render/texture_find in Rust (src/native/rust/engine/presentation/render/texture_find): what the C unit sees of it while it is selected
  * (X4MP_RUST_TEXTURE_FIND). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_TEXTURE_FIND_H
+#define X4_RUST_SHELL_TEXTURE_FIND_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/texture_find in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -58,3 +60,4 @@ static inline int txf_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/render/texture_find/c_kept.h"
+#endif /* X4_RUST_SHELL_TEXTURE_FIND_H */

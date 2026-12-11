@@ -2,6 +2,8 @@
 
 /* determinism/attention/field_scan in Rust (src/native/rust/engine/determinism/attention/field_scan): what the C unit sees of it while it is selected
  * (X4MP_RUST_FIELD_SCAN). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_FIELD_SCAN_H
+#define X4_RUST_SHELL_FIELD_SCAN_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/field_scan in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -96,3 +98,4 @@ static inline int fsc_status(char *out, size_t capacity) {
 
 #include "determinism/attention/field_scan/c_kept.h"
 #include "determinism/attention/field_scan/c_kept_room.h"
+#endif /* X4_RUST_SHELL_FIELD_SCAN_H */

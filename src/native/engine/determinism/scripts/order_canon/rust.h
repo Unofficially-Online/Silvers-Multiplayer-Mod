@@ -2,6 +2,8 @@
 
 /* determinism/scripts/order_canon in Rust (src/native/rust/engine/determinism/scripts/order_canon): what the C unit sees of it while it is selected
  * (X4MP_RUST_ORDER_CANON). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_ORDER_CANON_H
+#define X4_RUST_SHELL_ORDER_CANON_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/order_canon in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -117,3 +119,4 @@ static inline int ao_status(char *out, size_t capacity) {
 
 #include "determinism/scripts/order_canon/c_kept.h"
 #include "determinism/scripts/order_canon/c_kept_arm.h"
+#endif /* X4_RUST_SHELL_ORDER_CANON_H */

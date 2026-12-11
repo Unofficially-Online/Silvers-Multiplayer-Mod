@@ -2,6 +2,8 @@
 
 /* diagnostics/mem_count in Rust (src/native/rust/engine/diagnostics/mem_count): what the C unit sees of it while it is selected
  * (X4MP_RUST_MEM_COUNT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_MEM_COUNT_H
+#define X4_RUST_SHELL_MEM_COUNT_H
 #ifndef X4_RUST_BRIDGE
 #error "diagnostics/mem_count in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -16,3 +18,4 @@ int x4memc_memory_status(char *out, size_t capacity);
 static inline int memory_status(char *out, size_t capacity) {
     return x4memc_memory_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_MEM_COUNT_H */

@@ -2,6 +2,8 @@
 
 /* presentation/render/display_clock in Rust (src/native/rust/engine/presentation/render/display_clock): what the C unit sees of it while it is selected
  * (X4MP_RUST_DISPLAY_CLOCK). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_DISPLAY_CLOCK_H
+#define X4_RUST_SHELL_DISPLAY_CLOCK_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/display_clock in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -104,3 +106,4 @@ void x4dclk_fxc_draw_counter(void *object, uint64_t a2, uint64_t a3, float a4, f
 #define fxc_draw_counter x4dclk_fxc_draw_counter
 void *x4dclk_dclk_glow_wrapper(void *object, void *out, double t);
 #define dclk_glow_wrapper x4dclk_dclk_glow_wrapper
+#endif /* X4_RUST_SHELL_DISPLAY_CLOCK_H */

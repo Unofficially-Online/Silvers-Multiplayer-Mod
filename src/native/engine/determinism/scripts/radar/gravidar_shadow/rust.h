@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/gravidar_shadow in Rust (src/native/rust/engine/determinism/scripts/radar/gravidar_shadow): what the C unit sees of it while it is selected
  * (X4MP_RUST_GRAVIDAR_SHADOW). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_GRAVIDAR_SHADOW_H
+#define X4_RUST_SHELL_GRAVIDAR_SHADOW_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/gravidar_shadow in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -162,3 +164,4 @@ static inline int gshadow_status(char *out, size_t capacity) {
 #include "determinism/scripts/radar/gravidar_shadow/c_kept_table.h"
 #include "determinism/scripts/radar/gravidar_shadow/c_kept_hooks.h"
 #include "determinism/scripts/radar/gravidar_shadow/c_kept_watch.h"
+#endif /* X4_RUST_SHELL_GRAVIDAR_SHADOW_H */

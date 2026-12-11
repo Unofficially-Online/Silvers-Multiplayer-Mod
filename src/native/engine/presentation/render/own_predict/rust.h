@@ -2,6 +2,8 @@
 
 /* presentation/render/own_predict in Rust (src/native/rust/engine/presentation/render/own_predict): what the C unit sees of it while it is selected
  * (X4MP_RUST_OWN_PREDICT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_OWN_PREDICT_H
+#define X4_RUST_SHELL_OWN_PREDICT_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/render/own_predict in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -350,3 +352,4 @@ void x4opred_opred_rate_learn(opred_rate *r, unsigned axis, double v2, double v1
 static inline void opred_rate_learn(opred_rate *r, unsigned axis, double v2, double v1, double v0, const double *u2, const double *u1, const double *u0) {
     x4opred_opred_rate_learn(r, axis, v2, v1, v0, u2, u1, u0);
 }
+#endif /* X4_RUST_SHELL_OWN_PREDICT_H */

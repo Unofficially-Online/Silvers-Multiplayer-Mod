@@ -2,6 +2,8 @@
 
 /* presentation/ui/replay/ui_keys in Rust (src/native/rust/engine/presentation/ui/replay/ui_keys): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_KEYS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_KEYS_H
+#define X4_RUST_SHELL_UI_KEYS_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/replay/ui_keys in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -51,3 +53,4 @@ int x4uikeys_lua_ui_foreground(lua_State *L);
 static int lua_ui_foreground(lua_State *L) {
     return x4uikeys_lua_ui_foreground(L);
 }
+#endif /* X4_RUST_SHELL_UI_KEYS_H */

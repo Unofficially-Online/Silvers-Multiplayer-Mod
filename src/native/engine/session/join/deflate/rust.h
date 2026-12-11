@@ -2,6 +2,8 @@
 
 /* session/join/deflate in Rust (src/native/rust/engine/session/join/deflate): what the C unit sees of it while it is selected
  * (X4MP_RUST_DEFLATE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_DEFLATE_H
+#define X4_RUST_SHELL_DEFLATE_H
 #ifndef X4_RUST_BRIDGE
 #error "session/join/deflate in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -33,3 +35,4 @@ static inline uint32_t gzd_crc(uint32_t crc, const uint8_t *p, size_t n) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "session/join/deflate/c_kept.h"
+#endif /* X4_RUST_SHELL_DEFLATE_H */

@@ -2,7 +2,7 @@
 //! return-address entries of five to eight arguments (nav_search's search: four registers, then a float, a
 //! pointer, a byte and a double on the stack), their frame unwound through.
 use core::ffi::{c_int, c_void};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::Address;
 
@@ -108,4 +108,31 @@ pub extern "C" fn x4_test_return_walked10() -> c_int {
 #[unsafe(no_mangle)]
 pub extern "C" fn x4_test_return_walked8() -> c_int {
     WALKED8.load(Ordering::Relaxed) as c_int
+}
+
+// ---- Batch R21: register_note! (warp_rng's wr_construct), read back by test_xr_r21 ----
+
+/// The words `x4_test_noted_entry` notes rdi and r12 into: a word before them, so the field's offset counts.
+#[repr(C)]
+pub struct NoteState {
+    /// Untouched by the note (the test checks it stays 0).
+    before: AtomicU64,
+    /// rdi, then r12, at the last call.
+    regs: [AtomicU64; 2],
+}
+
+/// The note's state (a module's state static in a real use).
+static NOTE_STATE: NoteState =
+    NoteState { before: AtomicU64::new(0), regs: [AtomicU64::new(0), AtomicU64::new(0)] };
+
+crate::register_note!(x4_test_noted_entry, NOTE_STATE, NoteState, regs, [rdi => 0, r12 => 1],
+    super::calls::x4_test_return_entry);
+
+/// The three words of the note's state (before, rdi, r12) into `out`.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_noted_words(out: *mut u64) {
+    let words = [&NOTE_STATE.before, &NOTE_STATE.regs[0], &NOTE_STATE.regs[1]];
+    for (i, word) in words.iter().enumerate() {
+        crate::ffi::put(out.wrapping_add(i), word.load(Ordering::Relaxed));
+    }
 }

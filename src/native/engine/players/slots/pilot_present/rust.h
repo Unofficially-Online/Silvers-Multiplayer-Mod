@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_present in Rust (src/native/rust/engine/players/slots/pilot_present): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_PRESENT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_PRESENT_H
+#define X4_RUST_SHELL_PILOT_PRESENT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_present in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -215,3 +217,4 @@ void x4pres_pres_plan_canon(void);
 static inline void pres_plan_canon(void) {
     x4pres_pres_plan_canon();
 }
+#endif /* X4_RUST_SHELL_PILOT_PRESENT_H */

@@ -2,6 +2,8 @@
 
 /* session/leave in Rust (src/native/rust/engine/session/leave): what the C unit sees of it while it is selected
  * (X4MP_RUST_LEAVE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_LEAVE_H
+#define X4_RUST_SHELL_LEAVE_H
 #ifndef X4_RUST_BRIDGE
 #error "session/leave in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -49,3 +51,4 @@ int x4leave_leave_busy_tell(uint64_t tick, uint64_t ms);
 static inline int leave_busy_tell(uint64_t tick, uint64_t ms) {
     return x4leave_leave_busy_tell(tick, ms);
 }
+#endif /* X4_RUST_SHELL_LEAVE_H */

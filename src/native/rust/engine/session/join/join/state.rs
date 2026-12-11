@@ -120,6 +120,12 @@ pub struct State {
     pub pcf_installed: Cell<[c_int; 5]>,
     /// The PropagateCacheFlags sites ever taken, one bit each (never cleared, as C's).
     pub pcf_mask: Cell<c_uint>,
+    /// The call of JobEngine::Init's own rel32 (the load's install keeps it).
+    pub jobinit_original: Cell<i32>,
+    /// The rel32 to the slot it was given.
+    pub jobinit_patched: Cell<i32>,
+    /// 1 while the call goes through join_job_init (status jobinit_inst=).
+    pub jobinit_installed: Cell<c_int>,
     /// The package's writer thread while it runs (C's join_writer_thread; the step boundary closes it).
     pub writer_thread: Cell<Option<Handle>>,
     /// The writer thread's whole job in microseconds: gzip, build, write and hash (status write_ms=).
@@ -188,6 +194,9 @@ pub static STATE: State = State {
     pcf_patched: Cell::new([0; 5]),
     pcf_installed: Cell::new([0; 5]),
     pcf_mask: Cell::new(0),
+    jobinit_original: Cell::new(0),
+    jobinit_patched: Cell::new(0),
+    jobinit_installed: Cell::new(0),
     writer_thread: Cell::new(None),
     write_us: Cell::new(0),
     gzip_us: Cell::new(0),

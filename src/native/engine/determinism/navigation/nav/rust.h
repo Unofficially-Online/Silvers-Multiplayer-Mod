@@ -2,6 +2,8 @@
 
 /* determinism/navigation/nav in Rust (src/native/rust/engine/determinism/navigation/nav): what the C unit sees of it while it is selected
  * (X4MP_RUST_NAV). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_NAV_H
+#define X4_RUST_SHELL_NAV_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/navigation/nav in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -53,3 +55,4 @@ void x4nav_nav_restore(void);
 static inline void nav_restore(void) {
     x4nav_nav_restore();
 }
+#endif /* X4_RUST_SHELL_NAV_H */

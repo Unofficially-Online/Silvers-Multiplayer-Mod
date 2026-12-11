@@ -2,6 +2,8 @@
 
 /* determinism/scripts/radar/radar in Rust (src/native/rust/engine/determinism/scripts/radar/radar): what the C unit sees of it while it is selected
  * (X4MP_RUST_RADAR). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_RADAR_H
+#define X4_RUST_SHELL_RADAR_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/scripts/radar/radar in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -49,3 +51,4 @@ void x4radar_radar_restore(void);
 static inline void radar_restore(void) {
     x4radar_radar_restore();
 }
+#endif /* X4_RUST_SHELL_RADAR_H */

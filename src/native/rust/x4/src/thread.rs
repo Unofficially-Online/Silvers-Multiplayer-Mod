@@ -65,6 +65,21 @@ unsafe extern "system" {
     ) -> i32;
     fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, milliseconds: u32) -> u32;
     fn GetCurrentThread() -> *mut c_void;
+    fn CreateWaitableTimerExW(
+        attributes: *mut c_void,
+        name: *const u16,
+        flags: u32,
+        access: u32,
+    ) -> *mut c_void;
+    fn SetWaitableTimer(
+        timer: *mut c_void,
+        due: *const i64,
+        period: i32,
+        completion: *mut c_void,
+        argument: *mut c_void,
+        resume: i32,
+    ) -> i32;
+    fn SwitchToThread() -> i32;
 }
 
 /// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
@@ -147,6 +162,27 @@ pub fn current() -> Handle {
     Handle(NonNull::new(raw).unwrap_or(NonNull::dangling()))
 }
 
+/// C's `CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION or 0, TIMER_ALL_ACCESS)`
+/// (core/tick's pacing nap): an unnamed timer, None when it failed (no high-resolution timer before Windows
+/// 10).
+pub fn waitable_timer_create(high_resolution: bool) -> Option<Handle> {
+    let flags = if high_resolution { 0x2 } else { 0 };
+    // SAFETY: a plain Windows call with C's arguments.
+    handle_of(unsafe { CreateWaitableTimerExW(core::ptr::null_mut(), core::ptr::null(), flags, 0x1F_0003) })
+}
+
+/// C's `YieldProcessor()`: the `pause` instruction (a spin wait's hint), nothing else.
+#[inline]
+pub fn yield_processor() {
+    core::hint::spin_loop();
+}
+
+/// C's `SwitchToThread()`: true when Windows ran another ready thread.
+pub fn switch_to_thread() -> bool {
+    // SAFETY: a plain Windows call.
+    unsafe { SwitchToThread() != 0 }
+}
+
 /// C's `Sleep(milliseconds)`.
 pub fn sleep(milliseconds: u32) {
     // SAFETY: a plain Windows call.
@@ -200,6 +236,15 @@ impl Handle {
         // SAFETY: as wait; four FILETIMEs (read as counts of 100 ns) on the stack.
         let ok = unsafe { GetThreadTimes(self.raw(), &mut created, &mut exited, &mut kernel, &mut user) };
         (ok != 0).then_some((kernel, user))
+    }
+
+    /// C's `SetWaitableTimer(handle, &due, 0, NULL, NULL, FALSE)`, `due_100ns` = C's due.QuadPart (negative:
+    /// that many 100 ns from now); wait for it with `wait`. True when Windows set it.
+    pub fn set_timer_relative(self, due_100ns: i64) -> bool {
+        // SAFETY: as wait; the due time lives on the stack for the call.
+        unsafe {
+            SetWaitableTimer(self.raw(), &due_100ns, 0, core::ptr::null_mut(), core::ptr::null_mut(), 0) != 0
+        }
     }
 
     /// C's `SetEvent(handle)`: true when Windows set it.

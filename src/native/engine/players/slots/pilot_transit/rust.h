@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_transit in Rust (src/native/rust/engine/players/slots/pilot_transit): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_TRANSIT). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_TRANSIT_H
+#define X4_RUST_SHELL_PILOT_TRANSIT_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_transit in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -52,3 +54,4 @@ static inline int ptran_status(char *out, size_t capacity) {
 #include "players/slots/pilot_transit/c_shared_fn.h"
 #include "players/slots/pilot_transit/c_kept_pins.h"
 #include "players/slots/pilot_transit/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_TRANSIT_H */

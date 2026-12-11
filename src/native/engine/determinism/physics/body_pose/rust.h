@@ -2,6 +2,8 @@
 
 /* determinism/physics/body_pose in Rust (src/native/rust/engine/determinism/physics/body_pose): what the C unit sees of it while it is selected
  * (X4MP_RUST_BODY_POSE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_BODY_POSE_H
+#define X4_RUST_SHELL_BODY_POSE_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/physics/body_pose in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -127,3 +129,4 @@ int x4bpose_bpose_status(char *out, size_t capacity);
 static inline int bpose_status(char *out, size_t capacity) {
     return x4bpose_bpose_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_BODY_POSE_H */

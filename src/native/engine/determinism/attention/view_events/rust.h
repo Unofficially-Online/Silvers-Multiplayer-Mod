@@ -2,6 +2,8 @@
 
 /* determinism/attention/view_events in Rust (src/native/rust/engine/determinism/attention/view_events): what the C unit sees of it while it is selected
  * (X4MP_RUST_VIEW_EVENTS). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_VIEW_EVENTS_H
+#define X4_RUST_SHELL_VIEW_EVENTS_H
 #ifndef X4_RUST_BRIDGE
 #error "determinism/attention/view_events in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -49,3 +51,4 @@ int x4vev_vev_status(char *out, size_t capacity);
 static inline int vev_status(char *out, size_t capacity) {
     return x4vev_vev_status(out, capacity);
 }
+#endif /* X4_RUST_SHELL_VIEW_EVENTS_H */

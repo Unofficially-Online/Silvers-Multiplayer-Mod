@@ -2,6 +2,8 @@
 
 /* players/on_foot/pilot_foot_people in Rust (src/native/rust/engine/players/on_foot/pilot_foot_people): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_FOOT_PEOPLE). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_FOOT_PEOPLE_H
+#define X4_RUST_SHELL_PILOT_FOOT_PEOPLE_H
 #ifndef X4_RUST_BRIDGE
 #error "players/on_foot/pilot_foot_people in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -25,3 +27,4 @@ void x4pfppl_pfppl_install(int on);
 static inline void pfppl_install(int on) {
     x4pfppl_pfppl_install(on);
 }
+#endif /* X4_RUST_SHELL_PILOT_FOOT_PEOPLE_H */

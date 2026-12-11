@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_bomb in Rust (src/native/rust/engine/players/slots/pilot_bomb): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_BOMB). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_BOMB_H
+#define X4_RUST_SHELL_PILOT_BOMB_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_bomb in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -97,3 +99,4 @@ static inline int pbomb_status(char *out, size_t capacity) {
 
 #include "players/slots/pilot_bomb/c_shared_lookups.h"
 #include "players/slots/pilot_bomb/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_BOMB_H */

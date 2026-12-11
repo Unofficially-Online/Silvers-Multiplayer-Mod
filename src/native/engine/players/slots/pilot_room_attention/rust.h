@@ -2,6 +2,8 @@
 
 /* players/slots/pilot_room_attention in Rust (src/native/rust/engine/players/slots/pilot_room_attention): what the C unit sees of it while it is selected
  * (X4MP_RUST_PILOT_ROOM_ATTENTION). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_PILOT_ROOM_ATTENTION_H
+#define X4_RUST_SHELL_PILOT_ROOM_ATTENTION_H
 #ifndef X4_RUST_BRIDGE
 #error "players/slots/pilot_room_attention in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -51,3 +53,4 @@ static inline int prat_status(char *out, size_t capacity, int n) {
 
 #include "players/slots/pilot_room_attention/c_kept_entry.h"
 #include "players/slots/pilot_room_attention/c_kept.h"
+#endif /* X4_RUST_SHELL_PILOT_ROOM_ATTENTION_H */

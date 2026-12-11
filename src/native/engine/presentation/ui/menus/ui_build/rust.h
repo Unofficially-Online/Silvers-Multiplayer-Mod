@@ -2,6 +2,8 @@
 
 /* presentation/ui/menus/ui_build in Rust (src/native/rust/engine/presentation/ui/menus/ui_build): what the C unit sees of it while it is selected
  * (X4MP_RUST_UI_BUILD). Variables are the Rust state's fields; functions are the Rust exports. */
+#ifndef X4_RUST_SHELL_UI_BUILD_H
+#define X4_RUST_SHELL_UI_BUILD_H
 #ifndef X4_RUST_BRIDGE
 #error "presentation/ui/menus/ui_build in Rust needs the Rust bridge (-DX4_RUST_BRIDGE)"
 #endif
@@ -328,3 +330,4 @@ int x4ubld_uibuild_faction_ids(const char *csv);
 static inline int uibuild_faction_ids(const char *csv) {
     return x4ubld_uibuild_faction_ids(csv);
 }
+#endif /* X4_RUST_SHELL_UI_BUILD_H */

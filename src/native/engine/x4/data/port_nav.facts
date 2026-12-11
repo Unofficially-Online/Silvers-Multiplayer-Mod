@@ -3,3 +3,7 @@
 
 class pathing_manager
 pin update_batch_clock_block_whole  0xeaeda6  len=0x56  in=update_batch  status=proposed  -- UpdateBatch's wall-clock budget block (its time test and both exits, up to the step to the next agent): 0x56 bytes
+pin update_batch_call_agent_window  0xeaed50  len=0x30  in=update_batch  status=proposed  -- 48 bytes of UpdateBatch around its call of the Agent update (the call's rel32 at 0xeaed70 is aimed at thunk slot 256)
+
+class navigation_agent
+pin update_head  0xe8f250  len=0x20  in=update  status=proposed  -- the first 32 bytes of the Agent update the agent module's thunk calls

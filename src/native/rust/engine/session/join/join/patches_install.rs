@@ -1,8 +1,10 @@
 //! The join's call patches in X4's code: the joiner's two boot event pass calls aimed at the hold's thunk slot (from
 //! the package's load to the admission), the keep-stamps hold's five PropagateCacheFlags calls (JOIN_WATCHPCF, each
-//! site on its own) and ATTN set's two PostEvent calls in SetAttention; each a call's rel32 swapped by one locked
-//! compare-and-swap, and back at the admission or the stop.
-use x4::data::{component, event_source, event_system, game_class, universe_frame_update};
+//! site on its own), ATTN set's two PostEvent calls in SetAttention and the module update's call of JobEngine::Init;
+//! each a call's rel32 swapped by one locked compare-and-swap, and back at the admission or the stop.
+use x4::data::{
+    component, event_source, event_system, game_class, game_modules, job_engine, universe_frame_update,
+};
 use x4::facts::{Function, Site};
 use x4::thunk::Slot;
 use x4::{Address, image, patch};
@@ -37,6 +39,12 @@ pub const ATTN_POST_SITES: [&Site; 2] = [
     &component::site::SET_ATTENTION_POST_EVENT_CALL_SITE_1,
     &component::site::SET_ATTENTION_POST_EVENT_CALL_SITE_2,
 ];
+
+/// JobEngine::Init's thunk slot (C's JOIN_JOBINIT_THUNK).
+pub const JOBINIT_SLOT: u32 = 64;
+
+/// The module update's call of JobEngine::Init (C's JOIN_JOBINIT_SITE).
+pub const JOBINIT_SITE: &Site = &game_modules::proposed::site::UPDATE_JOB_ENGINE_INIT_CALL_SITE;
 
 /// The bytes of a `call rel32`.
 const CALL_BYTES: usize = 5;
@@ -225,4 +233,40 @@ pub fn attn_post_swap(on: bool) -> bool {
         }
     }
     true
+}
+
+/// C's join_jobinit_install: the module update's call of JobEngine::Init aimed at its thunk slot (true when it already
+/// is); false when the slot is not ready, the call is not X4's call of Init or the swap is refused.
+pub fn jobinit_install() -> bool {
+    if STATE.jobinit_installed.get() != 0 {
+        return true;
+    }
+    let Some(thunk) = slot_code(JOBINIT_SLOT) else {
+        return false;
+    };
+    let Some(rel) =
+        call_rel(JOBINIT_SITE).filter(|rel| calls(JOBINIT_SITE, *rel, &job_engine::proposed::function::INIT))
+    else {
+        return false;
+    };
+    let Some(distance) = rel_to(JOBINIT_SITE, thunk) else {
+        return false;
+    };
+    STATE.jobinit_original.set(rel);
+    STATE.jobinit_patched.set(distance);
+    if !rel_swap(JOBINIT_SITE, rel, distance) {
+        return false;
+    }
+    STATE.jobinit_installed.set(1);
+    true
+}
+
+/// C's join_jobinit_restore: the call of JobEngine::Init taken back (it stays marked when it does not hold the
+/// slot's rel32).
+pub fn jobinit_restore() {
+    if STATE.jobinit_installed.get() != 0
+        && rel_swap(JOBINIT_SITE, STATE.jobinit_patched.get(), STATE.jobinit_original.get())
+    {
+        STATE.jobinit_installed.set(0);
+    }
 }
