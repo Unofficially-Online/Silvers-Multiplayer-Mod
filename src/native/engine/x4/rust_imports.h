@@ -26696,6 +26696,50 @@ X4_API int64_t x4pstk_c_max_events(void);
 X4_API int64_t x4pstk_c_max_events(void) {
     return pstk_max_events;
 }
+X4_API void x4pstk_c_max_events_set(int64_t events);
+X4_API void x4pstk_c_max_events_set(int64_t events) {
+    (void)events;
+    (void)(pstk_max_events = events);
+}
+X4_API unsigned x4pstk_c_build_count(void);
+X4_API unsigned x4pstk_c_build_count(void) {
+    return pstk_build.count;
+}
+X4_API void x4pstk_c_build_count_set(unsigned count);
+X4_API void x4pstk_c_build_count_set(unsigned count) {
+    (void)count;
+    (void)(pstk_build.count = count);
+}
+X4_API void x4pstk_c_build_event_kind_set(unsigned i, uint8_t kind);
+X4_API void x4pstk_c_build_event_kind_set(unsigned i, uint8_t kind) {
+    (void)i;
+    (void)kind;
+    (void)(pstk_build.events[i].kind = kind);
+}
+X4_API void x4pstk_c_build_event_id_set(unsigned i, uint16_t id);
+X4_API void x4pstk_c_build_event_id_set(unsigned i, uint16_t id) {
+    (void)i;
+    (void)id;
+    (void)(pstk_build.events[i].id = id);
+}
+X4_API void x4pstk_c_build_event_value_set(unsigned i, uint32_t value);
+X4_API void x4pstk_c_build_event_value_set(unsigned i, uint32_t value) {
+    (void)i;
+    (void)value;
+    (void)(pstk_build.events[i].value = value);
+}
+X4_API void x4pstk_c_count_overflow(void);
+X4_API void x4pstk_c_count_overflow(void) {
+    (void)InterlockedIncrement64(&pstk_overflows);
+}
+X4_API void x4pstk_c_count_recorded(void);
+X4_API void x4pstk_c_count_recorded(void) {
+    (void)InterlockedIncrement64(&pstk_recorded);
+}
+X4_API void x4pstk_c_fail_overflow(void);
+X4_API void x4pstk_c_fail_overflow(void) {
+    pstk_async_fail("stock_overflow");
+}
 X4_API int x4pstk_c_aim_installed(void);
 X4_API int x4pstk_c_aim_installed(void) {
     return pstk_aim_installed;

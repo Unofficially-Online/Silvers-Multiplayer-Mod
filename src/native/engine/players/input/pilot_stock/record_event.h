@@ -1,4 +1,4 @@
-/* Pilot stock, part: the capture's list of events (kept C: the capture's state is C's). */
+/* Pilot stock, part: the capture's list of events (Rust: event_record.rs; pstk_build stays C's). */
 
 /* ---- The capture side ---- */
 

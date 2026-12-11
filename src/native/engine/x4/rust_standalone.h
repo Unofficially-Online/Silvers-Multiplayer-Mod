@@ -23858,6 +23858,36 @@ void x4pstk_c_axis_zeroed(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_build_count(void);
+void x4pstk_c_build_count(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_build_count_set(void);
+void x4pstk_c_build_count_set(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_build_event_id_set(void);
+void x4pstk_c_build_event_id_set(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_build_event_kind_set(void);
+void x4pstk_c_build_event_kind_set(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_build_event_value_set(void);
+void x4pstk_c_build_event_value_set(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_capture_slot(void);
 void x4pstk_c_capture_slot(void) {
     __builtin_trap();
@@ -23872,6 +23902,18 @@ void x4pstk_c_capture_start(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_capturing_c(void);
 void x4pstk_c_capturing_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_count_overflow(void);
+void x4pstk_c_count_overflow(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_count_recorded(void);
+void x4pstk_c_count_recorded(void) {
     __builtin_trap();
 }
 #endif
@@ -23938,6 +23980,12 @@ void x4pstk_c_drop_from_c(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_dropped(void);
 void x4pstk_c_dropped(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_fail_overflow(void);
+void x4pstk_c_fail_overflow(void) {
     __builtin_trap();
 }
 #endif
@@ -24094,6 +24142,12 @@ void x4pstk_c_local_unfocused(void) {
 #ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
 void x4pstk_c_max_events(void);
 void x4pstk_c_max_events(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_PILOT_STOCK
+void x4pstk_c_max_events_set(void);
+void x4pstk_c_max_events_set(void) {
     __builtin_trap();
 }
 #endif

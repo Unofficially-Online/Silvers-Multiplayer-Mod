@@ -51,7 +51,7 @@
  *   pilot_stock/c_kept_handlers.h      X4's handlers a replayed id may reach
  *   pilot_stock/held.h                 each slot's held inputs, released with a stop when the slot drops
  *   pilot_stock/record.h               the record's codec, its FNV-1a 64
- *   pilot_stock/c_kept_record_event.h  the capture's event list
+ *   pilot_stock/record_event.h         the capture's event list
  *   pilot_stock/c_kept_aim_sample.h    slot 1's aim of a frame in its ship's frame
  *   pilot_stock/c_kept_capture.h       this tick's record on the capturing client; every slot's record staged
  *   pilot_stock/settings.h             the control options: in the receipt, held at the session's values
@@ -75,7 +75,7 @@
 #include "players/input/pilot_stock/c_kept_handlers.h"
 #include "players/input/pilot_stock/held.h"
 #include "players/input/pilot_stock/record.h"
-#include "players/input/pilot_stock/c_kept_record_event.h"
+#include "players/input/pilot_stock/record_event.h"
 #include "players/input/pilot_stock/c_kept_aim_sample.h"
 #include "players/input/pilot_stock/c_kept_capture.h"
 #include "players/input/pilot_stock/settings.h"

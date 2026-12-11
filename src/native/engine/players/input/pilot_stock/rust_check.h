@@ -40,6 +40,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_using), uin
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_frame_text), int (char *out, size_t capacity)), "c_api.rs function pstk_frame_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_status), int (char *out, size_t capacity)), "c_api.rs function pstk_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_hitch_mark), uint8_t (uint64_t now)), "c_api.rs function pstk_hitch_mark: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_record_event), int (unsigned kind, unsigned id, uint32_t value)), "c_api.rs function pstk_record_event: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_focused), int (void)), "c_api.rs function pstk_focused: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_is_fire), int (unsigned kind, int id)), "c_api.rs function pstk_is_fire: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_engages), int (unsigned kind, uint32_t value)), "c_api.rs function pstk_engages: not the C prototype");

@@ -76,6 +76,10 @@ uint8_t x4pstk_pstk_hitch_mark(uint64_t now);
 static inline uint8_t pstk_hitch_mark(uint64_t now) {
     return x4pstk_pstk_hitch_mark(now);
 }
+int x4pstk_pstk_record_event(unsigned kind, unsigned id, uint32_t value);
+static inline int pstk_record_event(unsigned kind, unsigned id, uint32_t value) {
+    return x4pstk_pstk_record_event(kind, id, value);
+}
 int x4pstk_pstk_focused(void);
 static inline int pstk_focused(void) {
     return x4pstk_pstk_focused();
@@ -149,7 +153,6 @@ static inline int pstk_slot_record_ok(const pstk_record *r, unsigned slot) {
 
 #include "players/input/pilot_stock/c_kept_verdict.h"
 #include "players/input/pilot_stock/c_kept_handlers.h"
-#include "players/input/pilot_stock/c_kept_record_event.h"
 #include "players/input/pilot_stock/c_kept_aim_sample.h"
 #include "players/input/pilot_stock/c_kept_capture.h"
 #include "players/input/pilot_stock/c_kept_dispatch.h"

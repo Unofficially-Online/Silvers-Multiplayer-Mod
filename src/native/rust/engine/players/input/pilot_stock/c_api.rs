@@ -1,17 +1,19 @@
 //! What the C unit sees of pilot stock while its codec and its verdict are Rust (tools/dev/rust_shell.py):
 //! pstk_encode, pstk_decode, pstk_fnv, pstk_listed, pstk_verdict, pstk_verdict_slot and pstk_slot_record_ok,
-//! the held inputs, the pick, the stall mark, the focus rule, the local keys, the held settings, the receipt
-//! part and the status row under their C names (their state too); the neighbours' C they read (the issued
-//! tick, the status row's counters, pilot_early, pilot_foot and the foot slots, the UI replay's families,
-//! scan mode, SETA, the long-range scan, the cutscene's and the cover's keys, pilot_aim, pilot_native's mode
-//! and base, the guarded sample read, the response curve, the settings' names, the receipt's state, hybrid
-//! sectors, pilot_death, the other modules' receipt and status parts and switches). The rest of the state,
-//! the other parts and the Lua methods stay C in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
+//! the held inputs, the pick, the capture's event list, the stall mark, the focus rule, the local keys, the
+//! held settings, the receipt part and the status row under their C names (their state too); the neighbours'
+//! C they read (the issued tick, the status row's counters, the tick being captured, pilot_early, pilot_foot
+//! and the foot slots, the UI replay's families, scan mode, SETA, the long-range scan, the cutscene's and the
+//! cover's keys, pilot_aim, pilot_native's mode and base, the guarded sample read, the response curve, the
+//! settings' names, the receipt's state, hybrid sectors, pilot_death, the other modules' receipt and status
+//! parts and switches, the session's stop). The rest of the state, the other parts and the Lua methods stay C
+//! in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
 use core::ffi::{c_char, c_int, c_uint};
 
 use x4::c::*;
 use x4::{Address, CText};
 
+use super::event_record::record_event;
 use super::focus_check::{engages, focused, is_fire};
 use super::held_release::{hold, release_due, release_record};
 use super::keys_note::{local_keys_text, local_note};
@@ -371,6 +373,8 @@ x4::c_api! {
         fn pstk_frame_text(out: *mut c_char, capacity: usize) -> c_int = frame_text_c(out, capacity);
         fn pstk_status(out: *mut c_char, capacity: usize) -> c_int = status_c(out, capacity);
         fn pstk_hitch_mark(now: u64) -> u8 = hitch_mark(now);
+        fn pstk_record_event(kind: c_uint, id: c_uint, value: u32) -> c_int =
+            flag(record_event(kind, id, value));
         fn pstk_focused() -> c_int = flag(focused());
         fn pstk_is_fire(kind: c_uint, id: c_int) -> c_int = flag(is_fire(kind, id));
         fn pstk_engages(kind: c_uint, value: u32) -> c_int = flag(engages(kind, value));
@@ -458,6 +462,15 @@ x4::c_api! {
         fn unfocused() -> i64 = "pstk_unfocused";
         fn overflows() -> i64 = "pstk_overflows";
         fn max_events() -> i64 = "pstk_max_events";
+        fn max_events_set(events: i64) = "(void)(pstk_max_events = events)";
+        fn build_count() -> c_uint = "pstk_build.count";
+        fn build_count_set(count: c_uint) = "(void)(pstk_build.count = count)";
+        fn build_event_kind_set(i: c_uint, kind: u8) = "(void)(pstk_build.events[i].kind = kind)";
+        fn build_event_id_set(i: c_uint, id: u16) = "(void)(pstk_build.events[i].id = id)";
+        fn build_event_value_set(i: c_uint, value: u32) = "(void)(pstk_build.events[i].value = value)";
+        fn count_overflow() = "(void)InterlockedIncrement64(&pstk_overflows)";
+        fn count_recorded() = "(void)InterlockedIncrement64(&pstk_recorded)";
+        fn fail_overflow() = "pstk_async_fail(\"stock_overflow\")";
         fn aim_installed() -> c_int = "pstk_aim_installed";
         fn aim_calls() -> i64 = "pstk_aim_calls";
         fn aim_replaced() -> i64 = "pstk_aim_replaced";
@@ -547,7 +560,6 @@ x4::c_api! {
     c_includes {
         "players/input/pilot_stock/c_kept_verdict.h";
         "players/input/pilot_stock/c_kept_handlers.h";
-        "players/input/pilot_stock/c_kept_record_event.h";
         "players/input/pilot_stock/c_kept_aim_sample.h";
         "players/input/pilot_stock/c_kept_capture.h";
         "players/input/pilot_stock/c_kept_dispatch.h";
