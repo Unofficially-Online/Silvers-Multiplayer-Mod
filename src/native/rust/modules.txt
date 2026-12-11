@@ -192,6 +192,7 @@ presentation/render/render_rng c
 presentation/render/parked c
 presentation/render/texture_find c
 presentation/render/render_frames c
+presentation/render/render_midstep c
 determinism/attention/region_camera c
 determinism/physics/body_pose c
 determinism/random/death c

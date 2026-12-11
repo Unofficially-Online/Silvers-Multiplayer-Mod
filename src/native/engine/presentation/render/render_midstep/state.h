@@ -1,43 +1,8 @@
 /* Render midstep, part: X4's functions it calls, the pins, the state, the pins' check and
  * configuration. */
 
-/* ---- Declared ahead ---- */
+#include "presentation/render/render_midstep/c_shared.h"
 
-static void
-dclk_main_restore(void); /* display_clock.h: the main thread's game time and render delta back after a draw */
-
-/* ---- State ---- */
-
-/* X4's functions the module calls (resolved at the install; the tests put their own in). */
-static struct {
-    rmid_void_fn flush, begin;
-    rmid_ptr_fn reset, destroy, prepass;
-    rmid_draw_fn draw;
-    rmid_present_fn present;
-} rmid_fn;
-static void rmid_resolve(void) {
-    rmid_fn.flush = (rmid_void_fn)(X4P(RMID_FLUSH));
-    rmid_fn.begin = (rmid_void_fn)(X4P(RMID_BEGIN));
-    rmid_fn.reset = (rmid_ptr_fn)(X4P(RMID_RESET));
-    rmid_fn.destroy = (rmid_ptr_fn)(X4P(RMID_DESTROY));
-    rmid_fn.prepass = (rmid_ptr_fn)(X4P(RMID_PREPASS));
-    rmid_fn.draw = (rmid_draw_fn)(X4P(RMID_DRAW));
-    rmid_fn.present = (rmid_present_fn)(X4P(RMID_PRESENT));
-}
-static const struct {
-    unsigned rva, size;
-    const char *sha;
-} rmid_pin_table[] = {
-        {0x12ae880u, 0x3bu,
-         "02748ba22d4c53a82384140c4ee44690a0c3212bf547da92c82865cd6b490cf3"}, /* main loop: frameInFlight, the wait, the timeout test */
-        {0xfa3384u, 0x105u,
-         "825536b77cc392d6778abbf78535dbb8802b35cbd6a94e0c8920e9241dd0a40f"}, /* FrameTick: publish, flip, destroy queue, release, draw, present */
-        {0xef461au, 0x67u,
-         "ad944ff0be6943247e98465b048a2558cb489b56d175d5c91649130f010f162c"}, /* MoveWorker: game time sync, scratch, camera pre-pass */
-        {0x97a160u, 0xdeu,
-         "2c9ca21614cb973bf3dbf263aeda926d5709fb084e0acc29f0930a24715b56f6"}, /* the camera pre-pass */
-        {0xfa2d9bu, 0x4eu,
-         "7e94f1a8acd60dadbf6d602a33878f8436c69f7ee5ab174e224cae0ab065251b"}}; /* FrameTick: Streamline's frame token */
 static int rmid_armed, rmid_installed, rmid_restored = 1, rmid_pins_checked, rmid_failed;
 static volatile LONG rmid_active, rmid_state, rmid_failures;
 static unsigned char *rmid_page;
@@ -76,8 +41,7 @@ static uint64_t rmid_deferred_draws, rmid_deferred_forced;
 /* The stride's phases: with native_gate_pass_stride 2 every second step carries the passes and is much
  * longer, so the period and the display unit are kept per phase; the step that begins takes its own phase's,
  * the gap's render-only frames after it the next phase's (rmid_unit_gap). */
-static int64_t rmid_period_ph[RMID_PHASES], rmid_unit_ph[RMID_PHASES]; /* main thread */
-static volatile LONG64 rmid_period_cur; /* the running step's own phase's period (0: the mean) */
+#include "presentation/render/render_midstep/c_kept_phases.h"
 static uint64_t rmid_step_index;
 static unsigned rmid_phases(void) {
     return mt_stride > 1 && mt_stride <= RMID_PHASES ? mt_stride : 1;
@@ -107,23 +71,7 @@ static int rmid_fail(const char *why) {
     InterlockedIncrement(&rmid_failures);
     return 0;
 }
-static int rmid_pins(void) {
-    if (!rmid_pins_checked) {
-        int ok = 1;
-        for (unsigned i = 0; ok && i < sizeof(rmid_pin_table) / sizeof(*rmid_pin_table); i++) {
-            ok = hash_ok(X4P(rmid_pin_table[i].rva), rmid_pin_table[i].size, rmid_pin_table[i].sha);
-            if (!ok) {
-                rmid_why = i == 0   ? "pin_main_loop"
-                           : i == 1 ? "pin_frametick"
-                           : i == 2 ? "pin_moveworker"
-                           : i == 3 ? "pin_prepass"
-                                    : "pin_frame_token";
-            }
-        }
-        rmid_pins_checked = ok ? 1 : -1;
-    }
-    return rmid_pins_checked == 1;
-}
+#include "presentation/render/render_midstep/c_kept_pins.h"
 /* gate.render_midstep(on): before the start (after gate.render_frames); afterwards the same value only. */
 static int rmid_configure(int on, int started) {
     if (on != 0 && on != 1) {

@@ -1,0 +1,218 @@
+//! What the C unit sees of the render midstep while its kept C parts (the wait site, X4's conditions, the
+//! MoveWorker side, the main thread side, the pins), core/gate.c and the tests still read it (tools/dev/
+//! rust_shell.py): the state, the entry points of part 1, the Lua methods; and the module's C neighbours: the
+//! gate's periods and session state, render_frames' clock and pacing, render_display's present note and row.
+use core::ffi::{c_char, c_int, c_long, c_uint};
+
+use x4::CText;
+use x4::c::*;
+
+use super::fits_check::{self, Why};
+use super::state::STATE;
+use super::types::*;
+use super::{lua_export, presents_note, status_write};
+
+/// rmid_fits' and rmid_fits_paced's C form: `*why` written only when the rule names a reason, as C writes it.
+fn answer_c(answer: (bool, Why), why: *mut CText) -> c_int {
+    if let Some(text) = answer.1.text() {
+        assert!(!why.is_null(), "rmid_fits why");
+        put(why, CText::of(text));
+    }
+    flag(answer.0)
+}
+
+/// rmid_percentile's C form: the histogram's RMID_BINS + 1 bins C reads.
+fn percentile_c(hist: *const u64, n: u64, per_mille: c_uint) -> u64 {
+    if n == 0 {
+        return 0;
+    }
+    let bins = refer_slice(hist, BINS + 1);
+    fits_check::percentile(|i| bins[i], n, per_mille)
+}
+
+x4::c_api! {
+    module "presentation/render/render_midstep" prefix x4rmid;
+    state {
+        rmid_armed: c_int = STATE.armed;
+        rmid_restored: c_int = STATE.restored;
+        rmid_pins_checked: c_int = STATE.pins_checked;
+        rmid_failed: c_int = STATE.failed;
+        rmid_active: Volatile<c_long> = STATE.active;
+        rmid_state: Volatile<c_long> = STATE.state;
+        rmid_failures: Volatile<c_long> = STATE.failures;
+        rmid_page: *mut u8 = STATE.page;
+        rmid_ready_event: Opaque = STATE.ready_event;
+        rmid_flipped_event: Opaque = STATE.flipped_event;
+        rmid_timer: Opaque = STATE.timer;
+        rmid_stage: CText = STATE.stage;
+        rmid_why: CText = STATE.why;
+        rmid_skip: CText = STATE.skip;
+        rmid_tick: u64 = STATE.tick;
+        rmid_step_start: i64 = STATE.step_start;
+        rmid_due: i64 = STATE.due;
+        rmid_estimate: i64 = STATE.estimate;
+        rmid_steps: u64 = STATE.steps;
+        rmid_frames: u64 = STATE.frames;
+        rmid_cancels: u64 = STATE.cancels;
+        rmid_skip_ready: u64 = STATE.skip_ready;
+        rmid_skip_join: u64 = STATE.skip_join;
+        rmid_skip_busy: u64 = STATE.skip_busy;
+        rmid_skip_streamline: u64 = STATE.skip_streamline;
+        rmid_skip_throttle: u64 = STATE.skip_throttle;
+        rmid_skip_gfx: u64 = STATE.skip_gfx;
+        rmid_skip_late: u64 = STATE.skip_late;
+        rmid_skip_off: u64 = STATE.skip_off;
+        rmid_busy_us: Volatile<i64> = STATE.busy_us;
+        rmid_step_mid_us: Volatile<i64> = STATE.step_mid_us;
+        rmid_skip_budget: u64 = STATE.skip_budget;
+        rmid_skip_behind: u64 = STATE.skip_behind;
+        rmid_predict_us: u64 = STATE.predict_us;
+        rmid_busy_notes: u64 = STATE.busy_notes;
+        rmid_slack_frames: u64 = STATE.slack_frames;
+        rmid_behind_frames: u64 = STATE.behind_frames;
+        rmid_due_gap: u64 = STATE.due_gap;
+        rmid_anchor_gap: u64 = STATE.anchor_gap;
+        rmid_front_frames: u64 = STATE.front_frames;
+        rmid_window: [u64; 64] = STATE.window;
+        rmid_window_sum_us: u64 = STATE.window_sum_us;
+        rmid_window_n: c_uint = STATE.window_n;
+        rmid_window_at: c_uint = STATE.window_at;
+        rmid_window_size: c_uint = STATE.window_size;
+        rmid_mw_us: u64 = STATE.mw_us;
+        rmid_mw_sum_us: u64 = STATE.mw_sum_us;
+        rmid_mw_max_us: u64 = STATE.mw_max_us;
+        rmid_slot10_us: u64 = STATE.slot10_us;
+        rmid_slot10_sum_us: u64 = STATE.slot10_sum_us;
+        rmid_park_us: u64 = STATE.park_us;
+        rmid_park_sum_us: u64 = STATE.park_sum_us;
+        rmid_park_max_us: u64 = STATE.park_max_us;
+        rmid_cameras: c_uint = STATE.cameras;
+        rmid_s_last: f64 = STATE.s_last;
+        rmid_s_sum: f64 = STATE.s_sum;
+        rmid_draw_pending: c_int = STATE.draw_pending;
+        rmid_deferred: c_int = STATE.deferred;
+        rmid_deferred_draws: u64 = STATE.deferred_draws;
+        rmid_deferred_forced: u64 = STATE.deferred_forced;
+        rmid_step_index: u64 = STATE.step_index;
+        rmid_flips: u64 = STATE.flips;
+        rmid_draws: u64 = STATE.draws;
+        rmid_draw_late: u64 = STATE.draw_late;
+        rmid_draw_late_us_max: u64 = STATE.draw_late_us_max;
+        rmid_flip_us: u64 = STATE.flip_us;
+        rmid_flip_sum_us: u64 = STATE.flip_sum_us;
+        rmid_draw_us: u64 = STATE.draw_us;
+        rmid_draw_sum_us: u64 = STATE.draw_sum_us;
+        rmid_early_done: u64 = STATE.early_done;
+        rmid_waits: u64 = STATE.waits;
+        rmid_wait_ready: u64 = STATE.wait_ready;
+        rmid_wait_done: u64 = STATE.wait_done;
+        rmid_wait_timeout: u64 = STATE.wait_timeout;
+        rmid_wait_foreign: u64 = STATE.wait_foreign;
+        rmid_last_present: i64 = STATE.last_present;
+        rmid_presents: [u64; 3] = STATE.presents;
+        rmid_hist: [u64; 401] = STATE.hist;
+        rmid_hist_win: [u64; 401] = STATE.hist_win;
+        rmid_interval_max_us: u64 = STATE.interval_max_us;
+        rmid_interval_win_max_us: u64 = STATE.interval_win_max_us;
+        rmid_interval_n: u64 = STATE.interval_n;
+        rmid_interval_win_n: u64 = STATE.interval_win_n;
+        rmid_interval_sum_us: u64 = STATE.interval_sum_us;
+        rmid_interval_win_sum_us: u64 = STATE.interval_win_sum_us;
+        rmid_win_steps: u64 = STATE.win_steps;
+        rmid_win_frames: u64 = STATE.win_frames;
+        rmid_step_period_sum_us: u64 = STATE.step_period_sum_us;
+        rmid_step_period_n: u64 = STATE.step_period_n;
+        rmid_step_period_max_us: u64 = STATE.step_period_max_us;
+        rmid_last_step_start: i64 = STATE.last_step_start;
+        rmid_present_lock: SRWLOCK = STATE.present_lock;
+        rmid_last_mid_us: u64 = STATE.last_mid_us;
+    }
+    functions {
+        fn rmid_fail(why: CText) -> c_int = flag(presents_note::fail(why));
+        fn rmid_configure(on: c_int, started: c_int) -> c_int = flag(presents_note::configure(on, started != 0));
+        fn rmid_phases() -> c_uint = presents_note::phases();
+        fn rmid_interval_note(us: u64) = presents_note::interval_note(us);
+        fn rmid_present_mark(kind: c_int) = presents_note::present_mark(kind);
+        fn rmid_busy_note(period_us: u64, pace_us: u64, wait_us: u64, mid_us: u64) =
+            presents_note::busy_note(period_us, pace_us, wait_us, mid_us);
+        fn rmid_window_note(period_us: u64, hz: c_uint) = presents_note::window_note(period_us, hz);
+        fn rmid_fits(busy_us: u64, tick_us: u64, window_mean_us: u64, why: *mut CText) -> c_int =
+            answer_c(fits_check::fits(busy_us, tick_us, window_mean_us), why);
+        fn rmid_fits_paced(busy_us: u64, tick_us: u64, window_mean_us: u64, mid_us: u64, pacing: c_int,
+                           why: *mut CText) -> c_int =
+            answer_c(fits_check::fits_paced(busy_us, tick_us, window_mean_us, mid_us, Pacing::from(pacing)), why);
+        fn rmid_pacing_for(pacing: c_int, focused: c_int) -> c_int =
+            fits_check::pacing_for(Pacing::from(pacing), focused != 0).value();
+        fn rmid_unit_next(was: i64, period: i64, tick: i64) -> i64 = fits_check::unit_next(was, period, tick);
+        fn rmid_step_begin(at: i64) = presents_note::step_begin(at);
+        fn rmid_percentile(hist: *const u64, n: u64, per_mille: c_uint) -> u64 = percentile_c(hist, n, per_mille);
+        fn rmid_present_status(out: *mut c_char, capacity: usize) -> c_int =
+            row(out, capacity, status_write::present_status);
+        fn rmid_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status_write::status);
+    }
+    lua {
+        lua_render_midstep = lua_export::render_midstep;
+        lua_render_midstep_status = lua_export::render_midstep_status;
+        lua_render_present_status = lua_export::render_present_status;
+        lua_render_pace_status = lua_export::render_pace_status;
+    }
+    imports {
+        fn installed() -> c_int = "rmid_installed";
+        fn busy_mean_us() -> i64 = "InterlockedCompareExchange64(&rmid_busy_mean_us, 0, 0)";
+        fn set_busy_mean_us(value: i64) = "(void)InterlockedExchange64(&rmid_busy_mean_us, value)";
+        fn period() -> i64 = "InterlockedCompareExchange64(&rmid_period, 0, 0)";
+        fn set_period(value: i64) = "(void)InterlockedExchange64(&rmid_period, value)";
+        fn unit() -> i64 = "InterlockedCompareExchange64(&rmid_unit, 0, 0)";
+        fn set_unit(value: i64) = "(void)InterlockedExchange64(&rmid_unit, value)";
+        fn set_unit_gap(value: i64) = "(void)InterlockedExchange64(&rmid_unit_gap, value)";
+        fn window_mean_us() -> i64 = "InterlockedCompareExchange64(&rmid_window_mean_us, 0, 0)";
+        fn set_window_mean_us(value: i64) = "(void)InterlockedExchange64(&rmid_window_mean_us, value)";
+        fn period_ph(i: usize) -> i64 = "rmid_period_ph[i]";
+        fn set_period_ph(i: usize, value: i64) = "(void)(rmid_period_ph[i] = value)";
+        fn unit_ph(i: usize) -> i64 = "rmid_unit_ph[i]";
+        fn set_unit_ph(i: usize, value: i64) = "(void)(rmid_unit_ph[i] = value)";
+        fn set_period_cur(value: i64) = "(void)InterlockedExchange64(&rmid_period_cur, value)";
+        fn sl_byte(i: usize) -> u8 = "rmid_sl_bytes[i]";
+        fn tokens() -> u64 = "rmid_tokens";
+        fn token_errors() -> u64 = "rmid_token_errors";
+        fn mt_stride() -> c_uint = "mt_stride";
+        fn tick_hz() -> c_uint = "gate_tick_hz";
+        fn pace_us() -> u64 = "gate_pace_us";
+        fn ft_wait() -> u64 = "ft_wait";
+        fn qpc() -> i64 = "rf_qpc()";
+        fn rf_freq() -> i64 = "rf_freq()";
+        fn rf_us(ticks: i64) -> u64 = "rf_us(ticks)";
+        fn rf_fps() -> c_uint = "rf_fps";
+        fn rf_steps() -> u64 = "rf_steps";
+        fn rf_pacing() -> c_int = "rf_pacing";
+        fn rpace_present(mid: c_int, now: i64) = "rpace_present(mid, now)";
+        fn rpace_status(out: *mut c_char, capacity: usize) -> c_int = "rpace_status(out, capacity)";
+        fn started() -> c_int = "used";
+        fn accept_ui() -> c_int = "accept_ui()";
+    }
+    constants {
+        RMID_RATE_MAX = RATE_MAX;
+        RMID_RATE_MIN = RATE_MIN;
+        RMID_PHASES = PHASES;
+        RMID_BEHIND_PCT = BEHIND_PCT;
+        RMID_STALL_PCT = STALL_PCT;
+        RMID_SLACK_PCT = SLACK_PCT;
+        RMID_FRONT_PCT = FRONT_PCT;
+        RMID_COST_US = COST_US;
+        RMID_MARGIN_US = MARGIN_US;
+        RMID_BINS = BINS;
+        RMID_BIN_US = BIN_US;
+        RF_PERIOD_TICKS = PERIOD_TICKS;
+        RMID_PRESENT_STEP = Present::STEP.value();
+        RMID_PRESENT_RENDER = Present::RENDER.value();
+        RMID_PRESENT_MID = Present::MID.value();
+    }
+    c_includes {
+        "presentation/render/render_midstep/c_kept_phases.h";
+        "presentation/render/render_midstep/c_kept_pins.h";
+        "presentation/render/render_midstep/c_kept_site.h";
+        "presentation/render/render_midstep/c_kept_conditions.h";
+        "presentation/render/render_midstep/c_kept_worker.h";
+        "presentation/render/render_midstep/c_kept_main.h";
+    }
+}

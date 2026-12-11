@@ -26473,6 +26473,198 @@ void x4rid_c_world_identity_saved(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_accept_ui(void);
+void x4rmid_c_accept_ui(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_busy_mean_us(void);
+void x4rmid_c_busy_mean_us(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_ft_wait(void);
+void x4rmid_c_ft_wait(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_installed(void);
+void x4rmid_c_installed(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_mt_stride(void);
+void x4rmid_c_mt_stride(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_pace_us(void);
+void x4rmid_c_pace_us(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_period(void);
+void x4rmid_c_period(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_period_ph(void);
+void x4rmid_c_period_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_qpc(void);
+void x4rmid_c_qpc(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_fps(void);
+void x4rmid_c_rf_fps(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_freq(void);
+void x4rmid_c_rf_freq(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_pacing(void);
+void x4rmid_c_rf_pacing(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_steps(void);
+void x4rmid_c_rf_steps(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rf_us(void);
+void x4rmid_c_rf_us(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rpace_present(void);
+void x4rmid_c_rpace_present(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_rpace_status(void);
+void x4rmid_c_rpace_status(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_busy_mean_us(void);
+void x4rmid_c_set_busy_mean_us(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_period(void);
+void x4rmid_c_set_period(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_period_cur(void);
+void x4rmid_c_set_period_cur(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_period_ph(void);
+void x4rmid_c_set_period_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_unit(void);
+void x4rmid_c_set_unit(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_unit_gap(void);
+void x4rmid_c_set_unit_gap(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_unit_ph(void);
+void x4rmid_c_set_unit_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_set_window_mean_us(void);
+void x4rmid_c_set_window_mean_us(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_sl_byte(void);
+void x4rmid_c_sl_byte(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_started(void);
+void x4rmid_c_started(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_tick_hz(void);
+void x4rmid_c_tick_hz(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_token_errors(void);
+void x4rmid_c_token_errors(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_tokens(void);
+void x4rmid_c_tokens(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_unit(void);
+void x4rmid_c_unit(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_unit_ph(void);
+void x4rmid_c_unit_ph(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP
+void x4rmid_c_window_mean_us(void);
+void x4rmid_c_window_mean_us(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_RENDER_RNG
 void x4rrng_c_accept_ui(void);
 void x4rrng_c_accept_ui(void) {

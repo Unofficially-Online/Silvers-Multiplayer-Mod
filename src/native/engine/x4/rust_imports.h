@@ -27346,6 +27346,157 @@ X4_API int x4rf_c_accept_ui(void) {
 }
 #endif
 
+/* ---- presentation/render/render_midstep ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_RENDER_MIDSTEP)
+X4_API int x4rmid_c_installed(void);
+X4_API int x4rmid_c_installed(void) {
+    return rmid_installed;
+}
+X4_API int64_t x4rmid_c_busy_mean_us(void);
+X4_API int64_t x4rmid_c_busy_mean_us(void) {
+    return InterlockedCompareExchange64(&rmid_busy_mean_us, 0, 0);
+}
+X4_API void x4rmid_c_set_busy_mean_us(int64_t value);
+X4_API void x4rmid_c_set_busy_mean_us(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_busy_mean_us, value);
+}
+X4_API int64_t x4rmid_c_period(void);
+X4_API int64_t x4rmid_c_period(void) {
+    return InterlockedCompareExchange64(&rmid_period, 0, 0);
+}
+X4_API void x4rmid_c_set_period(int64_t value);
+X4_API void x4rmid_c_set_period(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_period, value);
+}
+X4_API int64_t x4rmid_c_unit(void);
+X4_API int64_t x4rmid_c_unit(void) {
+    return InterlockedCompareExchange64(&rmid_unit, 0, 0);
+}
+X4_API void x4rmid_c_set_unit(int64_t value);
+X4_API void x4rmid_c_set_unit(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_unit, value);
+}
+X4_API void x4rmid_c_set_unit_gap(int64_t value);
+X4_API void x4rmid_c_set_unit_gap(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_unit_gap, value);
+}
+X4_API int64_t x4rmid_c_window_mean_us(void);
+X4_API int64_t x4rmid_c_window_mean_us(void) {
+    return InterlockedCompareExchange64(&rmid_window_mean_us, 0, 0);
+}
+X4_API void x4rmid_c_set_window_mean_us(int64_t value);
+X4_API void x4rmid_c_set_window_mean_us(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_window_mean_us, value);
+}
+X4_API int64_t x4rmid_c_period_ph(size_t i);
+X4_API int64_t x4rmid_c_period_ph(size_t i) {
+    (void)i;
+    return rmid_period_ph[i];
+}
+X4_API void x4rmid_c_set_period_ph(size_t i, int64_t value);
+X4_API void x4rmid_c_set_period_ph(size_t i, int64_t value) {
+    (void)i;
+    (void)value;
+    (void)(rmid_period_ph[i] = value);
+}
+X4_API int64_t x4rmid_c_unit_ph(size_t i);
+X4_API int64_t x4rmid_c_unit_ph(size_t i) {
+    (void)i;
+    return rmid_unit_ph[i];
+}
+X4_API void x4rmid_c_set_unit_ph(size_t i, int64_t value);
+X4_API void x4rmid_c_set_unit_ph(size_t i, int64_t value) {
+    (void)i;
+    (void)value;
+    (void)(rmid_unit_ph[i] = value);
+}
+X4_API void x4rmid_c_set_period_cur(int64_t value);
+X4_API void x4rmid_c_set_period_cur(int64_t value) {
+    (void)value;
+    (void)InterlockedExchange64(&rmid_period_cur, value);
+}
+X4_API uint8_t x4rmid_c_sl_byte(size_t i);
+X4_API uint8_t x4rmid_c_sl_byte(size_t i) {
+    (void)i;
+    return rmid_sl_bytes[i];
+}
+X4_API uint64_t x4rmid_c_tokens(void);
+X4_API uint64_t x4rmid_c_tokens(void) {
+    return rmid_tokens;
+}
+X4_API uint64_t x4rmid_c_token_errors(void);
+X4_API uint64_t x4rmid_c_token_errors(void) {
+    return rmid_token_errors;
+}
+X4_API unsigned x4rmid_c_mt_stride(void);
+X4_API unsigned x4rmid_c_mt_stride(void) {
+    return mt_stride;
+}
+X4_API unsigned x4rmid_c_tick_hz(void);
+X4_API unsigned x4rmid_c_tick_hz(void) {
+    return gate_tick_hz;
+}
+X4_API uint64_t x4rmid_c_pace_us(void);
+X4_API uint64_t x4rmid_c_pace_us(void) {
+    return gate_pace_us;
+}
+X4_API uint64_t x4rmid_c_ft_wait(void);
+X4_API uint64_t x4rmid_c_ft_wait(void) {
+    return ft_wait;
+}
+X4_API int64_t x4rmid_c_qpc(void);
+X4_API int64_t x4rmid_c_qpc(void) {
+    return rf_qpc();
+}
+X4_API int64_t x4rmid_c_rf_freq(void);
+X4_API int64_t x4rmid_c_rf_freq(void) {
+    return rf_freq();
+}
+X4_API uint64_t x4rmid_c_rf_us(int64_t ticks);
+X4_API uint64_t x4rmid_c_rf_us(int64_t ticks) {
+    (void)ticks;
+    return rf_us(ticks);
+}
+X4_API unsigned x4rmid_c_rf_fps(void);
+X4_API unsigned x4rmid_c_rf_fps(void) {
+    return rf_fps;
+}
+X4_API uint64_t x4rmid_c_rf_steps(void);
+X4_API uint64_t x4rmid_c_rf_steps(void) {
+    return rf_steps;
+}
+X4_API int x4rmid_c_rf_pacing(void);
+X4_API int x4rmid_c_rf_pacing(void) {
+    return rf_pacing;
+}
+X4_API void x4rmid_c_rpace_present(int mid, int64_t now);
+X4_API void x4rmid_c_rpace_present(int mid, int64_t now) {
+    (void)mid;
+    (void)now;
+    rpace_present(mid, now);
+}
+X4_API int x4rmid_c_rpace_status(char *out, size_t capacity);
+X4_API int x4rmid_c_rpace_status(char *out, size_t capacity) {
+    (void)out;
+    (void)capacity;
+    return rpace_status(out, capacity);
+}
+X4_API int x4rmid_c_started(void);
+X4_API int x4rmid_c_started(void) {
+    return used;
+}
+X4_API int x4rmid_c_accept_ui(void);
+X4_API int x4rmid_c_accept_ui(void) {
+    return accept_ui();
+}
+#endif
+
 /* ---- determinism/attention/region_camera ---- */
 
 #if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_REGION_CAMERA)

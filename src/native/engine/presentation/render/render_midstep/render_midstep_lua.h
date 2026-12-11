@@ -5,6 +5,7 @@
  * Turn on: through render_midstep (native_gate_render_midstep, on in every session).
  * History: docs/native/history/render_midstep.md */
 
+#ifndef X4MP_RUST_RENDER_MIDSTEP /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (all from tools/dev/native_gate_probe.lua, UI thread).
  *   lua_render_midstep(on)          at arming: rmid_configure
  *   lua_render_midstep_status()     RENDER_MIDSTEP rows and RENDER_MIDSTEP_STOP at the end
@@ -53,3 +54,9 @@ static int lua_render_pace_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "presentation/render/render_midstep/rust_check.h"
+#endif
+#else
+#include "presentation/render/render_midstep/rust_lua.h"
+#endif
