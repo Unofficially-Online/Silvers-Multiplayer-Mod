@@ -48,8 +48,9 @@ def clean(text, limit=NAME_BYTES):
 
 
 def name_key(name):
-    """The key of a chat name for the slot match (32 hex; None for no name): case and outer spaces do not count."""
-    name = clean(name)
+    """The key of a chat name for the slot match (32 hex; None for no name): case and outer spaces do not count, nor
+    the " (2)" a second player of the same name is shown with (playername.distinct)."""
+    name = clean(re.sub(r' \([2-8]\)$', '', clean(name)))
     if not name:
         return None
     return hashlib.sha256((KEY_PREFIX + name.casefold()).encode('utf-8')).hexdigest()[:32]
@@ -114,8 +115,10 @@ def renamed_copy(sidecar, sha, save=None):
 
 def entry(sidecar, save=None):
     """One save as the list shows it, from its sidecar; None when it is not one that can be continued (no file, another
-    format, a session with open slots, player 1 on foot). The file is the one the sidecar names beside it, else a
-    renamed copy with the sidecar's hash (renamed_copy; save: the file a continue recorded)."""
+    format, player 1 on foot). The file is the one the sidecar names beside it, else a renamed copy with the sidecar's
+    hash (renamed_copy; save: the file a continue recorded). A save of a session with open (drop-in) slots is one too
+    (10 Dec): its players are those who played (milestone.played_players: the open slots nobody joined at the top are
+    left out, 'left_out'); a slot that was joined is an ordinary one of the save."""
     sidecar = Path(sidecar)
     try:
         data = json.loads(sidecar.read_text(encoding='utf-8'))
@@ -133,7 +136,12 @@ def entry(sidecar, save=None):
         return None
     session = data.get('session') if isinstance(data.get('session'), dict) else {}
     recipe = data.get('recipe') if isinstance(data.get('recipe'), dict) else {}
-    if recipe.get('open') or not session.get('players'):
+    if not session.get('players'):
+        return None
+    from . import milestone
+    try:
+        left_out = milestone.left_out_slots({'session': session, 'slots': data.get('slots') or {}}, recipe)
+    except (TypeError, ValueError, AttributeError):
         return None
     slots = data.get('slots') if isinstance(data.get('slots'), dict) else {}
     if (slots.get('1') if isinstance(slots.get('1'), dict) else {}).get('walking') and os.environ.get('X4LS_P1_FOOT_SAVES', '1') == '0':
@@ -145,7 +153,7 @@ def entry(sidecar, save=None):
     played = game.get('played_ticks') if type(game.get('played_ticks')) is int else int(data.get('tick') or 0)
     names = {}
     for k, name in (data.get('names') or {}).items():
-        if str(k).isdigit() and 1 <= int(k) <= 8 and clean(name):
+        if str(k).isdigit() and 1 <= int(k) <= 8 and int(k) not in left_out and clean(name):
             names[int(k)] = clean(name)
     # this PC's player in that game, as its sidecar records it (saves.game_of: the slot the session's launcher played; not
     # the collecting client, which is the lane's number in a netplay game)
@@ -160,7 +168,7 @@ def entry(sidecar, save=None):
     return {'id': sha[:16], 'sha256': sha, 'save': save, 'sidecar': sidecar, 'kind': kind, 'label': label,
             'game': game_id, 'game_name': clean(game.get('name')), 'start': str(session.get('base_start') or ''),
             'mode': session.get('mode') if session.get('mode') in ('coop', 'factions') else 'coop',
-            'players': int(session['players']), 'names': names, 'tick': int(data.get('tick') or 0),
+            'players': int(session['players']) - len(left_out), 'left_out': left_out, 'names': names, 'tick': int(data.get('tick') or 0),
             'own_slot': own if own and 1 <= own <= 8 else None,
             'played_s': int(played / hz), 'saved_at': collected_time(data, sidecar)}
 
@@ -317,6 +325,47 @@ def save_row(e, own_name='', now=None):
             'note': match_note(e['names'], own_name, e['players'], e.get('own_slot')), 'slot': own_slot(e, own_name)[0]}
 
 
+def slot_table(saves, own_name='', now=None, host=True):
+    """Who sat in which slot of a game (names-1, 10 Dec): [{slot, name, when, last, own}] for its slots 1..N (N: the
+    newest save's players), from its saves (newest first): each slot's name in the newest save that names it, and when
+    that save was made (last: the time, when: "Today 22:40"; a player who was not there in a later session is not named in
+    its saves, so this is when the slot was last played as far as this PC's saves tell). own: this PC's player (its
+    sidecar's own slot, else the slot of its name; host: else player 1, whom a Continue of this PC plays). A slot no save names: name '' and when '' (an older save, before
+    names: "Player K (unknown)" on the page)."""
+    if not saves:
+        return []
+    newest = saves[0]
+    players = int(newest.get('players') or 0)
+    mine = own_slot(newest, own_name)
+    rows = []
+    for k in range(1, min(players, 8) + 1):
+        found = next((s for s in saves if (s.get('names') or {}).get(k)), None)
+        rows.append({'slot': k, 'name': found['names'][k] if found else '',
+                     'when': when_text(found['saved_at'], now) if found else '',
+                     'last': time.strftime('%Y-%m-%d %H:%M', time.localtime(found['saved_at'])) if found else '',
+                     'own': k == mine[0] and (host or mine[1] != 'host')})
+    return rows
+
+
+def slot_line(row):
+    """One slot as the Continue page says it: "Player 2: PlayerTwo, last played 10 Dec 22:40" (you: "Player 1: you (PlayerOne),
+    ..."), "Player 3: unknown (an older save)"."""
+    name = row.get('name') or ''
+    who = (f'you ({name})' if name else 'you') if row.get('own') else (name or 'unknown (an older save)')
+    when = f", last played {row['when'][0].lower() + row['when'][1:]}" if row.get('when') else ''
+    return f"Player {row['slot']}: {who}{when}"
+
+
+def own_record(runs, game_id, own_name=''):
+    """This PC's own record of a game (names-1): {slot, how, slots} (own_slot of its newest save, the game's slot_table),
+    or None when this PC has no save of it. The joiner's launcher takes its own slot back by it."""
+    game = game_of(runs, game_id) if runs else None
+    if game is None or game['id'] != game_id:
+        return None
+    slot, how = own_slot(game['newest'], own_name)
+    return {'slot': slot, 'how': how, 'slots': slot_table(game['saves'], own_name, host=False)}
+
+
 def page_rows(runs, own_name='', limit=ROWS_MAX, saves_limit=SAVES_MAX, now=None):
     """The state's saved_games for the page's "Continue a game": one row per game, newest game first. The row's own
     fields are its newest save's (id, save, kind, players, names, date, played, note: what the page shows and continues
@@ -327,8 +376,10 @@ def page_rows(runs, own_name='', limit=ROWS_MAX, saves_limit=SAVES_MAX, now=None
     for game in games(runs)[:limit]:
         e = game['newest']
         row = save_row(e, own_name, now)
+        table = slot_table(game['saves'], own_name, now)
         row.update(name=clean(game['name']), game=game['id'], start=e['start'], mode=e['mode'], saves=len(game['saves']),
-                   list=[save_row(s, own_name, now) for s in game['saves'][:saves_limit]])
+                   list=[save_row(s, own_name, now) for s in game['saves'][:saves_limit]],
+                   slots=[{k: r[k] for k in ('slot', 'name', 'when', 'own')} for r in table])
         rows.append(row)
     return rows
 

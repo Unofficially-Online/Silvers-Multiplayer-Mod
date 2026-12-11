@@ -125,6 +125,15 @@ K.SCOPES={
  TerraformingMenu={buttonStartProject='terraform',buttonAbortProject='terraform_abort'},
  StationConfigurationMenu={buttonCancelTrade='cancel_deal'},   -- a ware reservation's Cancel
 }
+-- The research menu while this client's own Start or Cancel is on its way (captured, not applied yet): the stock click
+-- marks the module itself and asks for a redraw, but X4's StartResearch / ClearProductionItems run only at the apply, a
+-- few steps later. In between the menu's onUpdate (every 0.1 s) read the module as it still was: after a Start "empty",
+-- which it takes for a research that has ended (the tech drops out of its running list, its node shows 100 % until its
+-- redraw 2 s later: the owner's "research complete" flash, two-PC game of 10 Dec); after a Cancel "producing" (the
+-- research back on). So that menu's onUpdate waits while such a click is on its way (K.RESEARCH_HOLD seconds at most) and
+-- redraws from the world once it ran: the click's own picture stays until then, as in single player.
+K.RESEARCH_MENU='ResearchMenu'
+K.RESEARCH_HOLD=5
 -- The menus whose redraw (refreshInfoFrame) a scope leaves to their own onUpdate (their 'refresh' field, as the stock does
 -- after a slider): the player information's inventory page reads OnlineGetUserItems, which X4 refuses under a frame of ours.
 K.DEFER_REDRAW={PlayerInfoMenu=true}
@@ -184,7 +193,8 @@ K.NOTICE_TICKS=90
 function K.session(p)
  local gate,C,env,log,R=p.gate,p.C,p.env,p.log,p.replay
  local core=assert(X4LAN_UI_REPLAY_CORE,'ui inventory: the replay core first')
- local S={captured=0,applied=0,skipped=0,refused=0,scopes=0,wrapped={},rows={},tick=0,reads=0,read_failures=0,known=0,known_applied=0,virtual=0}
+ local S={captured=0,applied=0,skipped=0,refused=0,scopes=0,wrapped={},rows={},tick=0,reads=0,read_failures=0,known=0,known_applied=0,virtual=0,
+  research_held=0,research_until=0,research_waits=0,research_redraws=0}
  local own_slot=p.own_slot or 1
  -- Stock functions, once per Lua state: the replay core's when it keeps them (the trade family wraps the money globals),
  -- else the global as it is now.
@@ -443,7 +453,14 @@ function K.session(p)
    if rows==nil then lost=why or 'lost' else recorded_exports(rows,done.calls) end
   end
   if lost then refuse(what,'exports_'..tostring(lost))   -- a call the record could not hold: nothing of the click is sent
-  elseif results[1] then finish[kind](done.calls) else log('UI_INVENTORY_SCOPE_ERROR what='..what..' error='..tostring(results[2])) end
+  elseif results[1] then
+   local sent=finish[kind](done.calls)
+   -- the research menu waits for its own click's apply (K.RESEARCH_HOLD)
+   if sent==true and (kind=='research' or kind=='research_cancel') and type(menu)=='table' and menu.name==K.RESEARCH_MENU and env.getElapsedTime then
+    S.research_held=S.research_held+1
+    S.research_until=env.getElapsedTime()+K.RESEARCH_HOLD
+   end
+  else log('UI_INVENTORY_SCOPE_ERROR what='..what..' error='..tostring(results[2])) end
   if not results[1] then error(results[2],0) end
   return unpack(results,2,results.n)
  end
@@ -655,6 +672,22 @@ function K.session(p)
       menu[name]=function(...) return S.with_scope(menu,kind,what,orig,...) end
       count=count+1
      end
+    end
+    -- The research menu's onUpdate waits while this client's own Start / Cancel is on its way (K.RESEARCH_HOLD). Helper
+    -- looks the field up at every call (helper.lua's update handler), so the wrapper is what runs.
+    local update=menu.x4lan_inventory_stock.onUpdate or menu.onUpdate
+    if menu.name==K.RESEARCH_MENU and type(update)=='function' and env.getElapsedTime then
+     menu.x4lan_inventory_stock.onUpdate=update
+     menu.onUpdate=function(...)
+      if S.research_held>0 then
+       if env.getElapsedTime()<S.research_until then S.research_waits=S.research_waits+1;return end
+       log('UI_INVENTORY_RESEARCH_HOLD tick='..S.tick..' released=cap held='..S.research_held)
+       S.research_held=0
+       menu.refresh=env.getElapsedTime()
+      end
+      return update(...)
+     end
+     count=count+1
     end
     log('UI_INVENTORY_SCOPES menu='..menu.name..' functions='..count)
    end
@@ -916,10 +949,20 @@ function K.session(p)
    return true,mode..'s='..(mode=='licence' and (n-3)/2 or n-3)..' money='..tostring(money)
   end,p.research_own)
  end
+ -- A module's production state as every client reads it at the apply ('-' unread).
+ local function module_state(id)
+  local ok,data=pcall(env.GetProductionModuleData,id)
+  return ok and type(data)=='table' and data.state or '-'
+ end
  local function run_research(slot,args,n)
   if n~=2 or type(args[1])~='string' or args[2]==nil then return false,'arguments' end
   return player_faction(slot,function()
    if not owned(args[2]) then return false,'not_owner' end
+   -- The stock menu offers a free module only, but two players' menus offer the same one: a Start of the shared
+   -- headquarters' last free module by two players in the same second. X4's StartResearch puts the ware on the module
+   -- whatever it holds, so the second would end the first one's research: it is skipped instead, alike everywhere.
+   local state=module_state(args[2])
+   if state~='empty' and state~='-' then return false,'busy_'..tostring(state) end
    C.StartResearch(args[1],args[2])
    return true,args[1]
   end,p.research_own)
@@ -1085,6 +1128,22 @@ function K.session(p)
  local PARTED={[K.KIND.alert]=true,[K.KIND.assign]=true}   -- kinds whose events may come in parts
  local parts={}
  local QUIET_KIND={[10]=true}   -- applied without a row of its own (hundreds in a session); the status counts them
+ -- A research Start / Cancel of any slot ran (or was skipped): this client's own click no longer holds its research menu,
+ -- and an open research menu is drawn again from the world (its stock redraw, by its own onUpdate after this frame), so
+ -- every player sees every player's research and the module it took at once; an expanded node stays expanded.
+ local function research_applied(slot)
+  if slot==own_slot and S.research_held>0 then S.research_held=S.research_held-1 end
+  if not env.getElapsedTime then return end
+  for _,menu in ipairs(p.menus and p.menus() or {}) do
+   if type(menu)=='table' and menu.name==K.RESEARCH_MENU and menu.frame and menu.researchmodules then
+    local node=menu.expandedNode
+    local data=type(node)=='table' and type(node.customdata)=='table' and node.customdata.data
+    if not menu.restoreNodeTech and type(data)=='table' and type(data.techdata)=='table' then menu.restoreNodeTech=data.techdata.tech end
+    menu.refresh=env.getElapsedTime()
+    S.research_redraws=S.research_redraws+1
+   end
+  end
+ end
  R.ops[K.OP]=function(slot,hex,tick)
   S.join_give()   -- a joiner's catch-up comes before any event of the family
   local kind=tonumber(hex:sub(1,2),16) or 0
@@ -1110,6 +1169,7 @@ function K.session(p)
   S.applying=true
   local ok,what=run[kind](slot,args,n)
   S.applying=false
+  if kind==K.KIND.research or kind==K.KIND.research_cancel then research_applied(slot) end
   if QUIET_KIND[kind] and ok then return ok,K.KIND_NAME[kind]..' '..tostring(what) end
   if ok then S.applied=S.applied+1 else S.skipped=S.skipped+1 end
   S.rows[#S.rows+1]=slot..':'..K.KIND_NAME[kind]..':'..(ok and 'ran' or 'skipped')..':'..plain(what)
@@ -1123,7 +1183,7 @@ function K.session(p)
   S.join_give()
   wrap_menus()
   if tick%600==0 then
-   log('UI_INVENTORY_STATUS tick='..tick..' captured='..S.captured..' applied='..S.applied..' skipped='..S.skipped..' refused='..S.refused..' scopes='..S.scopes..' reads='..S.reads..'/'..S.read_failures..' known='..S.known..'/'..S.known_applied..' virtual='..S.virtual..
+   log('UI_INVENTORY_STATUS tick='..tick..' captured='..S.captured..' applied='..S.applied..' skipped='..S.skipped..' refused='..S.refused..' scopes='..S.scopes..' reads='..S.reads..'/'..S.read_failures..' known='..S.known..'/'..S.known_applied..' virtual='..S.virtual..' research_menu='..S.research_held..'/'..S.research_waits..'/'..S.research_redraws..
     ' '..tostring(gate.ui_inventory_status and gate.ui_inventory_status() or '-'))
   end
   -- Research per faction: the lists' part, once a slot from 2 on has one (the gate answers nil before).

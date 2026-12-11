@@ -448,10 +448,13 @@ def milestone_key(kit, milestone, keep_flight=False, players=None, new_start=Non
 
 
 def milestone_players(milestone, session=None):
-    """The players of the session a milestone save belongs to (its sidecar), for x4ls host --milestone's default."""
+    """The players of the session a milestone save belongs to (its sidecar), for x4ls host --milestone's default: those
+    who played (milestone.played_players: drop-in slots nobody joined are left out)."""
     from . import milestone as continuing
     try:
-        return int(continuing.read_sidecar(milestone, session)['session']['players'])
+        sidecar = continuing.read_sidecar(milestone, session)
+        int(sidecar['session']['players'])
+        return continuing.played_players(sidecar)
     except SystemExit as error:
         raise KitError(str(error)) from None
     except (KeyError, TypeError, ValueError):

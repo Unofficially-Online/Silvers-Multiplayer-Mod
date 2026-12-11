@@ -316,7 +316,17 @@ function K.section(o)
  local S={slot=o.slot,clients=o.clients,pending={},current=nil,next_id=0,rx={},names={},history={},recv={},sent_at={},
   applied=0,parts_sent=0,lines=0,refusals=0,last_tick=0}
  local function log(text) pcall(o.log,text) end
- function S.name_of(k) return S.names[k] or K.default_name(k) end
+ -- names-1: the same name twice in one game (two Steam accounts of one name) shows as "Name (2)", "Name (3)" by slot
+ -- order: every client has the same names, so every client shows the same (only the shown name; the kept one is as told).
+ function S.name_of(k)
+  local name=S.names[k]
+  if not name then return K.default_name(k) end
+  local key,n=name:lower(),1
+  for j=1,k-1 do local other=S.names[j];if other and other:lower()==key then n=n+1 end end
+  if n==1 then return name end
+  local tail=' ('..n..')'
+  return K.clean(name,K.NAME_CHARS-#tail,K.NAME_BYTES-#tail,true)..tail
+ end
  local function push(e)
   S.history[#S.history+1]=e
   while #S.history>K.HISTORY do table.remove(S.history,1) end

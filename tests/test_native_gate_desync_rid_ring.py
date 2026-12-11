@@ -47,7 +47,7 @@ class DesyncRidRing(unittest.TestCase):
             end,
           }
         ''')
-        for name in ('ring_end', 'rid_ring_arm', 'desync_rid_rows', 'rid_rows_after'):
+        for name in ('ring_end', 'rid_ring_arm', 'rid_ring_live', 'desync_rid_rows', 'rid_rows_after'):
             lua.execute(chunk(name))
 
     def test_arm_needs_the_record_and_set_mode(self):
@@ -92,9 +92,41 @@ class DesyncRidRing(unittest.TestCase):
         self.assertEqual(len(out), 1 + 40)              # rows 10..49 (ticks 11..50); the evicted ones end the walk
         self.assertEqual(lua.eval('ticklog.rid_cursor'), 50)
 
+    def test_the_ring_is_found_after_the_loads_reload(self):
+        """Soak 11 Dec: the ring was armed before the load (step_load), the load's UI reload made a new ticklog without
+        the flag, and the record at the rid split wrote no DESYNC_RID row. The record now asks the gate."""
+        lua = self.lua
+        self.assertFalse(lua.eval('ticklog.rid_ring_live()'))      # armed or not, an empty ring writes nothing
+        lua.execute('for t = 1, 1500 do add_row(t, t, "61976b06:1") end; ring.first = ring.count - 1024')
+        lua.execute('ticklog.rid_ring = nil')                       # the flag went with the reload
+        self.assertTrue(lua.eval('ticklog.rid_ring_live()'))        # index 0 answers 'evicted=1': the ring holds rows
+        self.assertTrue(lua.eval('ticklog.rid_ring'))
+        out = lua.eval('ticklog.desync_rid_rows(1400)')
+        self.assertTrue(out[1].startswith('DESYNC_RID first=1400 rows='))
+        self.assertIn('keys=61976b06:1', out[2])
+        # per-step rows already written: no second copy; no record: nothing
+        lua.execute('ticklog.rid_ring = nil; cfg.native_gate_runtime_ids_rows = true')
+        self.assertFalse(lua.eval('ticklog.rid_ring_live()'))
+        lua.execute('cfg.native_gate_runtime_ids_rows = nil; cfg.native_gate_desync_record = nil')
+        self.assertFalse(lua.eval('ticklog.rid_ring_live()'))
+        lua.execute('cfg.native_gate_desync_record = true; gate.runtime_ids_row = nil')
+        self.assertFalse(lua.eval('ticklog.rid_ring_live()'))       # a gate without the ring
+
+    def test_a_late_callers_row_is_read_by_its_key(self):
+        """A stack that missed the full caller table (lockstep_runtime_ids.h rid_callers_late) ends its row in late=1, after
+        key=: the readers that name a RUNTIME_IDS_ROW key still find its stack."""
+        import census_runtime_callers
+        row = ('RUNTIME_IDS_CALLER tick=185998 phase=play thread=moveworker route=shared count=2 '
+               'frames=5c0017,5c7a99,5c805b,5c8435,5ca2d6,c08120,b58ca9,106e3fb key=61976b06 late=1')
+        m = desync_explain.CALLER.search(row)
+        self.assertEqual((m.group(1), m.group(3)), ('5c0017,5c7a99,5c805b,5c8435,5ca2d6,c08120,b58ca9,106e3fb', '61976b06'))
+        m = census_runtime_callers.KEY.search(row)
+        self.assertEqual(m.group(6), '61976b06')
+        self.assertTrue(census_runtime_callers.ROW.search(row))
+
     def test_probe_wires_the_ring(self):
         self.assertIn("elseif ticklog and ticklog.rid_ring_arm() then log('RUNTIME_IDS_ROWS_ARMED ring') end", PROBE)
-        self.assertIn('if ticklog.rid_ring and gate.runtime_ids_row then ticklog.emit(ticklog.desync_rid_rows(first)) end', PROBE)
+        self.assertIn('if ticklog.rid_ring_live() then ticklog.emit(ticklog.desync_rid_rows(first)) end', PROBE)
         self.assertIn('elseif ticklog.rid_cursor then ticklog.rid_rows_after() end', PROBE)
         lua = LuaRuntime()
         why = lua.eval('function(s) local f, e = loadstring(s, "=native_gate_probe.lua") return e end')(PROBE)

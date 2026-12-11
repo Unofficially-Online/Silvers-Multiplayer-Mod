@@ -10,6 +10,7 @@ goes on the clipboard; a public game is announced on the LAN with its code (land
 Without a master (none configured, or it does not answer): the LAN lobby, with a long invite code (X4MP-...) for a
 private game, and announced on the LAN for a public one. A joiner downloads the session from this PC's file service.
 """
+import os
 import secrets
 import threading
 import time
@@ -41,6 +42,7 @@ class HostJob(netplay.Job):
         files = netkit.session_unlimited(self.config.kit, self.prepare(legacy), self.flow.log)
         if getattr(self.request, 'seta', '') and self.request.kind == 'HOST':   # the host's SETA rule: the overlay's config
             files = netkit.session_with_seta(self.config.kit, files, self.request.seta, self.flow.log)
+        self.pack_job = self.early_pack(files)   # the save packed for the master while X4 starts and the game registers
         players = files.players
         opened = drop_in(files)
         start_players = players - len(opened)
@@ -154,7 +156,7 @@ class HostJob(netplay.Job):
         saved = self.flow.saved_game(self.request.save)
         if saved is None:
             raise netplay.JobFailed('This saved game is not on this PC any more.', 'Look at the list of saved games again.')
-        self.saved = saved
+        self.saved = with_older_names(saved, self.flow.saved_games_folder())
         what = getattr(self.flow.backend, 'continue_session', None)
         if not callable(what):
             raise netplay.JobFailed('This launcher cannot continue a saved game.')
@@ -230,6 +232,22 @@ class HostJob(netplay.Job):
         had = int(saved.get('players') or 0)
         new = tuple(range(had + 1, players_max + 1)) if saved and 0 < had < players_max else ()
         return names, new
+
+    def takeovers(self, game, players, command=None):
+        """Factions mode (names-1): the joiners who sit in another saved player's company and the host has not allowed
+        yet ([{slot, name, last}], takeover_rows); the host's ALLOW|K allows the one who sits in slot K now."""
+        saved = getattr(self, 'saved', None) or {}
+        if saved.get('mode') != 'factions':
+            return []
+        allowed = game.setdefault('allowed', set())
+        rows = takeover_rows(players, saved.get('names') or {}, allowed)
+        if command is not None and command.kind == 'ALLOW':
+            for row in rows:
+                if row['slot'] == command.slot:
+                    allowed.add((row['slot'], savedgames_key(row['name'])))
+                    self.flow.log(f'netplay: the host lets player {row["slot"]} play that company')
+            rows = takeover_rows(players, saved.get('names') or {}, allowed)
+        return rows
 
     def new_slot_rows(self, files):
         """{slot: {'start': gamestart, 'open': bool}} of a continued game's new players (the session's own slots), for
@@ -419,15 +437,77 @@ class HostJob(netplay.Job):
 
     def upload(self, master, game, files):
         errors = netplay.master_error_types(self.net)
-        paths = netkit.upload_files(files, self.flow.backend.work_folder() / 'upload')
+        folder = self.flow.backend.work_folder() / 'upload'
+        paths = netkit.upload_files(files, folder)
+        cap = save_cap(game.get('file_caps'))
+        saved = Path(paths[netkit.SESSION_SAVE]).stat().st_size
+        paths[netkit.SESSION_SAVE] = self.save_for_upload(paths[netkit.SESSION_SAVE], saved, cap, folder)
         size = sum(Path(path).stat().st_size for path in paths.values())
         self.show('preparing', f'Uploading the session for the other players ({size >> 20} MB)...')
-        for name, path in paths.items():
-            self.check()
-            try:
-                master.upload(game['game_id'], game['secret'], name, path)
-            except errors as error:
-                raise netplay.JobFailed(f'The upload of {name} failed:', netplay.error_why(error)) from None
+        try:
+            for name, path in paths.items():
+                self.check()
+                try:
+                    master.upload(game['game_id'], game['secret'], name, path)
+                except errors as error:
+                    if name == netkit.SESSION_SAVE and getattr(error, 'code', '') == 'too_large':
+                        raise netplay.JobFailed(*too_large_lines(saved, Path(path).stat().st_size, None),
+                                                f'The server says: {netplay.error_why(error)}') from None
+                    raise netplay.JobFailed(f'The upload of {name} failed:', netplay.error_why(error)) from None
+        finally:
+            (folder / savepack_name()).unlink(missing_ok=True)
+
+    def early_pack(self, files):
+        """A PackJob for the session save when it will go to a master packed (pack_wanted), started now: its seconds
+        overlap X4's start, the ports and the registration (a resync's restart takes this path too). None otherwise."""
+        from . import savepack
+        if not self.config.master_url:
+            return None
+        try:
+            size = Path(files.snapshot).stat().st_size
+        except (OSError, TypeError):
+            return None
+        if not pack_wanted(size):
+            return None
+        folder = self.flow.backend.work_folder() / 'upload'
+        folder.mkdir(parents=True, exist_ok=True)
+        job = savepack.PackJob(files.snapshot, folder / savepack_name())
+        self.on_end(job.stop)
+        return job
+
+    def save_for_upload(self, save, size, cap, folder):
+        """The session save as it goes to the master: packed for the transport (savepack: the joiners unpack the very
+        same bytes) when it is larger than PACK_OVER or the server's cap, else itself. A save that cannot be packed
+        exactly goes as it is when it fits (one log line); JobFailed with the sizes and the limit when it does not fit
+        either way."""
+        from . import savepack
+        if size <= cap and not pack_wanted(size):
+            return save
+        job = getattr(self, 'pack_job', None)
+        if job is None or job.source != Path(save):
+            job = savepack.PackJob(save, Path(folder) / savepack_name())
+            self.on_end(job.stop)
+            self.pack_job = job
+        if not job.finished.is_set():
+            self.show('preparing', f'Packing the saved game for upload ({mib(size)})...',
+                      progress={'what': 'pack', 'done': job.done})
+        try:
+            packed, _ = job.wait(self.check, lambda done: self.progress('pack', done))
+        except savepack.PackError as error:
+            if size <= cap:
+                self.flow.log(f'netplay: the session save is not packed ({error}): uploaded as it is')
+                return save
+            raise netplay.JobFailed(*too_large_lines(size, None, cap), f'It cannot be packed smaller: {error}.') from None
+        packed_size = packed.stat().st_size
+        self.flow.log(f'netplay: the session save ({size} bytes; the master takes at most {cap}) packed to {packed_size} '
+                      f'bytes in {job.seconds:.1f} s on its own thread')
+        if packed_size >= size and size <= cap:
+            packed.unlink(missing_ok=True)
+            return save
+        if packed_size > cap:
+            packed.unlink(missing_ok=True)
+            raise netplay.JobFailed(*too_large_lines(size, packed_size, cap))
+        return packed
 
     def announce(self, public, code, name, players):
         """A public game is announced on every network this PC is on (landisco); a private one is not."""
@@ -484,15 +564,20 @@ class HostJob(netplay.Job):
                 game['start_asked'] = True
             if command is not None and command.kind == 'KICK':
                 self.kick(game, None, command.slot)
+            pending = self.takeovers(game, players, command)
+            if pending:   # factions: a company changes hands only by the host's Allow (names-1)
+                game['start_asked'] = False
             # A session of N players needs N clients at the common load: the host's START starts it once every slot is
             # ready (START before that only says so). The master's start then reaches the lobby answer.
             go = game.get('start_asked') or (full and getattr(self.config, 'auto_start', False))
+            go = go and not pending
             if (full or short) and go and time.time() - asked_start > START_ANSWER_WAIT_S:
                 asked_start = time.time()
                 self.ask_start(master, game)
-            can = full or bool(game.get('continued') and not game['open']
-                               and all(row['ready'] for row in players if not row['host']))
-            self.show('hosting', *hosting_lines(game, players, full), code=game['code'], public=game['public'],
+            can = not pending and (full or bool(game.get('continued') and not game['open']
+                                                and all(row['ready'] for row in players if not row['host'])))
+            self.show('hosting', *hosting_lines(game, players, full), *takeover_lines(pending), code=game['code'],
+                      public=game['public'], takeovers=pending or None,
                       host=True, can_start=can, network=game['network'], players=self.named_rows(players),
                       game=game.get('summary'), away=netplay.away_rows(answer) or None,
                       slot_info=getattr(lobby_host, 'slot_info', None) or None, **open_notice(game))
@@ -638,7 +723,10 @@ class HostJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'KICK':
                 self.kick(game, lobby_host, command.slot)
-            full = lobby_host.all_ready()
+            pending = self.takeovers(game, lobby_host.rows(), command)
+            if pending and command is not None and command.kind == 'START':
+                command = None   # factions: a company changes hands only by the host's Allow (names-1)
+            full = lobby_host.all_ready() and not pending
             if command is None and self.start_after_due(game):
                 command = netplay.Request('START')   # x4ls host --continue --start-after S
             if command is not None and command.kind == 'START':
@@ -651,8 +739,10 @@ class HostJob(netplay.Job):
                 game['stand_in'] = tuple(lobby_host.free_slots())
                 self.flow.log(f'netplay: the game starts without slot(s) {", ".join(map(str, game["stand_in"]))}: their ships stay parked')
                 break
-            can = full or bool(game.get('continued') and all(player.ready for player in lobby_host.players.values()))
-            self.show('hosting', *lan_lines(game, lobby_host, full), code=invite, invite=invite, public=public, host=True,
+            can = not pending and (full or bool(game.get('continued')
+                                                and all(player.ready for player in lobby_host.players.values())))
+            self.show('hosting', *lan_lines(game, lobby_host, full), *takeover_lines(pending), takeovers=pending or None,
+                      code=invite, invite=invite, public=public, host=True,
                       can_start=can, network=game['network'], players=lobby_host.rows(), game=game['summary'],
                       away=lobby_host.away_rows() or None, slot_info=getattr(lobby_host, 'slot_info', None) or None,
                       **open_notice(game))
@@ -862,6 +952,50 @@ def continue_plan(saved, request, can_open=True, why=''):
             'note': OPEN_NOTES.get(why, '') if asked and not opened else ''}
 
 
+def with_older_names(saved, runs):
+    """The save with the names of its game's older saves for slots it names nobody in (names-1: a player who did not
+    come last time is named by the session before; savedgames.slot_table), so that the slot list and the slot match
+    know every player who played the game."""
+    from . import savedgames
+    try:
+        record = savedgames.own_record(runs, saved.get('game'), '') if runs and saved.get('game') else None
+    except (OSError, ValueError, TypeError):
+        record = None
+    names = dict(saved.get('names') or {})
+    for row in (record or {}).get('slots') or ():
+        if row.get('name') and not names.get(row['slot']):
+            names[row['slot']] = row['name']
+    return dict(saved, names=names) if names != (saved.get('names') or {}) else saved
+
+
+def savedgames_key(name):
+    from . import savedgames
+    return savedgames.name_key(name)
+
+
+def takeover_rows(players, names, allowed):
+    """[{slot, name, last}]: the joiners (not the host) who sit in a slot whose saved player is someone else (by name:
+    savedgames.name_key) and (slot, their name's key) is not in allowed. A joiner without a name in a named slot counts."""
+    out = []
+    for row in players or ():
+        slot = row.get('slot')
+        last = names.get(slot) or names.get(str(slot)) or ''
+        if row.get('host') or not last:
+            continue
+        name = row.get('name') or ''
+        key = savedgames_key(name)
+        if key == savedgames_key(last) or (slot, key) in allowed:
+            continue
+        out.append({'slot': slot, 'name': name, 'last': last})
+    return out
+
+
+def takeover_lines(rows):
+    """The host's lines for takeover_rows: who would play whose company, and what to do."""
+    return [f"{row['name'] or 'A player without a name'} sits in {row['last']}'s company (player {row['slot']}): its ships, "
+            "stations and money. Allow it, or Remove the player; Start waits for it." for row in rows]
+
+
 def new_slot_rows(files):
     """{slot: {'start', 'open'}} of a continued session's new players: session.json 'continue' 'late' (made in this
     session) and 'fresh' (open before and never joined), each slot's gamestart, and whether it joins while it runs
@@ -940,7 +1074,47 @@ def checked_created(created):
         raise netplay.JobFailed('The master server\'s answer is not one this launcher understands (game, code, secret).')
     if not netplay.HEX32.fullmatch(game['host_ticket']):
         raise netplay.JobFailed('The master server\'s answer has no host ticket.')
+    caps = created.get('file_caps')   # a master since 11 Dec: {name: bytes} of the files it stores
+    if isinstance(caps, dict):
+        game['file_caps'] = {str(name): value for name, value in caps.items()
+                             if type(value) is int and 0 < value <= FILE_CAP_MAX}
     return game
+
+
+OLD_SAVE_CAP = 64 << 20        # session-save.xml.gz on a master that does not say its caps (before 11 Dec)
+FILE_CAP_MAX = 1 << 40
+PACK_OVER = 8 << 20            # a larger session save goes to the master packed (savepack: about 44 % of its size)
+SAVE_PACK_VARIABLE = 'X4MP_SAVE_PACK'   # 0: a save goes packed only when it is over the master's cap
+
+
+def pack_wanted(size, environ=None):
+    """A session save of `size` bytes goes to the master packed even when it fits: larger than PACK_OVER, and the
+    packing not turned off (X4MP_SAVE_PACK=0)."""
+    setting = ((os.environ if environ is None else environ).get(SAVE_PACK_VARIABLE) or '').strip()
+    return size > PACK_OVER and setting != '0'
+
+
+def save_cap(caps):
+    """The master's cap for the session save, in bytes: what its create answer said, else an older master's 64 MiB."""
+    value = (caps or {}).get(netkit.SESSION_SAVE)
+    return value if type(value) is int and value > 0 else OLD_SAVE_CAP
+
+
+def savepack_name():
+    return netkit.SESSION_SAVE + '.pack'
+
+
+def mib(size):
+    return f'{size / (1 << 20):.1f} MiB'
+
+
+def too_large_lines(saved, packed, cap):
+    """The page's lines for a session save the master does not take: its size as saved, packed (when it was) and the
+    server's limit (when known)."""
+    sizes = f'{mib(saved)} as saved' + (f', {mib(packed)} packed' if packed is not None else '')
+    limit = f': the master server takes at most {mib(cap)}' if cap else ''
+    return (f'The saved game is too large for the master server ({sizes}){limit}.',
+            'Host it on the local network (LAN), where the save goes from this PC to the players directly.')
 
 
 def release_mapping(mapping, log):

@@ -260,6 +260,11 @@ def parse_request(text):
     kick = re.fullmatch(r'KICK\|([1-8])', text)   # the host's Remove of a player (its page: lobby or session; never its own slot)
     if kick:
         return Request('KICK', slot=int(kick.group(1)))
+    if text.startswith('NAME|'):   # the page's "Your name" (names-1): the name kept for this install; empty: Steam's
+        return Request('NAME', text=text[5:])
+    allow = re.fullmatch(r'ALLOW\|([1-8])', text)   # the host lets a player take another's company (factions, names-1)
+    if allow:
+        return Request('ALLOW', slot=int(allow.group(1)))
     take = re.fullmatch(r'SLOT\|([1-8])', text)   # a joiner's "Take this slot" before the start (slot select, 9 Dec)
     if take:
         return Request('SLOT', slot=int(take.group(1)))
@@ -340,6 +345,10 @@ def request_text(request):
         return f'KICK|{request.slot}'
     if request.kind == 'SLOT':
         return f'SLOT|{request.slot}'
+    if request.kind == 'NAME':
+        return f'NAME|{request.text}'
+    if request.kind == 'ALLOW':
+        return f'ALLOW|{request.slot}'
     if request.kind == 'RESYNC':
         if request.text in ('offer', 'restart'):
             return f'RESYNC|{request.text}'
@@ -362,6 +371,8 @@ def describe(request):
         return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
                 f'start={request.start or "(default)"} company={request.mode or "(default)"} '
                 + (f'seta={request.seta} ' if request.seta else '') + f'name={request.name!r}')
+    if request.kind == 'NAME':
+        return 'NAME (the player\'s name, not logged)'
     if request.kind == 'CONTINUE':
         return (f'CONTINUE save={request.save} public={int(request.public)} name={request.name!r}'
                 + (f' players={request.players}' if request.players else '') + (f' start={request.start}' if request.start else '')
@@ -1044,7 +1055,13 @@ def player_rows(answer, fallback=()):
         if step is not None and not host:
             row['step'] = step
         rows.append(row)
-    return sorted(rows, key=lambda row: row['slot']) or list(fallback)
+    rows.sort(key=lambda row: row['slot'])
+    from . import playername   # names-1: one name twice in the lobby: "Name (2)", as the chat shows it
+    shown = playername.distinct({row['slot']: row['name'] for row in rows if row.get('name')})
+    for row in rows:
+        if row.get('name'):
+            row['name'] = shown.get(row['slot'], row['name'])
+    return rows or list(fallback)
 
 
 def slot_info(names=None, new_slots=(), players_max=0, rows=None):
@@ -1302,6 +1319,34 @@ class Flow:
         # The starts a game hosted here may have (the Host form's Start), read from this PC's game data in a thread.
         self.host_starts = hoststarts.Starts(self.read_host_starts, log).start(self.show_host_starts)
         self.idle()
+        self.show_player_name()
+        threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
+
+    # the player's name (playername.py, names-1): the page's "Your name" row and NAME|<text>
+    def player_name(self):
+        """(name, source) of this player (the backend's player_name; an older backend: its chat name)."""
+        read = getattr(self.backend, 'player_name', None)
+        try:
+            if callable(read):
+                return read()
+        except (OSError, ValueError, SystemExit):
+            return '', 'none'
+        name = self.chat_name()
+        return (name, 'chat') if name else ('', 'none')
+
+    def show_player_name(self):
+        from . import playername
+        self.state.stick(player_name=playername.page_view(*self.player_name()))
+
+    def set_player_name(self, text):
+        """Keep the page's name for this install ('' goes back to the Steam name), show it and the saves' notes again."""
+        from . import playername
+        try:
+            playername.set_page_name(text)
+        except OSError as error:
+            self.log(f'netplay: the name could not be kept: {error}')
+            return
+        self.show_player_name()
         threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
 
     # saved games (savedgames.py): the page's "Continue a game", and the name a continued game matches its slots by
@@ -1421,6 +1466,9 @@ class Flow:
         if request.kind == 'COPY':
             self.copy()
             return
+        if request.kind == 'NAME':   # any time: it counts from the next game on
+            self.set_player_name(request.text)
+            return
         if request.kind == 'FIREWALL':
             # Windows' elevation prompt waits for the player: not in the thread that answers the page (a Steam-started
             # X4 waits for that answer in its frame, so its page stood still behind the prompt)
@@ -1470,7 +1518,7 @@ class Flow:
         if request.kind == 'CANCEL':
             self.cancel()
             return
-        if request.kind in ('START', 'READY', 'LEAVE', 'KICK', 'SLOT'):
+        if request.kind in ('START', 'READY', 'LEAVE', 'KICK', 'SLOT', 'ALLOW'):
             if job is not None:
                 job.commands.put(request)
             return

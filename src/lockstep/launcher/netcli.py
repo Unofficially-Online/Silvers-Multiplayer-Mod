@@ -298,6 +298,8 @@ def run_saved_games(args):
             continue
         print(f"{row['name']}: game {row['game']}, {row['mode']}, {row['start']}, last saved {row['date']}, "
               f"{row['saves']} save(s)")
+        for slot in row.get('slots') or ():   # names-1: who sat in which slot, and when
+            print(f'  {savedgames.slot_line(slot)}')
         for save in row['list']:
             kind = SAVE_KIND_WORDS.get(save['kind'], save['kind'])
             print(f"  {save['id']}  {save['date']}  {kind:9}  played {save['played']:>5}  {save['save']} ({save['names']})")

@@ -311,13 +311,55 @@ static void test_script_rng(void) {
     script_rng_table_full=script_rng_threads=script_rng_restores=script_rng_failures=script_rng_draws_unknown=INT64_MAX;
     script_rng_draws=UINT64_MAX;script_rng_cursor=INT64_MAX;script_rng_depth_max=script_rng_name_count=UINT32_MAX;
     memset(&script_rng_now,0xff,sizeof(script_rng_now));memset(&script_rng_last,0xff,sizeof(script_rng_last));
-    char status[2048];n=script_rng_status(status,sizeof(status));
+    memset(&script_rng_wake_last,0xff,sizeof(script_rng_wake_last));memset(&script_rng_ai_last,0xff,sizeof(script_rng_ai_last));
+    script_rng_wake_digest=script_rng_wake_steps=script_rng_ai_digest=script_rng_ai_steps=UINT64_MAX;
+    char status[2560];n=script_rng_status(status,sizeof(status));   /* the bindings' buffer (lockstep_gate.c, linux/gate_script_rng.h) */
     assert(n>0 && (unsigned)n+strlen("[X4LAN] NATIVE_GATE SCRIPT_RNG tick=18446744073709551615 \n")<sizeof(status));
     assert(script_rng_row((uint64_t)0,row,sizeof(row))>0 && strstr(row,"evicted=1"));
     script_rng_row_t *worst=&script_rng_ring[(uint64_t)(INT64_MAX-1)%SCRIPT_RNG_RING];
     memset(worst,0xff,sizeof(*worst));memset(worst->name,'y',sizeof(worst->name));worst->draws=UINT32_MAX-1;
     int m=script_rng_row((uint64_t)(INT64_MAX-1),row,sizeof(row));assert(m>0 && (unsigned)m+64<sizeof(row));
     printf("script RNG worst-case status %d bytes, row %d bytes\n",n,m);
+    test_sr_reset();
+    /* Wake steps (soak 11 Dec: one AI script woke on other steps on the two PCs): the same wakes on the same steps give the same
+     * digests; one AI wake a step later, the totals equal again after it, parts wakes= and ai_wakes= for good. */
+    {   uint64_t wd[2],ad[2],ws[2];
+        for(unsigned run=0;run<2;run++) {
+            script_rng_wake_digest=script_rng_wake_steps=script_rng_ai_digest=script_rng_ai_steps=0;
+            memset(&script_rng_wake_last,0,sizeof(script_rng_wake_last));memset(&script_rng_ai_last,0,sizeof(script_rng_ai_last));
+            for(uint64_t tick=100;tick<=110;tick++) {
+                script_rng_tally t;memset(&t,0,sizeof(t));t.tick=tick;t.phase=3;t.open=1;
+                t.entries=2;t.src[SR_TIMED]=2;t.keyset=lockstep_mix(tick*7u);
+                if(tick==(run?106u:105u)) {++t.entries;++t.src[SR_EXEC];t.exec_outer=1;t.exec_keyset=lockstep_mix(0x61976b06u);t.keyset+=t.exec_keyset;}
+                if(tick==108) {t.entries=0;memset(t.src,0,sizeof(t.src));}   /* a step without a scope folds nothing */
+                script_rng_wake_fold(&t);
+            }
+            wd[run]=script_rng_wake_digest;ad[run]=script_rng_ai_digest;ws[run]=script_rng_wake_steps;
+            assert(script_rng_wake_steps==10 && script_rng_ai_steps==1 && script_rng_ai_last.tick==(run?106u:105u) && script_rng_wake_last.tick==110);
+            if(!run) {
+                char text[2560];assert(script_rng_status(text,sizeof(text))>0);
+                char want[96];snprintf(want,sizeof(want)," ai_last=105:1:%016llx",(unsigned long long)lockstep_mix(0x61976b06u));
+                assert(strstr(text,want) && strstr(text," wake_last=110:0/0/0/0/0/2/0/0 ai_last="));
+                snprintf(want,sizeof(want)," wakes=%016llx:10 ai_wakes=",(unsigned long long)script_rng_wake_digest);assert(strstr(text,want));
+            }
+        }
+        assert(ws[0]==ws[1] && wd[0]!=wd[1] && ad[0]!=ad[1]);
+        /* the same wakes on the same steps: the same digests */
+        const uint64_t again=wd[0];script_rng_wake_digest=0;
+        for(uint64_t tick=100;tick<=110;tick++) {
+            script_rng_tally t;memset(&t,0,sizeof(t));t.tick=tick;t.phase=3;t.open=1;t.entries=2;t.src[SR_TIMED]=2;t.keyset=lockstep_mix(tick*7u);
+            if(tick==105) {++t.entries;++t.src[SR_EXEC];t.exec_outer=1;t.exec_keyset=lockstep_mix(0x61976b06u);t.keyset+=t.exec_keyset;}
+            if(tick==108) {t.entries=0;memset(t.src,0,sizeof(t.src));}
+            script_rng_wake_fold(&t);
+        }
+        assert(script_rng_wake_digest==again);
+        /* the roll folds the step it closes: an entry's tally is counted by source */
+        memset(&script_rng_now,0,sizeof(script_rng_now));script_rng_wake_steps=0;script_rng_wake_digest=0;
+        script_rng_roll(200);++script_rng_now.entries;++script_rng_now.src[SR_EVENT];script_rng_roll(201);
+        assert(script_rng_wake_steps==1 && script_rng_wake_last.tick==200 && script_rng_wake_last.src[SR_EVENT]==1 && script_rng_last.tick==200);
+        script_rng_wake_digest=script_rng_wake_steps=script_rng_ai_digest=script_rng_ai_steps=0;
+        memset(&script_rng_wake_last,0,sizeof(script_rng_wake_last));memset(&script_rng_ai_last,0,sizeof(script_rng_ai_last));
+    }
     test_sr_reset();
 
     /* Arming refusals precede any write; vtable CAS install/restore. */

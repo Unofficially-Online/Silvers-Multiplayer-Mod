@@ -341,6 +341,41 @@ static void test_runtime_ids(void) {
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;
         for(unsigned i=0;i<RID_CALLERS;i++) {uint32_t f[RID_FRAMES]={i+1000u,0,0,0,0,0};rid_caller_add(f,1,0,RID_ROUTE_SHARED);}
         assert(rid_caller_count==RID_CALLERS/2u && rid_caller_overflow>0);
+        /* Late callers (soak 11 Dec: the stack of the moved allocations came after the table was full on one PC): the stacks that
+         * miss the full table get a late entry, listed after the table's rows, key= then late=1. */
+        {   assert(rid_caller_late_count>0 && rid_caller_late_count<=RID_CALLERS_LATE && rid_caller_late_count+rid_caller_late_replaced==RID_CALLERS/2u);
+            const int64_t over=rid_caller_overflow;
+            const uint32_t first[RID_FRAMES]={1000u,0,0,0,0,0};rid_caller_add(first,1,0,RID_ROUTE_SHARED);   /* a table stack stays there */
+            assert(rid_caller_overflow==over && rid_caller_count==RID_CALLERS/2u);
+            const uint32_t junction[RID_FRAMES]={0x5c0017u,0x5c7a99u,0x5c805bu,0x5c8435u,0x5ca2d6u,0xc08120u,0xb58ca9u,0x106e3fbu};
+            rid_caller_add(junction,1,0,RID_ROUTE_SHARED);rid_caller_add(junction,1,0,RID_ROUTE_SHARED);
+            assert(rid_caller_overflow==over+2);
+            const uint64_t key=rid_caller_hash(junction,1,0,RID_ROUTE_SHARED,NULL);
+            {   /* a ui stack of the same bucket does not replace it */
+                uint32_t ui[RID_FRAMES]={0};const unsigned bucket=(unsigned)(key>>32)&(RID_CALLERS_LATE-1u);
+                for(ui[0]=1;((unsigned)(rid_caller_hash(ui,1,0,RID_ROUTE_UI,NULL)>>32)&(RID_CALLERS_LATE-1u))!=bucket;ui[0]++) {}
+                const uint64_t replaced=rid_caller_late_replaced;rid_caller_add(ui,1,0,RID_ROUTE_UI);
+                assert(rid_caller_late_replaced==replaced && rid_callers_late[bucket].hash==key && rid_caller_overflow==over+3);
+            }
+            const int rows_were=rid_rows_on;rid_rows_on=1;
+            char want[48];snprintf(want,sizeof(want)," key=%08x late=1",(uint32_t)key);
+            char row[512];unsigned listed=0,late_rows=0,hits=0,first_hits=0;
+            for(unsigned i=0;rid_caller_row(i,row,sizeof(row));i++) {
+                ++listed;
+                if(strstr(row," late=1")) {++late_rows;assert(listed>RID_CALLERS/2u);}   /* after every table row */
+                if(strstr(row,"phase=play thread=moveworker route=shared count=2 frames=5c0017,5c7a99,5c805b,5c8435,5ca2d6,c08120,b58ca9,106e3fb key=") &&
+                   strstr(row,want)) ++hits;
+                if(strstr(row," count=2 frames=3e8,0,0,0,0,0,0,0 key=")) ++first_hits;
+            }
+            assert(hits==1 && first_hits==1 && late_rows==rid_caller_late_count && listed==RID_CALLERS/2u+rid_caller_late_count);
+            assert(rid_caller_row(listed-1u,row,sizeof(row))>0 && strstr(row," late=1"));   /* by index, outside a pass */
+            assert(!rid_caller_row(listed,row,sizeof(row)));
+            char text[1200];assert(rid_status(text,sizeof(text))>0);
+            char counts[64];snprintf(counts,sizeof(counts)," caller_late=%u/%llu",rid_caller_late_count,(unsigned long long)rid_caller_late_replaced);
+            assert(strstr(text,counts));
+            rid_rows_on=rows_were;
+        }
+        memset(rid_callers_late,0,sizeof(rid_callers_late));rid_caller_late_count=0;rid_caller_late_replaced=0;
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;rid_caller_overflow=0;rid_sealed=0;
     }
     /* Arming: only before the load, on the UI thread, with the identities; rerun accepted only with the same base. */
@@ -360,6 +395,11 @@ static void test_runtime_ids(void) {
         rid_map_count=rid_map_generations=rid_load_count=rid_caller_count=UINT32_MAX;rid_map_sum=rid_load_sum=rid_map_min=rid_map_max=UINT64_MAX;
         rid_next_id=UINT64_MAX;memset(&rid_before,0,sizeof(rid_before));memset(rid_local_now,0xff,sizeof(rid_local_now));
         char text[900];assert(rid_status(text,sizeof(text))>0 && strstr(text,"mode=set base=524288 installed=1 restored=1 stage=remove_not_tail ") && strstr(text," next=ffffffffffffffff allocs="));
+        {   /* with the late callers at their widest: the Windows binding's buffer (lua_runtime_ids_status, 1,200 bytes) */
+            rid_caller_late_count=UINT32_MAX;rid_caller_late_replaced=UINT64_MAX;char wide[1200];
+            assert(rid_status(wide,sizeof(wide))>0 && strstr(wide," caller_late=4294967295/18446744073709551615"));
+            rid_caller_late_count=0;rid_caller_late_replaced=0;
+        }
         memset(rid_local_now,0,sizeof(rid_local_now));
         rid_mode=RID_OFF;rid_base=0;rid_installed=rid_restored=0;rid_stage="idle";rid_failures=0;rid_frames_done=0;rid_head_before=rid_cut=rid_skipped=rid_below_base=0;
         memset(&rid_now,0,sizeof(rid_now));rid_next_id=0;rid_dropped=rid_caller_overflow=0;rid_digest=0;rid_map_count=rid_map_generations=rid_load_count=rid_caller_count=0;

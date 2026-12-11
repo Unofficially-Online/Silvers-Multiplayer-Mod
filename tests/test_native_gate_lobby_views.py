@@ -185,6 +185,30 @@ class Views(unittest.TestCase):
         drawn.press('Use the code on my clipboard')
         self.assertEqual(self.requests(g), ['JOINCODE|k7qx-3fna', 'JOINCODE|K7QX-3FNA', 'JOIN'])
 
+    def test_your_name_from_steam_or_your_own(self):
+        """names-1 (10 Dec): the page's "Your name" row: the name in use and where it comes from; Enter keeps a typed one
+        (NAME|<text>, cleaned of what the pipes and X4's texts could misread), an empty one goes back to Steam's.
+        Synthetic: the widget fake, a made-up name."""
+        lua, g = self.start()
+        state = '(function() ' + launcher_lobby.state_text(1, 'idle', ['Ready.'], player_name={
+            'name': 'PlayerOne', 'source': 'steam', 'from': 'from Steam'}) + ' end)()'
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        self.assertIn('You', drawn.texts())
+        self.assertIn('Your name', drawn.texts())
+        box = drawn.of_type('editbox')[0]
+        self.assertEqual(g.props_of(box.properties).maxChars, 24)
+        box.handlers.onEditBoxActivated()
+        box.handlers.onTextChanged(None, ' Player|{Two}\t ')
+        box.handlers.onEditBoxDeactivated(None, ' Player|{Two}\t ', None, True, False)   # Enter
+        self.assertEqual(self.requests(g)[-1], 'NAME|PlayerTwo')   # the tab: a space at the end, dropped
+        box.handlers.onTextChanged(None, '')
+        box.handlers.onEditBoxDeactivated(None, '', None, True, False)
+        self.assertEqual(self.requests(g)[-1], 'NAME|')
+        drawn = self.show(lua, g, state_of(preview('idle')))   # a launcher before names-1: no row, the code box first
+        self.assertNotIn('Your name', drawn.texts())
+        self.assertEqual(g.props_of(drawn.of_type('editbox')[0].properties).defaultText, 'Join code, invite code or address')
+
     def test_the_host_form(self):
         lua, g = self.start(extra=MODULES)
         g.X4LAN_LOBBY.drop_in = True                           # drop-in joins switched on, as a re-enable would (off in 0.24.1)
@@ -415,6 +439,49 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(dict(waiting, phase='hosting', host=True, slot=None)))   # the host's page
         self.assertNotIn('Take', drawn.buttons())
         self.assertIn("Ben's player", drawn.texts())
+
+    def test_the_slot_list_says_your_player_of_last_time_and_when_each_was_played(self):
+        """names-1: a joiner's own slot of last time (its own saves) and each slot's last-played time."""
+        lua, g = self.start()
+        waiting = dict(preview('waiting'), slot=1, slot_choice=True, game={'name': 'Friday coop', 'players_max': 3},
+                       players=[{'slot': 1, 'ready': False, 'name': 'PlayerTwo'}, {'slot': 3, 'ready': True, 'host': True, 'name': 'PlayerSix'}],
+                       slot_info=[{'slot': 1, 'last': 'PlayerOne', 'new': False, 'when': 'Today 21:40'},
+                                  {'slot': 2, 'last': 'PlayerTwo', 'new': False, 'when': 'Today 21:40', 'yours': True},
+                                  {'slot': 3, 'last': 'PlayerSix', 'new': False}])
+        drawn = self.show(lua, g, state_of(waiting))
+        self.clean(g)
+        texts = drawn.texts()
+        self.assertIn('Your player last time (PlayerTwo) · last played today 21:40', texts)
+        self.assertIn("This was PlayerOne's player.", texts)              # B sits in A's slot for now
+        drawn.press('Take')
+        self.assertEqual(self.requests(g)[-1], 'SLOT|2')
+        native = g.X4LAN_LOBBY.native
+        self.assertEqual(native.slot_owner_text(lua.table_from({'last': 'PlayerOne', 'new': False, 'when': '1 Dec 10:00', 'yours': False})),
+                         "PlayerOne's player · last played 1 Dec 10:00")
+        self.assertIsNone(native.was_line(lua.table_from({'last': 'PlayerOne', 'new': False, 'yours': True}), 'PlayerTwo'))
+
+    def test_factions_another_players_company_asks_first_and_the_host_allows(self):
+        """names-1: in factions mode Take on another player's company asks once more (its ships, stations and money); the
+        host's page shows who sits in whose company with Allow (ALLOW|<k>)."""
+        lua, g = self.start()
+        waiting = dict(preview('waiting'), slot=3, slot_choice=True, game={'name': 'Rivals', 'players_max': 3, 'mode': 'factions'},
+                       players=[{'slot': 1, 'ready': True, 'host': True, 'name': 'PlayerOne'}, {'slot': 3, 'ready': True, 'name': 'PlayerNew'}],
+                       slot_info=[{'slot': 2, 'last': 'PlayerTwo', 'new': False}])
+        drawn = self.show(lua, g, state_of(waiting))
+        drawn.press('Take...')
+        self.assertEqual(self.requests(g), [])
+        drawn = self.show(lua, g, state_of(waiting, 2))
+        self.assertTrue(any("Player 2 is PlayerTwo's company" in t for t in drawn.texts()), drawn.texts())
+        drawn.press('Take')
+        self.assertEqual(self.requests(g)[-1], 'SLOT|2')
+        host = dict(waiting, phase='hosting', host=True, slot=None, players=[
+            {'slot': 1, 'ready': True, 'host': True, 'name': 'PlayerOne'}, {'slot': 2, 'ready': True, 'name': 'PlayerNew'}],
+            takeovers=[{'slot': 2, 'name': 'PlayerNew', 'last': 'PlayerTwo'}])
+        drawn = self.show(lua, g, state_of(host, 3))
+        self.clean(g)
+        self.assertIn("PlayerNew sits in PlayerTwo's company: its ships, stations and money.", drawn.texts())
+        drawn.press('Allow')
+        self.assertEqual(self.requests(g)[-1], 'ALLOW|2')
 
     def test_the_slot_list_names_each_new_players_start_and_when_it_joins(self):
         """add-player 3 (9 Dec): a continued game's new places show their start and whether they join while the game

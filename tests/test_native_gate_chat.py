@@ -277,6 +277,20 @@ class SectionTests(unittest.TestCase):
           end''')
         self.assertEqual(sum('CHAT_REFUSED tick=' in line and 'slot=3 reason=rate' in line for line in self.logs(3)), 2)
 
+    def test_the_same_name_twice_shows_with_its_number_on_every_client(self):
+        """names-1: two players of one Steam name: the later slot shows "Name (2)" everywhere; the kept name is as told."""
+        lua = self.lua
+        lua.execute("C[1].say('name',nil,'PlayerOne');C[3].say('name',nil,'playerone')")
+        self.run_ticks(1, 6)
+        for k in (1, 2, 3):
+            self.assertEqual(lua.eval(f'C[{k}].name_of(1)'), 'PlayerOne')
+            self.assertEqual(lua.eval(f'C[{k}].name_of(3)'), 'playerone (2)')
+            self.assertEqual(lua.eval(f'C[{k}].names[3]'), 'playerone')
+        lua.execute("C[2].say('name',nil,'" + 'P' * 24 + "')")
+        lua.execute("C[1].say('name',nil,'" + 'p' * 24 + "')")
+        self.run_ticks(7, 12)
+        self.assertEqual(lua.eval('C[2].name_of(2)'), 'P' * 20 + ' (2)')   # cut to fit the chat's 24 characters
+
     def test_the_join_package_history_is_the_same_on_every_saver_and_comes_back_on_a_joiner(self):
         lua = self.lua
         lua.execute("C[1].say('say','before the join','Vex');C[2].say('me','nods','Lior')")

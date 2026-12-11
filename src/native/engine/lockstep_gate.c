@@ -2695,6 +2695,12 @@ static int lua_body_clock_observe(lua_State *L) {
     if(ok) InterlockedExchange(&bclk_observe_on,1);
     p_lua_pushnumber(L,ok);return 1;
 }
+/* gate.body_clock_load(1 observe | 2 on): an animation X4 started at the load ends at the session's load time plus its
+ * length on every client (lockstep_move_rng.h bclk_load_rule); needs body_clock and body_clock_observe. */
+static int lua_body_clock_load(lua_State *L) {
+    double mode=p_lua_tonumber(L,1);
+    p_lua_pushnumber(L,accept_ui() && (mode==1 || mode==2) && bclk_load_arm((int)mode));return 1;
+}
 static int lua_body_clock_row(lua_State *L) {
     double index=p_lua_tonumber(L,1);char out[256];int n=0;
     if(accept_ui() && isfinite(index) && index>=0 && index<9007199254740992.0 && floor(index)==index) n=bclk_row_text((uint64_t)index,out,sizeof(out));
@@ -6898,7 +6904,7 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(ui_codes);METHOD(ui_codes_status);
     METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
-    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(fpc_seat);METHOD(fpc_seat_status);METHOD(talk_look);METHOD(talk_look_rows);METHOD(talk_look_row);METHOD(talk_look_status);METHOD(head_own);METHOD(head_own_status);METHOD(timed_sweep);METHOD(timed_sweep_status);METHOD(timed_sweep_row);METHOD(ctl_setpoint);METHOD(ctl_setpoint_status);METHOD(pilot_ctl_flip);METHOD(speech_language);METHOD(speech_language_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_rows);METHOD(body_clock_row);
+    METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(fpc_seat);METHOD(fpc_seat_status);METHOD(talk_look);METHOD(talk_look_rows);METHOD(talk_look_row);METHOD(talk_look_status);METHOD(head_own);METHOD(head_own_status);METHOD(timed_sweep);METHOD(timed_sweep_status);METHOD(timed_sweep_row);METHOD(ctl_setpoint);METHOD(ctl_setpoint_status);METHOD(pilot_ctl_flip);METHOD(speech_language);METHOD(speech_language_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_load);METHOD(body_clock_rows);METHOD(body_clock_row);
     METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(region_pass_start);METHOD(texture_find);METHOD(texture_find_status);METHOD(radar_walk);METHOD(radar_walk_status);METHOD(physics_calls);METHOD(physics_calls_status);METHOD(traffic_signal);METHOD(traffic_signal_status);METHOD(traffic_keep);METHOD(traffic_keep_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
     METHOD(gravidar_deadlines);METHOD(gravidar_deadlines_status);
     METHOD(runtime_ids_limit);

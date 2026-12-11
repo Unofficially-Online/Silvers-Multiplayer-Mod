@@ -134,8 +134,24 @@ class SavedGamesTests(unittest.TestCase):
         self.assertEqual(savedgames.when_text(at('2026-12-01 19:33'), now), '1 Dec 19:33')
         self.assertEqual(savedgames.when_text(at('2025-11-28 08:00'), now), '28 Nov 2025 08:00')
 
+    def test_a_save_of_a_game_with_a_drop_in_slot_is_listed_with_the_players_who_played(self):
+        """10 Dec: the owner's 2 h 28 min game (2 players, slot 3 open for a drop-in that nobody joined) was not listed
+        at all. Its saves are listed as the game of the players who played; slot 3 is 'left_out' (milestone.left_out_slots;
+        a continue with players=3|open=3 has it open again). A slot that was joined is an ordinary one."""
+        rows = {'1': {'player': '0000000000015416', 'ship': '000000000001540e', 'chat': None},
+                '2': {'player': '000000000016f8f6', 'ship': '0000000000044871', 'chat': 'Bea'},
+                '3': {'player': None, 'ship': '000000000016f31d', 'chat': None}}
+        save = write_save(self.runs, 'r1', 'periodic', 'c1-t600', 600, names={'2': 'Bea', '3': 'Old'}, open_slots=(3,), players=3)
+        sidecar = save.with_name('c1-t600.json')
+        data = json.loads(sidecar.read_text())
+        sidecar.write_text(json.dumps(dict(data, slots=rows)))
+        listed = savedgames.scan(self.runs)
+        self.assertEqual([(e['players'], e['left_out'], e['names']) for e in listed], [(2, [3], {2: 'Bea'})])
+        rows['3']['player'] = '00000000001604aa'   # it was joined: a three-player game
+        sidecar.write_text(json.dumps(dict(data, slots=rows)))
+        self.assertEqual([(e['players'], e['left_out']) for e in savedgames.scan(self.runs)], [(3, [])])
+
     def test_what_cannot_be_continued_is_not_listed(self):
-        write_save(self.runs, 'r1', 'periodic', 'c1-t600', 600, open_slots=(3,), players=3)   # a drop-in game's
         gone = write_save(self.runs, 'r2', 'periodic', 'c1-t900', 900)
         gone.unlink()                                                                     # its file deleted
         (self.runs / 'r3/saves').mkdir(parents=True)
@@ -200,6 +216,35 @@ class SavedGamesTests(unittest.TestCase):
         from lockstep.launcher import saves
         self.assertEqual(saves.game_of({}, {'name': 'x', 'slot': 2})['slot'], 2)
         self.assertNotIn('slot', saves.game_of({}, {'name': 'x'}))
+
+    def test_who_sat_in_which_slot_and_when(self):
+        """names-1 (10 Dec, the owner: show in saves which slots people were in): each slot's name in the newest save that
+        names it and when; this PC's own slot; an older save without names: unknown. The CLI and the page say it."""
+        game = {'id': 'ab' * 8, 'name': 'Coop', 'slot': 2}
+        write_save(self.runs, 'r1', 'periodic', 'c1-t600', 600, names={'1': 'PlayerOne', '2': 'PlayerTwo', '3': 'PlayerSix'},
+                   game=game, players=3, collected='2026-12-01 10:00:00')
+        write_save(self.runs, 'r2', 'periodic', 'c1-t1200', 1200, names={'1': 'PlayerOne', '2': 'PlayerTwo'},
+                   game=game, players=3, collected='2026-12-03 21:40:00')    # player 3 did not come this time
+        now = time.mktime(time.strptime('2026-12-03 23:00:00', '%Y-%m-%d %H:%M:%S'))
+        rows = savedgames.page_rows(self.runs, now=now)
+        self.assertEqual(rows[0]['slots'], [
+            {'slot': 1, 'name': 'PlayerOne', 'when': 'Today 21:40', 'own': False},
+            {'slot': 2, 'name': 'PlayerTwo', 'when': 'Today 21:40', 'own': True},
+            {'slot': 3, 'name': 'PlayerSix', 'when': '1 Dec 10:00', 'own': False}])
+        lines = [savedgames.slot_line(r) for r in rows[0]['slots']]
+        self.assertEqual(lines, ['Player 1: PlayerOne, last played today 21:40', 'Player 2: you (PlayerTwo), last played today 21:40',
+                                 'Player 3: PlayerSix, last played 1 Dec 10:00'])
+        record = savedgames.own_record(self.runs, 'ab' * 8)
+        self.assertEqual((record['slot'], record['how']), (2, 'saved'))
+        self.assertIsNone(savedgames.own_record(self.runs, 'cd' * 8))             # a game this PC never played
+        # an older save without names or own slot: unknown slots; a Continue of it plays player 1
+        write_save(self.runs, 'r3', 'periodic', 'c1-t300', 300, game={'id': 'ef' * 8, 'name': 'Old'}, players=2,
+                   collected='2026-11-20 10:00:00')
+        old = next(r for r in savedgames.page_rows(self.runs, now=now) if r['game'] == 'ef' * 8)
+        self.assertEqual([savedgames.slot_line(r) for r in old['slots']], ['Player 1: you', 'Player 2: unknown (an older save)'])
+        self.assertEqual(savedgames.own_record(self.runs, 'ef' * 8)['how'], 'host')
+        # the name match of an older save without own slot; a name shown with distinct()'s suffix is the same player's
+        self.assertEqual(savedgames.name_key('PlayerTwo (2)'), savedgames.name_key('playertwo'))
 
     def test_the_chat_name_a_profile_kept(self):
         profile = Path(self.dir.name) / 'profile'

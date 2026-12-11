@@ -811,12 +811,17 @@ class ContinueTests(unittest.TestCase):
         result, calls = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2])))
         self.assertEqual(result['outcome'], 'ready')
         self.assertNotIn('--open', calls[0])            # every slot loads together; slot 2 had joined (its row names its player)
-        self.setUp()   # ...and one whose open slot 2 never joined: its ship kept, its story begun in this session (fresh)
-        result, _ = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2]), slots={
-            '1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
-            '2': {'player': None, 'ship': '000000000003ce11', 'walking': False, 'inventory': None, 'research': []}}))
+        never = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
+                 '2': {'player': None, 'ship': '000000000003ce11', 'walking': False, 'inventory': None, 'research': []}}
+        self.setUp()   # ...and one whose open slot 2 never joined, continued by 2: its ship kept, its story begun in this session (fresh)
+        result, _ = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2]), slots=never), players=2)
         session = json.loads((self.root / 'new/session.json').read_text())
         self.assertEqual((result['outcome'], session['continue']['fresh'], session['hulls']['2']), ('ready', [2], '000000000003ce11'))
+        self.setUp()   # ...by the players who played (no --players, 10 Dec): slot 2 is left out, a game of player 1
+        result, calls = self.prepare(self.milestone(recipe=dict(RECIPE, open=[2]), slots=never))
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((result['outcome'], session['players'], session['hulls']), ('ready', 1, {}))
+        self.assertEqual(calls[0][calls[0].index('--players') + 1], '1')
         self.setUp()
         with self.assertRaisesRegex(SystemExit, 'another slot'):
             self.prepare(self.milestone(slots={'2': {'player': None, 'ship': '0000000000069534', 'walking': False, 'inventory': [], 'research': []}}))

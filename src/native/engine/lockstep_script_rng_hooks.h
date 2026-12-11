@@ -147,5 +147,11 @@ static int script_rng_status(char *out,size_t cap) {
         (unsigned long long)script_rng_us(l->self),(long long)script_rng_ai_hits,(long long)script_rng_ai_misses,world_identity_sealed,
         (long long)script_rng_created,script_rng_options,(long long)script_rng_unmapped_keyed,(long long)script_rng_unkeyed_rows,
         (long long)InterlockedCompareExchange64(&cue_path_refusals,0,0),cue_path_refusal);
+    /* the steps the wakes landed on (lockstep_script_rng.h script_rng_wake_fold) */
+    const script_rng_tally *w=&script_rng_wake_last,*a=&script_rng_ai_last;
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," wakes=%016llx:%llu ai_wakes=%016llx:%llu wake_last=%llu:%u/%u/%u/%u/%u/%u/%u/%u ai_last=%llu:%u:%016llx",
+        (unsigned long long)script_rng_wake_digest,(unsigned long long)script_rng_wake_steps,(unsigned long long)script_rng_ai_digest,(unsigned long long)script_rng_ai_steps,
+        (unsigned long long)w->tick,w->src[SR_EXEC],w->src[SR_RANGE],w->src[SR_EVENT],w->src[SR_STACK],w->src[SR_CUE],w->src[SR_TIMED],w->src[SR_WAIT],w->src[SR_RAISE],
+        (unsigned long long)a->tick,a->exec_outer,(unsigned long long)a->exec_keyset);
     return n>0 && (size_t)n<cap?n:0;
 }

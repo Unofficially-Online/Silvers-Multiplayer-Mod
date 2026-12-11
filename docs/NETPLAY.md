@@ -121,9 +121,9 @@ JSON body or in the header `X-X4MP-Auth`.
 
 | Method, path | Body | Answer |
 |---|---|---|
-| `GET /api/v1/health` | | `{version, games, relays, uptime_s, echo_port}` (the echo's host is the base URL's hostname) |
-| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name); `continues?` (0.26.3: `{game_id, secret}` of the game this one restarts after a desync, "Restart after a desync (master)") | `{game_id, code, secret, host_ticket, slot: 1}`; `rejoin: 1` from a master with `continues` and `resync` (0.26.3) |
-| `PUT /api/v1/games/{id}/files/{name}` | raw bytes; headers `X-X4MP-Auth: <secret>`, `X-X4MP-Sha256` | `{name, size, sha256}`; names and caps: `session-save.xml.gz` 64 MiB, `session.json` 1 MiB, `play-recipe.json` 1 MiB |
+| `GET /api/v1/health` | | `{version, games, relays, uptime_s, echo_port}` (the echo's host is the base URL's hostname); `file_caps` (11 Dec: `{name: bytes}` of the session files) and `game_bytes_max` (one game's files together) |
+| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name); `continues?` (0.26.3: `{game_id, secret}` of the game this one restarts after a desync, "Restart after a desync (master)") | `{game_id, code, secret, host_ticket, slot: 1}`; `rejoin: 1` from a master with `continues` and `resync` (0.26.3); `file_caps` and `game_bytes_max` as in the health answer (11 Dec; a launcher packs a session save over its cap for the upload, or names the exact limit) |
+| `PUT /api/v1/games/{id}/files/{name}` | raw bytes; headers `X-X4MP-Auth: <secret>`, `X-X4MP-Sha256` | `{name, size, sha256}`; names and caps: `session-save.xml.gz` 512 MiB (64 MiB before 11 Dec), `session.json` 1 MiB, `play-recipe.json` 1 MiB; a game's files together at most `game_bytes_max` (4 GiB: 413 `game_full`), every game's 8 GiB (503 `server_full`) |
 | `GET /api/v1/games?release=R` | | `{games: [{game_id, name, release, compatible, players, players_max, state, mode, open_slots_free, age_s, gamestart?}]}`: public games only, newest first, at most 100 (`gamestart` only for a game registered with one) |
 | `GET /api/v1/codes/{CODE}` | | the same fields for one game (public or private), plus `lan` (candidates and ports) only when the asker's public IP is the host's |
 | `POST /api/v1/games/{id}/join` | `{release, code?, name_key?}` | `{ticket, slot, files: {name: {size, sha256}}}`; 409 `incompatible`/`full`/`started`. `name_key` (1 Dec, 32 hex): the key of the joiner's chat name; a continued game registered with `slot_keys` gives the slot of that key when it is free, else the first free one (LAUNCHER.md "Saved games") |
@@ -516,8 +516,10 @@ X4: its kit ships no session; a release with sessions is built on a PC with X4 (
 
 **The release workflow (7 Dec, `.github/workflows/release.yml`).** Run by hand on the commit to release (Actions,
 "Release", Run workflow; or `gh workflow run release.yml -f version=X.Y.Z -f expected_code_digest=HEX -f
-draft_release=true`); no push or tag starts it. Inputs: `version` (`X.Y.Z` or `X.Y.Z-preN`; the installer's Windows
-version is the number without `-preN`), `expected_code_digest` (optional, below) and `draft_release`. It checks the
+draft_release=true`); no push or tag starts it. Inputs: `version` (`X.Y.Z`, a hotfix `X.Y.Z.W` such as 0.26.5.1, or
+either with `-preN`; the installer's Windows version is the number without `-preN`, a hotfix's fourth field included:
+Windows Installer compares only three fields, so 0.26.5.1 replaces 0.26.5 through the installer's Upgrade row, which
+finds any installed X4 Online, not through a higher number), `expected_code_digest` (optional, below) and `draft_release`. It checks the
 inputs; runs the kit, installer, helper and digest tool tests on Python 3.12; builds the gate DLL with the pinned Zig
 0.15.2 (compile only, as `ci.yml`); checks the DLL against the tested one (`tools/dev/dll_code_digest.py --expect`)
 and stops when it differs; makes the kit with the master URL of the repository variable `X4MP_MASTER` (absent: no
@@ -1096,6 +1098,29 @@ simulation, the wire or the declared state reads it.
 - **Deploy (master):** the master's relays get `--sync-status` from `session.relay_command` once the master runs this
   commit; nothing else changes for older releases.
 
+## The session save packed for the master (11 Dec)
+
+A long game's session save outgrew the master's 64 MiB cap for `session-save.xml.gz` (the owner's game at tick 48053:
+67,545,894 bytes; the host's upload failed). The master takes 512 MiB since 11 Dec and names its caps in the create and
+health answers (`file_caps`); the launcher (`src/lockstep/launcher/savepack.py`) also packs the save for the transport:
+
+- **What goes up.** A session save larger than 8 MiB (`nethost.PACK_OVER`), or larger than the master's cap (an older
+  master that names none: 64 MiB), is uploaded as a pack under the same name: `X4MP-SAVE-PACK\n`, a JSON header (the gzip
+  header and trailer as they are, the deflate level, zlib's version, the save's size and SHA-256), then the XML in xz
+  (preset 2). The owner's 67.6 MB save: a 30.0 MB pack, 11.4 s of one core to pack, 3.3 s to unpack.
+- **Byte for byte.** The session's identity stays the SHA-256 of the gzip file (the recipe's `snapshot_sha`). The joiner
+  deflates the unpacked XML again at the header's level, in 1 MiB blocks, and keeps the file only when it is that SHA-256.
+  The host proves the same in the pass that packs (it deflates the XML again and compares every byte with its file); a
+  save it cannot give back exactly goes as it is when it fits (one log line), else the page names its size and the limit.
+  Every player of a game runs the same release (the master refuses another), so the same Python and zlib.
+- **When.** The pack starts on a thread of its own at below-normal priority as soon as the session is known, so it overlaps
+  X4's start, the ports and the registration (a restart after a desync takes the same path); the page shows "Packing the
+  saved game for upload ..." with its progress only if the upload has to wait for it. `X4MP_SAVE_PACK=0` packs only a save
+  over the master's cap. LAN games are not affected (the host's own file service sends the save as it is).
+- **The joiner.** When the master's file is not the save the recipe names, the joiner downloads it as
+  `session-save.xml.gz.pack`, unpacks it ("Unpacking the saved game...") and checks it; a copy it keeps already (the same
+  SHA-256) is taken without a download.
+
 ## When the host leaves (7 Dec, 0.26.3)
 
 The 7 Dec playtest (0.26.3-pre1, the host and a friend over the internet): each time the host quit, the relay dropped
@@ -1263,6 +1288,33 @@ lobby answer's `slot_names`, `new_slots`, each row's `name`, `slot_choice: true`
 - Mixed versions: an un-redeployed master ignores the names and has no `/slot`: the host still sees its saved names,
   joiners see none and no Take (no `slot_choice`); a SLOT that reaches it anyway says "This server cannot change slots
   yet". An older LAN host sends no `slot_choice` (no Take); an older joiner sends no name and never takes a slot.
+
+## Names from Steam and the save's slots by player (names-1, 10 Dec)
+
+- **The name** (launcher `playername.py`): `--chat-name`, else the name set on the Multiplayer page ("Your name";
+  `NAME|<text>`, kept in the install's `.local/player.json`; an empty one goes back to Steam's), else a `/name` of the
+  multiplayer profile, else the Steam display name (PersonaName of the logged-on account in `<Steam>/config/
+  loginusers.vdf`; MostRecent, else the newest, when nobody is logged on), else "Player K". Only the player's own lobby
+  takes the Steam name, not a test lane (`--lane K`; `X4LS_STEAM_NAME=0` never, `=1` also there). It goes where a chat
+  name went: X4's config (`native_gate_chat_name`), the join's `name` and `name_key`, the host's `host_name` /
+  `slot_names`. Only the display name: no Steam ID, login name or profile is kept or sent, and no request is made.
+  Clean-up: printable, none of `| { } \ "`, at most 24 characters. One name twice in a game shows as "Name (2)" by slot
+  order (the chat's `name_of`, the lobby rows).
+- **The save's slots**: `savedgames.slot_table` gives each slot the name of the newest save naming it and that save's
+  time ("Player 2: PlayerTwo, last played today 21:40"); the Continue rows and `x4ls saved-games --all` show it; a slot no save
+  names is "unknown (an older save)". The host's continue fills slots its save names nobody in from older saves of the
+  game (a player who missed the last session).
+- **A returning joiner takes its own slot back by itself** once session.json is down (`netjoin.claim_own_place`): its
+  own saves' slot (own_slot), else its name among the master's `slot_names` (a PC without the save). Given another slot
+  (a save without names; B joining before A) it sends `POST .../slot` / the LAN take, first come; when someone else has
+  it the waiting page says so. A new player given a returning player's place moves to a free new place; only when none
+  is free does it leave and ask again (PlaceTaken). The slot list says "Your player last time" and each slot's last-played
+  time from the joiner's own saves.
+- **Factions**: Take on another player's company asks once more on the taker's page; the host's page shows "X sits in
+  Y's company" with **Allow** (`ALLOW|K`), and Start waits until the host allows it or removes the player. Coop: no
+  confirmation (the row says "This was Y's player.").
+- **Master and older builds:** nothing new on the wire: the deployed master's fields and `/slot` carry all of it. A
+  0.26.5 player in such a game is named by its /name only and never takes its slot back by itself.
 
 ## The host removes a player (7 Dec, 0.26.3)
 

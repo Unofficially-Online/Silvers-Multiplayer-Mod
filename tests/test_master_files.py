@@ -1,5 +1,6 @@
 """A game's files on the master (PUT and GET /api/v1/games/{id}/files/{name}): the names, the caps, the SHA-256 check,
 who may upload and download, Range, the data budget, and the deletion with the game."""
+import hashlib
 import http.client
 import os
 import time
@@ -64,7 +65,7 @@ class FileTests(MasterCase):
     def test_caps_per_name_are_checked_before_the_body_is_read(self):
         game = self.host_game()
         for name, size in (('session.json', (1 << 20) + 1), ('play-recipe.json', (1 << 20) + 1),
-                           ('session-save.xml.gz', (64 << 20) + 1)):
+                           ('session-save.xml.gz', (512 << 20) + 1)):
             connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=20)
             try:
                 connection.putrequest('PUT', f'/api/v1/games/{game["game_id"]}/files/{name}')
@@ -78,6 +79,38 @@ class FileTests(MasterCase):
                 self.assertIn(b'too_large', response.read())
             finally:
                 connection.close()
+
+    def test_a_long_games_save_over_64_mib_is_taken_and_the_caps_are_said(self):
+        """11 Dec: the owner's game made a 67,545,894-byte session save; the cap was 64 MiB (67,108,864). The create
+        answer names the caps now (file_caps), and a save of that size is taken: streamed to disk, not held in memory."""
+        game = self.host_game()
+        self.assertEqual(game['file_caps']['session-save.xml.gz'], 512 << 20)
+        self.assertEqual(game['game_bytes_max'], 4 << 30)
+        size = 67_545_894
+        block = os.urandom(1 << 20)
+        digest = hashlib.sha256()
+        for start in range(0, size, len(block)):
+            digest.update(block[:size - start])
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=60)
+        try:
+            connection.putrequest('PUT', f'/api/v1/games/{game["game_id"]}/files/session-save.xml.gz')
+            connection.putheader('Content-Length', str(size))
+            connection.putheader('X-X4MP-Auth', game['secret'])
+            connection.putheader('X-X4MP-Sha256', digest.hexdigest())
+            connection.endheaders()
+            for start in range(0, size, len(block)):
+                connection.send(block[:size - start])
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200, response.read())
+            response.read()
+        finally:
+            connection.close()
+        joined = self.join(game).json
+        self.assertEqual(joined['files']['session-save.xml.gz'], {'size': size, 'sha256': digest.hexdigest()})
+        self.assertEqual(self.master.budget.used, size)
+        self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']})
+        self.assertFalse((self.data / 'games' / game['game_id']).exists())
+        self.assertEqual(self.master.budget.used, 0)
 
     def test_a_short_body_is_not_kept(self):
         game = self.host_game()
@@ -119,6 +152,23 @@ class FileTests(MasterCase):
         self.call('DELETE', f'/api/v1/games/{game["game_id"]}', {'secret': game['secret']})
         self.assertFalse((self.data / 'games' / game['game_id']).exists())
         self.assertEqual(self.master.budget.used, 0)
+
+
+class GameRoomTests(MasterCase):
+    limits = MasterLimits(game_bytes_max=500 * 1024)
+
+    def test_the_files_of_one_game_have_a_cap_of_their_own(self):
+        game = self.host_game()
+        self.assertEqual(game['game_bytes_max'], 500 * 1024)
+        self.assertEqual(self.upload(game, 'session-save.xml.gz', SAVE).status, 200)
+        self.assertEqual(self.upload(game, 'session-save.xml.gz', SAVE[:-1]).status, 200)   # a replaced file counts no longer
+        big = b'{' + b' ' * (250 * 1024) + b'}'
+        self.assertError(self.upload(game, 'session.json', big), 413, 'game_full')
+        self.assertEqual(self.upload(game, 'session.json', b'{}').status, 200)
+        other = self.host_game(ip='203.0.113.99')   # another game has its own room
+        self.assertEqual(self.upload(other, 'session-save.xml.gz', SAVE).status, 200)
+        stored = [path for path in (self.data / 'games' / game['game_id']).rglob('*') if path.is_file()]
+        self.assertEqual(len(stored), 2)
 
 
 class BudgetTests(MasterCase):

@@ -146,7 +146,8 @@ typedef struct {
     uint32_t draws,depth;uint8_t source,state,kind,instance,seeded,why;char name[64];
     uint64_t pc_begin,pc_end,range_begin,range_end; /* option 4 */
 } script_rng_row_t;
-typedef struct {uint64_t tick,draws,keyset,drawset,self;uint32_t phase,open,entries,outer,child,unkeyed,unknown;} script_rng_tally;
+typedef struct {uint64_t tick,draws,keyset,drawset,self,exec_keyset;uint32_t phase,open,entries,outer,child,unkeyed,unknown,exec_outer;
+    uint32_t src[SR_SOURCES];} script_rng_tally;
 /* Performance caches (UI thread only, never a key input of their own): an AI
  * context's resolved identity, valid while the context's vtable, entity,
  * entity runtime ID, script pointer and the script's 32-byte name string
@@ -175,6 +176,28 @@ static script_rng_slot script_rng_slots[SCRIPT_RNG_TABLE];
 static script_rng_name script_rng_names[SCRIPT_RNG_NAMES];
 static script_rng_row_t script_rng_ring[SCRIPT_RNG_RING];
 static script_rng_tally script_rng_now,script_rng_last;
+/* Which step every script wake lands on (status wakes= ai_wakes= wake_last= ai_last=; on with the script RNG, changes nothing).
+ * The soak of 11 Dec (two PCs, 2 h 46 min) parted when an AI script woke on other steps on the two PCs: on one it ran its
+ * get_global_path (two shared IDs) at step 185,989, on the other at 186,005 after two more runs (SCRIPT_RNG exec= +2 for
+ * good, draws= +68); the totals of the status rows a minute apart only showed that something had moved. Each step that ran a
+ * scope folds into wakes= (a rolling digest of the step, its entries by source and its key set) and, when an AI script ran
+ * as an outermost scope (ExecState_Run: a wake of the AI director), into ai_wakes= (the step and those scripts' keys). Two
+ * clients' rows of the same tick differ from the first status row after a wake that landed on another step, whether or not
+ * it made an ID or a draw; wake_last= is the last folded step: tick:exec/range/event/stack/cue/timed/wait/raise entries,
+ * ai_last= tick:AI wakes:their key set. A step folds when the next step's first scope opens. The digests start at the arm: a
+ * hot joiner's differ from the others' for good (compare the clients that loaded together, or the steps of wake_last). */
+static uint64_t script_rng_wake_digest,script_rng_wake_steps,script_rng_ai_digest,script_rng_ai_steps;
+static script_rng_tally script_rng_wake_last,script_rng_ai_last;
+static void script_rng_wake_fold(const script_rng_tally *t) {
+    if(!t->entries) return;
+    uint64_t h=lockstep_mix(t->tick^((uint64_t)t->phase<<56));
+    for(unsigned i=SR_EXEC;i<SR_SOURCES;i++) h=lockstep_mix(h^((uint64_t)t->src[i]<<8|i));
+    script_rng_wake_digest=lockstep_mix(script_rng_wake_digest^lockstep_mix(h^t->keyset));++script_rng_wake_steps;script_rng_wake_last=*t;
+    if(t->exec_outer) {
+        script_rng_ai_digest=lockstep_mix(script_rng_ai_digest^lockstep_mix(t->tick^t->exec_keyset)^t->exec_outer);
+        ++script_rng_ai_steps;script_rng_ai_last=*t;
+    }
+}
 static volatile LONG64 script_rng_cursor,script_rng_failures,script_rng_threads;
 static LONG64 script_rng_created; /* keyed scopes whose owner is a created ID */
 static LONG64 script_rng_sources[SR_SOURCES],script_rng_why[SR_REASONS],script_rng_outer,script_rng_child,script_rng_same,
@@ -328,7 +351,7 @@ static uint64_t script_rng_ordinal(uint64_t owner,uint64_t stream,uint64_t detai
 }
 static void script_rng_roll(uint64_t tick) {
     if(script_rng_now.open && script_rng_now.tick==tick && script_rng_now.phase==(unsigned)boot_phase) return;
-    if(script_rng_now.open) script_rng_last=script_rng_now;
+    if(script_rng_now.open) {script_rng_wake_fold(&script_rng_now);script_rng_last=script_rng_now;}
     memset(&script_rng_now,0,sizeof(script_rng_now));script_rng_now.tick=tick;script_rng_now.phase=(unsigned)boot_phase;script_rng_now.open=1;
     if(!++script_rng_epoch) {memset(script_rng_slots,0,sizeof(script_rng_slots));script_rng_epoch=1;}
 }
@@ -347,6 +370,7 @@ static void script_rng_record(const script_rng_frame *f,uint64_t exit) {
     if(draws==UINT32_MAX) {++script_rng_now.unknown;++script_rng_draws_unknown;}
     else {script_rng_now.draws+=draws;script_rng_draws+=draws;}
     script_rng_now.keyset+=lockstep_mix(f->key);
+    if(f->source==SR_EXEC && f->state==SR_OUTER) {++script_rng_now.exec_outer;script_rng_now.exec_keyset+=lockstep_mix(f->key);}
     script_rng_now.drawset+=lockstep_mix(f->key^((uint64_t)draws*0x9e3779b97f4a7c15ULL));
     if(script_rng_rows) script_rng_push(f,exit,draws);
 }
@@ -374,7 +398,7 @@ static int script_rng_enter(script_rng_frame *f,unsigned source,void *object,voi
     if(!rng || (parent && parent->depth>=SCRIPT_RNG_DEPTH)) {InterlockedIncrement64(&script_rng_failures);script_rng_spent(start);return 0;}
     DWORD error=GetLastError();
     memset(f,0,sizeof(*f));f->parent=parent;f->depth=parent?parent->depth+1:1;f->source=source;f->tick=stats.issued;
-    script_rng_roll(f->tick);++script_rng_sources[source];++script_rng_now.entries;
+    script_rng_roll(f->tick);++script_rng_sources[source];++script_rng_now.entries;++script_rng_now.src[source];
     if(f->depth>script_rng_depth_max) script_rng_depth_max=f->depth;
     script_rng_frame *owner=parent?parent->owner:NULL;uintptr_t record=0;
     unsigned why=script_rng_locate(source,object,&f->id,&record);

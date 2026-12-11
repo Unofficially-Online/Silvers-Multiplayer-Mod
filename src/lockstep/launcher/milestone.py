@@ -669,6 +669,51 @@ def never_joined(sidecar, opened):
     return sorted(k for k in opened if (rows.get(str(k)) or {}).get('ship') and not (rows.get(str(k)) or {}).get('player'))
 
 
+def left_out_slots(sidecar, recipe=None):
+    """The slots a continue leaves out of a save (10 Dec: the owner's 2 h 28 min game of 2 players hosted with a third
+    slot open that nobody joined could not be continued at all): the highest slots of its session that were open for a
+    drop-in and never joined (never_joined), from the top down; a played slot above one keeps it. [] for any other save."""
+    recipe = recipe if recipe is not None else (sidecar.get('recipe') or {})
+    players = int((sidecar.get('session') or {}).get('players') or 0)
+    never = set(never_joined(sidecar, [int(k) for k in recipe.get('open') or ()]))
+    out = []
+    for k in range(players, 1, -1):
+        if k not in never:
+            break
+        out.append(k)
+    return sorted(out)
+
+
+def played_players(sidecar, recipe=None):
+    """The players a save's game had in play: its session's players less the slots a continue leaves out (left_out_slots)."""
+    return int((sidecar.get('session') or {}).get('players') or 0) - len(left_out_slots(sidecar, recipe))
+
+
+def leave_out(sidecar, recipe, players):
+    """(sidecar, session, recipe) of a save as if its game had had `players` players: the slots above them, open and never
+    joined (left_out_slots), taken out of the session (slots, hulls), the sidecar (SAVE_SLOT rows, names) and the recipe
+    (players, open). What was theirs stays in the world as saved, the same on every client: the ship the session made
+    for such a slot (its start's ship, at its start's place, never flown) is an ordinary ship of its owner (coop: the
+    shared company's; factions: that slot's company, which no player plays now). It never had a player object, a story
+    begun (a drop-in's story begins at its handover), money or a kit of its own (both come at the handover)."""
+    gone = [k for k in left_out_slots(sidecar, recipe) if k > players]
+    if not gone:
+        return sidecar, sidecar['session'], recipe
+    keys = {str(k) for k in gone}
+    sidecar = copy.deepcopy(sidecar)
+    first = sidecar['session']
+    first['players'] = players
+    first['slots'] = {k: v for k, v in (first.get('slots') or {}).items() if k not in keys}
+    if isinstance(first.get('hulls'), dict):
+        first['hulls'] = {k: v for k, v in first['hulls'].items() if k not in keys}
+    for part in ('slots', 'names'):
+        if isinstance(sidecar.get(part), dict):
+            sidecar[part] = {k: v for k, v in sidecar[part].items() if k not in keys}
+    recipe = dict(recipe, players=players, open=[k for k in recipe.get('open') or () if int(k) not in gone])
+    sidecar['recipe'] = recipe
+    return sidecar, first, recipe
+
+
 def continue_session(sidecar, first, save, header, removed, components, places=None, opened=()):
     """session.json of the continued session (native_gate_session_start.session_of checks it). opened: the slots the
     session that saved had open for a hot join; one never joined keeps its ship and gets its start's story in this
@@ -771,24 +816,28 @@ def pool_factions(save):
     return found
 
 
-def open_refusal(saved_players, players, opened):
-    """Why `opened` cannot be joined while the continued game runs (None: it can): only new players' slots
-    (saved_players+1..players) are; the save's own players load together (a missing one stays parked)."""
+def open_refusal(saved_players, players, opened, fresh=()):
+    """Why `opened` cannot be joined while the continued game runs (None: it can): new players' slots
+    (saved_players+1..players) and the save's slots that were open and never joined (`fresh`: never_joined); the save's
+    other players load together (a missing one stays parked)."""
     if not opened:
         return None
-    new = set(range(saved_players + 1, (players or saved_players) + 1))
-    if not new:
+    can = set(range(saved_players + 1, (players or saved_players) + 1)) | set(fresh or ())
+    if not can:
         return '--open: only new players (--players more than the save has) can join while the game runs'
-    if not set(opened) <= new:
-        return f"--open: slots {', '.join(map(str, sorted(new)))} are the new players'; the save's own players load together"
+    if not set(opened) <= can:
+        return (f"--open: slots {', '.join(map(str, sorted(can)))} can join while the game runs (new players' or never "
+                f"joined); the save's own players load together")
     return None
 
 
-def late_refusal(saved_players, players, mode='coop', pools=None):
+def late_refusal(saved_players, players, mode='coop', pools=None, fewest=None):
     """Why a save of saved_players cannot be continued by `players` (None: it can). pools: the save's pool factions
-    (factions mode only)."""
-    if type(players) is not int or players < saved_players:
-        return f'this game has {saved_players} players: it can be continued by {saved_players} to {PLAYERS_MAX} players, not {players}'
+    (factions mode only). fewest: the players it had in play (played_players: fewer when drop-in slots nobody joined are
+    left out), saved_players by default."""
+    fewest = saved_players if fewest is None else fewest
+    if type(players) is not int or players < fewest:
+        return f'this game has {fewest} players: it can be continued by {fewest} to {PLAYERS_MAX} players, not {players}'
     if players > PLAYERS_MAX:
         return f'a game holds at most {PLAYERS_MAX} players'
     if mode == 'factions' and players > saved_players:
@@ -1080,6 +1129,18 @@ def prepare(o, log=print):
         raise ContinueError('no play recipe of the first session (the sidecar holds none: give --overlay with its play overlay)')
     if recipe['players'] != first.get('players') or recipe['mode'] != first.get('mode'):
         raise ContinueError(f"the recipe is for {recipe['players']} players in {recipe['mode']} mode, the session {first.get('players')} in {first.get('mode')}")
+    # The drop-in slots nobody joined at the top (left_out_slots) are left out when the continue asks for the players who
+    # played (o.players None) or for fewer than the session had: the continued game is an ordinary one of those players.
+    played = played_players(sidecar, recipe)
+    if played < int(first['players']) and (o.players is None or played <= o.players < int(first['players'])):
+        target = played if o.players is None else o.players
+        gone = [k for k in left_out_slots(sidecar, recipe) if k > target]
+        sidecar, first, recipe = leave_out(sidecar, recipe, target)
+        for k in gone:
+            log(f"slot {k}: open in the session that saved and never joined: left out, a game of {target} players (the ship "
+                f"made for it stays in the world, its owner's)")
+    elif o.players is not None and o.players < played:
+        raise ContinueError(late_refusal(int(first['players']), o.players, first['mode'], fewest=played))
     # A session with open slots (hot join) continues with every slot loading together; a slot never joined keeps its ship
     # and begins its story when it joins (continue_session 'fresh'). Open again only this continue's new players' (o.open).
     opened_before = sorted(int(k) for k in recipe.get('open') or ())
@@ -1090,7 +1151,7 @@ def prepare(o, log=print):
         why = late_refusal(int(first['players']), first['players'] if o.players is None else o.players, first['mode'], pools)
         if why:
             raise ContinueError(why)
-    why = open_refusal(int(first['players']), o.players, o.open)
+    why = open_refusal(int(first['players']), o.players, o.open, never_joined(sidecar, opened_before))
     if why:
         raise ContinueError(why)
     out.mkdir(parents=True)
@@ -1134,7 +1195,8 @@ def prepare(o, log=print):
     ships += [v['room'] for v in places.values()]
     components = session_start.components(prepared, sorted(set(ships)))
     session, states = continue_session(sidecar, first, prepared, header, removed, components, places, opened_before)
-    session['continue']['missions'] = refs['missions']
+    session['continue']['missions'] = [k if k <= first['players'] else 0 for k in refs['missions']] \
+        if isinstance(refs['missions'], list) else refs['missions']   # a slot left out owns nothing (leave_out)
     if refs['block'] is not None:
         session['continue']['refs'] = refs['block']
     if late:

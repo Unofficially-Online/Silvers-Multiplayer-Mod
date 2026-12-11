@@ -91,6 +91,7 @@ class Game:
     join_sizes: dict = field(default_factory=dict)   # name -> StoredFile of the join files received (the budget's part)
     bytes_stored: int = 0                            # every stored file of the game (released with the game)
     uploading: set = field(default_factory=set)      # names being uploaded now (one upload per name at a time)
+    uploading_bytes: dict = field(default_factory=dict)   # name -> announced length of an upload under way (game_bytes_max)
     state: str = 'lobby'     # 'lobby', 'started', 'ended'
     mode: str | None = None  # 'direct' or 'relay' once started
     start: dict | None = None

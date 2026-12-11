@@ -1300,9 +1300,13 @@ class HelperBackend(netplay.Backend):
         return session.ROOT / '.local/runs'
 
     def chat_name(self):
-        """The chat name kept in the multiplayer profile (the first lane's, where x4ls lobby plays), or ''."""
-        from . import profile, savedgames
-        return savedgames.profile_chat_name(profile.profile_dir(profile.PROFILES[0]))
+        """This player's name (playername.resolve): the page's, a /name kept in the multiplayer profile (the first
+        lane's, where x4ls lobby plays), its Steam name; or ''."""
+        return self.player_name()[0]
+
+    def player_name(self):
+        from . import playername, profile, savedgames
+        return playername.resolve('', savedgames.profile_chat_name(profile.profile_dir(profile.PROFILES[0])))
 
     # how this PC's Steam starts X4 (steamlib.SteamSetup)
     def steam_view(self):

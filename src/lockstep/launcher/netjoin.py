@@ -14,6 +14,7 @@ host's own playtest kit needs no download, and neither does a joiner that keeps 
 SHA-256: JoinJob.have_already)."""
 import time
 import os
+import re
 from pathlib import Path
 import shutil
 
@@ -76,6 +77,67 @@ def returning_place_refusal(session_json, slot, games):
     return (f"This place is player {slot}'s, who played this game before and has not joined yet; you are a new player "
             f"of it (the new places: {', '.join(map(str, late))}).",
             'Join again once the returning players are in: you then get a new place.')
+
+
+def session_of(session_json):
+    """session.json as a dict, or {} when it cannot be read."""
+    import json
+    try:
+        data = json.loads(Path(session_json).read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def own_record_of(flow, session):
+    """This PC's own record of the continued game a session goes on (savedgames.own_record: its slot there and the
+    game's slot table), or None (a new game, a game this PC never played, saves it cannot read)."""
+    from . import savedgames
+    game_id = str(((session or {}).get('saved_game') or {}).get('id') or '')
+    if not re.fullmatch(r'[0-9a-f]{16}', game_id):
+        return None
+    try:
+        return savedgames.own_record(flow.saved_games_folder(), game_id, flow.chat_name())
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def named_slot(slot_names, own_name):
+    """The one slot of a continued game's saved names ({"2": "Ben"}: the master's slot_names) that is this player's
+    name (savedgames.name_key: case, outer spaces and a " (2)" do not count), or None."""
+    from . import savedgames
+    key = savedgames.name_key(own_name)
+    if not key or not isinstance(slot_names, dict):
+        return None
+    found = [int(k) for k, name in slot_names.items()
+             if str(k).isdigit() and isinstance(name, str) and savedgames.name_key(name) == key]
+    return found[0] if len(found) == 1 else None
+
+
+def place_plan(session, given, record, players):
+    """(slots, note): where a joiner of a continued game belongs when it was given `given` (names-1, 10 Dec): the slots to
+    take instead, in order (first one free wins), and the line for the page when none can be taken; ([], None) when the
+    given place is right.
+    - this PC played the game (record: its own slot, by its saves or its name): its own slot;
+    - this PC never played it (record None) and was given a returning player's place of a game with new places
+      (session.json continue.late; an older master gives a player it cannot match the first free place): a new place.
+      It no longer leaves (returning_place_refusal before): when no new place is free it stays and the host decides."""
+    block = (session or {}).get('continue') if isinstance((session or {}).get('continue'), dict) else {}
+    try:
+        late = sorted({int(k) for k in block.get('late') or []})
+    except (TypeError, ValueError):
+        late = []
+    if record and record.get('how') in ('saved', 'name') and isinstance(record.get('slot'), int):
+        own = record['slot']
+        if own == given or not 1 <= own <= players:
+            return [], None
+        return [own], (f'Player {own}, your player last time, is taken. Take a free slot, or ask the host to free '
+                       'yours (Remove).')
+    if record is None and late and given not in late:
+        return ([k for k in late if k <= players],
+                f"This place is player {given}'s, who played this game before; you are a new player of it. Take a free "
+                'new place when one is free; the host decides.')
+    return [], None
 
 
 def start_label(flow, start):
@@ -171,7 +233,8 @@ class JoinJob(netplay.Job):
         return {'role': 'join', 'mode': start.mode, 'slot': start.slot, 'code': '' if lan else str(game.get('code') or ''),
                 'token': str(game.get('token') or '') if lan else '', 'game_id': str(game.get('game_id') or ''),
                 'address': start.relay_host if start.mode in ('direct', 'lan') else '', 'tcp_port': int(tcp_port or 0),
-                'save_sha256': str(getattr(files, 'sha256', '') or '')}
+                'save_sha256': str(getattr(files, 'sha256', '') or ''),
+                'save_listed_sha256': str(game.get('save_listed') or '')}   # the master's file: a pack (savepack) or the save
 
     def master_files(self, code=None, game_id=None, listed=None):
         """The game at the master joined (a ticket and a slot; left again when the job ends) and its session here: the
@@ -195,6 +258,7 @@ class JoinJob(netplay.Job):
         game['heartbeat'] = netplay.Heartbeat(master, game['game_id'], game['ticket'], netplay.master_error_types(self.net),
                                               self.flow.log, state=lambda: (game['beat'], 0))
         self.flow.copy_text = code or ''
+        game['save_listed'] = str((joined['files'].get(netkit.SESSION_SAVE) or {}).get('sha256') or '')
         files = self.master_session(master, game, joined['files'])
         # slot 1 too: a continued game hosted by another of its players gives its player 1 back by name (hostslot, 7 Dec)
         if not 1 <= game['slot'] <= files.players:
@@ -280,7 +344,7 @@ class JoinJob(netplay.Job):
             if not netplay.HEX32.fullmatch(ticket) or not isinstance(slot, int) or not isinstance(files, dict):
                 raise netplay.JobFailed('The master server\'s answer to the join is not one this launcher understands.')
             whole = all(isinstance(files.get(name), dict) for name in netkit.SESSION_FILES)
-            stale = whole and bool(old) and str(files[netkit.SESSION_SAVE].get('sha256') or '') == old
+            stale = whole and str(files[netkit.SESSION_SAVE].get('sha256') or '') in old
             if whole and not stale:
                 if attempt > 1:
                     self.flow.log(f'netplay: the host\'s session is uploaded: joined after {int(time.monotonic() - began)} s')
@@ -308,11 +372,12 @@ class JoinJob(netplay.Job):
         return str(info.get('game_id') or '') if isinstance(info, dict) else ''
 
     def old_session(self):
-        """The round after a restart after a desync: the SHA-256 of the session save the round before played (rejoin_info's
-        save_sha256), which this round never joins again; '' otherwise."""
+        """The round after a restart after a desync: the SHA-256s of the session save the round before played (rejoin_info's
+        save_sha256, and save_listed_sha256: the master's file, a pack when the host packed the save), which this round
+        never joins again; () otherwise."""
         info = getattr(self.config, 'rejoin', None)
-        sha = str(info.get('save_sha256') or '') if isinstance(info, dict) else ''
-        return sha if netkit.HEX64.fullmatch(sha) else ''
+        found = [str(info.get(key) or '') for key in ('save_sha256', 'save_listed_sha256')] if isinstance(info, dict) else []
+        return tuple(sha for sha in found if netkit.HEX64.fullmatch(sha))
 
     def master_session(self, master, game, files):
         """The session's files downloaded (or found from an earlier game), checked, and the overlay built here."""
@@ -325,6 +390,12 @@ class JoinJob(netplay.Job):
             spec = files[name]
             size = int(spec.get('size') or 0)
             dest = folder / name
+            own = packed_save_spec(folder, spec) if name == netkit.SESSION_SAVE else None
+            if own is not None:   # the host packed its save for the upload (savepack): unpacked here, the very same bytes
+                self.packed_save(master, game, folder, spec, own, byte_progress(self, 'download', before, total, size))
+                files = {**files, name: own}
+                before += size
+                continue
             if not (dest.is_file() and netkit.sha256_file(dest) == spec.get('sha256')) and not self.have_already(name, spec, dest):
                 self.show('preparing', f'Downloading the session from the master server ({total >> 20} MB)...',
                           progress={'what': 'download', 'done': before / total})
@@ -334,12 +405,48 @@ class JoinJob(netplay.Job):
                 except errors as error:
                     raise netplay.JobFailed(f'The download of {name} failed:', netplay.error_why(error)) from None
             before += size
-            if name == netkit.SESSION_JSON:   # before the save's download: a place this player may not take is said now
-                why = returning_place_refusal(dest, game['slot'], lambda: known_games(self.flow.saved_games_folder()))
-                if why:
+            if name == netkit.SESSION_JSON:   # before the save's download: this player's own place is taken now
+                session_json = session_of(dest)
+                players = session_json.get('players') if type(session_json.get('players')) is int else 8
+                if not self.claim_own_place(game, session_json, players):
+                    why = returning_place_refusal(dest, game['slot'], set)
                     self.leave(game)   # the place is free again at once for the player it belongs to
                     raise PlaceTaken(*why)
         return self.checked_session(folder, files)
+
+    def claim_own_place(self, game, session, players):
+        """A continued game (names-1): a returning player takes its own slot back by itself when it was given another
+        (POST .../slot, first come; its own by this PC's saves, else by its name among the save's names the master
+        shows), a new player given a returning player's place moves to a new place. False: a new player on a returning
+        player's place and no new place free (it leaves and asks again: PlaceTaken); the waiting page says a returning
+        player's own slot taken by someone else (place_plan)."""
+        record = own_record_of(self.flow, session)
+        if record is None and (session.get('saved_game') or {}).get('id'):   # no save of it here: the save's names
+            try:
+                answer = game['master'].lobby(game['game_id'], game['ticket'], since=0, wait=0)
+            except netplay.master_error_types(self.net) + (TypeError,):
+                answer = None
+            mine = named_slot((answer or {}).get('slot_names'), self.flow.chat_name())
+            if mine:
+                record = {'slot': mine, 'how': 'name', 'slots': []}
+        game['own_record'] = record
+        slots, note = place_plan(session, game['slot'], record, players)
+        for slot in slots:
+            try:
+                answer = game['master'].take_slot(game['game_id'], game['ticket'], slot)
+            except netplay.master_error_types(self.net) as error:
+                self.flow.log(f'netplay: slot {slot} (this player\'s own in that game) not taken: {netplay.error_why(error)}')
+                continue
+            if isinstance((answer or {}).get('slot'), int):
+                game['slot'] = answer['slot']
+                self.flow.log(f'netplay: this player takes slot {game["slot"]} ' + ('back (its own in the saved game)'
+                              if record else '(a new place)'))
+                return True
+        if slots and record is None:
+            return False   # a new player on a returning player's place and no new place free: it waits (PlaceTaken)
+        if slots and note:
+            game['slot_note'] = note[:netplay.LINE_MAX_CHARS]
+        return True
 
     def have_already(self, name, spec, dest):
         """The host's session save is one this PC keeps already (the same SHA-256: a ready-made session both kits
@@ -361,6 +468,39 @@ class JoinJob(netplay.Job):
         self.flow.log(f'netplay: the host\'s session save is this PC\'s already ({found.parent.name}): no download')
         self.show('preparing', 'This PC has the host\'s session already: no download.', progress={'what': 'download', 'done': 1.0})
         return True
+
+    def packed_save(self, master, game, folder, spec, own, progress):
+        """The session save the host uploaded packed (spec: the pack the master lists; own: the save's SHA-256 the recipe
+        names): this PC's copy when it has one, else the pack downloaded and unpacked to session-save.xml.gz, checked
+        against own. A download that is no pack is put in place as it is (the session checks refuse it in their words)."""
+        from . import savepack
+        dest = Path(folder) / netkit.SESSION_SAVE
+        if (dest.is_file() and netkit.sha256_file(dest) == own['sha256']) or self.have_already(netkit.SESSION_SAVE, own, dest):
+            return
+        pack = Path(folder) / (netkit.SESSION_SAVE + '.pack')
+        size = int(spec.get('size') or 0)
+        self.show('preparing', f'Downloading the session from the master server ({size >> 20} MB packed)...',
+                  progress={'what': 'download', 'done': 0.0})
+        try:
+            master.download(game['game_id'], game['ticket'], netkit.SESSION_SAVE, pack, spec.get('sha256'), size,
+                            progress=progress)
+        except netplay.master_error_types(self.net) as error:
+            raise netplay.JobFailed(f'The download of {netkit.SESSION_SAVE} failed:', netplay.error_why(error)) from None
+        if not savepack.is_pack(pack):
+            os.replace(pack, dest)
+            return
+        self.show('preparing', 'Unpacking the saved game...', progress={'what': 'unpack', 'done': 0.0})
+        began = time.monotonic()
+        try:
+            savepack.unpack(pack, dest, expect_sha=own['sha256'], progress=lambda done: self.progress('unpack', done),
+                            check=self.check)
+        except savepack.PackError as error:
+            raise netplay.JobFailed('The host\'s saved game could not be unpacked here:',
+                                    str(error)[:netplay.LINE_MAX_CHARS]) from None
+        pack.unlink(missing_ok=True)
+        own['size'] = dest.stat().st_size
+        self.flow.log(f'netplay: the host\'s session save came packed ({size} bytes): unpacked to {own["size"]} bytes '
+                      f'in {time.monotonic() - began:.1f} s, its SHA-256 the session\'s')
 
     def checked_session(self, folder, expected):
         recipe = netkit.check_session_files(folder, netkit.sha256_file(self.config.kit.gate_dll), expected)
@@ -453,9 +593,11 @@ class JoinJob(netplay.Job):
                       f'{len(players)} of {files.players} players here, {ready} ready.',
                       last, *new_player_lines(game, self.flow), code=game['code'] or None, host=False,
                       network=game['network'], players=players, slot=game['slot'],
-                      game={'name': game['name'], 'players_max': int(files.players), 'open': list(game.get('open') or ())},
-                      **slot_fields(game, netplay.merged_slot_info(netplay.answer_slot_info(answer, files.players),
-                                                                   game.get('new_rows'), files.players),
+                      game={'name': game['name'], 'players_max': int(files.players), 'open': list(game.get('open') or ()),
+                            'mode': session_mode(files)},
+                      **slot_fields(game, with_own_record(netplay.merged_slot_info(
+                                        netplay.answer_slot_info(answer, files.players), game.get('new_rows'), files.players),
+                                        game.get('own_record')),
                                     (answer or {}).get('slot_choice') is True and not game.get('late')))
             self.sleep(LOOP_S)
         start = netplay.checked_start(start)
@@ -745,6 +887,10 @@ class JoinJob(netplay.Job):
         new_rows = nethost.new_slot_rows(files)   # a continued game's new players and their starts (add-player 3)
         info, choice = netplay.slot_info({}, (), files.players, new_rows), False
         game['new_rows'] = new_rows
+        session = ((getattr(files, 'recipe', None) or {}).get('session')) or {}
+        game['own_record'] = own_record_of(self.flow, session)
+        claim, claim_note = place_plan(session, game['slot'], game['own_record'], int(files.players))
+        claim = list(claim)
         while True:
             self.check()
             for message in lines.poll():
@@ -756,10 +902,17 @@ class JoinJob(netplay.Job):
                     raise netplay.JobFailed('The host removed you from this game.')
                 if isinstance(message.get('moved'), int) and 1 <= message['moved'] <= files.players:
                     game['slot'], game['slot_note'] = message['moved'], ''   # SLOT: the host moved this player
+                    if game.get('claiming'):
+                        game['claiming'], claim = False, []
                     self.flow.log(f'netplay: this player takes slot {game["slot"]}')
                 if isinstance(message.get('slot_refused'), str):
-                    note = f'That slot could not be taken: {message["slot_refused"]}'
-                    game['slot_note'] = note[:netplay.LINE_MAX_CHARS]
+                    if game.get('claiming'):   # this player's own slot back (names-1): the next one, else the line
+                        game['claiming'] = False
+                        if not claim and claim_note:
+                            game['slot_note'] = claim_note[:netplay.LINE_MAX_CHARS]
+                    else:
+                        note = f'That slot could not be taken: {message["slot_refused"]}'
+                        game['slot_note'] = note[:netplay.LINE_MAX_CHARS]
                 if 'here' in message:
                     players = netplay.player_rows(message, players)
                     game['players'] = players
@@ -770,6 +923,15 @@ class JoinJob(netplay.Job):
                     choice = message.get('slot_choice') is True
             if lines.closed:
                 raise netplay.JobFailed('The host closed the game.')
+            if choice and claim and not game.get('claiming'):
+                slot = claim.pop(0)
+                if slot != game['slot']:
+                    game['claiming'] = True
+                    try:
+                        lobby.send(lines.sock, {'take': slot})   # its own slot back: moved or slot_refused
+                    except OSError as error:
+                        game['claiming'] = False
+                        self.flow.log(f'netplay: the take of slot {slot} was not sent: {error}')
             command = self.command()
             if command is not None and command.kind == 'LEAVE':
                 raise netplay.Cancelled()
@@ -783,7 +945,8 @@ class JoinJob(netplay.Job):
                       f'{here} of {files.players} players are here.', waiting_line(players, files.players),
                       *new_player_lines(game, self.flow),
                       host=False, network=game['network'], players=players, slot=game['slot'],
-                      game={'players_max': int(files.players)}, **slot_fields(game, info, choice))
+                      game={'players_max': int(files.players), 'mode': session_mode(files)},
+                      **slot_fields(game, with_own_record(info, game.get('own_record')), choice))
             self.sleep(LOOP_S)
 
     def lan_start(self, start, game, files):
@@ -802,6 +965,18 @@ class JoinJob(netplay.Job):
         return netplay.SessionStart(slot=slot, clients=files.players, relay_host=game['address'], port=port, token=token,
                                     arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan',
                                     adaptive=session.adaptive_window(files.overlay), host_slot=host_slot)
+
+
+def packed_save_spec(folder, listed):
+    """{sha256, size} of the session save the downloaded recipe names when the master lists another file under its name
+    (the host packed its save for the upload: savepack), else None (the master's file is the save itself)."""
+    try:
+        own = str(netkit.read_json(Path(folder) / netkit.RECIPE).get('snapshot_sha') or '')
+    except (OSError, ValueError, AttributeError, netkit.KitError):
+        return None
+    if not netkit.HEX64.fullmatch(own) or own == str(listed.get('sha256') or ''):
+        return None
+    return {'sha256': own, 'size': 0}
 
 
 def byte_progress(job, what, before, total, size):
@@ -828,6 +1003,36 @@ def slot_fields(game, info, choice):
     if game.get('slot_note'):
         fields['notice'] = {'level': 'warning', 'text': game['slot_note']}
     return fields
+
+
+def session_mode(files):
+    """The joined session's company mode ('coop' or 'factions'; the page asks before taking another's company)."""
+    session = (getattr(files, 'recipe', None) or {}).get('session') or {}
+    return session.get('mode') if session.get('mode') in ('coop', 'factions') else 'coop'
+
+
+def with_own_record(info, record):
+    """slot_info with this PC's own record of the game (names-1): each slot's last-played time (when) and this player's
+    own slot of last time (yours); a slot only this PC's saves name gets that name. info unchanged without a record."""
+    if not record or not record.get('slots'):
+        return info
+    rows = {e['slot']: dict(e) for e in info or () if isinstance(e, dict) and isinstance(e.get('slot'), int)}
+    for entry in record['slots']:
+        k = entry.get('slot')
+        if not isinstance(k, int):
+            continue
+        row = rows.get(k)
+        if row is None:
+            if not entry.get('name') and not (record.get('how') != 'host' and record.get('slot') == k):
+                continue
+            row = rows[k] = {'slot': k, 'last': entry.get('name') or '', 'new': False}
+        elif not row.get('last') and entry.get('name') and not row.get('new'):
+            row['last'] = entry['name']
+        if entry.get('when'):
+            row['when'] = entry['when']
+        if record.get('how') != 'host' and record.get('slot') == k:
+            row['yours'] = True
+    return [rows[k] for k in sorted(rows)]
 
 
 def late_line(game, flow):

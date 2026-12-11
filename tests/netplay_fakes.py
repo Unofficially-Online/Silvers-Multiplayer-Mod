@@ -42,10 +42,12 @@ class MasterError(Exception):
 class FakeMaster:
     """The master's state: games, files, players, the start. One per test; MasterClient objects talk to it."""
 
-    def __init__(self, reachable=True, older=False, slots=True):
+    def __init__(self, reachable=True, older=False, slots=True, save_cap=None, says_caps=True):
         self.reachable = reachable
         self.older = older   # a master before 7 Dec (no host_slot)
         self.slots = slots   # a master since 9 Dec: names in the lobby, POST .../slot (False: before it)
+        self.save_cap = save_cap     # session-save.xml.gz's cap in bytes (None: none in the fake)
+        self.says_caps = says_caps   # a master since 11 Dec: the create answer's file_caps (False: before it)
         self.games = {}
         self.calls = []
         self.lock = threading.Lock()
@@ -108,8 +110,9 @@ class FakeMaster:
                 raise MasterError('bad_request', 'slot_keys: slots 2..3', 400)
             game['players'][0]['slot'] = 1
             return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'], 'slot': 1}
+        caps = {'file_caps': {'session-save.xml.gz': self.save_cap}} if self.save_cap and self.says_caps else {}
         return {'game_id': game_id, 'code': code, 'secret': game['secret'], 'host_ticket': game['host_ticket'],
-                'slot': host_slot or 1, 'host_slot': host_slot or 1}
+                'slot': host_slot or 1, 'host_slot': host_slot or 1, **caps}
 
     def api_upload(self, game_id, secret, name, path):
         game = self.games[game_id]
@@ -117,6 +120,8 @@ class FakeMaster:
         if name in game.get('refuse', ()):
             code = game.get('refuse_code', 'bad_name')
             raise MasterError(code, 'this master does not take ' + name, 409 if code == 'not_asked' else 400)
+        if name == 'session-save.xml.gz' and self.save_cap and Path(path).stat().st_size > self.save_cap:
+            raise MasterError('too_large', f'{name} may have at most {self.save_cap >> 20} MiB', 413)
         data = Path(path).read_bytes()
         game['files'][name] = data
         return {'name': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}

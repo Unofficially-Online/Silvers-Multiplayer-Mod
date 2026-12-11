@@ -317,7 +317,7 @@ class PrepareTests(unittest.TestCase):
         _, calls, _ = self.continued('plain3', players=3, catalog=self.catalog)
         self.assertNotIn('--open', calls[0])
         for options, text in (({'players': 3, 'open': (2,)}, "the save's own players load together"),
-                              ({'open': (3,)}, 'only new players'), ({'players': 3, 'open': (4,)}, 'slots 3 are the new')):
+                              ({'open': (3,)}, 'only new players'), ({'players': 3, 'open': (4,)}, 'slots 3 can join')):
             with self.subTest(options=options), self.assertRaisesRegex(milestone.ContinueError, text):
                 self.continued('no', catalog=self.catalog, **options)
             self.assertFalse((self.root / 'no').exists())
@@ -360,6 +360,97 @@ class PrepareTests(unittest.TestCase):
         self.assertNotIn('fresh', milestone.continue_session(sidecar, three, save, header, {}, components, opened=[3])[0]['continue'])
         rows['3']['player'] = None
         self.assertNotIn('fresh', milestone.continue_session(sidecar, three, save, header, {}, components)[0]['continue'])
+
+    def drop_in_save(self, joined=False):
+        """A save of the real layout of a two-player game continued with a third slot open that nobody joined (10 Dec,
+        a 2 h 28 min game: session players 3, recipe open [3], slot 3's row its hull made at tick 12 and no player)."""
+        _, _, three = self.continued('three', players=3, open=(3,), catalog=self.catalog)
+        rows = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None,
+                      'research': [], 'chat': None},
+                '2': {'player': '0000000000160455', 'ship': '000000000003ce11', 'walking': False, 'research': [],
+                      'inventory': [{'ware': 'weapon_x', 'amount': 4}], 'active': [2, 'plot'], 'chat': 'Bea'},
+                '3': {'player': '00000000001604aa' if joined else None, 'ship': '00000000000b0003', 'walking': False,
+                      'inventory': None, 'research': [], 'chat': None}}
+        hull3 = ('<component class="ship_s" macro="ship_tst_s_scout_01_a_macro" owner="player" id="[0xb0003]">\n<offset>\n'
+                 '<position x="300"/>\n</offset>\n</component>\n')
+        fighter = '<component class="ship_s" macro="ship_ter_s_fighter_01_a_macro"'
+        self.milestone_path = self.milestone(text=tm.save_text(2).replace(fighter, hull3 + fighter, 1), slots=rows,
+                                             session=three, names={'2': 'Bea'}, recipe=dict(tm.RECIPE, players=3, open=[3]))
+        return three
+
+    def test_a_drop_in_slot_nobody_joined_is_open_again_in_a_game_of_the_same_shape(self):
+        """The owner's 10 Dec word: host such a save again as it was, 3 players with slot 3 open (CONTINUE players=3|open=3):
+        slot 3 keeps the hull it had (no second one), its kit and story wait for its handover ('fresh'), and it is open."""
+        self.drop_in_save()
+        result, calls, three = self.continued('same', players=3, open=(3,))
+        self.assertEqual(result['outcome'], 'ready')
+        self.assertEqual((three['players'], three['hulls']['3'], three['continue']['fresh']), (3, '00000000000b0003', [3]))
+        self.assertNotIn('late', three['continue'])
+        cmd = calls[0]
+        self.assertEqual((cmd[cmd.index('--players') + 1], cmd[cmd.index('--open') + 1]), ('3', '3'))
+        self.assertTrue(result['run'].endswith(' --open 3'), result['run'])
+        session_start.session_of(self.root / 'same' / 'session.json')
+
+    def test_a_drop_in_slot_nobody_joined_is_left_out_by_the_players_who_played(self):
+        """10 Dec: such a save was refused twice (not listed; 'it can be continued by 3 to 8 players, not 2'). Continued by
+        the players who played (no --players, or 2), slot 3 is left out: a plain two-player session and recipe (no open
+        slot), its hull no slot's (it stays in the world as saved, the shared company's ship), owning no mission."""
+        self.drop_in_save()
+        sidecar = milestone.read_sidecar(self.milestone_path)
+        self.assertEqual((milestone.left_out_slots(sidecar), milestone.played_players(sidecar)), ([3], 2))
+        for options in ({}, {'players': 2}):
+            with self.subTest(options=options):
+                out = f"two{options.get('players', '')}"
+                result, calls, two = self.continued(out, **options)
+                self.assertEqual(result['outcome'], 'ready')
+                self.assertEqual((two['players'], sorted(two['slots']), two['hulls']), (2, ['2'], {'2': '000000000003ce11'}))
+                self.assertNotIn('fresh', two['continue'])
+                self.assertNotIn('late', two['continue'])
+                self.assertTrue(all(k in (0, 1, 2) for k in two['continue']['missions']), two['continue']['missions'])
+                cmd = calls[0]
+                self.assertEqual(cmd[cmd.index('--players') + 1], '2')
+                self.assertNotIn('--open', cmd)
+                self.assertIn('--clients 2', result['run'])
+                self.assertNotIn('--open', result['run'])
+                session_start.session_of(self.root / out / 'session.json')
+                # the save the session loads is the saved world: slot 3's hull is in it as saved (nothing removed for it)
+                with gzip.open(self.root / out / 'session-save.xml.gz', 'rt') as f, gzip.open(self.milestone_path, 'rt') as g:
+                    self.assertEqual(f.read().count('class="ship_'), g.read().count('class="ship_'))
+        with self.assertRaisesRegex(milestone.ContinueError, 'continued by 2 to 8 players, not 1'):
+            self.continued('one', players=1)
+        self.assertFalse((self.root / 'one').exists())
+
+    def test_the_lobby_continues_such_a_save_as_two_or_as_three_with_slot_3_open(self):
+        """The lobby's path (netkit.milestone_session, as nethost's CONTINUE calls it): the save counts the 2 who played;
+        players=3|open=3 is a new player's drop-in place to the kit and reaches the continue as --players 3 --open 3."""
+        from lockstep.launcher import netkit
+        self.drop_in_save()
+        (self.root / 'gate.dll').write_bytes(b'dll')
+        kit = tm.mock.Mock(gate_dll=self.root / 'gate.dll', sessions=self.root / 'sessions')
+        asked = []
+
+        def prepare(o, log):
+            asked.append((o.players, o.open))
+            raise milestone.ContinueError('stop here')
+        self.assertEqual(netkit.milestone_players(self.milestone_path), 2)
+        for players, opened in ((3, (3,)), (2, ())):
+            with self.assertRaisesRegex(netkit.KitError, 'stop here'):
+                netkit.milestone_session(kit, self.milestone_path, players, opened, prepare=prepare, log=lambda *_: None)
+        self.assertEqual(asked, [(3, (3,)), (None, ())])
+
+    def test_a_drop_in_slot_that_was_joined_is_an_ordinary_slot(self):
+        self.drop_in_save(joined=True)
+        sidecar = milestone.read_sidecar(self.milestone_path)
+        self.assertEqual((milestone.left_out_slots(sidecar), milestone.played_players(sidecar)), ([], 3))
+        with self.assertRaisesRegex(milestone.ContinueError, 'continued by 3 to 8 players, not 2'):
+            self.continued('two', players=2)
+        # a played slot above a never-joined one keeps it: only the top slots nobody joined are left out
+        rows = {'session': {'players': 4}, 'slots': {'2': {'ship': 'a'}, '3': {'ship': 'b'}, '4': {'ship': 'c', 'player': 'd'}}}
+        self.assertEqual(milestone.left_out_slots(rows, {'open': [2, 3, 4]}), [])
+        rows['slots']['4']['player'] = None
+        self.assertEqual(milestone.left_out_slots(rows, {'open': [3, 4]}), [3, 4])
+        self.assertEqual(milestone.left_out_slots(rows, {'open': [4]}), [4])
+        self.assertEqual(milestone.left_out_slots(rows, {'open': []}), [])
 
     def test_a_three_player_save_continued_again_takes_a_fourth(self):
         """2 -> 3 -> (a save) -> 4: the third is an ordinary slot by then, the fourth the one new player."""

@@ -19,6 +19,8 @@ class MasterLimits:
     relays_max: int = 32
     games_per_ip: int = 4
     data_bytes_max: int = 8 << 30          # every uploaded file together (the relays' own logs are not counted)
+    game_bytes_max: int = 4 << 30          # ... of one game: its session files (the save at most 512 MiB) and its join
+                                           # files (about 300 MB per drop-in join, kept until the game ends)
     json_bytes_max: int = 64 << 10         # a JSON request body
     heartbeat_s: float = 90                # a game without a heartbeat for this long is gone
     player_idle_s: float = 90              # before the start: a joined player without any request for this long leaves

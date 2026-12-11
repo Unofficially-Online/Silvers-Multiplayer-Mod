@@ -645,6 +645,8 @@ class SessionTests(unittest.TestCase):
                                                                   'steer_look': True, 'steer_set': True,
                                                                   # this client's own player's station and drops (action tests empire, magnet)
                                                                   'own_station': True, 'drops_look': True,
+                                                                  # what this client's top bar shows of its planned trades (trade_due)
+                                                                  'trade_due': True,
                                                                   # the map's orders page by its own handlers (action test orderpage)
                                                                   'map_orders': True, 'map_page': True, 'map_behaviour': True, 'map_param': True, 'map_context': True,
                                                                   'map_context_pick': True, 'map_confirm': True, 'map_discard': True, 'map_delete_all': True,
@@ -2027,11 +2029,9 @@ class PlayerColoursTests(unittest.TestCase):
         lua.execute("TS.X4LAN_BOX_PRIVATE.useWorldSpacePositions=true SETS=0 N2=TS.X4LAN_BOXES()")
         self.assertEqual((lua.eval('N2'), lua.eval('SETS')), (0, 0))
 
-    def test_the_boxes_chunk_moves_the_flight_marker_where_pcall_and_require_exist(self):
-        lua, g = client()
-        lua.execute("""
-          CHUNK=X4LAN_UI_REPLAY_CORE.hud_boxes_chunk()
-          local function env(with)
+    # The flight marker's world (10 Dec): X4's update writes its place once a step (whole units); the chunk's frames between.
+    MARKER = """
+          function marker_env(mode,with,rows)
             local ATTR,marker={},{}
             ATTR[marker]={['position.x']=5,['position.y']=6}
             local ts={ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,config={},
@@ -2040,19 +2040,96 @@ class PlayerColoursTests(unittest.TestCase):
               getElement=function() end,
               X4LAN_BOX_PRIVATE={reservationSize=16,useWorldSpacePositions=false,targetElements={},
                 velocityIndicator={active=true,onscreen=true,element=marker,size=32,size_offscreen=24}}}
+            local W={x=120.4,y=-30.6,on=true,rows={}}
             if with then
               ts.pcall=pcall
               ts.require=function(name) assert(name=='ffi') return {C={GetVelocityScreenPosition=function(a,b)
-                ASKED={a,b} return {onscreen=true,speed=50,screenx=120.4,screeny=-30.6} end}} end
+                W.asked={a,b} return {onscreen=W.on,speed=50,screenx=W.x,screeny=W.y} end}} end
+              ts.DebugError=function(s) W.rows[#W.rows+1]=s end
             end
-            local f=assert(loadstring(CHUNK,'=x4lan_hud_boxes')) setfenv(f,ts) f() ts.X4LAN_BOXES()
-            return {ATTR[marker]['position.x'],ATTR[marker]['position.y']}
+            local f=assert(loadstring(X4LAN_UI_REPLAY_CORE.hud_boxes_chunk(mode,rows),'=x4lan_hud_boxes')) setfenv(f,ts) f()
+            -- X4's update in a step: its place (whole units) for the step's answer, then the step's frame
+            function W.step(x,y) W.x,W.y=x,y ATTR[marker]['position.x']=math.floor(x+0.5) ATTR[marker]['position.y']=math.floor(y+0.5) return W.frame() end
+            function W.frame() ts.X4LAN_BOXES() return ATTR[marker]['position.x'],ATTR[marker]['position.y'] end
+            W.ts=ts
+            return W
           end
-          WITHOUT=env(false) WITH=env(true)
+    """
+
+    def test_the_boxes_chunk_moves_the_flight_marker_where_pcall_and_require_exist(self):
+        lua, g = client()
+        lua.execute(self.MARKER + """
+          local a,b=marker_env('step',false) WITHOUT={a.frame()}
+          b=marker_env('step',true) WITH={b.frame()} ASKED=b.asked
         """)
-        self.assertEqual(tuple(lua.eval('WITHOUT')[i] for i in (1, 2)), (5, 6))      # no pcall/require: X4's place stays
-        self.assertEqual(tuple(lua.eval('WITH')[i] for i in (1, 2)), (120, -31))    # this frame's projection, rounded
-        self.assertEqual(tuple(lua.eval('ASKED')[i] for i in (1, 2)), (32, 36.0))   # the stock call's sizes
+        self.assertEqual(tuple(lua.eval('WITHOUT')[i] for i in (1, 2)), (5, 6))          # no pcall/require: X4's place stays
+        self.assertEqual(tuple(lua.eval('WITH')[i] for i in (1, 2)), (120.25, -30.75))   # 'step': this frame's answer (1/4 units)
+        self.assertEqual(tuple(lua.eval('ASKED')[i] for i in (1, 2)), (32, 36.0))       # the stock call's sizes
+
+    def test_the_flight_marker_leads_along_its_last_step_motion_between_steps(self):
+        lua, g = client()
+        lua.execute(self.MARKER + """
+          W=marker_env(nil,true) OUT={}
+          local function put(x,y) OUT[#OUT+1]=x..','..y end
+          -- the answer moves 20 units right a step; four frames a step (the step's own and three between)
+          for k=0,3 do put(W.step(100+20*k,0)) for j=1,3 do put(W.frame()) end end
+          M=W.ts.X4LAN_BOX_MARK
+        """)
+        out = [tuple(float(v) for v in s.split(',')) for s in lua.eval('OUT').values()]
+        self.assertEqual(out[0:4], [(100, 0)] * 4)                                    # the first step: nothing to carry on
+        self.assertEqual(out[4:8], [(120, 0), (125, 0), (130, 0), (135, 0)])           # its motion, a quarter a frame
+        self.assertEqual(out[8:12], [(140, 0), (145, 0), (150, 0), (155, 0)])          # lands on the next step's place
+        self.assertEqual(out[12], (160, 0))
+        self.assertEqual(lua.eval('M.n'), 4)
+        # every drawn frame moved: no frame repeats the one before
+        self.assertTrue(all(a != b for a, b in zip(out[4:], out[5:])))
+
+    def test_the_flight_marker_lead_is_bounded_and_snaps_at_a_jump(self):
+        lua, g = client()
+        lua.execute(self.MARKER + """
+          W=marker_env('lead',true) OUT={}
+          local function put(x,y) OUT[#OUT+1]=x..','..y end
+          put(W.step(0,0)) put(W.frame()) put(W.step(10,0)) for j=1,6 do put(W.frame()) end   -- a late step: at most one step's worth
+          put(W.step(400,0)) put(W.frame()) put(W.frame())                                    -- a view change: no lead
+          W.on=false put(W.frame())                                                          -- off screen between two steps: left as it is
+        """)
+        out = [tuple(float(v) for v in s.split(',')) for s in lua.eval('OUT').values()]
+        self.assertEqual(max(x for x, _ in out[2:9]), 20)
+        self.assertEqual(out[8], (20, 0))
+        self.assertEqual(out[9:12], [(400, 0)] * 3)
+        self.assertEqual(out[12], (400, 0))
+
+    def test_the_flight_marker_glides_from_where_it_was_drawn(self):
+        lua, g = client()
+        lua.execute(self.MARKER + """
+          W=marker_env('glide',true) OUT={}
+          local function put(x,y) OUT[#OUT+1]=x..','..y end
+          for k=0,2 do put(W.step(100,20*k)) for j=1,3 do put(W.frame()) end end
+        """)
+        out = [tuple(float(v) for v in s.split(',')) for s in lua.eval('OUT').values()]
+        self.assertEqual(out[4:8], [(100, 5), (100, 10), (100, 15), (100, 20)])       # one step behind, no jump
+        self.assertEqual(out[8:12], [(100, 25), (100, 30), (100, 35), (100, 40)])
+
+    def test_the_flight_marker_rows_and_modes(self):
+        lua, g = client()
+        lua.execute(self.MARKER + """
+          W=marker_env('lead',true,3)
+          W.step(100,0) W.frame() W.step(120,0) W.frame() W.step(150,0)
+          ROWS=W.rows
+          OFF=marker_env(false,true) OFFAT={OFF.frame()}
+          MODES={X4LAN_UI_REPLAY_CORE.hud_marker_mode(nil),X4LAN_UI_REPLAY_CORE.hud_marker_mode(false),
+                 X4LAN_UI_REPLAY_CORE.hud_marker_mode('glide'),tostring(X4LAN_UI_REPLAY_CORE.hud_marker_mode('fast'))}
+          SIZES={#X4LAN_UI_REPLAY_CORE.hud_boxes_chunk('glide',99999),#X4LAN_UI_REPLAY_CORE.hud_boxes_chunk()}
+        """)
+        rows = list(lua.eval('ROWS').values())
+        self.assertEqual(len(rows), 3)                                                # the first N frames only
+        self.assertTrue(rows[0].startswith('[X4LAN] VELOCITY_MARK f=1 new=1 i=0 '))
+        self.assertTrue(rows[1].endswith(' err=-'))                                   # a frame between two steps
+        self.assertIn(' new=1 ', rows[2])
+        self.assertTrue(rows[2].endswith(' err=20,0'))                                # the step's place against the drawn one
+        self.assertEqual(tuple(lua.eval('OFFAT')[i] for i in (1, 2)), (5, 6))          # false: X4's place
+        self.assertEqual(tuple(lua.eval('MODES')[i] for i in (1, 2, 3, 4)), ('lead', 'off', 'glide', 'nil'))
+        self.assertTrue(all(n < 8192 for n in lua.eval('SIZES').values()))           # the gate's HBOX_CHUNK_MAX
 
     def test_the_boxes_chunk_moves_what_hangs_on_the_target_with_its_box(self):
         lua, g = client()

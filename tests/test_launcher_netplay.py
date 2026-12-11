@@ -1026,6 +1026,131 @@ class JoinWithMaster(FlowCase):
         self.assertIn('need the master server', joiner.state.lines[0])
 
 
+class SaveOverTheCap(FlowCase):
+    """A session save larger than the master's cap for it (a long game: 67.5 MB, the cap 64 MiB, owner's game 11 Dec): the
+    host packs it for the upload (savepack), the joiner unpacks the very same bytes; too large even packed: a clear line."""
+
+    def big_session(self, name):
+        from test_launcher_savepack import synthetic_xml
+        from lockstep.launcher import milestone
+        folder = self.root / name
+        folder.mkdir(parents=True)
+        plain = folder / 'plain.xml.gz'
+        writer = milestone.gz_writer(plain, 1)
+        writer.write(synthetic_xml(lines=8000))
+        writer.close()
+        return fakes.make_session(folder / 'session', 2, save=plain.read_bytes())
+
+    def packed_size(self, files):
+        from lockstep.launcher import savepack
+        packed = self.root / 'measure.pack'
+        savepack.pack(files.snapshot, packed)
+        return packed.stat().st_size
+
+    def test_a_save_over_the_cap_goes_packed_and_the_joiner_has_the_same_bytes(self):
+        files = self.big_session('host-session')
+        size = files.snapshot.stat().st_size
+        cap = (size + self.packed_size(files)) // 2   # the save is over the cap, its pack under it
+        master = fakes.FakeMaster(save_cap=cap)
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=files)
+        host.request('HOST|1|2|Long game')
+        self.wait_phase(host, 'hosting')
+        game = next(iter(master.games.values()))
+        uploaded = game['files']['session-save.xml.gz']
+        self.assertLess(len(uploaded), cap)
+        self.assertTrue(uploaded.startswith(b'X4MP-SAVE-PACK\n'))
+        self.assertTrue(any('packed to' in row and 'on its own thread' in row for row in host.logs), host.logs[-5:])
+        self.assertEqual(files.snapshot.stat().st_size, size)   # the host's own save is as it was
+        self.assertFalse(list((host.backend.work_folder() / 'upload').glob('*.pack')))
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|k7qx3fna')
+        start = joiner.take_start(timeout=20)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        installed = joiner.backend.installed[0].snapshot
+        self.assertEqual(installed.read_bytes(), files.snapshot.read_bytes())
+        self.assertEqual(joiner.backend.installed[0].sha256, files.sha256)
+        self.assertFalse(list(installed.parent.glob('*.pack')))
+        self.assertTrue(any('came packed' in row for row in joiner.logs), joiner.logs[-6:])
+
+    def host_with(self, files, master, environ=None, pack_over=None):
+        from lockstep.launcher import nethost
+        with mock.patch.dict('os.environ', environ or {}), \
+                mock.patch.object(nethost, 'PACK_OVER', nethost.PACK_OVER if pack_over is None else pack_over):
+            host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=files)
+            host.request('HOST|1|2|Long game')
+            self.wait_phase(host, 'hosting')
+        return host, next(iter(master.games.values()))
+
+    def test_a_small_save_that_fits_goes_as_it_is(self):
+        files = self.big_session('host-session')   # far below PACK_OVER (8 MiB)
+        host, game = self.host_with(files, fakes.FakeMaster(save_cap=files.snapshot.stat().st_size))
+        self.assertEqual(game['files']['session-save.xml.gz'], files.snapshot.read_bytes())
+
+    def test_a_larger_save_goes_packed_even_when_it_fits_unless_turned_off(self):
+        """Main, 11 Dec: every save above a small size goes packed (less than half to upload and to download)."""
+        files = self.big_session('host-session')
+        master = fakes.FakeMaster(save_cap=512 << 20)
+        host, game = self.host_with(files, master, pack_over=1024)
+        uploaded = game['files']['session-save.xml.gz']
+        self.assertTrue(uploaded.startswith(b'X4MP-SAVE-PACK\n'))
+        self.assertLess(len(uploaded), files.snapshot.stat().st_size * 0.7)
+        self.assertTrue(any('on its own thread' in row for row in host.logs), host.logs[-5:])
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|k7qx3fna')
+        start = joiner.take_start(timeout=20)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        self.assertEqual(joiner.backend.installed[0].snapshot.read_bytes(), files.snapshot.read_bytes())
+
+    def test_turned_off_a_save_that_fits_goes_as_it_is(self):
+        files = self.big_session('host-session')
+        _, game = self.host_with(files, fakes.FakeMaster(save_cap=512 << 20), environ={'X4MP_SAVE_PACK': '0'}, pack_over=1024)
+        self.assertEqual(game['files']['session-save.xml.gz'], files.snapshot.read_bytes())
+
+    def test_a_save_that_cannot_be_packed_exactly_goes_as_it_is_when_it_fits(self):
+        import zlib
+        from test_launcher_savepack import synthetic_xml
+        xml = synthetic_xml(lines=8000)
+        packer = zlib.compressobj(1, zlib.DEFLATED, -15, 9)   # another writer's deflate stream: no exact pack
+        save = (b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x04\xff' + packer.compress(xml) + packer.flush()
+                + zlib.crc32(xml).to_bytes(4, 'little') + len(xml).to_bytes(4, 'little'))
+        files = fakes.make_session(self.root / 'odd' / 'session', 2, save=save)
+        host, game = self.host_with(files, fakes.FakeMaster(save_cap=512 << 20), pack_over=1024)
+        self.assertEqual(game['files']['session-save.xml.gz'], save)
+        self.assertTrue(any('is not packed' in row and 'uploaded as it is' in row for row in host.logs), host.logs[-5:])
+
+    def test_too_large_even_packed_names_the_sizes_and_the_limit(self):
+        files = self.big_session('host-session')
+        master = fakes.FakeMaster(save_cap=self.packed_size(files) // 2)
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=files)
+        host.request('HOST|1|2|Long game')
+        self.wait_phase(host, 'error')
+        self.assertIn('The saved game is too large for the master server', host.state.lines[0])
+        self.assertIn('as saved', host.state.lines[0])
+        self.assertIn('packed', host.state.lines[0])
+        self.assertIn('takes at most', host.state.lines[0])
+        game = next(iter(master.games.values()), None)
+        self.assertFalse(game and 'session-save.xml.gz' in game['files'])
+
+    def test_an_older_master_refusing_the_size_gets_the_clear_line_too(self):
+        """A master that does not say its caps (before 11 Dec) is taken as 64 MiB; one that still refuses: the sizes."""
+        files = self.big_session('host-session')
+        master = fakes.FakeMaster(save_cap=1024, says_caps=False)
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=files)
+        host.request('HOST|1|2|Long game')
+        self.wait_phase(host, 'error')
+        self.assertIn('The saved game is too large for the master server', host.state.lines[0])
+        self.assertIn('may have at most', ' '.join(host.state.lines))
+
+    def test_the_cap_from_the_create_answer(self):
+        from lockstep.launcher import nethost
+        self.assertEqual(nethost.save_cap(None), 64 << 20)
+        self.assertEqual(nethost.save_cap({'session-save.xml.gz': 512 << 20}), 512 << 20)
+        created = {'game_id': 'g' + '0' * 15, 'code': 'K7QX-3FNA', 'secret': 'a' * 32, 'host_ticket': 'b' * 32,
+                   'file_caps': {'session-save.xml.gz': 512 << 20, 'session.json': True, 'play-recipe.json': -1}}
+        game = nethost.checked_created(created)
+        self.assertEqual(game['file_caps'], {'session-save.xml.gz': 512 << 20})
+
+
 class DropIn(FlowCase):
     """Hosted games with drop-in slots (the session's last slots open): on the master's relay, started by the common
     load, and joined while they run (docs/NETPLAY.md "Drop-in games")."""

@@ -325,6 +325,17 @@ static const struct {unsigned rva,size;const char *sha;} rid_local_bodies[]={
 static rid_caller_t rid_callers[RID_CALLERS];
 static SRWLOCK rid_callers_lock=SRWLOCK_INIT;
 static unsigned rid_caller_count;
+/* Late callers. The table takes RID_CALLERS/2 stacks and then only counts (caller_overflow=): in the soak of 11 Dec (two PCs,
+ * a continued busy save) it was full after about 3,100 steps on one PC and 4,100 on the other, and the split at 185,990 (the rid
+ * part alone: two shared allocations at step 185,989 on one PC and at 186,005 on the other) came from a stack first seen after
+ * that on one PC (U::Junction from the galaxy route search of an AI script's get_global_path, key 61976b06): no row named it
+ * there. Stacks that miss the full table go to this small table instead, one entry per hash bucket, the newest stack of a
+ * bucket replacing the one before (a ui or view stack never replaces a shared one: the shared ones name a split) (caller_late=<entries>/<replaced>); its rows follow the table's, carry key= and end in late=1,
+ * so a RUNTIME_IDS_ROW key of a late stack has its stack. caller_overflow= still counts every allocation outside the table. */
+#define RID_CALLERS_LATE 256u
+static rid_caller_t rid_callers_late[RID_CALLERS_LATE];
+static unsigned rid_caller_late_count;
+static uint64_t rid_caller_late_replaced;
 static int rid_fail(const char *why) {rid_stage=why;InterlockedIncrement64(&rid_failures);return 0;}
 static unsigned char *rid_map(void) {return *(unsigned char *volatile *)(X4P(RID_MAP));}
 /* The bucket of a 1-based slot and its index in it; NULL when the slot's block does not exist. */
@@ -1367,6 +1378,14 @@ static void rid_caller_add_cue(const uint32_t *frames,unsigned phase,unsigned th
         }
         if(c->hash==hash) {++c->count;ReleaseSRWLockExclusive(&rid_callers_lock);return;}
     }
+    rid_caller_t *late=&rid_callers_late[(unsigned)(hash>>32)&(RID_CALLERS_LATE-1u)];   /* other bits than the table's start */
+    if(late->count && late->hash==hash) ++late->count;
+    else if(late->count && late->route==RID_ROUTE_SHARED && route!=RID_ROUTE_SHARED) {}   /* a local stack never replaces a shared one */
+    else {
+        if(late->count) ++rid_caller_late_replaced;else ++rid_caller_late_count;
+        late->hash=hash;late->phase=(unsigned char)phase;late->thread=(unsigned char)thread;late->route=(unsigned char)route;memcpy(late->frames,frames,sizeof(late->frames));late->count=1;
+        late->cue[0]=0;if(cue) {strncpy(late->cue,cue,RID_CUE-1);late->cue[RID_CUE-1]=0;}
+    }
     ReleaseSRWLockExclusive(&rid_callers_lock);InterlockedIncrement64(&rid_caller_overflow);
 }
 __attribute__((unused)) static void rid_caller_add(const uint32_t *frames,unsigned phase,unsigned thread,unsigned route) {rid_caller_add_cue(frames,phase,thread,route,NULL);}
@@ -1671,6 +1690,10 @@ static int rid_status(char *out,size_t capacity) {
         rid_mode==RID_SET?rid_limit:0u,    /* limit=: the last shared slot (0: no limit, not set mode); head/limit is the share used */
         (unsigned long long)rid_free_total,(unsigned long long)rid_free_epoch,rid_free_last,(unsigned long long)rid_free_digest,
         rid_mode==RID_SET?rid_high:0u,recycle,rid_again_on,rid_low_given,rid_again_used,rid_again_blocks,rid_again_evicted);   /* high=: the highest shared slot the head stood on; the probe's share used is high/limit */
+#ifndef RID_OWN_PLATFORM
+    /* the late callers (Windows: the Lua buffer of this row is 1,200 bytes; the Linux gate's 900 stay as they were) */
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," caller_late=%u/%llu",rid_caller_late_count,(unsigned long long)rid_caller_late_replaced);
+#endif
     return n>0 && (size_t)n<capacity?n:0;
 }
 static int rid_map_row(char *out,size_t capacity) {
@@ -1684,24 +1707,28 @@ static int rid_map_row(char *out,size_t capacity) {
  * entries in table order under one shared lock, and the following rows of that pass come from the copy, instead of a scan
  * of the table from its start under the lock for every row (n^2/2 entry reads, the allocating threads held off each time).
  * Any other order of calls reads the live table as before. */
-static rid_caller_t rid_caller_snap[RID_CALLERS];
-static unsigned rid_caller_snap_count,rid_caller_snap_next=UINT32_MAX;
+/* The late callers' entries come after the table's (rid_caller_snap_late: the first late index of the pass). */
+static rid_caller_t rid_caller_snap[RID_CALLERS+RID_CALLERS_LATE];
+static unsigned rid_caller_snap_count,rid_caller_snap_late,rid_caller_snap_next=UINT32_MAX;
 static int rid_caller_row(unsigned index,char *out,size_t capacity) {
-    const rid_caller_t *found=NULL;rid_caller_t copy;
+    const rid_caller_t *found=NULL;rid_caller_t copy;int late=0;
     if(index==0) {
         AcquireSRWLockShared(&rid_callers_lock);
         unsigned n=0;
         for(unsigned i=0;i<RID_CALLERS;i++) if(rid_callers[i].count) rid_caller_snap[n++]=rid_callers[i];
+        rid_caller_snap_late=n;
+        for(unsigned i=0;i<RID_CALLERS_LATE;i++) if(rid_callers_late[i].count) rid_caller_snap[n++]=rid_callers_late[i];
         ReleaseSRWLockShared(&rid_callers_lock);
         rid_caller_snap_count=n;rid_caller_snap_next=0;
     }
     if(index==rid_caller_snap_next) {
-        if(index<rid_caller_snap_count) {copy=rid_caller_snap[index];found=&copy;rid_caller_snap_next=index+1;}
+        if(index<rid_caller_snap_count) {copy=rid_caller_snap[index];found=&copy;late=index>=rid_caller_snap_late;rid_caller_snap_next=index+1;}
         else rid_caller_snap_next=UINT32_MAX;
     } else {
         rid_caller_snap_next=UINT32_MAX;unsigned seen=0;
         AcquireSRWLockShared(&rid_callers_lock);
         for(unsigned i=0;i<RID_CALLERS;i++) if(rid_callers[i].count && seen++==index) {copy=rid_callers[i];found=&copy;break;}
+        for(unsigned i=0;!found && i<RID_CALLERS_LATE;i++) if(rid_callers_late[i].count && seen++==index) {copy=rid_callers_late[i];found=&copy;late=1;}
         ReleaseSRWLockShared(&rid_callers_lock);
     }
     if(!found) return 0;
@@ -1710,5 +1737,6 @@ static int rid_caller_row(unsigned index,char *out,size_t capacity) {
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<RID_FRAMES;i++) n+=snprintf(out+n,capacity-(size_t)n,"%s%x",i?",":"",found->frames[i]);
     if(n>0 && (size_t)n<capacity && found->cue[0]) n+=snprintf(out+n,capacity-(size_t)n," cue=%s",found->cue);
     if(n>0 && (size_t)n<capacity && rid_rows_on) n+=snprintf(out+n,capacity-(size_t)n," key=%08x",(uint32_t)found->hash);
+    if(n>0 && (size_t)n<capacity && late) n+=snprintf(out+n,capacity-(size_t)n," late=1");   /* last: the readers' patterns end at key= */
     return n>0 && (size_t)n<capacity?n:0;
 }

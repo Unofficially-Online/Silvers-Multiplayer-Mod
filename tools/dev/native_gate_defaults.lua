@@ -198,6 +198,7 @@ D.ON={
  {'native_gate_character_play','sync','','a body animation start loads its character and motion first and draws on a keyed word (stop 188): the DF2 wharf patrol split without it'},
  {'native_gate_body_clock',true,'native_gate_move_rng native_gate_character_play','a station person animation ends by the simulation time on every client'},
  {'native_gate_body_clock_observe',true,'native_gate_body_clock','a station person animation that started without a noted play (its first one when it is built) also ends by the simulation time, not by the camera-dependent stepping of each client (wharf people 3 ticks apart in 0.25.1)'},
+ {'native_gate_body_clock_load',true,'native_gate_body_clock_observe','a station person animation X4 played anew at the load ends at the load time plus its length on every client, not by each client copy of X4 elapsed (two air marshals on a dock 1 to 3 steps apart from tick 134 in every run of the soak save, 11 Dec; live proof 11 Dec: script wakes equal at every status row)'},
  -- The assets the sync loads made resident stay resident (29 Nov, laptop rk9 flight: a motion loaded 9 times, 51-496 ms each, the
  -- flight's longest step; mixed runs with one client keeping and one not stayed in sync, the flight with and without A, the battle).
  {'native_gate_character_keep',true,'native_gate_character_play=sync','the assets a body animation start loaded stay resident (asked again every 30 ticks): a motion loads once, not each time it expired'},
@@ -859,6 +860,7 @@ D.DIAGNOSTIC={
  {'native_gate_motion_watch_splines','motion watch splines'},
  {'native_gate_motion_watch_spline_every','motion watch: a spline row on every watched update'},
  {'native_gate_pilot_aim_script','gun aim per player: a scripted aim point and trigger for runs without people (test)'},
+ {'native_gate_hud_marker_rows','HUD flight direction marker: a VELOCITY_MARK row (X4 log) for each of the first N frames it is placed in (drawn place, X4 step place, the lead error)'},
  {'native_gate_own_predict_hud_probe','own-ship prediction: a target projected with the simulated and the displayed camera (diagnostic rows)'},
  {'native_gate_own_solver','own ship flown ahead by X4s own solver on a private copy: measured (observe), drawn (present), both'},
  {'native_gate_pilot_cursor_script','a recorded mouse path per player, one entry a tick (test)'},
@@ -1033,6 +1035,7 @@ D.TUNING={
  {'native_gate_nav_search_rate','nav search budget: steps a second of a search limit (gate: the built-in rate)'},
  {'native_gate_own_predict_horizon','own-ship prediction cap in ticks (probe: 10)'},
  {'native_gate_row_detail','log detail (probe: release in play mode, full in test runs): release writes the rows of a frame in few calls and counts the PRESENT_RNG rows without shared IDs (the last 256 written before a stop); full writes every row at once'},
+ {'native_gate_hud_marker','the HUD flight direction marker between two steps (probe: lead, carried on along its last step motion; glide: towards the step place, a step behind; step: as 0.26.5; false: X4 place once a step)'},
  {'native_gate_own_predict_tau','own-ship correction time constant (probe: 150 ms)'},
  {'native_gate_own_predict_stop','own-ship prediction: a ship that stops dead is drawn standing, no shaking view (probe: on; false: as before 6 Dec)'},
  {'native_gate_own_predict_turns','own-ship prediction: how a turn is drawn is chosen on turning steps, so straight flight does not change it (probe: on; false: as before 6 Dec)'},

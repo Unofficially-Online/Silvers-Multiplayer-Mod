@@ -352,7 +352,7 @@ class LobbyGame:
                 files = self.install_in_place(overlay, seed)
                 config = lobby.session_config(overlay, files, slot, port, token, clients, self.profile_id, None, relay_host,
                                               adaptive=False, window=window,   # a drop-in join: protocol 4 (hot join)
-                                              chat_name=getattr(self.o, 'chat_name', None),
+                                              chat_name=player_name(self.o, self.profile_id)[0] or None,
                                               timelines=timelines.own_line(self.log), hosted_rows=self.hosted_rows)
                 lobby.write_atomic(self.target / 'ui' / 'config.lua', config)
             except (OSError, SystemExit) as error:
@@ -627,6 +627,17 @@ def start_machine_facts(local, kit, install, log):
         log(f'report: the PC facts for reports not started ({type(error).__name__})')
 
 
+def player_name(o, profile_id):
+    """(name, source) of this lobby's player (playername.resolve): the Steam name only in the player's own lobby, not on
+    a test lane (--lane K), so that the lanes of one PC keep their own names."""
+    from . import playername, savedgames
+    try:
+        kept = savedgames.profile_chat_name(profile.profile_dir(profile_id))
+    except (OSError, ValueError, SystemExit):
+        kept = ''
+    return playername.resolve(getattr(o, 'chat_name', None) or '', kept, own_lobby=getattr(o, 'own_lobby', not getattr(o, 'lane', 0)))
+
+
 class LobbyBackend(netplay.Backend):
     """netplay's backend in x4ls lobby: sessions are made and installed here, in this lane's X4."""
 
@@ -652,10 +663,11 @@ class LobbyBackend(netplay.Backend):
         return Path(self.o.runs)
 
     def chat_name(self):
-        """This player's chat name: --chat-name, else the one its multiplayer profile kept (/name in a game)."""
-        from . import savedgames
-        given = savedgames.clean(getattr(self.o, 'chat_name', None) or '')
-        return given or savedgames.profile_chat_name(profile.profile_dir(self.game.profile_id))
+        """This player's name (playername.resolve): --chat-name, the page's, a /name of its profile, its Steam name."""
+        return self.player_name()[0]
+
+    def player_name(self):
+        return player_name(self.o, self.game.profile_id)
 
     def continue_session(self, saved, progress, cancelled, players=None, new_start=None, open_slots=()):
         """The session of a game continued from a save of this PC (netkit.milestone_session: x4ls continue, kept in the
@@ -1069,6 +1081,8 @@ def run_once(o, log=print):
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
     lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    if not hasattr(o, 'own_lobby'):
+        o.own_lobby = not o.lane   # the player's own lobby (no --lane): it takes the Steam name (player_name)
     if not o.lane:
         o.lane = lobby.free_lane(o.state, lanes, log)
     elif lobby.lane_in_use(o.state, o.lane, log):
@@ -1299,7 +1313,7 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     wait_for_page(lobby_game, start.arm_at - PAGE_WAIT_MARGIN_S, log)
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
                                 lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
-                                window=start.window, chat_name=getattr(o, 'chat_name', None),
+                                window=start.window, chat_name=player_name(o, lobby_game.profile_id)[0] or None,
                                 timelines=timelines.own_line(log), hosted_rows=getattr(lobby_game, 'hosted_rows', False),
                                 host_slot=getattr(start, 'host_slot', 1) or 1)
     lobby.write_atomic(lobby_game.target / 'ui/config.lua', text)

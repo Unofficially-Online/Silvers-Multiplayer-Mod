@@ -399,12 +399,60 @@ static double bclk_x4(unsigned which,void *self,uint64_t character,uint64_t moti
     if(bclk_x4_override) return bclk_x4_override(which,self,character,motion);
     return ((double(*)(void*,uint64_t,uint64_t))(X4P(bclk_targets[which])))(self,character,motion);
 }
+/* Animations X4 started at the load (native_gate_body_clock_load: true, a session default, or 'observe'; 11 Dec 2026, runs
+ * R1 and R2 of the soak save, two clients on one PC: in sync 6,499 steps, but the MD cues of two air marshals on a dock,
+ * NPC_State_Machines STATE_airmarshal_undock's TRANSITION_airmarshal_undock_moveup / ..._moveup_undock, which wait for
+ * their NPC's character animation to finish (anim_marshal_moveup_01, a loop: each finish starts the next), woke 3 steps
+ * apart in R1 (client 1: 5664, 5753, ...; client 2: 5667, 5756, ...) and 1 step apart in R2, from tick 134 on, every
+ * cycle (89 steps). CHARACTER_PLAY_ROW: those two bodies (and one more person) made their first play of the session at
+ * 134 on client 1 and 138 on client 2; every other body's plays were on the same ticks. Their animation until then was
+ * the one X4 played anew at the load (CHARACTER_PLAY native=43, observed=43 on both), so its end came from the
+ * observed note above: X4's elapsed at the first ask, then each forward step of it (refined= differs between the
+ * clients from tick 80). For an animation X4 started at its load that elapsed is this client's: a client that draws the
+ * body steps its control on its own frames before and around the first step (the first wait of R1 held a client 1 s
+ * at tick 0), so the copy put the end, the finished event and the marshal's state cue on another step per client
+ * and per run. What X4 does at a load on every client: it plays the animation anew at the load's game time. So here:
+ * the session's first ask from the first step on about a motion without a noted play (in the simulation's order of
+ * Moves) fixes the session's load time t0 (the game time of that ask, the same on every client); a new observed note whose X4 start (now -
+ * elapsed) is at most BCLK_LOAD_SLACK after t0 is an animation of the load: start = t0, whole = X4's length rounded
+ * to 1/4096 s (elapsed + remaining, sums of two floats that may part in the last bit), never refined (as a joiner's
+ * notes). A note taken in the boot frames before the first step is left to X4 (with the rule on). An animation started
+ * later than t0 + slack (a person built in the session, the wharf crew of 3 Dec) is noted as before. 'observe' takes the
+ * same decision without applying it. Status load=mode/notes of the load/applied/boot asks left to X4/rule digest/X4
+ * digest: the rule digest folds (body, motion, whole) in the order the notes are taken and is the same on every client;
+ * the X4 digest folds (body, motion, X4's start to the millisecond) and parts where the clients' copies parted. */
+#define BCLK_LOAD_SLACK 1.0
+#define BCLK_WHOLE_GRAIN 4096.0
+static volatile LONG bclk_load_mode;   /* 0 off, 1 observe, 2 on */
+static double bclk_load_t0;
+static int bclk_load_t0_set;
+static volatile LONG64 bclk_load_notes,bclk_load_applied,bclk_load_boot;
+static uint64_t bclk_load_digest,bclk_load_x4_digest;
+static void bclk_load_reset(void) {
+    bclk_load_t0=0;bclk_load_t0_set=0;bclk_load_notes=bclk_load_applied=bclk_load_boot=0;bclk_load_digest=bclk_load_x4_digest=0;
+}
+/* A new observed note (X4's start *start, X4's whole *whole): 1 when the rule replaced them (seen: never refined). */
+static int bclk_load_rule(uint64_t npc,uint32_t motion,double now,double *start,double *whole) {
+    const LONG mode=InterlockedCompareExchange(&bclk_load_mode,0,0);
+    if(!mode || !stats.issued) return 0;
+    if(!bclk_load_t0_set) {bclk_load_t0=now;bclk_load_t0_set=1;}
+    if(!(*start<=bclk_load_t0+BCLK_LOAD_SLACK)) return 0;
+    const double w=floor(*whole*BCLK_WHOLE_GRAIN+0.5)/BCLK_WHOLE_GRAIN;
+    if(!(w>0.0)) return 0;
+    uint64_t wb,ms=(uint64_t)(int64_t)llround(*start*1000.0);memcpy(&wb,&w,8);
+    InterlockedIncrement64(&bclk_load_notes);
+    bclk_load_digest=lockstep_mix(bclk_load_digest^lockstep_mix(npc^lockstep_mix(((uint64_t)motion<<32)^lockstep_mix(wb))));
+    bclk_load_x4_digest=lockstep_mix(bclk_load_x4_digest^lockstep_mix(npc^lockstep_mix(((uint64_t)motion<<32)^lockstep_mix(ms))));
+    if(mode!=2) return 0;
+    *start=bclk_load_t0;*whole=w;InterlockedIncrement64(&bclk_load_applied);return 1;
+}
 static void bclk_observe(void *self,uint64_t character,uint64_t motion) {
     double now=0;
     if(!InterlockedCompareExchange(&bclk_observe_on,0,0) || !InterlockedCompareExchange(&bclk_clock_on,0,0) || !bclk_inside || !bclk_npc ||
        GetCurrentThreadId()!=ui_thread || !bclk_now(&now)) return;
     bclk_entry_t *e=bclk_find(bclk_npc,bclk_motion_key(motion));
     if(e && !e->observed) return;   /* a noted play (running, spent or without a control yet): as before */
+    if(stats.issued && !bclk_load_t0_set && InterlockedCompareExchange(&bclk_load_mode,0,0)) {bclk_load_t0=now;bclk_load_t0_set=1;}   /* the session's first ask */
     const double elapsed=bclk_x4(2,self,character,motion);
     if(!(elapsed>=0.0) || !isfinite(elapsed)) return;
     if(e && e->whole>0.0) {
@@ -415,8 +463,11 @@ static void bclk_observe(void *self,uint64_t character,uint64_t motion) {
     }
     const double remaining=bclk_x4(1,self,character,motion);
     if(!(remaining>0.0) || !isfinite(remaining)) return;
+    if(!stats.issued && InterlockedCompareExchange(&bclk_load_mode,0,0)==2) {InterlockedIncrement64(&bclk_load_boot);return;}   /* boot frames: X4's, a note from the first step */
+    double start=now-elapsed,whole=elapsed+remaining,seen=elapsed;
+    if(bclk_load_rule(bclk_npc,bclk_motion_key(motion),now,&start,&whole)) seen=INFINITY;
     if(!e) e=bclk_entry(bclk_npc,bclk_motion_key(motion),1);
-    e->start=now-elapsed;e->whole=elapsed+remaining;e->seen=elapsed;e->observed=1;e->over_tick=0;InterlockedIncrement64(&bclk_observed);
+    e->start=start;e->whole=whole;e->seen=seen;e->observed=1;e->over_tick=0;InterlockedIncrement64(&bclk_observed);
 }
 /* The simulation's answer for the NPC whose Move runs: 1 with *elapsed and *whole, 0 = X4's own answers. */
 static int bclk_clock(uint64_t motion,double *elapsed,double *whole) {
@@ -471,7 +522,7 @@ static int bclk_arm(int rows,int clock) {
         for(unsigned i=0;i<3;i++) if(!script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,X4P(bclk_targets[i]),bclk_wrapper(i))) return 0;
         bclk_installed=1;memset(bclk_entries,0,sizeof(bclk_entries));memset(bclk_chars,0,sizeof(bclk_chars));
         bclk_plays=bclk_noted=bclk_answers=bclk_outside=bclk_ambiguous=bclk_observed=bclk_refined=bclk_runtime_plays=bclk_rekeyed=0;
-        memset(bclk_pending,0,sizeof(bclk_pending));bclk_pending_taken=bclk_pending_expired=0;
+        memset(bclk_pending,0,sizeof(bclk_pending));bclk_pending_taken=bclk_pending_expired=0;bclk_load_reset();
     }
     if(rows) {
         if(!bclk_ring) bclk_ring=VirtualAlloc(NULL,sizeof(bclk_row_t)*BCLK_ROWS,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -481,8 +532,17 @@ static int bclk_arm(int rows,int clock) {
     if(clock) InterlockedExchange(&bclk_clock_on,1);
     return 1;
 }
+/* native_gate_body_clock_load: mode 1 observe, 2 on; needs the clock and its observed notes; a change only before the
+ * first step (arming the same mode again keeps the session's t0 and counts). */
+static int bclk_load_arm(int mode) {
+    if((mode!=1 && mode!=2) || !bclk_installed || !InterlockedCompareExchange(&bclk_clock_on,0,0) ||
+       !InterlockedCompareExchange(&bclk_observe_on,0,0)) return 0;
+    if(InterlockedCompareExchange(&bclk_load_mode,0,0)==mode) return 1;
+    if(stats.issued) return 0;
+    bclk_load_reset();InterlockedExchange(&bclk_load_mode,mode);return 1;
+}
 static void bclk_restore(void) {
-    InterlockedExchange(&bclk_on,0);InterlockedExchange(&bclk_clock_on,0);InterlockedExchange(&bclk_observe_on,0);
+    InterlockedExchange(&bclk_on,0);InterlockedExchange(&bclk_clock_on,0);InterlockedExchange(&bclk_observe_on,0);InterlockedExchange(&bclk_load_mode,0);
     if(!bclk_installed) return;
     for(unsigned i=0;i<3;i++) (void)script_rng_slot_swap(BCLK_VTABLE+(26u+i)*8u,bclk_wrapper(i),X4P(bclk_targets[i]));
     bclk_installed=0;
@@ -512,11 +572,12 @@ static void mrng_restore(void) {
 }
 static int mrng_status(char *out,size_t capacity) {
     int n=snprintf(out,capacity,"installed=%d npc=%lld/%lld/%lld leak=%lld/%lld/%lld player=%lld/%lld/%lld unkeyed=%lld foreign=%lld unknown=%lld restored=%d stage=%s failures=%lld "
-        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld runtime=%lld/%lld pending=%lld/%lld",
+        "clock=%d/%lld/%lld/%lld outside=%lld/%lld observed=%d/%lld/%lld runtime=%lld/%lld pending=%lld/%lld load=%d/%lld/%lld/%lld/%016llx/%016llx",
         mrng_installed,(long long)mrng_calls[0],(long long)mrng_drew[0],(long long)mrng_draws[0],(long long)mrng_calls[1],(long long)mrng_drew[1],
         (long long)mrng_draws[1],(long long)mrng_calls[2],(long long)mrng_drew[2],(long long)mrng_draws[2],(long long)mrng_unkeyed,(long long)mrng_foreign,(long long)mrng_unknown,mrng_restored,mrng_stage,(long long)mrng_failures,
         bclk_installed && bclk_clock_on,(long long)bclk_plays,(long long)bclk_noted,(long long)bclk_answers,(long long)bclk_outside,
         (long long)bclk_ambiguous,(int)bclk_observe_on,(long long)bclk_observed,(long long)bclk_refined,(long long)bclk_runtime_plays,(long long)bclk_rekeyed,
-        (long long)bclk_pending_taken,(long long)bclk_pending_expired);
+        (long long)bclk_pending_taken,(long long)bclk_pending_expired,(int)bclk_load_mode,(long long)bclk_load_notes,(long long)bclk_load_applied,
+        (long long)bclk_load_boot,(unsigned long long)bclk_load_digest,(unsigned long long)bclk_load_x4_digest);
     return n>0 && (size_t)n<capacity?n:0;
 }

@@ -1461,6 +1461,17 @@ function ticklog.rid_ring_arm()
  ticklog.rid_ring=gate.runtime_ids_rows()==1
  return ticklog.rid_ring
 end
+-- The ring is armed in step_load, before the load; the load's UI reload starts this file again with a new ticklog, while the
+-- gate's ring stays armed and keeps its rows. So at the record the gate is asked, not only this state's flag: the soak of
+-- 11 Dec (two PCs, 2 h 46 min) parted in the rid part alone at 185,990 with the ring armed (its caller rows carry key=) and
+-- no DESYNC_RID row, because the flag had gone with the reload. Answers whether the ring holds a row (index 0, or its
+-- eviction note); never with native_gate_runtime_ids_rows, whose rows are written every step.
+function ticklog.rid_ring_live()
+ if ticklog.rid_ring then return true end
+ if cfg.native_gate_runtime_ids_rows or not (cfg.native_gate_desync_record and gate.runtime_ids_row) then return false end
+ ticklog.rid_ring=gate.runtime_ids_row(0)~=nil
+ return ticklog.rid_ring
+end
 -- A test's lower runtime ID limit (native_gate_runtime_ids_limit = N; lockstep_runtime_ids.h rid_limit_set): N slots past the
 -- head at the seal, so the long-session notices (mp_menu.ids_watch), the save at 98 % and the stop come within minutes. Absent:
 -- the table's, 29 blocks. Right after a set runtime_ids: gate.runtime_ids itself does it (below), so the arming function, which
@@ -1570,7 +1581,7 @@ function ticklog.desync_record(first)
   if ok and st then rows[#rows+1]='DESYNC_RENDER first='..first..' '..tostring(st) end
  end
  ticklog.emit(rows)
- if ticklog.rid_ring and gate.runtime_ids_row then ticklog.emit(ticklog.desync_rid_rows(first)) end
+ if ticklog.rid_ring_live() then ticklog.emit(ticklog.desync_rid_rows(first)) end
  if ticklog.motion_on then
   local now=math.max(ticklog.last or 0,ticklog.motion_tick or 0,first)   -- the newest step the gate's ring holds
   ticklog.emit(ticklog.motion_rows(math.max(1,first-2,now-250),now,first))
@@ -9355,7 +9366,16 @@ stages.arm_sim=function()
     if cfg.native_gate_body_clock_observe then
      assert(cfg.native_gate_body_clock_observe==true and gate.body_clock_observe and gate.body_clock_observe(1)==1,'body clock observe refused')
     end
-    log('BODY_CLOCK_ARMED'..(cfg.native_gate_body_clock_observe and ' observe' or ''))
+    -- native_gate_body_clock_load = true (a session default) or 'observe': an animation X4 played anew at the load ends at
+    -- the session's load time plus its length on every client, not by this client's copy of X4's elapsed (11 Dec: two
+    -- air marshals' MD state cues 3 steps apart from tick 134); 'observe' decides without applying (status load=).
+    local load_mode=''
+    if cfg.native_gate_body_clock_load then
+     local mode=cfg.native_gate_body_clock_load==true and 2 or cfg.native_gate_body_clock_load=='observe' and 1 or nil
+     assert(mode and cfg.native_gate_body_clock_observe and gate.body_clock_load and gate.body_clock_load(mode)==1,'body clock load refused')
+     load_mode=mode==2 and ' load' or ' load=observe'
+    end
+    log('BODY_CLOCK_ARMED'..(cfg.native_gate_body_clock_observe and ' observe' or '')..load_mode)
    end
    if cfg.native_gate_body_clock_rows then
     assert(gate.body_clock_rows and gate.body_clock_row and gate.body_clock_rows()==1,'body clock rows refused')
@@ -11472,8 +11492,11 @@ stages.arm_pilot=function()
     -- the colours: the boxes stay X4's, once a step.
     if cfg.native_gate_hud_boxes and gate.hud_boxes then
      assert(cfg.native_gate_hud_boxes==true,'hud boxes refused: native_gate_hud_boxes must be true')
-     local ok,why=gate.hud_boxes(1,X4LAN_UI_REPLAY_CORE.hud_boxes_chunk())
-     log((ok==1 and 'HUD_BOXES_ARMED ' or 'HUD_BOXES_REFUSED why='..tostring(why)..' ')..tostring(gate.hud_boxes_status and gate.hud_boxes_status()))
+     -- The flight direction marker with them (native_gate_hud_marker: lead, the default; glide; step; false = X4's once a step).
+     local mark=X4LAN_UI_REPLAY_CORE.hud_marker_mode(cfg.native_gate_hud_marker)
+     assert(mark,'hud marker refused: native_gate_hud_marker must be lead, glide, step or false')
+     local ok,why=gate.hud_boxes(1,X4LAN_UI_REPLAY_CORE.hud_boxes_chunk(mark,cfg.native_gate_hud_marker_rows))
+     log((ok==1 and 'HUD_BOXES_ARMED ' or 'HUD_BOXES_REFUSED why='..tostring(why)..' ')..'marker='..mark..' '..tostring(gate.hud_boxes_status and gate.hud_boxes_status()))
     end
     if cfg.native_gate_swarm_seed and gate.swarm_seed then
      assert(cfg.native_gate_swarm_seed==true and gate.swarm_seed(1)==1,

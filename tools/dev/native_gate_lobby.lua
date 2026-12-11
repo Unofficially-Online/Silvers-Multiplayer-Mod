@@ -1985,16 +1985,33 @@ function ADD.who(game, save)
   local parts, index = {}, 0
   local own = tonumber(SAVES.play_as(game)) or tonumber(save.slot) or 1
   local count = ADD.saved(game)
+  -- names-1: the game's slot table (savedgames.slot_table: each slot's name in the newest save naming it, and when)
+  local known = {}
+  for _, entry in ipairs(type(game.slots) == 'table' and game.slots or {}) do
+    if type(entry) == 'table' and tonumber(entry.slot) then
+      known[tonumber(entry.slot)] = entry
+    end
+  end
+  local function last(k)
+    local entry = known[k]
+    local when = entry and type(entry.when) == 'string' and field(entry.when, 40) or ''
+    return when ~= '' and (', last played ' .. when:sub(1, 1):lower() .. when:sub(2)) or ''
+  end
+  local function older_name(k)
+    local entry = known[k]
+    local name = entry and type(entry.name) == 'string' and field(entry.name, MAX_NAME_BYTES) or ''
+    return name ~= '' and name or 'unknown (an older save)'
+  end
   for part in (field(save.names, 160) .. ','):gmatch('%s*([^,]*),') do
     index = index + 1
     if index > count then
       break
     end
-    local name = (part ~= '' and part ~= ('Player ' .. index)) and part or 'nobody named'
-    parts[#parts + 1] = 'Player ' .. index .. ': ' .. name .. (index == own and ' (you)' or '')
+    local name = (part ~= '' and part ~= ('Player ' .. index)) and part or older_name(index)
+    parts[#parts + 1] = 'Player ' .. index .. ': ' .. name .. (index == own and ' (you)' or '') .. last(index)
   end
   for k = index + 1, count do
-    parts[#parts + 1] = 'Player ' .. k .. (k == own and ' (you)' or '')
+    parts[#parts + 1] = 'Player ' .. k .. ': ' .. older_name(k) .. (k == own and ' (you)' or '') .. last(k)
   end
   local later = ADD.join(game) == 'running'
   for _, k in ipairs(ADD.new_slots(game)) do
@@ -2582,6 +2599,48 @@ local function report_rows(rows, why)
   end
 end
 
+-- The player's name (names-1, 10 Dec): state.player_name = {name, source, from}: the name the others see (the page's own,
+-- a /name, the Steam name) and where it comes from. Enter keeps a typed one (NAME|<text>); empty and Enter: Steam's again.
+local PLAYER_NAME_CHARS = 24   -- the chat's limit (native_gate_chat_core.lua K.NAME_CHARS)
+local function player_name_text(text)
+  text = tostring(text or ''):gsub('%s+', ' '):gsub('[%c|{}\\"]', ''):gsub('^ ', ''):gsub(' $', '')
+  return field(text, MAX_NAME_BYTES)
+end
+local function name_rows(rows)
+  local view = type(lobby.state.player_name) == 'table' and lobby.state.player_name or nil
+  if not view then
+    return
+  end
+  local shown = type(view.name) == 'string' and field(view.name, MAX_NAME_BYTES) or ''
+  local from = type(view.from) == 'string' and field(view.from, 80) or ''
+  rows[#rows + 1] = header('You')
+  rows[#rows + 1] = {
+    id = 'x4lan_lobby_playername',
+    name = 'Your name' .. (from ~= '' and (' (' .. from .. ')') or ''),
+    mouseOverText = 'What the other players see: in the lobby, the chat and the saved games. Enter keeps a new one; '
+      .. 'empty and Enter: your Steam name again',
+    edit = {
+      hint = 'Your name',
+      max = PLAYER_NAME_CHARS,
+      get = function()
+        if form.player_name == nil then
+          return shown
+        end
+        return form.player_name
+      end,
+      set = function(text)
+        form.player_name = text
+      end,
+      confirm = function()
+        local text = player_name_text(form.player_name or shown)
+        form.player_name = nil
+        request('NAME|' .. text)
+      end,
+    },
+    fallback = info('x4lan_lobby_playername', 'Your name: ' .. (shown ~= '' and shown or 'none: the others see Player and your number')),
+  }
+end
+
 local function netplay_rows(rows)
   local current = phase()
   local progress = progress_line(lobby.state.progress)
@@ -2589,6 +2648,7 @@ local function netplay_rows(rows)
     rows[#rows + 1] = info('x4lan_lobby_progress', progress)
   end
   if free() or current == 'starting' or current == 'nohelper' then
+    name_rows(rows)
     host_rows(rows)
     join_rows(rows)
     list_rows(rows)
@@ -3039,8 +3099,28 @@ end
 local function forms_table(form_table, width)
   local cols = 4
   local state = lobby.state
+  local row
+  local view = type(state.player_name) == 'table' and state.player_name or nil
+  if view then   -- names-1: the name the others see, from Steam or the player's own (NAME|<text>)
+    local shown = type(view.name) == 'string' and field(view.name, MAX_NAME_BYTES) or ''
+    local from = type(view.from) == 'string' and field(view.from, 80) or ''
+    UI.section(form_table, cols, 'You')
+    row = form_table:addRow({id = 'x4lan_lobby_playername'}, {})
+    UI.text(row, 1, 1, 'Your name', free() and 'label' or 'inactive', nil, from ~= '' and ('Your name: ' .. from) or nil)
+    native.edit(UI.cell(row, 2, 3), 'x4lan_lobby_playername', {name = 'Your name', hint = 'Your name', max = PLAYER_NAME_CHARS,
+      get = function() if form.player_name == nil then return shown end return form.player_name end,
+      set = function(text) form.player_name = text end,
+      confirm = function()
+        local text = player_name_text(form.player_name or shown)
+        form.player_name = nil
+        request('NAME|' .. text)
+      end,
+      tip = 'What the other players see: in the lobby, the chat and the saved games (' .. (from ~= '' and from or 'no name')
+        .. '). Enter keeps a new one; empty and Enter: your Steam name again'})
+    form_table:addEmptyRow(UI.SECTION / 2)
+  end
   UI.section(form_table, cols, 'Join with a code')
-  local row = form_table:addRow({id = 'x4lan_lobby_code'}, {})
+  row = form_table:addRow({id = 'x4lan_lobby_code'}, {})
   native.edit(UI.cell(row, 1, cols), 'x4lan_lobby_code', {name = 'Code or address', hint = 'Join code, invite code or address',
     max = MAX_CODE_BYTES, get = function() return form.code end, set = function(text) form.code = text end,
     confirm = join_typed, tip = 'A join code (K7QX-3FNA), an invite code (X4MP-...) or an address (10.0.0.5:47001); Enter joins'})
@@ -3556,18 +3636,25 @@ function native.slot_info_of(state)
     local slot = type(entry) == 'table' and tonumber(entry.slot)
     if slot then
       out[slot] = {last = type(entry.last) == 'string' and field(entry.last, MAX_NAME_BYTES) or '', new = entry.new == true,
-        start = type(entry.start) == 'string' and entry.start or nil, open = entry.open == true}
+        start = type(entry.start) == 'string' and entry.start or nil, open = entry.open == true,
+        -- names-1: this player's own slot of last time (its own saves say it) and when the slot was last played
+        yours = entry.yours == true, when = type(entry.when) == 'string' and field(entry.when, 40) or ''}
     end
   end
   return out
 end
--- What a slot is, in words: "Ben's player", "New player", or '' (a new game's slot).
+-- What a slot is, in words: "Ben's player", "Your player last time", "New player", or '' (a new game's slot); with
+-- when it was last played (names-1): "Ben's player · last played 10 Dec 22:40".
 function native.slot_owner_text(info)
   if not info then
     return ''
   end
+  local when = (info.when or '') ~= '' and (' · last played ' .. info.when:sub(1, 1):lower() .. info.when:sub(2)) or ''
+  if info.yours then
+    return 'Your player last time' .. (info.last ~= '' and (' (' .. info.last .. ')') or '') .. when
+  end
   if info.last ~= '' then
-    return info.last .. "'s player"
+    return info.last .. "'s player" .. when
   end
   if not info.new then
     return ''
@@ -3578,7 +3665,7 @@ function native.slot_owner_text(info)
 end
 -- The line under this player's own row when its slot was another player's ("This was Ben's player."), else nil.
 function native.was_line(info, name)
-  if info and info.last ~= '' and info.last ~= (name or '') then
+  if info and info.last ~= '' and not info.yours and info.last ~= (name or '') then
     return 'This was ' .. info.last .. "'s player."
   end
   return nil
@@ -3600,6 +3687,13 @@ local function player_rows(head)
     end
   end
   local info = native.slot_info_of(state)
+  local takeovers = {}   -- the host's page, factions (names-1): slot -> whose company a joiner sits in, not allowed yet
+  for _, entry in ipairs(type(state.takeovers) == 'table' and state.takeovers or {}) do
+    if type(entry) == 'table' and tonumber(entry.slot) then
+      takeovers[tonumber(entry.slot)] = type(entry.last) == 'string' and field(entry.last, MAX_NAME_BYTES) or 'another player'
+    end
+  end
+  local factions = game.mode == 'factions'
   -- a joiner before the start may take a free slot (SLOT|<k>): its host or master says slot_choice
   local choose = not state.host and state.slot_choice == true and state.phase == 'waiting'
   local here = {}
@@ -3637,7 +3731,16 @@ local function player_rows(head)
         UI.text(row, 4, 2, text, 'label', {color = color})
       end
       local was = native.was_line(info[slot], name)
-      if was then   -- whose player this slot was (the owner asked for the name of the slot's last player)
+      local takeover = state.host and takeovers[slot] or nil
+      if takeover then   -- factions (names-1): another player's company changes hands only by the host's Allow
+        local note = head:addRow({id = 'x4lan_lobby_allow' .. slot}, {})
+        UI.text(note, 2, 3, (name ~= '' and name or 'This player') .. ' sits in ' .. takeover .. "'s company: its ships, "
+          .. 'stations and money.', 'label', {color = 'text_warning'})
+        UI.button(note, 5, 1, 'Allow', function()
+          request('ALLOW|' .. slot)
+        end, true, 'Let this player play ' .. takeover .. "'s company in this game (Remove: free the slot instead)",
+          action_error('x4lan_lobby_allow' .. slot))
+      elseif was then   -- whose player this slot was (the owner asked for the name of the slot's last player)
         local note = head:addRow(false, {interactive = false})
         UI.text(note, 2, 4, you and was or (owner .. '.'), 'label', {color = you and 'text_warning' or 'text_lowlight'})
       end
@@ -3663,10 +3766,27 @@ local function player_rows(head)
         UI.text(row, 4, takeable and 1 or 2, open[slot] and 'Joins later' or 'Open', 'inactive')
       end
       if takeable then   -- first come: the host or master moves this player, every page shows it
-        UI.button(row, 5, 1, 'Take', function()
+        -- factions (names-1): another player's company asks first (its ships, stations and money); the host allows it
+        local other = factions and info[slot] and info[slot].last ~= '' and not info[slot].yours
+        local asked = lobby.take_asked == slot
+        UI.button(row, 5, 1, (other and not asked) and 'Take...' or 'Take', function()
+          if other and not asked then
+            lobby.take_asked = slot
+            pcall(redraw)
+            return
+          end
+          lobby.take_asked = nil
           request('SLOT|' .. slot)
-        end, true, owner ~= '' and ('Play this slot: ' .. owner .. ' (its ship, missions and story)')
-          or 'Play this slot instead of yours', action_error('x4lan_lobby_take' .. slot))
+        end, true, other and (asked and ('Yes: play ' .. info[slot].last .. "'s company (its ships, stations and money) "
+          .. 'in this game; the host allows it before the start') or (info[slot].last .. "'s company: press again to take it"))
+          or (owner ~= '' and ('Play this slot: ' .. owner .. ' (its ship, missions and story)') or 'Play this slot instead of yours'),
+          action_error('x4lan_lobby_take' .. slot))
+        if other and asked then
+          local note = head:addRow(false, {interactive = false})
+          UI.text(note, 2, 4, 'Player ' .. slot .. ' is ' .. info[slot].last .. "'s company: its ships, stations and money "
+            .. 'become yours for this game. Press Take again to take it; the host allows it before the start.', 'label',
+            {color = 'text_warning'})
+        end
       end
     end
   end

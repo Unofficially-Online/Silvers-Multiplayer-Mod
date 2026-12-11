@@ -1148,16 +1148,65 @@ end
 -- rectangle mode's icons. A box of a whole object keeps its size: no extra work then. (The chunk must stay below the gate's
 -- HBOX_CHUNK_MAX, 8192 bytes.)
 K.HUD_BOX_BACK_FRAMES=60
--- The flight direction marker (targetsystem updateVelocityIndicator, once a step) also goes to each frame's projection
--- (C.GetVelocityScreenPosition), only where the environment has pcall and require: the target system's has both (its file
--- starts with require('ffi') and declares that function); elsewhere the marker stays X4's.
-function K.hud_boxes_chunk()
- return (([==[
+-- The flight direction marker (targetsystem updateVelocityIndicator, once a step), only where the environment has pcall and
+-- require: the target system's has both (its file starts with require('ffi') and declares C.GetVelocityScreenPosition);
+-- elsewhere the marker stays X4's. That call's answer does not move between two steps (10 Dec, hud-3: it turns the ship's
+-- velocity at the thread's game time into the ship's frame with its simulated pose at that time, and neither moves in the
+-- frames between two steps; the drawn ship and the camera on it then cancel out), so per frame it only repeated the step's
+-- place. native_gate_hud_marker (mode, the probe's own value when absent):
+--   'lead'  (default) between two steps the marker goes on along its own screen motion of the last step, a share i/n of it
+--           (i: frames since the step, n: frames a step, measured), so it is close to the next step's place when that comes;
+--           at most one step's worth; a step's move beyond K.HUD_MARK_JUMP screen units (a view change, the marker shown
+--           again) is not carried on;
+--   'glide' from where it was drawn to the step's place over the step's frames (one step behind; the fallback);
+--   'step'  the frame's own call (as 0.26.5); false / 'off': X4's place, once a step.
+-- A new step is seen when X4's update has written a place other than the one written here (these are multiples of 1/4,
+-- X4's whole units). Off screen (the edge mode) the marker stays X4's. Only the marker's two position attributes are set.
+-- native_gate_hud_marker_rows = N: a VELOCITY_MARK row (DebugError, X4's log) for each of the first N frames placed.
+K.HUD_MARK_JUMP=150
+K.HUD_MARK_MODES={lead=true,glide=true,step=true,off=true}
+function K.hud_marker_mode(v)
+ if v==nil or v==true then return 'lead' end
+ if v==false then return 'off' end
+ return K.HUD_MARK_MODES[v] and v or nil
+end
+function K.hud_boxes_chunk(mode,rows)
+ mode=K.hud_marker_mode(mode) or 'lead'
+ rows=math.max(0,math.floor(tonumber(rows) or 0))
+ local text=(([==[
 local P=X4LAN_BOX_PRIVATE
+local GA,SA=getAttribute,setAttribute
 local VP=type(pcall)=='function' and pcall or nil
 local VOK,VFFI=false,nil
 if VP and type(require)=='function' then VOK,VFFI=VP(require,'ffi') end
 local VC=VOK and type(VFFI)=='table' and VFFI.C or nil
+local VM,VR,M='MODE',ROWS,{n=4,f=0}
+X4LAN_BOX_MARK=M
+local function mark()
+ local v=P.velocityIndicator
+ if not VC or VM=='off' or type(v)~='table' or not v.active or not v.onscreen or v.element==nil then M.ox=nil return end
+ local e=v.element
+ local ok,r=VP(function() return VC.GetVelocityScreenPosition(v.size,v.size_offscreen*1.5) end)
+ if not(ok and r and r.onscreen and r.speed>1) then M.ox=nil return end
+ local gx,gy,ax,ay=r.screenx,r.screeny,GA(e,'position.x'),GA(e,'position.y')
+ local new,ex,ey=ax~=M.ox or ay~=M.oy
+ if new then
+  if M.ox then
+   M.n=M.n+(M.i+1-M.n)/4
+   ex,ey=gx-M.ox,gy-M.oy
+   M.dx,M.dy,M.gx,M.gy=gx-M.sx,gy-M.sy,M.ox-gx,M.oy-gy
+  else M.dx,M.dy,M.gx,M.gy=0,0,0,0 end
+  M.sx,M.sy,M.i=gx,gy,0
+ else M.i=M.i+1 end
+ local t,ox,oy,dx,dy=M.i/M.n,gx,gy,M.dx,M.dy
+ if VM=='glide' then t=1-(M.i+1)/M.n dx,dy=M.gx,M.gy end
+ if t>1 then t=1 elseif t<0 then t=0 end
+ if VM~='step' and dx*dx+dy*dy<JUMP*JUMP then ox,oy=gx+dx*t,gy+dy*t end
+ ox,oy=ox-ox%0.25,oy-oy%0.25
+ SA(e,'position.x',ox) SA(e,'position.y',oy)
+ M.ox,M.oy,M.f=ox,oy,M.f+1
+ if M.f<=VR and DebugError then DebugError('[X4LAN] VELOCITY_MARK f='..M.f..' new='..(new and 1 or 0)..' i='..M.i..' n='..M.n..' x4='..ax..','..ay..' g='..gx..','..gy..' out='..ox..','..oy..' err='..(ex and ex..','..ey or '-')) end
+end
 local LAST={te=nil,x=nil,y=nil,dx=nil,dy=nil}
 X4LAN_BOX_LAST=LAST
 local LINK={frame=0,on={},gone={}}
@@ -1182,21 +1231,21 @@ local function links()
  return ups,downs,backs
 end
 local function shift(e,dx,dy)
- local x,y=getAttribute(e,'position.x'),getAttribute(e,'position.y')
- if type(x)=='number' and type(y)=='number' then setAttribute(e,'position.x',x+dx) setAttribute(e,'position.y',y+dy) end
+ local x,y=GA(e,'position.x'),GA(e,'position.y')
+ if type(x)=='number' and type(y)=='number' then SA(e,'position.x',x+dx) SA(e,'position.y',y+dy) end
 end
 local function target(ox,oy,x,y)
  if P.aimTargetElementActive and P.aimTargetElementMode~='inactive' and P.aimElement then shift(P.aimElement,x-ox,y-oy) end
  if not P.missileLocksEnabled or type(P.missileLock)~='table' then return end
  for _,m in ipairs(P.missileLock) do
   if m.state~='inactive' then
-   local mx,my=getAttribute(m.targetElement,'position.x'),getAttribute(m.targetElement,'position.y')
+   local mx,my=GA(m.targetElement,'position.x'),GA(m.targetElement,'position.y')
    if type(mx)=='number' and type(my)=='number' and (mx-ox)*(mx-ox)+(my-oy)*(my-oy)<1 then
-    setAttribute(m.targetElement,'position.x',x) setAttribute(m.targetElement,'position.y',y)
-    local lx,ly,r=getAttribute(m.lockElement,'position.x'),getAttribute(m.lockElement,'position.y'),ox*ox+oy*oy
+    SA(m.targetElement,'position.x',x) SA(m.targetElement,'position.y',y)
+    local lx,ly,r=GA(m.lockElement,'position.x'),GA(m.lockElement,'position.y'),ox*ox+oy*oy
     if r>1 and type(lx)=='number' and type(ly)=='number' then
      local share=(lx*ox+ly*oy)/r
-     setAttribute(m.lockElement,'position.x',x*share) setAttribute(m.lockElement,'position.y',y*share)
+     SA(m.lockElement,'position.x',x*share) SA(m.lockElement,'position.y',y*share)
     end
    end
   end
@@ -1208,9 +1257,9 @@ end
 -- (twice the corner's x move, which keeps its centre where it is). Elements that are not shown are moved the same way.
 local function layout(te,dx,dy)
  if te.hullShieldElement~=nil then
-  local y,sx=getAttribute(te.hullShieldElement,'position.y'),getAttribute(te.hullShieldElement,'scale.x')
-  if type(y)=='number' then setAttribute(te.hullShieldElement,'position.y',y+dy) end
-  if type(sx)=='number' then setAttribute(te.hullShieldElement,'scale.x',sx-2*dx/100) end
+  local y,sx=GA(te.hullShieldElement,'position.y'),GA(te.hullShieldElement,'scale.x')
+  if type(y)=='number' then SA(te.hullShieldElement,'position.y',y+dy) end
+  if type(sx)=='number' then SA(te.hullShieldElement,'scale.x',sx-2*dx/100) end
  end
  if te.iconActive and te.rectangleNormalElement~=nil then
   if te.mainTextureElement~=nil then shift(te.mainTextureElement,dx,dy) end
@@ -1239,15 +1288,15 @@ X4LAN_BOXES=function()
     x,y,on,w,h=a,b,o,nil,nil
    end
    if on and type(x)=='number' and type(y)=='number' then
-    local ox,oy=getAttribute(te.targetSystem,'position.x'),getAttribute(te.targetSystem,'position.y')
+    local ox,oy=GA(te.targetSystem,'position.x'),GA(te.targetSystem,'position.y')
     if type(ox)=='number' and type(oy)=='number' then
      local d=((x-ox)*(x-ox)+(y-oy)*(y-oy))^0.5
      sum=sum+d
      if d>max then max=d end
      if te.softtarget then target(ox,oy,x,y) end
     end
-    setAttribute(te.targetSystem,'position.x',x)
-    setAttribute(te.targetSystem,'position.y',y)
+    SA(te.targetSystem,'position.x',x)
+    SA(te.targetSystem,'position.y',y)
     if not first then first,fx,fy=te,x,y end
     if w and h and w*h>barea then big,bx,by,barea=te,x,y,w*h end
     if w and h then
@@ -1258,20 +1307,20 @@ X4LAN_BOXES=function()
       local nx,ny=entry.xDir*(w+c)/2,entry.yDir*(h+c)/2
       local corner=te.rectangleNormalElement or te.rectangleMissionElement
       if entry.positionid=='upperleft' and corner~=nil then
-       local px,py=getAttribute(getElement(entry.element,corner),'position.x'),getAttribute(getElement(entry.element,corner),'position.y')
+       local px,py=GA(getElement(entry.element,corner),'position.x'),GA(getElement(entry.element,corner),'position.y')
        if type(px)=='number' and type(py)=='number' then cdx,cdy=nx-px,ny-py end
       end
       if te.rectangleNormalElement~=nil then
        local element=getElement(entry.element,te.rectangleNormalElement)
-       local px,py=getAttribute(element,'position.x'),getAttribute(element,'position.y')
-       setAttribute(element,'position.x',nx)
-       setAttribute(element,'position.y',ny)
+       local px,py=GA(element,'position.x'),GA(element,'position.y')
+       SA(element,'position.x',nx)
+       SA(element,'position.y',ny)
        if soft and type(px)=='number' and type(py)=='number' then shift(getElement(entry.element,soft),nx-px,ny-py) end
       end
       if te.rectangleMissionElement~=nil then
        local element=getElement(entry.element,te.rectangleMissionElement)
-       setAttribute(element,'position.x',nx)
-       setAttribute(element,'position.y',ny)
+       SA(element,'position.x',nx)
+       SA(element,'position.y',ny)
       end
      end
      if cdx~=0 or cdy~=0 then layout(te,cdx,cdy) end
@@ -1279,16 +1328,16 @@ X4LAN_BOXES=function()
     n=n+1
    elseif type(x)=='number' and type(y)=='number' then
     -- it left the screen since the step: to this frame's place on the edge (its mode changes at the next step)
-    setAttribute(te.targetSystem,'position.x',x)
-    setAttribute(te.targetSystem,'position.y',y)
+    SA(te.targetSystem,'position.x',x)
+    SA(te.targetSystem,'position.y',y)
     n=n+1
    end
   elseif te.connected and te.posID and te.onScreen==false and te.targetSystem then
    -- along the edge, or onto the screen where it came on since the step (its mode changes at the next step)
    local x,y=GetUIElementScreenPosition(te.posID,P.reservationSize,P.reservationSize)
    if type(x)=='number' and type(y)=='number' then
-    setAttribute(te.targetSystem,'position.x',x)
-    setAttribute(te.targetSystem,'position.y',y)
+    SA(te.targetSystem,'position.x',x)
+    SA(te.targetSystem,'position.y',y)
     n=n+1
    end
   end
@@ -1305,19 +1354,14 @@ X4LAN_BOXES=function()
   LAST.dx,LAST.dy=nil,nil
  end
  LAST.te,LAST.x,LAST.y=big,bx,by
- -- the flight marker (placed once a step) to this frame's projection
- local v=P.velocityIndicator
- if VC and type(v)=='table' and v.active and v.onscreen and v.element~=nil then
-  local ok,r=VP(function() return VC.GetVelocityScreenPosition(v.size,v.size_offscreen*1.5) end)
-  if ok and r and r.onscreen and r.speed>1 then
-   setAttribute(v.element,'position.x',(r.screenx+0.5)-(r.screenx+0.5)%1) setAttribute(v.element,'position.y',(r.screeny+0.5)-(r.screeny+0.5)%1)
-  end
- end
+ mark()
  local ups,downs,backs=links()
  local m=big or first
  return n,sum,max,jn,jsq,jmax,ups,downs,backs,m and m.targetSystem,big and bx or fx,big and by or fy
 end
-X4LAN_HBOX=1]==]):gsub('BACK',tostring(K.HUD_BOX_BACK_FRAMES)))
+X4LAN_HBOX=1]==]):gsub('BACK',tostring(K.HUD_BOX_BACK_FRAMES)):gsub('MODE',mode):gsub('ROWS',tostring(rows)):gsub('JUMP',tostring(K.HUD_MARK_JUMP)))
+ -- without the indentation: the gate takes at most 8,191 bytes (HBOX_CHUNK_MAX)
+ return (text:gsub('\n[ \t]+','\n'))
 end
 function K.player_colour_chunk(list)
  local lines={'local rc=config.relationColor local base=rc[6]',
@@ -1855,7 +1899,7 @@ function K.session(p)
  -- One due event; ok, what happened. A reference that is gone is the same on every client, a refusal too.
  local function run_one(slot,op,hex,tick)
   if S.ops[op] then return S.ops[op](slot,hex,tick) end   -- another core's op (native_gate_ui_build_core.lua: 0x50)
-  if S.trade and (op==X4LAN_UI_TRADE.OP_LUA or op==X4LAN_UI_TRADE.OP_FFI) then return S.trade.run(slot,op,hex) end
+  if S.trade and (op==X4LAN_UI_TRADE.OP_LUA or op==X4LAN_UI_TRADE.OP_FFI) then return S.trade.run(slot,op,hex,tick) end
   if op==K.OP_LUA_CALL then
    local whole,part=K.join_call(S.parts,slot,hex)
    if not whole then return part=='part',part end   -- a part: nothing runs yet; too many parts: refused, on every client
@@ -2782,7 +2826,7 @@ function K.session(p)
     local named=args~='-' and ' args='..args or ''
     if verdict=='ui_only' then log('UI_GUARD_PASSED tick='..at..' op='..name..' group='..group..named..' why=ui_only')
     else
-     log('UI_GUARD_REFUSED tick='..at..' op='..name..' group='..group..named)
+     log('UI_GUARD_REFUSED tick='..at..' op='..name..' group='..group..named..(K.GUARD_QUIET[name] and ' quiet=1' or ''))
      if not K.GUARD_QUIET[name] then last=name end
     end
    end
@@ -3001,13 +3045,21 @@ end
 K.ONE_CLIENT={contain_destroy=true,contain_named=true}   -- the probe's own call like a canonical op, in one client's plan alone (a deliberate difference)
 K.CANONICAL={asteroid_find=true,sector_warp=true,cover_look=true,cover_blow=true,cover_trigger=true,panel_look=true,refit_why=true,dock_approach=true,dock_warp=true,station_blueprints=true,mis_fixture=true,mt_offer=true,gm_limit=true,slot_kill=true,slot_airlock=true,launch_stock=true,hold_stock=true,hull_set=true,marines_stock=true,abandon=true,dock_kit=true,wallet=true,probe_far=true,groups_look=true,escort_look=true,escort_front=true,inv_seed=true,inv_look=true,inv_join_state=true,inv_join_give=true,transporter_find=true,tide=true}
 K.CANONICAL.sb_kit=true   -- the station build test's fixture (K.SB_OPS)
+K.CANONICAL.own_slot=true   -- own companies: a test fleet ship becomes the company of a slot's ship (MD OwnLike)
 -- the mission sweep's and the mission bot's ops (tools/dev/mission_sweep.py, native_gate_mission_bot.lua)
 for _,name in ipairs({'gm_force','god','offers_gen'}) do K.CANONICAL[name]=true end
 -- the kill reward's and the world scene's fixtures (tools/dev/action_tests.py bounty, scene)
 for _,name in ipairs({'police_licence','place_tree'}) do K.CANONICAL[name]=true end
 -- Refused entries the stock HUD calls by itself, not on a person's action: logged, no info line. AddKnownItem: the
 -- encyclopedia entry the HUD adds for whatever comes into view (45 refusals and their info lines in a playtest of 9 Nov).
-K.GUARD_QUIET={AddKnownItem=true}
+-- UpdateProduction: the research menu's call when it opens (menu_research.lua onShowMenu, its only caller), X4's lazy
+-- catch-up of a headquarters' production to the client's own moment (Container::UpdateProduction: a research that ended is
+-- credited then, the cycle's random draws and offer updates happen then). Run on the one client whose menu opens, it would
+-- end a research at another step there than on the others; in a session the MD cue X4LAN_UiReplay.ResearchClock brings
+-- every headquarters' research up on every client at the same game time (every 2 s), and the menus show what it brought
+-- (native_gate_ui_lazy). So the refusal is the session's answer, not a missing feature: a row (quiet=1), no info line
+-- (two-PC game of 10 Dec: the owner's notice at the research menu's open).
+K.GUARD_QUIET={AddKnownItem=true,UpdateProduction=true}
 K.FIXTURE_OFFER,K.FIXTURE_MISSION='X4LAN test offer','X4LAN test mission'   -- native_gate_ui_replay.xml
 -- The script op 'briefing''s texture: as long as the stock briefing menu's own (its widget render target's name, 98 bytes
 -- in 9.00), so the tests meet the capture's cap as a person's briefing does (a name of 8 bytes hid the old cap of 48 until
@@ -5766,17 +5818,33 @@ function K.script(plan,start,tools)
   --  {tick,'research_look'}: read only: 'modules=N free=BOOL running=WARE:STATE,... done=N/M first=WARE' (the HQs' research
   --    modules, whether one is free, what each researches, the techs researched of the menu's tree, the first the menu
   --    would start now: not researched, not running, its column's precursors done, a free module);
-  --  {tick,'research_start'}: that first tech's Start button (menu.buttonStartResearch: X4's StartResearch on the free
-  --    module); 'started=WARE module=ID', 'none' when the menu offers nothing.
-  elseif op=='research_look' or op=='research_start' then call=function()
+  --  {tick,'research_start'[,'shortest']}: that first tech's Start button (menu.buttonStartResearch: X4's StartResearch on
+  --    the free module); 'started=WARE module=ID time=S resources=N', 'none' when the menu offers nothing. 'shortest': of
+  --    the techs the menu offers now, one without resources first, then the shortest research time (a run that waits
+  --    for its end). The look also says listed=WARE,... (the research the menu shows running: its own list, which the
+  --    owner's "research complete" flash of 10 Dec emptied for 2 s after a Start).
+  --  {tick,'research_wares'}: the HQ gets what it lacks of the resources of the research this client started last
+  --    (cue X4LAN_BotResearch.BotResearchWares, a person's UI event: every client at one tick); 'none' without one.
+  elseif op=='research_look' or op=='research_start' or op=='research_wares' then call=function()
     local menu=tools.menu('ResearchMenu')
     if not menu or not menu.shown then return 'no_menu' end
     local env=tools.env
+    if op=='research_wares' then
+     if not K.research_last or not menu.hq or menu.hq==0 then return 'none' end
+     local hq=env.ConvertStringToLuaID((tostring(menu.hq):gsub('U?LL$','')))
+     env.AddUITriggeredEvent('X4LAN_UiReplay','BotResearchWares',{hq=hq,research=K.research_last})
+     return 'wares='..K.research_last
+    end
     local running={}
     for _,module in ipairs(menu.researchmodules or {}) do
      local data=env.GetProductionModuleData(env.ConvertStringTo64Bit(tostring(module)))
      running[#running+1]=tostring(data and data.blueprintware or '-')..':'..tostring(data and data.state or '-')
     end
+    local function cost(entry)
+     local resources,time=env.GetWareData(entry.tech,'resources','researchtime')
+     return type(resources)=='table' and #resources or 0,tonumber(time) or 0
+    end
+    local shortest=op=='research_start' and e[3]=='shortest'
     local first,done,total
     done,total=0,0
     for mainIdx,main in ipairs(menu.techtree or {}) do
@@ -5784,7 +5852,14 @@ function K.script(plan,start,tools)
       for _,entry in ipairs(column) do
        total=total+1
        if entry.completed then done=done+1
-       elseif not first and not (menu.currentResearch or {})[entry.tech] and menu.isResearchAvailable(entry.tech,mainIdx,col) then first=entry end
+       elseif not (menu.currentResearch or {})[entry.tech] and menu.isResearchAvailable(entry.tech,mainIdx,col) then
+        if not first then first=entry
+        elseif shortest then
+         local r1,t1=cost(entry)
+         local r0,t0=cost(first)
+         if (r1>0 and 1 or 0)<(r0>0 and 1 or 0) or ((r1>0)==(r0>0) and (t1<t0 or (t1==t0 and entry.tech<first.tech))) then first=entry end
+        end
+       end
       end
      end
     end
@@ -5796,10 +5871,42 @@ function K.script(plan,start,tools)
      local ok,err=pcall(menu.buttonStartResearch,first)
      menu.updateExpandedNode=update
      if not ok then return 'error='..tostring(err):sub(1,80) end
-     return 'started='..first.tech..' module='..(tostring(env.ConvertStringTo64Bit(tostring(module))):gsub('ULL$',''))
+     K.research_last=first.tech
+     local resources,time=cost(first)
+     return 'started='..first.tech..' module='..(tostring(env.ConvertStringTo64Bit(tostring(module))):gsub('ULL$',''))..' time='..time..' resources='..resources
     end
-    return string.format('modules=%d free=%s running=%s done=%d/%d first=%s',#(menu.researchmodules or {}),tostring(menu.availableresearchmodule~=nil),
-     #running>0 and table.concat(running,',') or '-',done,total,first and first.tech or '-') end
+    local listed={}
+    for tech in pairs(menu.currentResearch or {}) do listed[#listed+1]=tech end
+    table.sort(listed)
+    return string.format('modules=%d free=%s running=%s done=%d/%d first=%s listed=%s',#(menu.researchmodules or {}),tostring(menu.availableresearchmodule~=nil),
+     #running>0 and table.concat(running,',') or '-',done,total,first and first.tech or '-',#listed>0 and table.concat(listed,',') or '-') end
+  --  {tick,'research_count'}: read only, no menu: 'researched=N running=M' (the research wares this client reads as
+  --    researched, HasResearched; the player headquarters' research modules that hold a research), alike on every client.
+  elseif op=='research_count' then call=function()
+    local ffi,C,env=tools.ffi,tools.C,tools.env
+    for _,line in ipairs{'uint32_t GetNumWares(const char* tags, bool research, const char* licenceownerid, const char* exclusiontags);',
+      'uint32_t GetWares(const char** result, uint32_t resultlen, const char* tags, bool research, const char* licenceownerid, const char* exclusiontags);',
+      'bool HasResearched(const char* wareid);','uint32_t GetNumHQs(const char* factionid);',
+      'uint32_t GetHQs(UniverseID* result, uint32_t resultlen, const char* factionid);','uint32_t GetNumResearchModules(UniverseID containerid);',
+      'uint32_t GetResearchModules(UniverseID* result, uint32_t resultlen, UniverseID containerid);'} do pcall(ffi.cdef,line) end
+    local n=tonumber(C.GetNumWares('',true,'','hidden')) or 0
+    local wares=ffi.new('const char*[?]',math.max(n,1))
+    n=tonumber(C.GetWares(wares,n,'',true,'','hidden')) or 0
+    local researched=0
+    for i=0,n-1 do if C.HasResearched(wares[i]) then researched=researched+1 end end
+    local busy,count=0,tonumber(C.GetNumHQs('player')) or 0
+    local hqs=ffi.new('UniverseID[?]',math.max(count,1))
+    count=tonumber(C.GetHQs(hqs,count,'player')) or 0
+    for h=0,count-1 do
+     local m=tonumber(C.GetNumResearchModules(hqs[h])) or 0
+     local modules=ffi.new('UniverseID[?]',math.max(m,1))
+     m=tonumber(C.GetResearchModules(modules,m,hqs[h])) or 0
+     for i=0,m-1 do
+      local data=env.GetProductionModuleData(env.ConvertStringTo64Bit((tostring(modules[i]):gsub('U?LL$',''))))
+      if type(data)=='table' and data.state and data.state~='empty' then busy=busy+1 end
+     end
+    end
+    return 'researched='..researched..' running='..busy..' hqs='..count end
   -- Read only: {tick,'magnet_look'}: every player's container magnet as the gate reads it (gate.pilot_magnet:
   -- 'K=F.S,...', F X4's flag of slot K's player, S its loop sound playing); 'no_method' on a gate without it.
   elseif op=='magnet_look' then call=function()
@@ -7423,6 +7530,13 @@ function K.script(plan,start,tools)
   -- (UI_REPLAY_SLOTS; the same on every client), e.g. a scenario waiting for another player's travel drive.
   elseif op=='slot_look' then call=function() return 'slots='..tostring(K.slots_now or '-') end
   elseif op=='settings_look' then call=function() return tools.settings_look() end
+  -- Test only (MD OwnLike, canonical): {tick,'own_slot',SHIP,SLOT}: that saved ship becomes the company of slot SLOT's ship
+  -- with its pilot and crew (own companies: that player's own faction x4lan_player<k>; coop: the player faction). The fleet
+  -- fixture (native_gate_ui_replay_fleet) hands every listed ship to `player`, slot 1's company in factions mode, where the
+  -- trade family and the others refuse an order of slot 2..N on it (not_owner, on every client alike).
+  elseif op=='own_slot' then call=function()
+    tools.env.AddUITriggeredEvent('X4LAN_UiReplay','OwnLike',{ship=tools.saved_lua(e[3]),like=tools.slot_lua(e[4])})
+    return 'lua' end
   -- Test only (MD Marines and Abandoned, canonical): {tick,'marines_stock',SHIP,N}: N marines join that ship's crew;
   -- {tick,'abandon',SHIP,NAME[,METRES]}: an ownerless scout without a pilot, called NAME, appears METRES from that ship.
   elseif op=='marines_stock' or op=='abandon' then call=function()
@@ -8678,7 +8792,7 @@ function T.attach(S,p,refuse)
   end
  end
  -- One due event (the probe's frame, every client): ok, what happened.
- function R.run(slot,op,hex)
+ function R.run(slot,op,hex,tick)
   if op==T.OP_FFI then
    local subject,gone=gate.ui_trade_subject(hex)
    if not subject then R.skipped=R.skipped+1;return false,gone end   -- a mismatch or a decode error stops natively
@@ -8713,6 +8827,7 @@ function T.attach(S,p,refuse)
   end
   local ok,result=pcall(stock[name],unpack(args,1,n))
   if scope==1 and gate.ui_trade_scope_end()~=1 then return false,'scope' end
+  if ok and T.DUE_CALLS[name] then T.due_refresh(env,log,slot,tick) end   -- the credit display (T.due_refresh)
   if ok then R.applied=R.applied+1 else R.skipped=R.skipped+1 end
   return ok,ok and name..(scope==1 and ' scope' or '') or tostring(result)
  end
@@ -8868,10 +8983,51 @@ function T.plan_undo(S,log)
  log(string.format('UI_TRADE_PLAN_UNDONE tick=%s calls=%d/%d',tostring(S.menus and S.menus.tick or S.tick),done,#ledger))
  return done
 end
+-- The credit display's planned trades (the game of 10 Dec 2026: some planned trades did not show up in the
+-- credit display, or only a little late). The top bar's "(N Cr due from trades)" is X4's
+-- GetCreditsDueFromPlayerTrades [F 9.00: 0x18b830; plus GetCreditsDueFromPlayerBuilds], which X4's helper reads at most
+-- once every 5 seconds of real time (Helper.playerInfoConfigTimer; between the reads it shows Helper.rawplayermoneydue)
+-- and nothing reads again when a trade is ordered. X4's sum: per ship of the player faction (on client k: its own
+-- faction, the faction presentation), its queued sales less its queued purchases, counted only when above 0; no deal
+-- between two of the player's own objects (its money is virtual, 0x40d370). So a purchase alone never shows, nor a trade
+-- with the player's own station, nor one done before the next read. In a session the order is on the ship at its apply,
+-- a few steps after the click (that game's six: 4 steps, 0.2 s), so a read in between waited 5 more seconds. Now every
+-- client reads again at the next frame after any slot's trade order applied: the display is X4's own number from the
+-- first frame the order exists. Nothing at the capture (no amount of our own beside X4's), nothing of the world written:
+-- only the helper's cache timer, a presentation value. Row UI_TRADE_DUE_REFRESH (timer=held: the cache was held and
+-- is read again; none: it would be read anyway). A trade order that completes or is removed changes the sum the next read
+-- too: the trade family sees no such event (X4's own AI ends the order; the order queue's removal is the order family's).
+T.DUE_CALLS={AddTradeToShipQueue=true}
+function T.due_refresh(env,log,slot,tick)
+ local H=env.Helper
+ local held=type(H)=='table' and H.playerInfoConfigTimer~=nil
+ if held then H.playerInfoConfigTimer=nil end
+ log(string.format('UI_TRADE_DUE_REFRESH tick=%s slot=%s timer=%s',tostring(tick),tostring(slot),held and 'held' or 'none'))
+ return held
+end
+-- Read only, {tick,'trade_due'} (K.SCOPED: this client's presentation, its own faction's ships): what the top bar shows
+-- after one frame of it (the helper's own text call, with its 5-second cache) against X4's sum now. due=shown (the
+-- same, above 0), zero (both 0), stale (the display differs from the sum), none (no helper).
+T.SCRIPT_OPS.trade_due=true
+K.SCOPED.trade_due=true
+function T.due_look(tools)
+ local env,C=tools.env,tools.C
+ for _,line in ipairs({'int64_t GetCreditsDueFromPlayerTrades(void);','int64_t GetCreditsDueFromPlayerBuilds(void);'}) do pcall(ffi.cdef,line) end
+ local trade=tonumber(C.GetCreditsDueFromPlayerTrades()) or 0
+ local build=tonumber(C.GetCreditsDueFromPlayerBuilds()) or 0
+ local H=env.Helper
+ local drawn='-'
+ if type(H)=='table' and type(H.playerInfoConfigInfoText)=='function' then drawn=pcall(H.playerInfoConfigInfoText,nil,nil,false) and 'ok' or 'error' end
+ local shown=type(H)=='table' and tonumber(H.rawplayermoneydue) or nil
+ local real=trade+build
+ local state=shown==nil and 'none' or shown~=real and 'stale' or real>0 and 'shown' or 'zero'
+ return string.format('due=%s real=%.0f trade=%.0f build=%.0f display=%s drawn=%s',state,real,trade,build,shown and string.format('%.0f',shown) or '-',drawn)
+end
 -- Scripted use for runs without people (native_gate_ui_replay_script): the stock entries as the menus call them, captured as
 -- a person's click is. A ship argument is a slot number or a saved ID; without one, this client's own slot ship.
 function T.script_call(e,tools)
  local op=e[2]
+ if op=='trade_due' then return function() return T.due_look(tools) end end
  local function ship64(v) v=v==nil and tools.own_slot or v;if type(v)=='number' then return tools.slot_id(v) end;return tools.saved_id(v) end
  local function shiplua(v) v=v==nil and tools.own_slot or v;if type(v)=='number' then return tools.slot_lua(v) end;return tools.saved_lua(v) end
  if op=='trade_to_ship' then return function() tools.env.TransferPlayerMoneyTo(e[3],ship64(e[4]));return 'lua' end end

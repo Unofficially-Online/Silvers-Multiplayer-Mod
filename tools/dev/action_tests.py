@@ -91,7 +91,8 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
   itemtrader each player docks at a station, comms an item trader of its docks, opens its wares, buys one piece and ends
           the conversation; checks that player's own inventory. --sell: sells one piece of the player's own wares instead.
   research player 2 (--players) opens the Research menu of the shared headquarters, starts the first research offered
-          and closes the menu (a session made with x4ls new-session --plot 1=hq_ready).
+          and closes the menu (a session made with x4ls new-session --plot 1=hq_ready); with --complete (the default)
+          the shortest one, and every client waits for its end (no guard notice, no "complete" flash, counts alike).
   empbomb player 2 (--players) gets out in its spacesuit, sets the suit's bomb launcher to EMP bombs, launches one at an
           unarmed Xenon fighter 60 m in front of its ship and detonates it with the secondary trigger.
   hack    each player docks, gets up, takes the transporter to the station's Security Office and hacks one of its
@@ -209,7 +210,7 @@ CLOCK = re.compile(r'\] (\d+\.\d+) \[X4LAN\] NATIVE_GATE UI_REPLAY_SCRIPT tick=(
 STEP = re.compile(r'^step=(\S+) n=(\d+) at=(\d+) ok=(\w+) ?(.*)$')
 END = re.compile(r'^chain_end ok=(\w+) steps=(\d+)/(\d+)(?: why=(\S+))?')
 MONEY = re.compile(r'UI_TRADE_MONEY tick=(\d+) UITRADE_1:([^;\s]*)')
-APPLIED = re.compile(r'UI_REPLAY_APPLIED tick=(\d+) slot=(\d+) op=(\d+)(?: result=\S+)? what=(\S+)')
+APPLIED = re.compile(r'UI_REPLAY_APPLIED tick=(\d+) slot=(\d+) op=(\d+)(?: result=(\S+))? what=(\S+) ?(.*)$')
 REFUSED = re.compile(r'(UI_REPLAY_REFUSED|UI_GUARD_REFUSED|UI_BUILD_REFUSED)\b(?: tick=\d+)? (?:what|op)=(\S+)(?: (?:why|group)=(\S+))?')
 BUILT = re.compile(r'UI_BUILD_APPLIED tick=(\d+) slot=(\d+) what=(\S+)')          # the build and assets families' replayed calls
 PLAYERS = (1, 2)
@@ -224,7 +225,7 @@ def set_players(n):
 def parse(log):
     """One client's log: its chain's step answers, the chain's end, its other script rows, the account's rows, the
     replayed calls, stops."""
-    out = {'steps': {}, 'end': None, 'ops': {}, 'money': [], 'applied': [], 'built': [], 'stops': [], 'rows': [], 'refused': {}}
+    out = {'steps': {}, 'end': None, 'ops': {}, 'money': [], 'applied': [], 'unapplied': [], 'built': [], 'stops': [], 'rows': [], 'refused': {}}
     for line in rig.read_lines(log):
         if 'NATIVE_GATE STOP' in line or 'PILOT_STOP_WHY' in line or 'FOOT_FIGURE_REFUSED' in line:
             out['stops'].append(line.split('[X4LAN] ')[-1][:300])
@@ -233,8 +234,11 @@ def parse(log):
             out['money'].append((int(m.group(1)), m.group(2)))
             continue
         m = APPLIED.search(line)
-        if m:
-            out['applied'].append((int(m.group(1)), int(m.group(2)), m.group(4)))
+        if m:          # a refused apply (result=refused: not_owner, gone, ...) changed nothing: no replayed call
+            if m.group(4) in (None, 'applied'):
+                out['applied'].append((int(m.group(1)), int(m.group(2)), m.group(5)))
+            else:
+                out['unapplied'].append((int(m.group(1)), int(m.group(2)), m.group(5), m.group(6).strip()))
             continue
         m = BUILT.search(line)
         if m:
@@ -243,7 +247,9 @@ def parse(log):
         m = REFUSED.search(line)
         if m:          # what this client's own actions were refused (the session shares no such call, or not for this player)
             key = '%s (%s)' % (m.group(2), m.group(3) or m.group(1).split('_')[1].lower())
-            out['refused'][key] = out['refused'].get(key, 0) + 1
+            # a quiet refusal (native_gate_ui_replay_core.lua K.GUARD_QUIET: no info line, the session does it its own way)
+            into = out.setdefault('quiet', {}) if ' quiet=1' in line else out['refused']
+            into[key] = into.get(key, 0) + 1
             continue
         m = re.search(r'UI_REPLAY_SLOTS tick=(\d+) (\S+)', line)
         if m:          # scenario apxtalk: every slot's activity/target/autopilot as the receipt's column changes
@@ -532,6 +538,66 @@ def sync_check(check, logs, run_dir, need_capture=False):
         check('in sync', mismatch is None, 'no digest mismatch' if mismatch is None else 'first mismatch at tick %d, %d mismatching ticks' % mismatch)
 
 
+# ---- the credit display's planned trades -----------------------------------------------------------------------------
+# The top bar's "(N Cr due from trades)" (the game of 10 Dec 2026: planned trades showed late or never). X4's helper
+# reads X4's sum at most every 5 seconds; every client reads it again at the next frame after a trade order applied
+# (X4LAN_UI_TRADE.due_refresh). Each client reads what its top bar shows every DUE_EVERY ticks (op trade_due, its own
+# view: due=shown|zero|stale|none real= display=), and the report finds the first reading after each trade order's apply.
+DUE_EVERY = 6
+# The first reading: the first trade chain's start (player 1's at 60), so no Confirm comes before the readings (fleettrade
+# live, 10 Dec: the purchases applied at ticks 187 and 217, the readings began at WATCH_FROM 300 and could not judge them).
+DUE_FROM = 60
+
+
+def due_reads(a, minutes):
+    """Both clients' plan entry: the top bar's reading every DUE_EVERY ticks from DUE_FROM to the window's end."""
+    last = int((getattr(a, 'minutes', None) or minutes) * 60 * 30) - 150
+    return [(DUE_FROM, 'every', DUE_EVERY, last - 1, [('trade_due',)])]
+
+
+def due_after(c, tick):
+    """A client's first top bar reading after `tick`: (tick, text) or None."""
+    rows = sorted((t, text) for t, ok, text in c['ops'].get('trade_due', []) if ok and t > tick)
+    return rows[0] if rows else None
+
+
+def due_check(check, clients, a, names, strict):
+    """Per player k and each of its trade orders (`names`: the chain steps of its Confirms, in order): on every client,
+    the first reading after the order's apply shows X4's sum (not an older cache), DUE_EVERY + 2 ticks after the apply at
+    most. strict: a check (each order is a sale or a purchase of a ship that is no slot's own); else a note (the slot's own
+    docked ship: X4's sum may leave it out)."""
+    for k in PLAYERS:
+        applies = sorted(t for t, s, what in clients[k]['applied'] if s == k and what == 'AddTradeToShipQueue')
+        for i, name in enumerate(names):
+            click = last_answer(clients[k], name)
+            at = next((t for t in applies if click and t >= click['tick']), None) if click else None
+            if at is None:          # (a refused apply changed nothing: the top bar's due=zero then proves nothing either)
+                no = next((x for x in sorted(clients[k].get('unapplied', [])) if click and x[1] == k and x[2] == 'AddTradeToShipQueue' and x[0] >= click['tick']), None)
+                text = 'player %d, %s: no trade order applied after the Confirm (%s%s)' % (k, name, 'tick %d' % click['tick'] if click else 'no Confirm',
+                                                                                    '; refused at tick %d: %s' % (no[0], no[3] or '?') if no else '')
+                if strict:
+                    check('due', False, text)
+                else:
+                    check.note('due', text)
+                continue
+            seen = []
+            good = True
+            for n in PLAYERS:
+                row = due_after(clients[n], at)
+                late = row[0] - at if row else None
+                ok = bool(row) and late <= DUE_EVERY + 2 and not row[1].startswith('due=stale')
+                good = good and ok
+                seen.append('client %d %s' % (n, '%d ticks after the apply: %s' % (late, row[1][:80]) if row else 'no reading'))
+            if at < DUE_FROM:
+                seen.append('(the readings begin at tick %d, after this apply)' % DUE_FROM)
+            text = "player %d, %s: Confirm at tick %d, applied at %d (%d ticks); the top bar: %s" % (
+                k, name, click['tick'], at, at - click['tick'], '; '.join(seen))
+            if strict:
+                check('due', good, text)
+            else:
+                check.note('due', text)
+
+
 # ---- trade ---------------------------------------------------------------------------------------------------------
 class Trade:
     """Buy at one station, sell at another, each player with its own ship."""
@@ -608,7 +674,7 @@ class Trade:
     @staticmethod
     def plan(a):
         kit = [(30, 'dock_kit', 1), (30, 'dock_kit', 2), (40, 'wallet', a.credits)]
-        return [kit + [(60 + 30 * (k - 1), 'chain', Trade.LIMIT, Trade.chain(k, a))] for k in PLAYERS]
+        return [kit + [(60 + 30 * (k - 1), 'chain', Trade.LIMIT, Trade.chain(k, a))] + due_reads(a, Trade.minutes) for k in PLAYERS]
 
     @staticmethod
     def report(check, clients, a):
@@ -688,6 +754,8 @@ class Trade:
         check('replayed', calls[0] == calls[1] and len(calls[0]) == 2 * len(PLAYERS),
               'the %d trade calls ran on both clients at the same ticks: %s' % (len(calls[0]), ', '.join('slot %d at %d' % (s, t) for t, s, _ in calls[0]))
               if calls[0] == calls[1] else 'trade calls differ: client 1 %s, client 2 %s' % (calls[0], calls[1]))
+        # the top bar's due from trades after each docked Confirm (a note: X4's sum may leave out the player's own docked ship)
+        due_check(check, clients, a, ('buy', 'sell'), strict=False)
 
 
 # ---- orders --------------------------------------------------------------------------------------------------------
@@ -1912,7 +1980,8 @@ class FleetTrade:
 
     @staticmethod
     def plan(a):
-        return [[(40, 'wallet', a.credits), (60 + 30 * (k - 1), 'chain', FleetTrade.LIMIT, FleetTrade.chain(k, a))] for k in PLAYERS]
+        return [[(40, 'wallet', a.credits), (60 + 30 * (k - 1), 'chain', FleetTrade.LIMIT, FleetTrade.chain(k, a))] + due_reads(a, FleetTrade.minutes)
+                for k in PLAYERS]
 
     @staticmethod
     def report(check, clients, a):
@@ -1931,6 +2000,9 @@ class FleetTrade:
         rows = sorted(clients[1]['ops'].get('cargo', []))
         if rows:
             check.note('money', 'the account read %s at tick %d and %s at tick %d' % (rig.field(rows[0][2], 'money'), rows[0][0], rig.field(rows[-1][2], 'money'), rows[-1][0]))
+        # the top bar's due from trades: the purchase (X4 shows none: due=zero) and the sale (due=shown) on every client from
+        # the first reading after the order's apply
+        due_check(check, clients, a, ('buy', 'sell'), strict=True)
 
 
 # ---- a ship's own actions ------------------------------------------------------------------------------------------
@@ -4138,6 +4210,7 @@ class Personnel:
     name = 'personnel'
     minutes = 5
     marks = ('look_end',)
+    SHIPS = Crew.SHIPS        # (own companies: player k's fleet ship is its own company's, own_slots)
     sets = Crew.sets
     LIMIT = 6000
 
@@ -5243,6 +5316,8 @@ class CommCancel:
     START = 400
     STATION = AskWay.STATION              # the wharf: a person to comm from anywhere
     CHOICE = 4                            # the comm's "ask the way" (g_askforway), the owner's choice
+    WAY = 2                               # "ask the way" opens a sub-menu: its choice 2 (AskWay's) starts the answer (line 5021)
+    LEAD = 300                            # ticks an owner waits after watching the other's variant (that conversation's tail)
     NAME = 'CC%d'                         # each player's soft target: a pilotless unarmed fighter (it stays put)
     MACRO = SeatSplit.MACRO
     METRES = 600
@@ -5329,6 +5404,8 @@ class CommCancel:
             (v + '_owned', 'try', 'owner=%d ' % k, 5, 150, 'conversation_look'),
             (v + '_talk_wait', 'wait', 90),
             (v + '_choice', 'op', 'dialog', CommCancel.CHOICE),
+            (v + '_sub_wait', 'wait', 90),
+            (v + '_way', 'op', 'dialog', CommCancel.WAY),
             (v + '_cut', 'wait', a.cut),
             (v + '_before', 'op', 'conversation_look'),
         ]) + CommCancel.press(v, k) + [
@@ -5353,7 +5430,11 @@ class CommCancel:
                  ('fixture', 'op', 'friendly', k, name, 'xenon', CommCancel.MACRO, CommCancel.METRES, 0, 1, 100, 1, 90, 0, 'auto', 1),
                  ('fixture_wait', 'wait', 90),
                  ('aimed', 'op', 'target_named', name, 'xenon')]
+        prev = None
         for v in CommCancel.variants(a):
+            if v not in 'cg' and CommCancel.OWNS[v] == k and prev is not None and CommCancel.OWNS[prev] != k:
+                steps += [(v + '_lead', 'wait', CommCancel.LEAD)]
+            prev = v
             if v == 'c':
                 if k == 1:          # its conversation, held while player 2 opens its menus
                     steps += [('c_free', 'poll', CommCancel.FREE, 10, 3000, 'conversation_look'),
@@ -5465,7 +5546,7 @@ class CommCancel:
             look = held(c, v + '_held', 'shown=true' if v != 'e' else 'OptionsMenu')
             check(v + '_held', bool(look), 'variant %s: the menu still open %d ticks after the press (after the cancel\'s step): %s' % (
                 v, CommCancel.HELD, shown(c, v + '_held', 110)))
-            conv = shown(c, v + '_conv')
+            conv = shown(c, v + '_conv', 2000)          # the whole reading: manager= comes after the cancel counts
             check(v + '_ended', re.search(r'owner=0 .*manager=1\.0', conv) is not None,
                   "variant %s: player %d's conversation on its client %d ticks after the press: %s" % (v, CommCancel.OWNS[v], CommCancel.HELD, conv[:110]))
             other = clients[3 - k] if len(PLAYERS) == 2 else None
@@ -6378,17 +6459,30 @@ class Research:
     Start on the first research it offers, and closes the menu (Escape), as the video's player starts research by click.
     Needs a session that begins with the headquarters: x4ls new-session --plot 1=hq_ready (its plot makes the station
     with research open 90 ticks into the session). Checked: the started research among the running ones on that
-    player's client, the menu closed, the clients in sync."""
+    player's client, the menu closed, the clients in sync. Also (10 Dec, the owner's two-PC game: a guard notice when the
+    menu opened, "research complete" for a moment after Start): no info line of the guard at the menu (its
+    UpdateProduction is a quiet refusal), the research in the menu's own running list 10 ticks after Start (before
+    the apply and right after it), every other player's open menu showing it, and with --complete (the default) the
+    shortest research the menu offers (its resources given by the BotResearchWares cheat) researched on every client
+    alike, each client's count one higher per started research. --clients 3: player 3 too (--players 3)."""
     name = 'research'
-    minutes = 6
+    minutes = 15          # with --complete (the default); 6 without (length)
     sets = ()
-    marks = ('research', 'research_after', 'research_closed')
+    marks = ('research', 'research_now', 'research_after', 'research_closed', 'research_end')
     LIMIT = 6000
+    END_TICKS = 20500     # a research of 600 s (the shortest the stock menu offers without resources: 18,000 steps) and the clock's 2 s
 
     @staticmethod
     def options(s):
-        s.add_argument('--players', default='2', help="the players who start research, e.g. '2' or '1,2'")
+        s.add_argument('--players', default='2', help="the players who start research, e.g. '2' or '1,2' (one after the other)")
         s.add_argument('--hold', type=int, default=300, help='ticks the menu stays open after Start')
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 for player 3 too')
+        s.add_argument('--complete', action=argparse.BooleanOptionalAction, default=True,
+                       help='the shortest research offered, and the run waits for its end on every client (about 12 minutes of play)')
+
+    @staticmethod
+    def length(a):
+        return Research.minutes if a.complete else 6
 
     @staticmethod
     def who(a):
@@ -6397,16 +6491,34 @@ class Research:
     @staticmethod
     def chain(k, a):
         return [('settle', 'wait', 450 + 900 * (Research.who(a).index(k))),
+                ('research_begin', 'op', 'research_count'),
                 ('research_open', 'op', 'menu_open', 'ResearchMenu'),
                 ('research_wait', 'wait', 60),
                 ('research', 'op', 'research_look'),
-                ('research_go', 'op', 'research_start'),
-                ('research_go_wait', 'wait', 60),
-                ('research_after', 'op', 'research_look'),
-                ('research_hold', 'wait', a.hold),
+                ('research_go', 'op', 'research_start') + (('shortest',) if a.complete else ()),
+                ('research_soon', 'wait', 10),
+                ('research_now', 'op', 'research_look'),
+                ('research_go_wait', 'wait', 50),
+                ('research_after', 'op', 'research_look')] + \
+               ([('research_give', 'op', 'research_wares')] if a.complete else []) + \
+               [('research_hold', 'wait', a.hold),
                 ('research_close', 'op', 'menu_close', 'ResearchMenu'),
                 ('research_close_wait', 'wait', 30),
-                ('research_closed', 'op', 'menu_look', 'ResearchMenu')]
+                ('research_closed', 'op', 'menu_look', 'ResearchMenu')] + Research.ending(a)
+
+    @staticmethod
+    def ending(a):
+        """--complete: until no research module holds a research, then that client's count (one chain per client: the
+        run ends when every client's chain has)."""
+        return [('research_end', 'poll', r'running=0 ', 60, Research.END_TICKS, 'research_count')] if a.complete else []
+
+    @staticmethod
+    def watcher(a):
+        """A client that starts nothing: its count before the first Start, then (--complete) the end on its side."""
+        steps = [('settle', 'wait', 400), ('research_begin', 'op', 'research_count')]
+        if a.complete:
+            steps += [('research_started', 'wait', 900 * len(Research.who(a)) + 300), ('research_seen', 'op', 'research_count')] + Research.ending(a)
+        return steps
 
     @staticmethod
     def watch(a):
@@ -6414,10 +6526,12 @@ class Research:
 
     @staticmethod
     def plan(a):
-        return [[(60, 'chain', Research.LIMIT, Research.chain(k, a) if k in Research.who(a) else [('idle', 'wait', 30)])] for k in PLAYERS]
+        limit = Research.LIMIT + (Research.END_TICKS if a.complete else 0)
+        return [[(60, 'chain', limit, Research.chain(k, a) if k in Research.who(a) else Research.watcher(a))] for k in PLAYERS]
 
     @staticmethod
     def report(check, clients, a):
+        wares = []
         for k in PLAYERS:
             if k not in Research.who(a):
                 check.note('out', 'player %d starts no research (--players %s)' % (k, a.players))
@@ -6425,15 +6539,51 @@ class Research:
             c = clients[k]
             before, started, after = last_answer(c, 'research'), last_answer(c, 'research_go'), last_answer(c, 'research_after')
             ware = rig.field(started['text'], 'started') if started else None
+            if ware:
+                wares.append(ware)
             check('research', bool(ware) and bool(after) and ('running=' in after['text']) and (ware + ':') in after['text'],
                   "player %d's Research menu: before %s; Start answered %s; after %s" % (
                       k, before['text'][:120] if before else 'no row', started['text'][:80] if started else 'no row', after['text'][:160] if after else 'no row'))
+            # the menu's own running list right after Start: the owner's flash had it empty for 2 s
+            now = last_answer(c, 'research_now')
+            listed = (rig.field(now['text'], 'listed') or '').split(',') if now else []
+            check('no_flash', bool(ware) and ware in listed and ware in (rig.field(after['text'], 'listed') or '').split(',') if after else False,
+                  "player %d's menu lists %s as running 10 ticks after Start: %s" % (k, ware, now['text'][:160] if now else 'no row'))
+            guard = {key: n for key, n in c['refused'].items() if key.startswith('UpdateProduction')}
+            check('no_notice', not guard, "player %d's guard refusals that tell the player: %s; quiet: %s" % (
+                k, guard or 'none', c.get('quiet') or 'none'))
             row = last_answer(c, 'research_closed')
             check('closed', bool(row) and 'shown=false' in row['text'], "player %d's Research menu after Escape: %s" % (k, row['text'][:80] if row else 'no row'))
             if ware:     # the shared list: every client's menu reads the research running at the end
                 for n in sorted(clients):
                     rows = [x for x in clients[n]['steps'].get('research_after', []) + clients[n]['steps'].get('research', []) if x['ok']]
                     check.note('list', 'client %d: %s' % (n, rows[-1]['text'][:160] if rows else 'its menu was not opened'))
+        # a later player's menu, opened after an earlier player's Start, shows that research running (one shared HQ in coop)
+        who = Research.who(a)
+        for i, k in enumerate(who[1:], 1):
+            seen = last_answer(clients[k], 'research')
+            earlier = [w for w in wares[:i] if w]
+            if earlier and a.mode == 'coop':
+                check('shared', bool(seen) and all((w + ':') in seen['text'] for w in earlier),
+                      "player %d's menu before its own Start: %s (earlier: %s)" % (k, seen['text'][:160] if seen else 'no row', ', '.join(earlier)))
+        if not a.complete:
+            return
+        for n in sorted(clients):      # a player who started nothing sees the others' research running on its client
+            if n in who:
+                continue
+            seen = last_answer(clients[n], 'research_seen')
+            running = int(rig.field(seen['text'], 'running') or 0) if seen else 0
+            check('seen', bool(seen) and running >= len([w for w in wares if w]) > 0,
+                  'client %d after the Starts: %s' % (n, seen['text'][:120] if seen else 'no row'))
+        counts = {}
+        for n in sorted(clients):
+            begin, end = last_answer(clients[n], 'research_begin'), last_answer(clients[n], 'research_end')
+            b = int(rig.field(begin['text'], 'researched') or -1) if begin else -1
+            e = int(rig.field(end['text'], 'researched') or -1) if end else -1
+            counts[n] = (b, e)
+        started = len([w for w in wares if w])
+        check('completed', bool(counts) and all(e - b == started and b >= 0 for b, e in counts.values()) and len(set(counts.values())) == 1,
+              'research count per client (before, after; %d started): %s' % (started, counts))
 
 
 # ---- spacesuit EMP bombs ---------------------------------------------------------------------------------------------
@@ -13284,7 +13434,40 @@ def full_plan(scenario, args, minutes=None):
         plan = ai_docks(plan)
     if getattr(args, 'elsewhere', None):
         plan = park_plan(plan, set(args.elsewhere))
-    return [list(client) + readings for client in plan]
+    own = own_slots(scenario, args)
+    return [list(client) + own + readings for client in plan]
+
+
+FLEET_SET = re.compile(r'^\s*native_gate_ui_replay_fleet\s*=\s*\{(.*)\}\s*$')
+OWN_SLOT_AT = 20          # plan tick of the own companies' hand-over: after the fleet fixture's (the window's start - 4)
+
+
+def fleet_ships(scenario, args):
+    """The saved IDs the fleet fixture hands to `player` in this run (native_gate_ui_replay_fleet: the scenario's, a --set
+    of the caller's replaces it)."""
+    ships = []
+    for x in list(scenario.sets) + list(getattr(scenario, 'more_sets', lambda a: [])(args)) + list(getattr(args, 'set', None) or []):
+        m = FLEET_SET.match(x)
+        if m:
+            ships = re.findall(r"'([0-9A-Fa-f]+)'", m.group(1))
+    return ships
+
+
+def own_slots(scenario, args):
+    """Own companies (--mode factions): the fleet fixture hands every listed ship to `player`, and `player` is slot 1's
+    company there, so player 2..N ordered ships of player 1's company and the session refused it on every client
+    (not_owner; run ftr2 of 10 Dec 2026: player 2's fleettrade freighter). Every fleet ship that the scenario names for a
+    player k >= 2 (a dict {k: saved ID} of the scenario class) becomes the company of slot k's ship (fixture own_slot, MD
+    OwnLike) at OWN_SLOT_AT in every client's plan. Coop (one company), or a scenario with own_fleet = False: none."""
+    if getattr(args, 'mode', 'coop') != 'factions' or not getattr(scenario, 'own_fleet', True):
+        return []
+    fleet = set(fleet_ships(scenario, args))
+    rows = set()
+    for value in (v for cls in scenario.__mro__ for v in vars(cls).values()):
+        if isinstance(value, dict):
+            rows |= {(OWN_SLOT_AT, 'own_slot', ship, k) for k, ship in value.items()
+                     if isinstance(k, int) and k >= 2 and k in PLAYERS and isinstance(ship, str) and ship in fleet}
+    return sorted(rows, key=lambda row: (row[3], row[2]))
 
 
 def delay_value(text):
@@ -14713,6 +14896,146 @@ class RadarBars:
 
 
 SCENARIOS[RadarBars.name] = RadarBars
+
+
+class VelMark:
+    """The flight direction marker of the HUD between two steps (the owner's report, 10 Dec: the small direction of travel
+    indicator moves once a step while the picture moves in every frame; it stutters in turns and under the autopilot).
+    Each player steers by the stick (straight, a slow yaw, light taps, a faster yaw the other way), then plots a course to
+    its station of the guidance scenario and flies it by Shift+A for AP ticks. The session writes a VELOCITY_MARK row for
+    every frame the chunk places the marker (native_gate_hud_marker_rows): frame, new step or not, frames since the step,
+    frames a step, X4's place, this frame's answer, the drawn place and, at a step, the lead's error against it. The
+    window is recorded as in radarbars (whole window x264 crf16, up to 120 frames a second). Run it twice for the A/B:
+    defaults (lead) and --set "native_gate_hud_marker='step'" (0.26.5). Report: of the frames between two steps whose step
+    moved the marker, the share whose drawn place moved (lead: nearly all; step: none), and the lead's error at the steps
+    against the step's own move (the jump 0.26.5 showed)."""
+    name = 'velmark'
+    minutes = 6
+    sets = ('native_gate_hud_marker_rows=60000',)
+    marks = ('rec', 'flying')
+    REC, LEAD = 600, 60
+    LIMIT = 4000
+    AP = 900
+    PHASES = (('straight', 150, 0, 0.0, None), ('slow_yaw', 300, 1, 0.15, None), ('rest1', 90, 0, 0.0, None),
+              ('taps', 270, 1, 0.1, (6, 45)), ('yaw_back', 300, 1, -0.4, None), ('straight2', 90, 0, 0.0, None))
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--capture', type=int, default=95, help='seconds of window recording of each client from the start of the pattern (0: none)')
+
+    @staticmethod
+    def pattern():
+        t, plan = VelMark.REC + VelMark.LEAD, []
+        for name, ticks, axis, value, tap in VelMark.PHASES:
+            if axis and tap:
+                on, every = tap
+                for s in range(t, t + ticks - on, every):
+                    plan += [(s, 'every', 2, s + on, [['input', 'range', axis, value]]), (s + on + 2, 'input', 'range', axis, 0.0)]
+            elif axis:
+                plan += [(t, 'every', 2, t + ticks - 4, [['input', 'range', axis, value]]), (t + ticks - 2, 'input', 'range', axis, 0.0)]
+            t += ticks
+        return plan
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        steer = sum(p[1] for p in VelMark.PHASES) + VelMark.LEAD + 30
+        def chain(k):
+            t = Guidance.TARGETS[k]
+            return [('rec', 'op', 'guidance_look', t), ('hold', 'wait', steer),
+                    ('plot', 'op', 'guidance_set', t), ('plotted', 'poll', '^guidance=[A-Z]', 5, 300, 'guidance_look', t),
+                    ('autopilot', 'op', 'ap_toggle'), ('flying', 'poll', 'autopilot=true', 5, 300, 'guidance_look', t),
+                    ('fly', 'wait', VelMark.AP), ('stop', 'op', 'ap_stop')]
+        return [[(VelMark.REC, 'chain', VelMark.LIMIT, chain(k))] + VelMark.pattern() for k in PLAYERS]
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """Each client's whole window recorded once its 'rec' step ran (that window only, no cursor)."""
+        if not a.capture:
+            return
+        import ui_window_input as win
+        for k in PLAYERS:
+            if VelMark.state.get(k) or len(pids) < k or not clients[k]['steps'].get('rec'):
+                continue
+            VelMark.state[k] = True
+            try:
+                hwnd = win.window_of(pids[k - 1])
+                graph = 'gfxcapture=hwnd=%d:capture_cursor=0:max_framerate=120,hwdownload,format=bgra[a]' % hwnd
+                out = run_dir / ('capture-velmark-p%d' % k)
+                subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-filter_complex', graph, '-t', str(a.capture),
+                                  '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr',
+                                  str(out) + '.mp4'],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(str(out) + '.log', 'w'))
+                print('recording player %d: %s.mp4 (%d s)' % (k, out, a.capture), flush=True)
+            except Exception as error:          # a recording is extra: never the run's end
+                print('no recording of player %d window: %s' % (k, error))
+
+    @staticmethod
+    def rows(lines):
+        """The VELOCITY_MARK rows of one log: dicts of numbers (x4, g, out, err as pairs; err None between steps)."""
+        out = []
+        for line in lines:
+            m = re.search(r'VELOCITY_MARK f=(\d+) new=(\d) i=(\d+) n=(\S+) x4=(\S+),(\S+) g=(\S+),(\S+) out=(\S+),(\S+) err=(\S+)', line)
+            if not m:
+                continue
+            v = m.groups()
+            err = None if v[10] == '-' else tuple(float(x) for x in v[10].split(','))
+            out.append({'f': int(v[0]), 'new': v[1] == '1', 'i': int(v[2]), 'n': float(v[3]), 'g': (float(v[6]), float(v[7])),
+                        'out': (float(v[8]), float(v[9])), 'err': err})
+        return out
+
+    @staticmethod
+    def measure(rows):
+        """(between, moved, steps, err, jump): frames between two steps of a step that moved the marker (by a unit or
+        more), how many of them drew it elsewhere than the frame before, the steps, and the error / step move lengths."""
+        between = moved = 0
+        err, jump = [], []
+        last_step, step_move, prev = None, 0.0, None
+        for r in rows:
+            if prev is not None and r['f'] != prev['f'] + 1:
+                last_step, prev = None, None          # a gap (the marker off): no step to compare with
+            if r['new']:
+                if last_step is not None:
+                    step_move = math.hypot(r['g'][0] - last_step[0], r['g'][1] - last_step[1])
+                    jump.append(step_move)
+                    if r['err'] is not None:
+                        err.append(math.hypot(*r['err']))
+                else:
+                    step_move = 0.0
+                last_step = r['g']
+            elif prev is not None and step_move >= 1:
+                between += 1
+                moved += r['out'] != prev['out']
+            prev = r
+        return between, moved, len(jump), err, jump
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            for step in ('rec', 'flying'):
+                row = last_answer(clients[k], step)
+                check(step, bool(row), 'player %d %s: %s' % (k, step, row['text'][:160] if row else shown(clients[k], step)))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        def q(v, p):
+            v = sorted(v)
+            return v[min(len(v) - 1, int(p * len(v)))] if v else 0.0
+        for k, path in zip(PLAYERS, logs):
+            rows = VelMark.rows(rig.read_lines(Path(path)))
+            between, moved, steps, err, jump = VelMark.measure(rows)
+            check('rows', len(rows) > 1000, 'client %d: %d VELOCITY_MARK rows' % (k, len(rows)))
+            check.note('marker', 'client %d: %d steps, frames between moving steps %d, drawn moved in %d (%.1f %%); step move '
+                       'p50/p90/max %.1f/%.1f/%.1f; lead error at the step p50/p90/max %.1f/%.1f/%.1f (screen units)' % (
+                           k, steps, between, moved, 100.0 * moved / max(1, between), q(jump, 0.5), q(jump, 0.9), max(jump or [0]),
+                           q(err, 0.5), q(err, 0.9), max(err or [0])))
+
+
+SCENARIOS[VelMark.name] = VelMark
 
 
 if __name__ == '__main__':

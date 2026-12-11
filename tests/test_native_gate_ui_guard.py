@@ -276,6 +276,35 @@ class GuardLogTests(unittest.TestCase):
                                                    'Multiplayer: AbortMission is not shared between the players yet - nothing happened.',
                                                    'Multiplayer: SignalObject is not shared between the players yet - nothing happened.'])
 
+    def test_the_research_menus_production_update_is_a_quiet_refusal(self):
+        """menu_research.lua's onShowMenu calls UpdateProduction(hq, false): X4's lazy catch-up of the headquarters' production
+        on the one client whose menu opens. The guard refuses it (the session's ResearchClock cue brings every headquarters'
+        research up on every client at one game time); the row says quiet=1 and the person gets no info line (two-PC game of
+        10 Dec: the owner's notice when the research menu opened). Another refusal of the same frame still tells."""
+        lua, g = uirep.client()
+        lua.execute(GUARD + '''
+          S=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=1,slot_ships=function() return {} end,guard=16383,
+            notify=function(text) notices[#notices+1]=text end})
+          GUARD_ROWS='46177:UpdateProduction:build:refused:-';S.frame(46177)
+          GUARD_ROWS='46400:UpdateProduction:build:refused:-,46400:AddKnownItem:faction:refused:-';S.frame(46400)
+          GUARD_ROWS='46600:UpdateProduction:build:refused:-,46600:SetComponentName:assets:refused:-';S.frame(46600)
+        ''')
+        rows = [l for l in uirep.values(g.logs) if l.startswith('UI_GUARD_REFUSED')]
+        self.assertEqual(rows, ['UI_GUARD_REFUSED tick=46177 op=UpdateProduction group=build quiet=1',
+                                'UI_GUARD_REFUSED tick=46400 op=UpdateProduction group=build quiet=1',
+                                'UI_GUARD_REFUSED tick=46400 op=AddKnownItem group=faction quiet=1',
+                                'UI_GUARD_REFUSED tick=46600 op=UpdateProduction group=build quiet=1',
+                                'UI_GUARD_REFUSED tick=46600 op=SetComponentName group=assets'])
+        self.assertEqual(uirep.values(g.notices), ['Multiplayer: SetComponentName is not shared between the players yet - nothing happened.'])
+        quiet = lua.eval('X4LAN_UI_REPLAY_CORE.GUARD_QUIET')
+        self.assertEqual(sorted(quiet.keys()), ['AddKnownItem', 'UpdateProduction'])
+        # UpdateProduction stays a guarded entry (refused, not passed): it changes the world where it runs
+        table = (ROOT/'src/native/engine/lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+        self.assertRegex(table, r'\{"UpdateProduction",0x1f20a0u,UIGUARD_FFI,UIGUARD_G_BUILD,0u,')
+        # the cue that brings research to its end in lockstep is part of every session's script
+        script = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
+        self.assertIn('<cue name="ResearchClock" instantiate="true" checkinterval="2s">', script)
+
     def test_without_the_guard_nothing_is_asked(self):
         lua, g = uirep.client()
         lua.execute("gate.ui_guard_refusals=function() error('asked') end;S=new_session();S.frame(120)")

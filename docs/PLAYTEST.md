@@ -1378,6 +1378,16 @@ python tools/x4ls.py new-session --base-start x4ep1_gamestart_discover --players
 - Run hq22 (17 Nov, coop, two clients, 4,415 ticks in sync, 0 errors): the session began with the shared
   headquarters; player 1 and then player 2 started a research at it by script; both went onto the one shared list
   (4, 5, then 6 wares on both clients) and both clients' menus see both.
+- The research menu in a session (10 Dec, from a two-PC game of 0.26.5: a guard notice when the menu opened, and
+  "research complete" for a moment after Start). The menu's UpdateProduction when it opens (X4's catch-up of the
+  headquarters' production on that client alone) stays refused but is quiet: no info line, the row says quiet=1; the
+  session's ResearchClock cue brings research to its end on every client at one game time. While a player's own
+  Start or Cancel is on its way to the apply, that player's research menu waits (5 s at most) and then redraws from
+  the world, so it shows the research running from the click on. Every open research menu redraws when any player's
+  Start or Cancel runs, and a Start on a module that holds a research by then (two players pressing Start on the
+  shared headquarters' last free module) is skipped on every client instead of replacing the first research. Lua
+  only. Live check: `action_tests.py run research` (`--players 1`, `--players 2`, `--players 3 --clients 3`) on a
+  session made with `x4ls new-session --plot 1=hq_ready`.
 - Run hq23 (17 Nov, factions mode, `--plot 1=hq_ready --plot 2=hq_ready`, 5,637 ticks): two headquarters from the
   start, player 2's faction's and player 1's, about 17 km apart, the same in both clients' saves; each player
   researched at its own, each list holds only its own, each test mission heard only its own notices; read from

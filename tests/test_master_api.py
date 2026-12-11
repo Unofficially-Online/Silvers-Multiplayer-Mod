@@ -19,6 +19,9 @@ class HealthAndListTests(MasterCase):
         self.assertEqual((payload['version'], payload['games'], payload['relays']), (1, 0, 0))
         self.assertIsInstance(payload['uptime_s'], int)
         self.assertEqual(payload['echo_port'], self.master.echo_port)
+        self.assertEqual(payload['file_caps'], {'session-save.xml.gz': 512 << 20, 'session.json': 1 << 20,
+                                                'play-recipe.json': 1 << 20})
+        self.assertEqual(payload['game_bytes_max'], 4 << 30)
         self.assertEqual(answer.headers['Content-Type'], 'application/json; charset=utf-8')
         self.assertEqual(answer.headers['Cache-Control'], 'no-store')
 
@@ -694,7 +697,8 @@ class RestartAfterDesyncTests(MasterCase):
         self.assertRegex(gone.json['code'], r'^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$')
         # a 0.26.2 client's create (no continues) is answered as before, with rejoin: 1 besides
         plain = self.host_game(ip='203.0.113.2')
-        self.assertEqual(set(plain), {'ok', 'game_id', 'code', 'secret', 'host_ticket', 'slot', 'host_slot', 'rejoin'})
+        self.assertEqual(set(plain), {'ok', 'game_id', 'code', 'secret', 'host_ticket', 'slot', 'host_slot', 'rejoin',
+                                       'file_caps', 'game_bytes_max'})
         self.assertEqual(self.join(plain, code=plain['code']).json['slot'], 2)
 
     # A restart after a saved desync (resync '2...'): the old round's end, ~45 s of preparing, X4's restart, then the

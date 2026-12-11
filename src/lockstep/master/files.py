@@ -3,10 +3,14 @@
 The master stores bytes and hashes them; it never opens, unpacks or runs what it stores (play-recipe.json is read as
 JSON data by relays.recipe_settings, a join package is checked by its reader before it is offered). Every upload names
 its SHA-256 in advance (X-X4MP-Sha256) and is kept only when the bytes match; every name has a size cap, and all files
-together count against one budget (MasterLimits.data_bytes_max). A game's files are deleted with the game.
+together count against one budget (MasterLimits.data_bytes_max) and the files of one game against another
+(MasterLimits.game_bytes_max). A game's files are deleted with the game.
 
-Names and caps (docs/NETPLAY.md): session-save.xml.gz 64 MiB, session.json and play-recipe.json 1 MiB each (the
-contract lists the names and the caps in one row; the save is the large one), j<T>.x4join, j<T>.x4join.gz and j<T>.xml.gz 512 MiB each."""
+Names and caps (docs/NETPLAY.md): session-save.xml.gz 512 MiB (64 MiB before Dec 11: a long game's save outgrew it),
+session.json and play-recipe.json 1 MiB each (the contract lists the names and the caps in one row; the save is the large
+one), j<T>.x4join, j<T>.x4join.gz and j<T>.xml.gz 512 MiB each. The create and health answers name the caps of the session
+files (file_caps), so a launcher can say the exact limit; 512 MiB is also nginx's client_max_body_size in the deploy tool's
+location file (tools/deploy_master_server.py), which therefore needs no change."""
 import hashlib
 import os
 from pathlib import Path
@@ -15,7 +19,8 @@ import secrets
 import threading
 
 MIB = 1 << 20
-SESSION_FILES = {'session-save.xml.gz': 64 * MIB, 'session.json': 1 * MIB, 'play-recipe.json': 1 * MIB}
+SESSION_SAVE_MAX = 512 * MIB   # the owner's 0.26.5 game: 67.5 MB at tick 48053 (gzip level 1), growing with the game
+SESSION_FILES = {'session-save.xml.gz': SESSION_SAVE_MAX, 'session.json': 1 * MIB, 'play-recipe.json': 1 * MIB}
 # j<T>.x4join.gz: the package gzipped (level 1, about 30 MB for 192 MB; x4mods-15's fast join): its identity stays the
 # raw package's SHA-256 the relay announced, which the joiner checks after unpacking (the master cannot without it).
 JOIN_FILE = re.compile(r'j(\d{1,7})\.(?:x4join|x4join\.gz|xml\.gz)')
@@ -41,6 +46,11 @@ def cap_for(name):
     if JOIN_FILE.fullmatch(name):
         return JOIN_FILE_MAX
     return None
+
+
+def session_caps():
+    """{name: bytes}: the caps of the session files, as the create and health answers name them (file_caps)."""
+    return dict(SESSION_FILES)
 
 
 def join_tick(name):

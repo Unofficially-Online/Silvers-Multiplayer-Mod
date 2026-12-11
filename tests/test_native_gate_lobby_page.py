@@ -504,6 +504,38 @@ class Page(unittest.TestCase):
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|dc0ef418260250da|X4 game')
         self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
 
+    def test_the_saved_games_slots_by_player_and_your_name(self):
+        """names-1 (10 Dec): the Continue rows say who sat in which slot and when it was last played (names from older saves
+        too; a slot no save names: unknown), and the "Your name" row sends NAME|<text>. Made-up names."""
+        import json
+        import sys
+        sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import lobby as launcher_lobby
+        states = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
+        row = next(r for r in states if r['name'] == 'idle-saved-games')
+        fields = {k: v for k, v in row.items() if k not in ('name', 'phase', 'lines')}
+        game = fields['saved_games'][0]
+        for save in game['list']:
+            save.update(names='PlayerOne, Player 2, Player 3', players=3, slot=1)
+        game.update(names='PlayerOne, Player 2, Player 3', players=3, slot=1, slots=[
+            {'slot': 1, 'name': 'PlayerOne', 'when': 'Today 21:40', 'own': True},
+            {'slot': 2, 'name': 'PlayerTwo', 'when': '1 Dec 10:00', 'own': False},
+            {'slot': 3, 'name': '', 'when': '', 'own': False}])
+        fields['player_name'] = {'name': 'PlayerOne', 'source': 'steam', 'from': 'from Steam'}
+        lua, g = self.start()
+        self.state(lua, '(function() ' + launcher_lobby.state_text(1, 'idle', row['lines'], **fields) + ' end)()')
+        self.open(g)
+        self.assertEqual(self.row(g, 'x4lan_lobby_continue_who1').name,
+                         'Player 1: PlayerOne (you), last played today 21:40 · Player 2: PlayerTwo, last played 1 Dec 10:00 · '
+                         'Player 3: unknown (an older save)')
+        name = self.row(g, 'x4lan_lobby_playername')
+        self.assertEqual(name.label.text, 'Your name (from Steam)')
+        name.edit.handlers.onEditBoxActivated()
+        name.edit.handlers.onTextChanged(None, 'Player\nOne B')
+        name.edit.handlers.onEditBoxDeactivated(None, 'Player\nOne B', True, True)   # Enter
+        self.assertEqual(self.requests(g)[-1], 'NAME|Player One B')
+        self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
     def test_a_saved_game_continued_by_more_players(self):
         """add-player (9 Dec): the Continue row's Players choice runs from the save's count to 8; with more, the new
         players' start (default the game's own) and the note; CONTINUE carries |players=N[|start=ID]."""

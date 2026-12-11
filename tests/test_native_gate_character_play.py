@@ -95,6 +95,7 @@ class CharacterPlayProbeTests(unittest.TestCase):
   gate.move_rng_status=function() return 'installed=1' end
   gate.body_clock=function(on) order[#order+1]='clock:'..tostring(on);return 1 end
   gate.body_clock_observe=function(on) order[#order+1]='observe:'..tostring(on);return observe_native or 1 end
+  gate.body_clock_load=function(mode) order[#order+1]='load:'..tostring(mode);return load_native or 1 end
 ''')
         self.lua.execute(probe.SOURCE);self.lua.execute('update();update();update()')
         return list(self.lua.globals().order.values()), list(self.lua.globals().logs.values())
@@ -109,6 +110,27 @@ class CharacterPlayProbeTests(unittest.TestCase):
         order, logs = self.body_clock_session('X4LAN_CONFIG.native_gate_body_clock_observe=true;observe_native=0')
         self.assertEqual(self.lua.globals().loads, 0)
         self.assertTrue(any('body clock observe refused' in line for line in logs))
+
+    def test_body_clock_load_arms_after_observe(self):
+        order, logs = self.body_clock_session('X4LAN_CONFIG.native_gate_body_clock_observe=true;X4LAN_CONFIG.native_gate_body_clock_load=true')
+        self.assertEqual(self.lua.globals().loads, 1)
+        self.assertLess(order.index('observe:1'), order.index('load:2'))
+        self.assertTrue(any(line.endswith('BODY_CLOCK_ARMED observe load') for line in logs))
+
+    def test_body_clock_load_observe_mode(self):
+        order, logs = self.body_clock_session("X4LAN_CONFIG.native_gate_body_clock_observe=true;X4LAN_CONFIG.native_gate_body_clock_load='observe'")
+        self.assertIn('load:1', order)
+        self.assertTrue(any(line.endswith('BODY_CLOCK_ARMED observe load=observe') for line in logs))
+
+    def test_body_clock_load_refused_is_loud(self):
+        for extra in ("X4LAN_CONFIG.native_gate_body_clock_observe=true;X4LAN_CONFIG.native_gate_body_clock_load=true;load_native=0",
+                      "X4LAN_CONFIG.native_gate_body_clock_load=true",   # without its observed notes
+                      "X4LAN_CONFIG.native_gate_body_clock_observe=true;X4LAN_CONFIG.native_gate_body_clock_load='on'"):
+            with self.subTest(extra=extra):
+                self.setUp()
+                order, logs = self.body_clock_session(extra)
+                self.assertEqual(self.lua.globals().loads, 0)
+                self.assertTrue(any('body clock load refused' in line for line in logs))
 
     def test_body_clock_without_observe(self):
         order, logs = self.body_clock_session('')

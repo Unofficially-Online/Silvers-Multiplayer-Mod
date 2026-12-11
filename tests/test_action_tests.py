@@ -1241,6 +1241,79 @@ class ChainTests(unittest.TestCase):
         self.assertIn('control="\'Wallet\'"', cue)
         self.assertIn('<reward_player money="(event.param3.$credits)Cr"/>', cue)
 
+    # Own companies (--mode factions): the fleet fixture hands its ships to `player`, slot 1's company there, so player 2's
+    # fleettrade freighter was player 1's and its trade order was refused not_owner on both clients (run ftr2, 10 Dec).
+    def factions(self, scenario, mode='factions', **more):
+        s = argparse.ArgumentParser()
+        scenario.options(s)
+        args = s.parse_args([])
+        args.mode = mode
+        for key, value in more.items():
+            setattr(args, key, value)
+        return action_tests.full_plan(scenario, args)
+
+    def test_factions_hands_each_players_fleet_ship_to_its_own_company(self):
+        ft = action_tests.FleetTrade
+        plans = self.factions(ft)
+        own = [[e for e in plan if e[1] == 'own_slot'] for plan in plans]
+        self.assertEqual(own, [[(20, 'own_slot', ft.SHIPS[2], 2)]] * 2)            # every client's plan, the same tick
+        chains = [e[0] for plan in plans for e in plan if e[1] == 'chain']
+        self.assertLess(20, min(chains))                                          # before any chain step
+        self.assertEqual([e for plan in self.factions(ft, 'coop') for e in plan if e[1] == 'own_slot'], [])   # one company: none
+        # a caller's --set of the fleet replaces the scenario's: only the ships it lists
+        self.assertEqual([e for plan in self.factions(ft, set=["native_gate_ui_replay_fleet={'%s'}" % ft.SHIPS[1]]) for e in plan
+                          if e[1] == 'own_slot'], [])
+        # the other scenarios with fleet ships of player 2 (orders, exchange, the trade loop...) as well
+        for name in ('orders', 'exchange', 'tradeloop', 'storage', 'wing', 'crew', 'personnel'):
+            rows = [e for e in self.factions(action_tests.SCENARIOS[name])[0] if e[1] == 'own_slot']
+            self.assertTrue(rows and all(e[3] == 2 for e in rows), name)
+
+    def test_factions_own_fleet_ships_for_slots_3_and_8(self):
+        class Fleet:
+            name = 'fleet8'
+            SHIPS = {1: '00000000000000a1', 2: '00000000000000a2', 3: '00000000000000a3', 8: '00000000000000a8'}
+            OTHER = {3: '00000000000000ff'}                   # not in the fleet: not the fixture's to hand over
+            sets = ("native_gate_ui_replay_fleet={'%s'}" % "','".join(SHIPS.values()),)
+
+            @staticmethod
+            def options(s):
+                pass
+
+            @staticmethod
+            def watch(a):
+                return []
+
+            @staticmethod
+            def plan(a):
+                return [[(60, 'chain', 100, [])] for k in action_tests.PLAYERS]
+        try:
+            action_tests.set_players(8)
+            plans = self.factions(Fleet, minutes=1)
+        finally:
+            action_tests.set_players(2)
+        rows = [e for e in plans[0] if e[1] == 'own_slot']
+        self.assertEqual(rows, [(20, 'own_slot', Fleet.SHIPS[k], k) for k in (2, 3, 8)])
+        self.assertTrue(all([e for e in plan if e[1] == 'own_slot'] == rows for plan in plans))
+
+    def test_the_own_slot_fixture_hands_a_saved_ship_to_the_company_of_a_slots_ship(self):
+        lua, g = self.client()
+        lua.execute('''tools.env.AddUITriggeredEvent=function(screen,control,v) calls[#calls+1]=screen..':'..control..':'..tostring(v.ship)..':'..tostring(v.like) end
+          rows=run({{20,'own_slot','00000000000a16fe',2},{21,'own_slot','00000000000a16fe',8}},25)''')
+        self.assertEqual(values(g.calls), ['X4LAN_UiReplay:OwnLike:lua00000000000a16fe:ship2', 'X4LAN_UiReplay:OwnLike:lua00000000000a16fe:ship8'])
+        self.assertTrue(lua.eval('X4LAN_UI_REPLAY_CORE.CANONICAL.own_slot'))
+        cue = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
+        self.assertIn('control="\'OwnLike\'"', cue)
+        self.assertIn('<set_owner object="$ship" faction="$like.owner" overridenpc="true"/>', cue)
+        # every scenario's factions plan is one the core takes, its fixtures the same in every client's plan
+        lua.execute((ROOT/'tools/dev/native_gate_chat.lua').read_text(encoding='utf-8'))
+        lua.execute((ROOT/'tools/dev/native_gate_ui_inventory_core.lua').read_text(encoding='utf-8'))
+        for name, scenario in action_tests.SCENARIOS.items():
+            plans = self.factions(scenario)
+            fixtures = [[e for e in plan if lua.eval('X4LAN_UI_REPLAY_CORE.CANONICAL[%r]' % e[1])] for plan in plans]
+            self.assertEqual(fixtures[0], fixtures[1], name)
+            if any(e[1] == 'own_slot' for e in plans[0]):
+                lua.execute('X4LAN_UI_REPLAY_CORE.script(%s,0,tools)' % rig.lua(plans[0]))
+
 
 STOCK_UI = ROOT.parent/'x4-re/gamelua/08/ui/addons'
 MENU_FILES = {'InteractMenu': 'ego_interactmenu/menu_interactmenu.lua', 'MapMenu': 'ego_detailmonitor/menu_map.lua'}
@@ -1334,6 +1407,66 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(n, 0, text)
         self.assertIn('the fixture paid 50000 Cr at tick 45; then -395.60 Cr at tick 2100, -395.60 Cr at tick 2130, +373.80 Cr at tick 3300, +373.80 Cr at tick 3330', text)
         self.assertIn('the 4 trade calls ran on both clients at the same ticks', text)
+
+    def test_the_research_report_wants_no_notice_no_flash_the_shared_list_and_the_end_on_every_client(self):
+        """research (10 Dec, the owner's two-PC game): player 1 then player 2 at the shared headquarters. Fails on a
+        guard refusal that tells the player (UpdateProduction without quiet=1), on a menu that lost the research from
+        its running list right after Start (the "research complete" flash), on a later player's menu without the
+        earlier research, and on research counts that differ between the clients or did not grow by the starts."""
+        import contextlib
+        import io
+        def steps(k, ware, flash=False, earlier=''):
+            look = 'modules=2 free=true running=%s done=3/20 first=research_a listed=%s'
+            return [('research_begin', 'researched=5 running=0 hqs=1'),
+                    ('research', look % (earlier + ':producing,-:empty' if earlier else '-:empty,-:empty', earlier or '-')),
+                    ('research_go', 'started=%s module=77 time=600 resources=0' % ware),
+                    ('research_now', look % (ware + ':producing', '-' if flash else ware)),
+                    ('research_after', look % (ware + ':producing', ware)), ('research_give', 'wares=' + ware),
+                    ('research_closed', 'shown=false'), ('research_end', 'researched=7 running=0 hqs=1')]
+
+        def run(change=None, notice=False):
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for k in (1, 2):
+                    s = steps(k, 'research_%s' % 'xy'[k - 1], earlier='research_x' if k == 2 else '')
+                    lines = rows_of(change(k, s) if change else s, k)
+                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
+                    lines += ['[X4LAN] NATIVE_GATE UI_GUARD_REFUSED tick=520 op=UpdateProduction group=build' + ('' if notice and k == 1 else ' quiet=1')]
+                    path = Path(tmp)/('c%d.log' % k)
+                    path.write_text('\n'.join(lines), encoding='utf-8')
+                    paths.append(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    n = action_tests.report(action_tests.Research, paths, None, SimpleNamespace(players='1,2', complete=True, mode='coop'))
+                return n, out.getvalue()
+        n, text = run()
+        self.assertEqual(n, 0, text)
+        self.assertIn("research count per client (before, after; 2 started): {1: (5, 7), 2: (5, 7)}", text)
+        n, text = run(notice=True)
+        self.assertEqual(n, 1, text)
+        self.assertIn("no_notice FAIL player 1's guard refusals that tell the player: {'UpdateProduction (build)': 1}", text)
+        n, text = run(lambda k, s: [(a, b.replace('listed=research_y', 'listed=-')) if a == 'research_now' else (a, b) for a, b in s])
+        self.assertEqual(n, 1, text)
+        self.assertIn("no_flash  FAIL player 2's menu lists research_y as running 10 ticks after Start", text)
+        n, text = run(lambda k, s: [(a, b.replace('research_x:producing,', '')) if a == 'research' else (a, b) for a, b in s])
+        self.assertEqual(n, 1, text)
+        self.assertIn("shared    FAIL player 2's menu before its own Start", text)
+        n, text = run(lambda k, s: [(a, b.replace('researched=7', 'researched=6')) if a == 'research_end' and k == 2 else (a, b) for a, b in s])
+        self.assertEqual(n, 1, text)
+        self.assertIn('completed FAIL research count per client (before, after; 2 started): {1: (5, 7), 2: (5, 6)}', text)
+
+    def test_a_refused_apply_is_no_replayed_call(self):
+        # run ftr2 (10 Dec): slot 2's trade orders refused not_owner on both clients read as replayed calls
+        def refused(k, lines):
+            return [x.replace('slot=2 op=88 result=applied what=AddTradeToShipQueue', 'slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner')
+                    for x in lines]
+        n, text = self.failed(refused)
+        self.assertGreater(n, 0, text)
+        self.assertNotIn('the 4 trade calls ran on both clients at the same ticks', text)
+        with tempfile.TemporaryDirectory() as tmp:
+            c = action_tests.parse(self.logs(tmp, refused)[1])
+        self.assertEqual(c['applied'], [(2100, 1, 'AddTradeToShipQueue'), (3300, 1, 'AddTradeToShipQueue')])
+        self.assertEqual(c['unapplied'], [(2130, 2, 'AddTradeToShipQueue', 'not_owner'), (3330, 2, 'AddTradeToShipQueue', 'not_owner')])
 
     def test_the_interact_report_reads_each_players_own_menu(self):
         import contextlib
@@ -2319,11 +2452,101 @@ class ReportTests(unittest.TestCase):
             self.assertIn(step, steps)
         self.assertFalse(any(s[2] in ('trade_buy', 'trade_sell') for s in steps if len(s) > 2))
         full = action_tests.full_plan(action_tests.Trade, self.args())
-        for client in full:          # the watch: the same readings at the same ticks in both plans
-            self.assertEqual([x for x in client if x[1] == 'every'], [(300, 'every', 300, 14249, [('cargo', 'foodrations', 1), ('cargo', 'foodrations', 2)])])
+        for client in full:          # the watch: the same readings at the same ticks in both plans; each client's top bar
+            self.assertEqual([x for x in client if x[1] == 'every'], [(60, 'every', action_tests.DUE_EVERY, 14249, [('trade_due',)]),
+                                                                      (300, 'every', 300, 14249, [('cargo', 'foodrations', 1), ('cargo', 'foodrations', 2)])])
         lua, _ = uirep.client()
         self.assertEqual(lua.eval('#' + rig.lua(full)), 2)          # the plan's text is Lua
 
+
+
+class DueReportTests(unittest.TestCase):
+    """The top bar's due from trades after each trade order (fleettrade strict, trade a note), from made-up rows."""
+    @staticmethod
+    def clients(late=0, stale_on=None):
+        # player k's purchase Confirm at 1000 + 2000 * (k - 1), its sale 500 ticks later; each applied 4 ticks after
+        out = {n: {'steps': {}, 'ops': {'trade_due': []}, 'applied': []} for n in (1, 2)}
+        for k in (1, 2):
+            for i, name in enumerate(('buy', 'sell')):
+                click = 1000 + 2000 * (k - 1) + 500 * i
+                out[k]['steps'][name] = [{'tick': click, 'ok': True, 'text': 'lua', 'n': 1, 'at': click}]
+                for n in (1, 2):
+                    out[n]['applied'].append((click + 4, k, 'AddTradeToShipQueue'))
+                    state = 'stale' if stale_on == (n, k, name) else ('shown' if name == 'sell' else 'zero')
+                    out[n]['ops']['trade_due'].append((click + 4 + 2 + late, True, 'due=%s real=0 display=0' % state))
+                    out[n]['ops']['trade_due'].append((click - 2, True, 'due=zero real=0 display=0'))
+        return out
+
+    def run_check(self, clients, strict=True):
+        import contextlib
+        import io
+        action_tests.set_players(2)
+        check = action_tests.Checks()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            action_tests.due_check(check, clients, SimpleNamespace(), ('buy', 'sell'), strict)
+        return check.failed, out.getvalue()
+
+    def test_the_first_reading_after_each_apply_on_every_client(self):
+        failed, text = self.run_check(self.clients())
+        self.assertEqual(failed, 0, text)
+        self.assertIn('player 2, sell: Confirm at tick 3500, applied at 3504 (4 ticks); the top bar: client 1 2 ticks after the apply: due=shown', text)
+        failed, text = self.run_check(self.clients(late=40))          # the 5-second cache: the display came 42 ticks late
+        self.assertEqual(failed, 4, text)
+        failed, text = self.run_check(self.clients(stale_on=(2, 1, 'sell')))   # client 2 still showed the old sum
+        self.assertEqual(failed, 1, text)
+        self.assertIn('due       FAIL player 1, sell', text)
+        failed, text = self.run_check(self.clients(late=40), strict=False)
+        self.assertEqual(failed, 0, text)
+
+    def test_a_confirm_without_an_apply_is_named(self):
+        clients = self.clients()
+        for n in (1, 2):
+            clients[n]['applied'] = [x for x in clients[n]['applied'] if x[1] != 2]
+        failed, text = self.run_check(clients)
+        self.assertEqual(failed, 2, text)
+        self.assertIn('player 2, buy: no trade order applied after the Confirm (tick 3000)', text)
+
+    def test_a_refused_apply_fails_the_premise_and_is_named(self):
+        # run ftr2 (10 Dec): player 2's orders refused not_owner on both clients counted as "applied at 507", and the
+        # purchase's due=zero (X4 shows no purchase) then read as a pass
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'c.log'
+            path.write_text('[=ERROR=] 26.04 [X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=3004 slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner\n'
+                            '[X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=3504 slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner\n', encoding='utf-8')
+            parsed = action_tests.parse(path)
+        self.assertEqual(parsed['applied'], [])
+        clients = self.clients()
+        for n in (1, 2):
+            clients[n]['applied'] = [x for x in clients[n]['applied'] if x[1] != 2]
+            clients[n]['unapplied'] = parsed['unapplied']
+        failed, text = self.run_check(clients)
+        self.assertEqual(failed, 2, text)
+        self.assertIn('player 2, buy: no trade order applied after the Confirm (tick 3000; refused at tick 3004: not_owner)', text)
+        self.assertIn('player 2, sell: no trade order applied after the Confirm (tick 3500; refused at tick 3504: not_owner)', text)
+
+    def test_the_fleettrade_plan_reads_the_top_bar_on_both_clients(self):
+        plan = action_tests.FleetTrade.plan(SimpleNamespace(credits=50000, ware='foodrations', amount=20, buy_station='a', sell_station='b'))
+        for client in plan:
+            self.assertIn((action_tests.DUE_FROM, 'every', action_tests.DUE_EVERY, 12 * 60 * 30 - 151, [('trade_due',)]), client)
+
+    def test_the_readings_begin_before_any_confirm(self):
+        # fleettrade live (10 Dec): the purchases applied at ticks 187 and 217, before readings that began at 300
+        a = SimpleNamespace(credits=50000, ware='foodrations', amount=20, buy_station='a', sell_station='b')
+        for plan in (action_tests.FleetTrade.plan(a),):          # (trade's plan takes the same due_reads)
+            for client in plan:
+                start = min(e[0] for e in client if e[1] == 'chain')
+                reads = [e[0] for e in client if e[1] == 'every' and e[4] == [('trade_due',)]]
+                self.assertEqual(len(reads), 1)
+                self.assertLessEqual(reads[0], start)          # no Confirm of a chain can come before its start
+        self.assertLess(action_tests.DUE_FROM + action_tests.DUE_EVERY, 187)
+
+    def test_an_apply_before_the_readings_is_named(self):
+        clients = self.clients()
+        for n in (1, 2):
+            clients[n]['steps'] = {name: [dict(r, tick=r['tick'] - 1000 + 20) for r in rows] for name, rows in clients[n]['steps'].items()}
+            clients[n]['applied'] = [(t - 1000 + 20 if k == 1 else t, k, w) for t, k, w in clients[n]['applied']]
+        failed, text = self.run_check(clients)
+        self.assertIn('(the readings begin at tick %d, after this apply)' % action_tests.DUE_FROM, text)
 
 
 class AlertsReportTests(unittest.TestCase):
@@ -3229,7 +3452,8 @@ class CommCancelTests(unittest.TestCase):
         for step in [('a_talk', 'op', 'comm_object', C.STATION), ('a_choice', 'op', 'dialog', 4), ('a_cut', 'wait', 40),
                      ('a_target', 'op', 'target_named', 'CC1', 'xenon'), ('a_press', 'op', 'interact_enter')]:
             self.assertIn(step, one)
-        self.assertEqual(n1[n1.index('a_choice'):n1.index('a_press') + 1], ['a_choice', 'a_cut', 'a_before', 'a_target', 'a_press'])
+        self.assertEqual(n1[n1.index('a_choice'):n1.index('a_press') + 1],
+                         ['a_choice', 'a_sub_wait', 'a_way', 'a_cut', 'a_before', 'a_target', 'a_press'])
         self.assertLess(n1.index('a_press'), n1.index('a_after'))
         self.assertLess(n1.index('a_after'), n1.index('a_held'))
         self.assertEqual(n2[:6], ['settle', 'fixture', 'fixture_wait', 'aimed', 'a_seen', 'a_end'])
@@ -3252,6 +3476,31 @@ class CommCancelTests(unittest.TestCase):
         plan = C.plan(a)
         self.assertEqual([e[1:3] for e in plan[0] if e[1] == 'sector_warp'], [('sector_warp', 2)])
         self.assertEqual([e for e in C.plan(self.args('--near'))[0] if e[1] == 'sector_warp'], [])
+
+    def test_the_way_is_asked_in_the_sub_menu_and_an_owner_waits_after_the_others_variant(self):
+        C = action_tests.CommCancel
+        a = self.args()
+        one, two = C.chain(1, a), C.chain(2, a)
+        n1, n2 = self.names(1, a), self.names(2, a)
+        # "ask the way" opens a sub-menu: the second choice, 90 ticks after the first, starts the answer
+        for k, steps, names in ((1, one, n1), (2, two, n2)):
+            v = 'a' if k == 1 else 'b'
+            self.assertIn((v + '_sub_wait', 'wait', 90), steps)
+            self.assertIn((v + '_way', 'op', 'dialog', C.WAY), steps)
+            self.assertEqual(names.index(v + '_way'), names.index(v + '_choice') + 2)
+        for v in ('d', 'e'):
+            self.assertEqual(n1.index(v + '_way'), n1.index(v + '_choice') + 2)
+        # player 2's own variant b comes after watching player 1's a: it waits LEAD ticks first; no other wait of the kind
+        self.assertIn(('b_lead', 'wait', C.LEAD), two)
+        self.assertEqual(n2[n2.index('a_end') + 1], 'b_lead')
+        self.assertEqual(n2[n2.index('b_lead') + 1], 'b_free')
+        self.assertEqual([x for x in n1 + n2 if x.endswith('_lead')], ['b_lead'])
+        # the first variant of a run and an owner's variant after its own: no wait
+        self.assertEqual([x for x in self.names(2, self.args('--variants', 'b')) if x.endswith('_lead')], [])
+        self.assertEqual([x for x in self.names(1, self.args('--variants', 'a,d')) if x.endswith('_lead')], [])
+        # c and g (player 1 holds a conversation / a hire) never get one, after b neither
+        self.assertEqual([x for x in self.names(1, self.args('--variants', 'b,c')) if x.endswith('_lead')], [])
+        self.assertEqual([x for x in self.names(1, self.args('--variants', 'b,d')) if x.endswith('_lead')], ['d_lead'])
 
     def test_the_control_is_variant_a_alone(self):
         a = self.args('--variants', 'a')
@@ -3324,7 +3573,7 @@ class CommCancelTests(unittest.TestCase):
     END = ('[X4LAN] NATIVE_GATE SPEECH_END tick=%d speaker=15ed5 owner=%d scope=0 caller=0 interrupted=%d state=4 line=0/1 '
            'chain=%s')
 
-    def run_report(self, fixed):
+    def run_report(self, fixed, pad=''):
         """Variant a on made-up rows: pressed at 1000; fixed: both clients end the line and the conversation at 1006 and
         the cancel was sent; else (the owner's split): client 1 at 1000 (X4's own cancel), client 2 when the line ran
         out, no send on the build."""
@@ -3337,7 +3586,7 @@ class CommCancelTests(unittest.TestCase):
         steps1 = {'a_press': [look('pressed target=4242', 1000)], 'a_open': [look('shown=true component=4242', 1003)],
                   'a_before': [look('armed=1 owner=1 manager=4.1 cancel=%s:-' % cancel[0], 999)],
                   'a_held': [look('shown=true component=4242', 1093)],
-                  'a_conv': [look('armed=1 owner=0 since=0 manager=1.0 cancel=%s:-' % cancel[1], 1093)]}
+                  'a_conv': [look('armed=1 owner=0 since=0 %smanager=1.0 cancel=%s:-' % (pad, cancel[1]), 1093)]}
         steps2 = {'a_end': [look('armed=1 owner=0 since=0 manager=1.0 cancel=1/0/0/0:-', 1006 if fixed else 1013)]}
         clients = {1: {'steps': steps1}, 2: {'steps': steps2}}
         at1, at2 = (1006, 1006) if fixed else (1000, 1013)
@@ -3365,3 +3614,32 @@ class CommCancelTests(unittest.TestCase):
     def test_the_fix_passes_and_the_split_fails(self):
         self.assertEqual(self.run_report(True), [])
         self.assertEqual(sorted(self.run_report(False)), ['a_cut', 'a_sent', 'a_state'])
+
+    def test_the_conversation_reading_is_judged_whole(self):
+        # a reading whose manager= comes after the report line's 170 characters: still read as ended
+        self.assertEqual(self.run_report(True, 'x=' + 'y' * 300 + ' '), [])
+
+
+class VelMarkTests(unittest.TestCase):
+    """velmark: the flight marker's rows (native_gate_ui_replay_core.lua's hud_boxes chunk, VELOCITY_MARK) read back."""
+
+    @staticmethod
+    def row(f, new, i, g, out, err=None):
+        return ('[=ERROR=] 1.00 [X4LAN] VELOCITY_MARK f=%d new=%d i=%d n=4 x4=%d,0 g=%s,0 out=%s,0 err=%s'
+                % (f, new, i, g, g, out, '-' if err is None else '%s,0' % err))
+
+    def test_rows_and_measure(self):
+        self.assertIn(action_tests.VelMark, action_tests.SCENARIOS.values())
+        self.assertIn('native_gate_hud_marker_rows=60000', action_tests.VelMark.sets)
+        # lead: a step moves 20, the frames between carry it on; the next step's place is met exactly
+        lead = [self.row(1, 1, 0, 100, 100), self.row(2, 0, 1, 100, 100), self.row(3, 1, 0, 120, 120, 20)]
+        lead += [self.row(4, 0, 1, 120, 125), self.row(5, 0, 2, 120, 130), self.row(6, 0, 3, 120, 135), self.row(7, 1, 0, 140, 140, 5)]
+        lead += [self.row(8, 0, 1, 140, 145)]
+        between, moved, steps, err, jump = action_tests.VelMark.measure(action_tests.VelMark.rows(lead))
+        self.assertEqual((between, moved, steps, err, jump), (4, 4, 2, [20.0, 5.0], [20.0, 20.0]))
+        # step (0.26.5): the same frames repeat the step's place
+        step = [self.row(1, 1, 0, 100, 100), self.row(2, 1, 0, 120, 120, 20), self.row(3, 0, 1, 120, 120), self.row(4, 0, 2, 120, 120)]
+        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(step))[:2], (2, 0))
+        # a gap in the frames (the marker off): the next row starts afresh
+        gap = [self.row(1, 1, 0, 100, 100), self.row(5, 1, 0, 300, 300, 200), self.row(6, 0, 1, 300, 300)]
+        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(gap))[:3], (0, 0, 0))

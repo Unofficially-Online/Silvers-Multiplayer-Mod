@@ -296,6 +296,7 @@ class Master:
             live = sum(1 for game in self.games.values() if game.state != 'ended')
         return {'version': API_VERSION, 'games': live, 'relays': self.pool.running(),
                 'uptime_s': int(time.monotonic() - self.started_at), 'echo_port': self.echo_port,
+                'file_caps': files.session_caps(), 'game_bytes_max': self.limits.game_bytes_max,
                 'relay_sites': [{'region': region, 'host': host, 'echo_port': self.echo_port}
                                 for region, host, _ in self.relay_sites()]}
 
@@ -373,8 +374,10 @@ class Master:
                  + (f', hosted as slot {game.host_slot}' if game.host_slot != 1 else '')
                  + (f', continues game {continues[0]} ({"its code" if kept else "a new code"})' if continues else ''))
         # rejoin: this master takes continues and POST .../resync (0.26.3, the launcher's restart after a desync)
+        # file_caps (11 Dec): the session files' caps, so the host's launcher can pack its save or name the exact limit
         return {'game_id': game_id, 'code': code, 'secret': game.secret, 'host_ticket': host.ticket, 'slot': game.host_slot,
-                'host_slot': game.host_slot, 'rejoin': 1}
+                'host_slot': game.host_slot, 'rejoin': 1, 'file_caps': files.session_caps(),
+                'game_bytes_max': self.limits.game_bytes_max}
 
     def continued_code(self, continues):
         """(Under the lock.) The code a restarted game keeps (docs/NETPLAY.md "Restart after a desync (master)"): the
@@ -469,9 +472,11 @@ class Master:
             folder, final_name = self.upload_target(game, name, given, expect_sha, handler.ip)
             if name in game.uploading:
                 raise ApiError(409, 'busy', f'{name} is being uploaded already')
+            self.check_game_room(game, name, length)
             if not self.budget.reserve(length):
                 raise ApiError(503, 'server_full', 'the server has no room for more files now')
             game.uploading.add(name)
+            game.uploading_bytes[name] = length
         try:
             path = files.receive(handler.rfile, length, folder, expect_sha, final_name)
             handler.body_left = 0
@@ -480,6 +485,7 @@ class Master:
             self.budget.release(length)
             with self.lock:
                 game.uploading.discard(name)
+                game.uploading_bytes.pop(name, None)
             raise ApiError(error.status, error.code, error.why) from None
         joined_file = self.store(game, name, path, length, expect_sha)
         if joined_file:
@@ -494,6 +500,15 @@ class Master:
             with self.lock:
                 game.touch()   # the saver's send_join list may be shorter now
         return {'name': name, 'size': length, 'sha256': expect_sha}
+
+    def check_game_room(self, game, name, length):
+        """(Under the lock.) ApiError 413 game_full when `length` more bytes of `name` would take the game's files past
+        MasterLimits.game_bytes_max (a file it replaces counts no longer; uploads under way count)."""
+        replaced = game.files.get(name) or game.join_sizes.get(name)
+        coming = sum(size for other, size in game.uploading_bytes.items() if other != name)
+        if game.bytes_stored - (replaced.size if replaced else 0) + coming + length > self.limits.game_bytes_max:
+            raise ApiError(413, 'game_full', f'the files of one game may have at most {self.limits.game_bytes_max >> 20} '
+                                             'MiB together')
 
     def check_join(self, game, relay, path):
         """serve.DropIn.stored for one stored join file (its own thread); the lobbies hear when it is done."""
@@ -548,6 +563,12 @@ class Master:
         if sha != asked[2]:
             raw.unlink(missing_ok=True)
             raise ApiError(400, 'bad_sha256', 'the unpacked package is not the one the relay announced')
+        try:
+            with self.lock:
+                self.check_game_room(game, raw.name, size)
+        except ApiError:
+            raw.unlink(missing_ok=True)
+            raise
         if not self.budget.reserve(size):
             raw.unlink(missing_ok=True)
             raise ApiError(503, 'server_full', 'the server has no room for the unpacked package now')
@@ -561,6 +582,7 @@ class Master:
         replaced = None
         with self.lock:
             game.uploading.discard(name)
+            game.uploading_bytes.pop(name, None)
             alive = self.games.get(game.game_id) is game and game.state != 'ended'
             if alive:
                 kept = game.join_sizes if join_file else game.files
