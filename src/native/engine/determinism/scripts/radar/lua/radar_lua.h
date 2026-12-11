@@ -2,6 +2,7 @@
  * rows wait, radar(n) reads row n and radar_clear() empties them (UI thread).
  * Module: determinism/scripts/radar/radar.h. */
 
+#ifndef X4MP_RUST_RADAR /* the C Lua methods; Rust: rust_lua.h */
 static int lua_radar(lua_State *L) {
     double ordinal = p_lua_tonumber(L, 1);
     if (GetCurrentThreadId() != ui_thread || !isfinite(ordinal) || ordinal < 0 || floor(ordinal) != ordinal) {
@@ -36,3 +37,9 @@ static int lua_radar_clear(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/radar/radar/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/radar/radar/rust_lua.h"
+#endif

@@ -6,6 +6,7 @@
  * Limits: rows for registered ships' scripts only, RADAR_EVENT_LIMIT until drained, none in play mode.
  * History: docs/native/history/radar.md */
 
+#ifndef X4MP_RUST_RADAR /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The AI script context's radar slot (RADAR_ENTRY) holds radar_handler instead of X4's handler.
  * radar_handler shows the event's source to the creation registry.
@@ -28,15 +29,7 @@
 
 /* ---- Hook state and rows ---- */
 
-#define RADAR_ENTRY 0x2c6a970u
-#define RADAR_HANDLER 0xcb3da0u
-#define RADAR_EVENT_LIMIT 4096u
-typedef void (*radar_fn)(void *, void *, unsigned);
-typedef struct {
-    uint64_t tick, ordinal;
-    unsigned actor, source, flags;
-    char script[96];
-} radar_event;
+#include "determinism/scripts/radar/radar/types.h"
 static radar_event radar_events[RADAR_EVENT_LIMIT];
 static unsigned radar_event_count;
 static uint64_t radar_calls;
@@ -130,3 +123,6 @@ static void radar_restore(void) {
         radar_installed = 0;
     }
 }
+#else
+#include "determinism/scripts/radar/radar/rust.h"
+#endif

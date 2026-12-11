@@ -5,6 +5,7 @@
  * a battle. native_gate_gravidar_turn_test = N alternates this turn and X4's every N ticks (a measurement).
  * History: docs/native/history/gravidar_turn.md */
 
+#ifndef X4MP_RUST_GRAVIDAR_TURN /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/radar/lua/gravidar_turn_lua.h.
  *   gturn_arm(divisor, every)        lua_gravidar_turn, UI thread before the first admitted frame
@@ -20,10 +21,7 @@
 
 /* ---- The patch site ---- */
 
-/* The immediate of `shr rsi,3` in Gravidar::Run: 3 is X4's count/10, 4 is count/20, 5 is count/40. */
-#define GTURN_SHIFT 0x10aefe5u
-#define GTURN_AT (GTURN_SHIFT + 3u)
-static const unsigned char gturn_expect[4] = {0x48, 0xc1, 0xee, 0x03};
+#include "determinism/scripts/radar/gravidar_turn/types.h"
 static unsigned gturn_divisor, gturn_every; /* 0: not armed */
 static volatile LONG gturn_any; /* 1 while a shift other than X4's is in the code */
 static unsigned char gturn_now = 3; /* the shift in X4's code now (MoveWorker) */
@@ -115,3 +113,6 @@ static int gturn_arm(unsigned divisor, unsigned every) {
     ai_sched_turn = gturn_frame;
     return 1;
 }
+#else
+#include "determinism/scripts/radar/gravidar_turn/rust.h"
+#endif

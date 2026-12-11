@@ -28435,4 +28435,121 @@ X4_API void *x4pbud_c_frozen_thread_c(unsigned i) {
     return pmath_frozen[i];
 }
 #endif
+
+/* ---- determinism/scripts/radar/radar ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_RADAR)
+X4_API int x4radar_c_stats_active(void);
+X4_API int x4radar_c_stats_active(void) {
+    return stats.active;
+}
+X4_API int x4radar_c_boot_phase(void);
+X4_API int x4radar_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API int x4radar_c_boot_mode(void);
+X4_API int x4radar_c_boot_mode(void) {
+    return boot_mode;
+}
+X4_API uint64_t x4radar_c_stats_issued(void);
+X4_API uint64_t x4radar_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned long x4radar_c_ui_thread(void);
+X4_API unsigned long x4radar_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4radar_c_gate_play_mode(void);
+X4_API int x4radar_c_gate_play_mode(void) {
+    return gate_play_mode;
+}
+X4_API int x4radar_c_ai_installed(void);
+X4_API int x4radar_c_ai_installed(void) {
+    return ai_installed;
+}
+X4_API unsigned x4radar_c_ai_actor(void *context);
+X4_API unsigned x4radar_c_ai_actor(void *context) {
+    (void)context;
+    return ai_actor(context);
+}
+X4_API uint64_t x4radar_c_ai_script_c(void *context, char (*text)[96]);
+X4_API uint64_t x4radar_c_ai_script_c(void *context, char (*text)[96]) {
+    (void)context;
+    (void)text;
+    return ai_script(context, *text);
+}
+X4_API unsigned char *x4radar_c_actor_component(unsigned slot);
+X4_API unsigned char *x4radar_c_actor_component(unsigned slot) {
+    (void)slot;
+    return (unsigned char *)actor_components[slot];
+}
+X4_API uint64_t x4radar_c_actor_id(unsigned slot);
+X4_API uint64_t x4radar_c_actor_id(unsigned slot) {
+    (void)slot;
+    return actor_ids[slot];
+}
+X4_API void x4radar_c_observe_chain(void *source);
+X4_API void x4radar_c_observe_chain(void *source) {
+    (void)source;
+    registry_observe_chain(source, REGISTRY_RADAR);
+}
+X4_API void x4radar_c_origin_enter_c(unsigned char *scope, size_t caller, void *context, void *source, unsigned flags);
+X4_API void x4radar_c_origin_enter_c(unsigned char *scope, size_t caller, void *context, void *source, unsigned flags) {
+    (void)scope;
+    (void)caller;
+    (void)context;
+    (void)source;
+    (void)flags;
+    ({ void *tls = registry_origin_tls(); registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_RADAR, caller, NULL, context, source, 0, 0, flags, tls, registry_origin_rng(tls)); });
+}
+X4_API void x4radar_c_origin_leave_c(unsigned char *scope, uint64_t result);
+X4_API void x4radar_c_origin_leave_c(unsigned char *scope, uint64_t result) {
+    (void)scope;
+    (void)result;
+    registry_origin_leave((registry_origin_scope *)(void *)scope, result);
+}
+X4_API void x4radar_c_origin_abort_c(unsigned char *scope);
+X4_API void x4radar_c_origin_abort_c(unsigned char *scope) {
+    (void)scope;
+    registry_origin_abort((registry_origin_scope *)(void *)scope);
+}
+X4_API unsigned char *x4radar_c_hook_address(void);
+X4_API unsigned char *x4radar_c_hook_address(void) {
+    return (unsigned char *)(void *)radar_handler;
+}
+#endif
+
+/* ---- determinism/scripts/radar/gravidar_turn ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_GRAVIDAR_TURN)
+X4_API int x4gturn_c_stats_active(void);
+X4_API int x4gturn_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint64_t x4gturn_c_stats_issued(void);
+X4_API uint64_t x4gturn_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API unsigned long x4gturn_c_ui_thread(void);
+X4_API unsigned long x4gturn_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4gturn_c_accept_ui(void);
+X4_API int x4gturn_c_accept_ui(void) {
+    return accept_ui();
+}
+X4_API void x4gturn_c_schedule_divisor_set(uint64_t divisor);
+X4_API void x4gturn_c_schedule_divisor_set(uint64_t divisor) {
+    (void)divisor;
+    (void)(ai_sched_divisor = divisor);
+}
+X4_API void x4gturn_c_schedule_turn_set(void);
+X4_API void x4gturn_c_schedule_turn_set(void) {
+    (void)(ai_sched_turn = gturn_frame);
+}
+X4_API void x4gturn_c_schedule_turn_clear(void);
+X4_API void x4gturn_c_schedule_turn_clear(void) {
+    (void)(ai_sched_turn = NULL);
+}
+#endif
 #endif

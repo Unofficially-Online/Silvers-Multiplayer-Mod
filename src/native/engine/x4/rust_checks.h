@@ -3917,6 +3917,12 @@ uint64_t x4nsolv_layout_nsolv_ship(uint32_t index);
 int64_t x4pbud_const_PBUD_STOP_REASON(void);
 int64_t x4pbud_const_PBUD_MAX(void);
 int64_t x4pbud_const_PBUD_SIZE(void);
+int64_t x4radar_const_RADAR_ENTRY(void);
+int64_t x4radar_const_RADAR_HANDLER(void);
+int64_t x4radar_const_RADAR_EVENT_LIMIT(void);
+uint64_t x4radar_layout_radar_event(uint32_t index);
+uint64_t x4radar_layout_registry_origin_scope(uint32_t index);
+int64_t x4gturn_const_GTURN_SHIFT(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -37996,6 +38002,66 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4pbud_const_PBUD_SIZE() != X4_RUST_CONST_BITS(PBUD_SIZE)) {
         printf("rust shells: determinism/navigation/path_budget: PBUD_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_const_RADAR_ENTRY() != X4_RUST_CONST_BITS(RADAR_ENTRY)) {
+        printf("rust shells: determinism/scripts/radar/radar: RADAR_ENTRY differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_const_RADAR_HANDLER() != X4_RUST_CONST_BITS(RADAR_HANDLER)) {
+        printf("rust shells: determinism/scripts/radar/radar: RADAR_HANDLER differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_const_RADAR_EVENT_LIMIT() != X4_RUST_CONST_BITS(RADAR_EVENT_LIMIT)) {
+        printf("rust shells: determinism/scripts/radar/radar: RADAR_EVENT_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(0u) != (uint64_t)(sizeof(radar_event))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: sizeof(radar_event) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(1u) != (uint64_t)(offsetof(radar_event, tick))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(2u) != (uint64_t)(offsetof(radar_event, ordinal))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(3u) != (uint64_t)(offsetof(radar_event, actor))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, actor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(4u) != (uint64_t)(offsetof(radar_event, source))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, source) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(5u) != (uint64_t)(offsetof(radar_event, flags))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, flags) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_radar_event(6u) != (uint64_t)(offsetof(radar_event, script))) {
+        printf("rust shells: determinism/scripts/radar/radar: radar_event: offsetof(radar_event, script) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4radar_layout_registry_origin_scope(0u) != (uint64_t)(sizeof(registry_origin_scope))) {
+        printf("rust shells: determinism/scripts/radar/radar: registry_origin_scope: sizeof(registry_origin_scope) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4gturn_const_GTURN_SHIFT() != X4_RUST_CONST_BITS(GTURN_SHIFT)) {
+        printf("rust shells: determinism/scripts/radar/gravidar_turn: GTURN_SHIFT differs from C's\n");
         abort();
     }
     ++checked;

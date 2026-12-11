@@ -202,3 +202,5 @@ determinism/scripts/interrupt_step c
 diagnostics/crash_note c
 determinism/flight/near_solver c
 determinism/navigation/path_budget c
+determinism/scripts/radar/radar c
+determinism/scripts/radar/gravidar_turn c

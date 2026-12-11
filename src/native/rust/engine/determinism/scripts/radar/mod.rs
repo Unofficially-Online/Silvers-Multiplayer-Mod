@@ -8,4 +8,7 @@ pub mod gravidar_digest;
 pub mod gravidar_players;
 pub mod gravidar_posts;
 pub mod gravidar_shadow;
+pub mod gravidar_turn;
+#[allow(clippy::module_inception)] // the C module determinism/scripts/radar/radar
+pub mod radar;
 pub mod radar_walk;
