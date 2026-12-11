@@ -5,7 +5,8 @@ use x4::Address;
 use x4::c::Opaque;
 use x4::data::{camera, class_id, component};
 
-use super::c_api::{ancestor, call_native_out, stub_count};
+use super::ancestors_find::ancestor;
+use super::c_api::{call_native_out, stub_count};
 use super::highway::highway_frames_apply::others;
 use super::slots_locate::manager_camera;
 use super::standin_answers_get::{is_class, two_sectors};

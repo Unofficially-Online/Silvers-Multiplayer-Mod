@@ -3,9 +3,9 @@
 //! record at capture + delay through X4's own handlers. In Rust so far: the record's codec and its FNV-1a 64,
 //! the verdict (which ids ride the record, run on this client only or are refused) and each slot's held inputs
 //! with their release at a drop, the camera pick and the secondary trigger a record carries, the stall mark, the
-//! focus rule, the local keys, the held control settings with the receipt's fingerprint of them and the receipt's
-//! PSTOCK_1 part. The rest of the state, the capture, the replay, the dispatch, the status row and the Lua methods
-//! are kept C (players/input/pilot_stock/c_shared.h, c_kept_*.h).
+//! focus rule, the local keys, the held control settings with the receipt's fingerprint of them, the
+//! receipt's PSTOCK_1 part and the status row. The rest of the state, the capture, the replay, the dispatch
+//! and the Lua methods are kept C (players/input/pilot_stock/c_shared.h, c_kept_*.h).
 //! Turn on: native_gate_pilot_stock = true and native_gate_pilot_stock_slots = 'all' (both defaults).
 //! History: docs/native/history/pilot_stock.md
 mod c_api;
@@ -18,5 +18,6 @@ mod record_encode;
 mod settings_hold;
 mod stall_mark;
 mod state;
+mod status_row;
 mod types;
 mod verdict_decide;

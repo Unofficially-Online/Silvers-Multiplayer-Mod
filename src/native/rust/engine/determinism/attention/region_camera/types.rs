@@ -33,11 +33,26 @@ pub const CAMERA_SIZE: usize = 0x1000;
 
 /// The object a policy site's thunk reads (C's RC_OBJ_*).
 pub mod object {
+    /// No object: a site without a thunk (C's RC_OBJ_NONE).
+    pub const NONE: u32 = 0;
     /// r12: a component (C's RC_OBJ_R12).
     pub const R12: u32 = 1;
     /// r12: a mass traffic object, asked through its zone (C's RC_OBJ_R12_TRAFFIC).
     pub const R12_TRAFFIC: u32 = 2;
+    /// rdi: a component (C's RC_OBJ_RDI).
+    pub const RDI: u32 = 3;
 }
+
+/// The global a site's load reads (C's RC_SLOT_*): the policy's sites read the manager or g_Universe.
+pub mod slot {
+    /// g_Universe: the pick answers the stand-in's shadow universe (C's RC_SLOT_UNIVERSE).
+    pub const UNIVERSE: u32 = 1;
+}
+
+/// The written sites (C's RC_SITES).
+pub const SITES: usize = 26;
+/// The room of one policy thunk on the stub page (C's RC_THUNK_SIZE).
+pub const THUNK_SIZE: usize = 0xa0;
 
 /// The redirected calls the policy's traffic hooks stand in for (C's rc_calls indices RC_*_CALL).
 pub mod call {

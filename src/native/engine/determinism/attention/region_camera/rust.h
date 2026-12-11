@@ -475,3 +475,17 @@ void x4rc_rc_pose_relative(float *out, const float *ta, const float *tb);
 static inline void rc_pose_relative(float *out, const float *ta, const float *tb) {
     x4rc_rc_pose_relative(out, ta, tb);
 }
+void *x4rc_rc_pick(void *object, uint64_t site);
+#define rc_pick x4rc_rc_pick
+unsigned x4rc_rc_thunk_bytes(unsigned site, uint8_t *p);
+static inline unsigned rc_thunk_bytes(unsigned site, uint8_t *p) {
+    return x4rc_rc_thunk_bytes(site, p);
+}
+void *x4rc_rc_ancestor(void *object, int klass);
+static inline void *rc_ancestor(void *object, int klass) {
+    return x4rc_rc_ancestor(object, klass);
+}
+int x4rc_rc_site_ours(unsigned i);
+static inline int rc_site_ours(unsigned i) {
+    return x4rc_rc_site_ours(i);
+}

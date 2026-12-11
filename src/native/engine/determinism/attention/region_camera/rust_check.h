@@ -277,3 +277,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rc_thread_class), unsigne
 _Static_assert(__builtin_types_compatible_p(__typeof__(rc_is_below), int (uint8_t *frame, const void *ancestor)), "c_api.rs function rc_is_below: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rc_pose_forward), void (float *out, const float *lower, const float *upper)), "c_api.rs function rc_pose_forward: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rc_pose_relative), void (float *out, const float *ta, const float *tb)), "c_api.rs function rc_pose_relative: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rc_pick), void *(void *object, uint64_t site)), "c_api.rs function rc_pick: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rc_thunk_bytes), unsigned (unsigned site, uint8_t *p)), "c_api.rs function rc_thunk_bytes: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rc_ancestor), void *(void *object, int klass)), "c_api.rs function rc_ancestor: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rc_site_ours), int (unsigned i)), "c_api.rs function rc_site_ours: not the C prototype");

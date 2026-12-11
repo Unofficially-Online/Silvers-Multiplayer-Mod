@@ -7,7 +7,8 @@ use x4::c::Opaque;
 use x4::data::{class_id, component, thread_state};
 use x4::{Address, Ordering, image, tls};
 
-use super::c_api::{ancestor, call_native_ancestor, stub_count};
+use super::ancestors_find::ancestor;
+use super::c_api::{call_native_ancestor, stub_count};
 use super::poses_latch::parent_of;
 use super::slots_locate::manager_camera;
 use super::standin_answers_get::is_class;

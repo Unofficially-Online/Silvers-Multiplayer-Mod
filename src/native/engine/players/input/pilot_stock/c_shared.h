@@ -73,3 +73,28 @@ static int pstk_focused(void);
 static int pstk_aim_take(float aim[3], unsigned char *steer); /* the focus rule's aim */
 static int paim_armed, paim_script_fire; /* the second: a scripted primary trigger for runs without people */
 static int paim_take(unsigned slot, float aim[3], unsigned char *steer);
+/* The other pilot modules' status parts and switches the status row (status.h) reads. */
+static int pdeath_status(char *out, size_t capacity); /* players/slots/pilot_death.h */
+static int pslot_armed;
+static int pslot_status(char *out, size_t capacity); /* players/slots/pilot_slots.h */
+#ifndef X4MP_RUST_PILOT_PRESENT
+static int pres_armed;
+#else /* the Rust state as players/slots/pilot_present/rust.h declares it, needed before it */
+int *x4pres_state_pres_armed(void);
+#define pres_armed (*x4pres_state_pres_armed())
+#endif
+static int pres_status(char *out, size_t capacity); /* players/slots/pilot_present.h */
+#ifndef X4MP_RUST_PILOT_FOOT_BODY
+static int pfbody_armed;
+#else /* the Rust state as players/on_foot/pilot_foot_body/rust.h declares it, needed before it */
+int *x4pfbody_state_pfbody_armed(void);
+#define pfbody_armed (*x4pfbody_state_pfbody_armed())
+#endif
+static int pfbody_status(char *out, size_t capacity); /* players/on_foot/pilot_foot_body.h */
+#ifndef X4MP_RUST_PILOT_TELEPORT
+static int ptele_armed;
+#else /* the Rust state as players/slots/pilot_teleport/rust.h declares it, needed before it */
+int *x4ptele_state_ptele_armed(void);
+#define ptele_armed (*x4ptele_state_ptele_armed())
+#endif
+static int ptele_status(char *out, size_t capacity); /* players/slots/pilot_teleport.h */

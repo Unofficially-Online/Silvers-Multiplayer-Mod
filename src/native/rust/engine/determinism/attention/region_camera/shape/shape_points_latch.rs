@@ -8,9 +8,8 @@ use x4::c::Opaque;
 use x4::data::{class_id, component, universe};
 use x4::{Address, Ordering};
 
-use super::super::c_api::{
-    ancestor, hybrid_view_index, view_count, view_id, view_latched, view_point_object,
-};
+use super::super::ancestors_find::ancestor;
+use super::super::c_api::{hybrid_view_index, view_count, view_id, view_latched, view_point_object};
 use super::super::state::STATE;
 use super::super::types::{PLAYER_IN_UNIVERSE, STANDINS};
 

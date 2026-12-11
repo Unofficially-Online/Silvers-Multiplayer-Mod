@@ -1,4 +1,5 @@
 /* Region camera, part: the policy thunks (rc_pick and its bytes) and rc_ancestor. */
+#ifndef X4MP_RUST_REGION_CAMERA /* this part's C; Rust: src/native/rust/engine */
 
 /* Reached from a policy thunk: the value the site's load would read, for the object's viewpoint. */
 static void *rc_pick(void *object, uint64_t site) {
@@ -98,3 +99,4 @@ static void *rc_ancestor(void *object, int klass) {
 static int rc_site_ours(unsigned i) {
     return rc_policy && rc_sites[i].object ? 2 : 1;
 }
+#endif

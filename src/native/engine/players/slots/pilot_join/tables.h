@@ -29,11 +29,21 @@ static void pjoin_stock_unpack(void) {
 }
 static pstk_staged pjoin_pstk_ring[PILOT_SLOTS][PSTK_RING];
 static pilot_staged pjoin_pilot_ring[PILOT_RING];
+/* pilot_stock's held tables: in its Rust build they are Rust state whose address an accessor answers (no
+ * constant for the table below): entries 2 and 3 start empty there; pjoin_held_bind fills them before use. */
+#ifndef X4MP_RUST_PILOT_STOCK
+#define PJOIN_HELD_STATES pstk_held_states
+#define PJOIN_HELD_RANGES pstk_held_ranges
+#define pjoin_held_bind() ((void)0)
+#else
+#define PJOIN_HELD_STATES NULL
+#define PJOIN_HELD_RANGES NULL
+#endif
 /* The blobs, in a fixed order. The rings are copies filtered to apply ticks after T (pjoin_rings_pack). */
 static pjoin_blob pjoin_blobs[] = {{"stock", pjoin_stock_scalars, sizeof(pjoin_stock_scalars)},
                                    {"frames", pstk_slot_frames, sizeof(pstk_slot_frames)},
-                                   {"held_states", pstk_held_states, sizeof(pstk_held_states)},
-                                   {"held_ranges", pstk_held_ranges, sizeof(pstk_held_ranges)},
+                                   {"held_states", PJOIN_HELD_STATES, sizeof(pstk_held_states)},
+                                   {"held_ranges", PJOIN_HELD_RANGES, sizeof(pstk_held_ranges)},
                                    {"fire_tick", pstk_fire_tick, sizeof(pstk_fire_tick)},
                                    {"fire_on", pstk_fire_on, sizeof(pstk_fire_on)},
                                    {"fire2_on", pstk_fire2_on, sizeof(pstk_fire2_on)},
@@ -46,6 +56,12 @@ static pjoin_blob pjoin_blobs[] = {{"stock", pjoin_stock_scalars, sizeof(pjoin_s
                                    {"pk_fields", pjoin_pk_fields, sizeof(pjoin_pk_fields)},
                                    {"pctl", pjoin_pctl, sizeof(pjoin_pctl)}};
 #define PJOIN_BLOBS (sizeof(pjoin_blobs) / sizeof(*pjoin_blobs))
+#ifdef X4MP_RUST_PILOT_STOCK
+static void pjoin_held_bind(void) {
+    pjoin_blobs[2].data = pstk_held_states;
+    pjoin_blobs[3].data = pstk_held_ranges;
+}
+#endif
 static void pjoin_rings_pack(uint64_t t) {
     memset(pjoin_pstk_ring, 0, sizeof(pjoin_pstk_ring));
     memset(pjoin_pilot_ring, 0, sizeof(pjoin_pilot_ring));
@@ -139,6 +155,7 @@ static int pjoin_store_pointers(unsigned char *store, unsigned length, int to_po
 /* gate.pilot_join_state() on a saver in frame T: every blob (the stores per seated slot after them). 0 when
  * it does not fit. */
 static int pjoin_tables_state(char *out, size_t capacity, uint64_t t) {
+    pjoin_held_bind();
     pjoin_stock_pack();
     pjoin_rings_pack(t);
     for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
@@ -251,6 +268,7 @@ static unsigned char pjoin_store_rx[PILOT_SLOTS + 1][VPL_BLOCK_MAX],
         pjoin_first_rx[PILOT_SLOTS + 1][VPL_BLOCK_MAX];
 static unsigned pjoin_store_rx_len[PILOT_SLOTS + 1], pjoin_first_rx_len[PILOT_SLOTS + 1];
 static int pjoin_tables_parse(const char *text) {
+    pjoin_held_bind();
     unsigned long long t = 0;
     int used = 0, r5 = 0;
     unsigned seen = 0;

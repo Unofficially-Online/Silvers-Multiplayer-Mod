@@ -63,7 +63,7 @@
  *   pilot_stock/c_kept_scripted.h      scripted input for runs without people
  *   pilot_stock/c_kept_replay.h        the replay of every slot's record of a tick
  *   pilot_stock/frame_text.h           the receipt's PSTOCK_1 part
- *   pilot_stock/c_kept_status.h        the status row
+ *   pilot_stock/status.h               the status row
  * Lua methods: pilot_stock/c_kept_lua.h (core/gate.c's method list; C in both builds). */
 
 #include "players/input/pilot_stock/types.h"
@@ -87,7 +87,7 @@
 #include "players/input/pilot_stock/c_kept_scripted.h"
 #include "players/input/pilot_stock/c_kept_replay.h"
 #include "players/input/pilot_stock/frame_text.h"
-#include "players/input/pilot_stock/c_kept_status.h"
+#include "players/input/pilot_stock/status.h"
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "players/input/pilot_stock/rust_check.h"
 #endif

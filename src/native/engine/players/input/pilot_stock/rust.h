@@ -68,6 +68,10 @@ int x4pstk_pstk_frame_text(char *out, size_t capacity);
 static inline int pstk_frame_text(char *out, size_t capacity) {
     return x4pstk_pstk_frame_text(out, capacity);
 }
+int x4pstk_pstk_status(char *out, size_t capacity);
+static inline int pstk_status(char *out, size_t capacity) {
+    return x4pstk_pstk_status(out, capacity);
+}
 uint8_t x4pstk_pstk_hitch_mark(uint64_t now);
 static inline uint8_t pstk_hitch_mark(uint64_t now) {
     return x4pstk_pstk_hitch_mark(now);
@@ -154,4 +158,3 @@ static inline int pstk_slot_record_ok(const pstk_record *r, unsigned slot) {
 #include "players/input/pilot_stock/c_kept_cursor_aim.h"
 #include "players/input/pilot_stock/c_kept_scripted.h"
 #include "players/input/pilot_stock/c_kept_replay.h"
-#include "players/input/pilot_stock/c_kept_status.h"

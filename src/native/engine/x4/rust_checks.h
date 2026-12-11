@@ -3762,6 +3762,11 @@ int64_t x4rc_const_RC_BANK(void);
 int64_t x4rc_const_RC_CAMERA_SIZE(void);
 int64_t x4rc_const_RC_OBJ_R12(void);
 int64_t x4rc_const_RC_OBJ_R12_TRAFFIC(void);
+int64_t x4rc_const_RC_OBJ_NONE(void);
+int64_t x4rc_const_RC_OBJ_RDI(void);
+int64_t x4rc_const_RC_SLOT_UNIVERSE(void);
+int64_t x4rc_const_RC_SITES(void);
+int64_t x4rc_const_RC_THUNK_SIZE(void);
 int64_t x4rc_const_RC_ZONE_TEST_CALL(void);
 int64_t x4rc_const_RC_LANE_CAMERA_CALL(void);
 int64_t x4rc_const_RC_ACTIVATE_CALL(void);
@@ -36599,6 +36604,31 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4rc_const_RC_OBJ_R12_TRAFFIC() != X4_RUST_CONST_BITS(RC_OBJ_R12_TRAFFIC)) {
         printf("rust shells: determinism/attention/region_camera: RC_OBJ_R12_TRAFFIC differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rc_const_RC_OBJ_NONE() != X4_RUST_CONST_BITS(RC_OBJ_NONE)) {
+        printf("rust shells: determinism/attention/region_camera: RC_OBJ_NONE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rc_const_RC_OBJ_RDI() != X4_RUST_CONST_BITS(RC_OBJ_RDI)) {
+        printf("rust shells: determinism/attention/region_camera: RC_OBJ_RDI differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rc_const_RC_SLOT_UNIVERSE() != X4_RUST_CONST_BITS(RC_SLOT_UNIVERSE)) {
+        printf("rust shells: determinism/attention/region_camera: RC_SLOT_UNIVERSE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rc_const_RC_SITES() != X4_RUST_CONST_BITS(RC_SITES)) {
+        printf("rust shells: determinism/attention/region_camera: RC_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4rc_const_RC_THUNK_SIZE() != X4_RUST_CONST_BITS(RC_THUNK_SIZE)) {
+        printf("rust shells: determinism/attention/region_camera: RC_THUNK_SIZE differs from C's\n");
         abort();
     }
     ++checked;

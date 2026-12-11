@@ -1,12 +1,12 @@
 //! What the C unit sees of pilot stock while its codec and its verdict are Rust (tools/dev/rust_shell.py):
 //! pstk_encode, pstk_decode, pstk_fnv, pstk_listed, pstk_verdict, pstk_verdict_slot and pstk_slot_record_ok,
-//! the held inputs, the pick, the stall mark, the focus rule, the local keys, the held settings and the
-//! receipt part under their C names (their state too); the neighbours' C they read (the issued tick,
-//! pilot_early, pilot_foot and the foot slots, the UI replay's families, scan mode, SETA, the long-range
-//! scan, the cutscene's and the cover's keys, pilot_aim, pilot_native's mode and base, the guarded sample
-//! read, the response curve, the settings' names, the receipt's state, hybrid sectors, pilot_death, the other
-//! modules' receipt parts). The rest of the state, the other parts and the Lua methods stay C in both builds
-//! (c_shared.h, c_kept_*.h, c_kept_lua.h).
+//! the held inputs, the pick, the stall mark, the focus rule, the local keys, the held settings, the receipt
+//! part and the status row under their C names (their state too); the neighbours' C they read (the issued
+//! tick, the status row's counters, pilot_early, pilot_foot and the foot slots, the UI replay's families,
+//! scan mode, SETA, the long-range scan, the cutscene's and the cover's keys, pilot_aim, pilot_native's mode
+//! and base, the guarded sample read, the response curve, the settings' names, the receipt's state, hybrid
+//! sectors, pilot_death, the other modules' receipt and status parts and switches). The rest of the state,
+//! the other parts and the Lua methods stay C in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
 use core::ffi::{c_char, c_int, c_uint};
 
 use x4::c::*;
@@ -21,6 +21,7 @@ use super::record_encode::{decode, encode, encoded_length, fnv, head_ok};
 use super::settings_hold::{settings_after_ui, settings_hold, settings_poke, settings_using};
 use super::stall_mark::hitch_mark;
 use super::state::STATE;
+use super::status_row::status;
 use super::types::{
     ACTION_STOP, BYTES_MAX, DOMAIN, EVENT, EVENTS_MAX, Event, FLAG_ACTIVE, FLAG_AIM, FLAG_CURSOR, FLAG_FIRE,
     FLAG_FIRE2, FLAG_HITCH, FLAG_PICK, FLAG_VIEW, FLAGS_KNOWN, HEAD, HELD, HITCH_MS, KIND_ACTION, KIND_RANGE,
@@ -221,10 +222,81 @@ pub fn death_armed() -> bool {
     death_armed_c() != 0
 }
 
+/// This client records its own slot's input (pstk_capturing).
+pub fn capturing() -> bool {
+    capturing_c() != 0
+}
+
+/// pilot_slots is armed (pslot_armed).
+pub fn slots_armed() -> bool {
+    slots_armed_c() != 0
+}
+
+/// pilot_present is armed (pres_armed).
+pub fn present_armed() -> bool {
+    present_armed_c() != 0
+}
+
+/// pilot_foot_body is armed (pfbody_armed).
+pub fn foot_body_armed() -> bool {
+    foot_body_armed_c() != 0
+}
+
+/// pilot_teleport is armed (ptele_armed).
+pub fn teleport_armed() -> bool {
+    teleport_armed_c() != 0
+}
+
+/// pilot_stock_view's status fields into `out` (pview_status).
+pub fn view_status(out: &mut [u8]) -> c_int {
+    view_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_slots' status fields into `out` (pslot_status).
+pub fn slots_status(out: &mut [u8]) -> c_int {
+    slots_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_present's status fields into `out` (pres_status).
+pub fn present_status(out: &mut [u8]) -> c_int {
+    present_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_death's status fields into `out` (pdeath_status).
+pub fn death_status(out: &mut [u8]) -> c_int {
+    death_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_foot's status fields into `out` (pfoot_status).
+pub fn foot_status(out: &mut [u8]) -> c_int {
+    foot_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_foot_body's status fields into `out` (pfbody_status).
+pub fn foot_body_status(out: &mut [u8]) -> c_int {
+    foot_body_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_foot_slots' status fields into `out` (pfslot_status).
+pub fn foot_slots_status(out: &mut [u8]) -> c_int {
+    foot_slots_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// pilot_teleport's status fields into `out` (ptele_status).
+pub fn teleport_status(out: &mut [u8]) -> c_int {
+    teleport_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
 /// pstk_frame_text for C: `capacity` bytes at `out`.
 fn frame_text_c(out: *mut c_char, capacity: usize) -> c_int {
     assert!(!out.is_null() || capacity == 0, "pstk_frame_text: out");
     frame_text(slice_mut(out.cast::<u8>(), capacity))
+}
+
+/// pstk_status for C: `capacity` bytes at `out`.
+fn status_c(out: *mut c_char, capacity: usize) -> c_int {
+    assert!(!out.is_null() || capacity == 0, "pstk_status: out");
+    status(slice_mut(out.cast::<u8>(), capacity))
 }
 
 /// pstk_release_record for C: C writes the record first (a NULL faults).
@@ -297,6 +369,7 @@ x4::c_api! {
         fn pstk_settings_poke(i: c_uint) -> CText = settings_poke(i);
         fn pstk_settings_using(base: Address) -> u64 = settings_using(base);
         fn pstk_frame_text(out: *mut c_char, capacity: usize) -> c_int = frame_text_c(out, capacity);
+        fn pstk_status(out: *mut c_char, capacity: usize) -> c_int = status_c(out, capacity);
         fn pstk_hitch_mark(now: u64) -> u8 = hitch_mark(now);
         fn pstk_focused() -> c_int = flag(focused());
         fn pstk_is_fire(kind: c_uint, id: c_int) -> c_int = flag(is_fire(kind, id));
@@ -367,6 +440,52 @@ x4::c_api! {
         fn foot_slots_frame_text_c(out: *mut c_char, capacity: usize) -> c_int =
             "pfslot_frame_text(out, capacity)";
         fn seta_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "seta_frame_text(out, capacity)";
+        fn capturing_c() -> c_int = "pstk_capturing != 0";
+        fn capture_slot() -> c_uint = "pstk_capture_slot";
+        fn stock_slot() -> c_uint = "pstk_slot";
+        fn flight_known() -> c_uint = "pstk_flight_known";
+        fn capture_start() -> u64 = "pstk_capture_start";
+        fn first_apply() -> u64 = "pstk_first_apply";
+        fn recorded() -> i64 = "pstk_recorded";
+        fn dropped() -> i64 = "pstk_dropped";
+        fn replayed() -> i64 = "pstk_replayed";
+        fn records() -> i64 = "pstk_records";
+        fn staged_count() -> i64 = "pstk_staged_count";
+        fn space_local() -> i64 = "pstk_space_local";
+        fn space_replayed() -> i64 = "pstk_space_replayed";
+        fn cursor_calls() -> i64 = "pstk_cursor_calls";
+        fn injected() -> i64 = "pstk_injected";
+        fn unfocused() -> i64 = "pstk_unfocused";
+        fn overflows() -> i64 = "pstk_overflows";
+        fn max_events() -> i64 = "pstk_max_events";
+        fn aim_installed() -> c_int = "pstk_aim_installed";
+        fn aim_calls() -> i64 = "pstk_aim_calls";
+        fn aim_replaced() -> i64 = "pstk_aim_replaced";
+        fn aim_neutral() -> i64 = "pstk_aim_neutral";
+        fn aim_samples() -> i64 = "pstk_aim_samples";
+        fn aim_sample_failures() -> i64 = "pstk_aim_sample_failures";
+        fn aim_foreign() -> i64 = "pstk_aim_foreign";
+        fn cursor_unfocused() -> i64 = "pstk_cursor_unfocused";
+        fn aim_unfocused() -> i64 = "pstk_aim_unfocused";
+        fn local_unfocused() -> i64 = "pstk_local_unfocused";
+        fn menu_hold_on() -> c_int = "pstk_menu_hold_on";
+        fn menu_holds() -> i64 = "pstk_menu_holds";
+        fn menu_hold_ends() -> i64 = "pstk_menu_hold_ends";
+        fn axis_recorded() -> i64 = "pstk_axis_recorded";
+        fn axis_zeroed() -> i64 = "pstk_axis_zeroed";
+        fn cursor_own() -> i64 = "pstk_cursor_own";
+        fn slots_armed_c() -> c_int = "pslot_armed != 0";
+        fn present_armed_c() -> c_int = "pres_armed != 0";
+        fn foot_body_armed_c() -> c_int = "pfbody_armed != 0";
+        fn teleport_armed_c() -> c_int = "ptele_armed != 0";
+        fn view_status_c(out: *mut c_char, capacity: usize) -> c_int = "pview_status(out, capacity)";
+        fn slots_status_c(out: *mut c_char, capacity: usize) -> c_int = "pslot_status(out, capacity)";
+        fn present_status_c(out: *mut c_char, capacity: usize) -> c_int = "pres_status(out, capacity)";
+        fn death_status_c(out: *mut c_char, capacity: usize) -> c_int = "pdeath_status(out, capacity)";
+        fn foot_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfoot_status(out, capacity)";
+        fn foot_body_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfbody_status(out, capacity)";
+        fn foot_slots_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfslot_status(out, capacity)";
+        fn teleport_status_c(out: *mut c_char, capacity: usize) -> c_int = "ptele_status(out, capacity)";
     }
     constants {
         PILOT_SLOTS = PILOT_SLOTS;
@@ -437,6 +556,5 @@ x4::c_api! {
         "players/input/pilot_stock/c_kept_cursor_aim.h";
         "players/input/pilot_stock/c_kept_scripted.h";
         "players/input/pilot_stock/c_kept_replay.h";
-        "players/input/pilot_stock/c_kept_status.h";
     }
 }

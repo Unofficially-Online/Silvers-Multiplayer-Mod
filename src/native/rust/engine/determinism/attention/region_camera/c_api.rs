@@ -31,14 +31,15 @@ use super::types::{
     BANK, CAMERA_IN_MANAGER, CAMERA_IN_UNIVERSE, CAMERA_SIZE, CAMERAS, EFFECT_CAMERA_CALL, EFFECT_ROWS,
     HWROW_CALL, HWROW_RING, MANAGER, MANAGER2, PLAYER_IN_UNIVERSE, POSE_DEPTH, PROBE_CALL, PROBE_SITES,
     RSIM_CLUSTER_CALL, RSIM_EFFECT_CALL, RSIM_POSITION_CALL, RSIM_SECTOR_CALL, SHADOW, SHAPE_INTERVAL_CALL,
-    SHAPE_KEYS, SHAPE_RNG_DOMAIN, SHAPE_UPDATE_CALL, SOUND_CALL, STANDINS, XS_DISTANCE_CALL,
-    XS_EXTERNAL_CALL, XS_TARGET_CALL, call, group, object, row_group,
+    SHAPE_KEYS, SHAPE_RNG_DOMAIN, SHAPE_UPDATE_CALL, SITES, SOUND_CALL, STANDINS, THUNK_SIZE,
+    XS_DISTANCE_CALL, XS_EXTERNAL_CALL, XS_TARGET_CALL, call, group, object, row_group, slot,
 };
 use super::{
-    controllable_resolve, effect_camera_resolve, effect_rows_log, mining_near_resolve,
-    object_standin_resolve, passes_check, pick_rows_log, poses_latch, region_ancestors_resolve,
-    region_position_get, slots_locate, standin_answers_get, standin_camera_write, traffic_activation_log,
-    traffic_camera_resolve, transform_compute, transform_get, world_watch, zone_tests_filter,
+    ancestors_find, controllable_resolve, effect_camera_resolve, effect_rows_log, mining_near_resolve,
+    object_standin_resolve, passes_check, pick_rows_log, policy_thunks_write, poses_latch,
+    region_ancestors_resolve, region_position_get, slots_locate, stand_ins_resolve, standin_answers_get,
+    standin_camera_write, traffic_activation_log, traffic_camera_resolve, transform_compute, transform_get,
+    world_watch, zone_tests_filter,
 };
 
 /// The aligned keys' table length by its C name (an array length).
@@ -380,6 +381,13 @@ x4::c_api! {
             store_pose(out, transform_compute::forward(&load_pose(lower), &load_pose(upper)));
         fn rc_pose_relative(out: *mut f32, ta: *const f32, tb: *const f32) =
             store_pose(out, transform_compute::relative(&load_pose(ta), &load_pose(tb)));
+        #[hook] fn rc_pick(object: Opaque, site: u64) -> Opaque =
+            Opaque::of_value(stand_ins_resolve::pick(address(object), site).value());
+        fn rc_thunk_bytes(site: c_uint, p: *mut u8) -> c_uint =
+            policy_thunks_write::thunk_bytes(site, Address::new(p as usize));
+        fn rc_ancestor(object: Opaque, klass: c_int) -> Opaque =
+            Opaque::of_value(ancestors_find::ancestor(address(object), klass as u32).value());
+        fn rc_site_ours(i: c_uint) -> c_int = policy_thunks_write::site_ours(i);
     }
     imports {
         fn armed_groups() -> c_uint = "rc_armed_groups";
@@ -398,6 +406,14 @@ x4::c_api! {
         fn policy() -> c_int = "rc_policy";
         fn k_cameras(k: c_uint) -> c_uint = "rc_k_cameras[k]";
         fn pick_rows_ticks() -> c_uint = "rc_pick_rows_ticks";
+        fn k_shadow(k: c_uint) -> c_uint = "rc_k_shadow[k]";
+        fn site_object(i: c_uint) -> c_uint = "rc_sites[i].object";
+        fn site_slot(i: c_uint) -> c_uint = "rc_sites[i].slot";
+        fn site_prefix(i: c_uint, n: c_uint) -> u8 = "rc_sites[i].prefix[n]";
+        fn picks_count() = "InterlockedIncrement64(&rc_picks)";
+        fn picks_two_count() = "InterlockedIncrement64(&rc_picks_two)";
+        fn site_picks_count(i: c_uint) = "InterlockedIncrement64(&rc_site_picks[i])";
+        fn pick_entry() -> Address = "(unsigned char *)(void *)rc_pick";
         fn pick_rows_from() -> u64 = "rc_pick_rows_from";
         fn pick_row_put(row: &PickRow) =
             "rc_pick_ring[(uint64_t)(InterlockedIncrement64(&rc_pick_rows) - 1) % RC_PICK_ROWS] = *row";
@@ -411,7 +427,6 @@ x4::c_api! {
         fn view_sector58() -> Opaque = "rc_view_sector58";
         fn vp2_zone() -> Opaque = "rc_vp2_zone";
         fn fv_highway_zone() -> Opaque = "rc_fv_highway_zone()";
-        fn ancestor(object: Address, class: u32) -> Address = "(unsigned char *)rc_ancestor(object, (int)class)";
         fn hw_others_asked_count() = "InterlockedIncrement64(&rc_hw_others_asked)";
         fn hw_others_set_count() = "InterlockedIncrement64(&rc_hw_others_set)";
         fn pick_rows_count() -> i64 = "InterlockedCompareExchange64(&rc_pick_rows, 0, 0)";
@@ -465,6 +480,11 @@ x4::c_api! {
         RC_CAMERA_SIZE = CAMERA_SIZE;
         RC_OBJ_R12 = object::R12;
         RC_OBJ_R12_TRAFFIC = object::R12_TRAFFIC;
+        RC_OBJ_NONE = object::NONE;
+        RC_OBJ_RDI = object::RDI;
+        RC_SLOT_UNIVERSE = slot::UNIVERSE;
+        RC_SITES = SITES;
+        RC_THUNK_SIZE = THUNK_SIZE;
         RC_ZONE_TEST_CALL = call::ZONE_TEST;
         RC_LANE_CAMERA_CALL = call::LANE_CAMERA;
         RC_ACTIVATE_CALL = call::ACTIVATE;
