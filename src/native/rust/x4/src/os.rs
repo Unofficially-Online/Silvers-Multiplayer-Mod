@@ -140,6 +140,111 @@ pub fn current_process() -> crate::thread::Handle {
     crate::thread::Handle::from_raw(raw).unwrap_or_else(crate::thread::current)
 }
 
+unsafe extern "system" {
+    fn GetTickCount() -> u32;
+    fn GetTickCount64() -> u64;
+    fn OpenProcess(access: u32, inherit: i32, id: u32) -> *mut c_void;
+    fn GetActiveProcessorGroupCount() -> u16;
+    fn GetProcessAffinityMask(process: *mut c_void, process_mask: *mut usize, system_mask: *mut usize)
+    -> i32;
+    fn GetLogicalProcessorInformationEx(relationship: u32, buffer: *mut u8, size: *mut u32) -> i32;
+    fn CreateFileMappingW(
+        file: *mut c_void,
+        attributes: *mut c_void,
+        protect: u32,
+        size_high: u32,
+        size_low: u32,
+        name: *const u16,
+    ) -> *mut c_void;
+    fn MapViewOfFile(
+        mapping: *mut c_void,
+        access: u32,
+        offset_high: u32,
+        offset_low: u32,
+        bytes: usize,
+    ) -> *mut u8;
+}
+
+/// C's `GetCurrentProcessId()`.
+pub fn process_id() -> u32 {
+    // SAFETY: a plain Windows call.
+    unsafe { GetCurrentProcessId() }
+}
+
+/// C's `GetTickCount()`: milliseconds since Windows started, the low 32 bits (wraps after 49.7 days).
+pub fn tick_count() -> u32 {
+    // SAFETY: a plain Windows call.
+    unsafe { GetTickCount() }
+}
+
+/// C's `GetTickCount64()`: milliseconds since Windows started.
+pub fn tick_count64() -> u64 {
+    // SAFETY: a plain Windows call.
+    unsafe { GetTickCount64() }
+}
+
+/// C's `OpenProcess(SYNCHRONIZE, FALSE, pid)` (core/cpu_home: is another process alive?): a handle to wait on
+/// (`wait(0) == WAIT_TIMED_OUT` while it runs), None when it failed. Close it with `close`.
+pub fn open_process_to_wait(pid: u32) -> Option<crate::thread::Handle> {
+    // SAFETY: a plain Windows call with value arguments.
+    crate::thread::Handle::from_raw(unsafe { OpenProcess(0x0010_0000, 0, pid) })
+}
+
+/// C's `GetActiveProcessorGroupCount()`: the processor groups of this PC (1 up to 64 logical processors).
+pub fn active_processor_groups() -> u16 {
+    // SAFETY: a plain Windows call.
+    unsafe { GetActiveProcessorGroupCount() }
+}
+
+/// C's `GetProcessAffinityMask(process, &process_mask, &system_mask)`: Some((process_mask, system_mask)),
+/// None when it failed.
+pub fn process_affinity_mask(process: crate::thread::Handle) -> Option<(usize, usize)> {
+    let (mut process_mask, mut system_mask) = (0usize, 0usize);
+    // SAFETY: a process handle and two locals that live for the call.
+    let ok = unsafe { GetProcessAffinityMask(process.raw(), &mut process_mask, &mut system_mask) } != 0;
+    ok.then_some((process_mask, system_mask))
+}
+
+/// GetLogicalProcessorInformationEx's every relation (RelationAll).
+pub const RELATION_ALL: u32 = 0xFFFF;
+
+/// C's `GetLogicalProcessorInformationEx(relationship, buffer, &size)` (core/cpu_home's two calls): `buffer`
+/// None is C's NULL (the first call: `size` answers the bytes needed); with a buffer, `size` is its length on
+/// the way in (at most `buffer.len()`) and the bytes written on the way out. True when Windows filled it.
+pub fn logical_processor_information(relationship: u32, buffer: Option<&mut [u8]>, size: &mut u32) -> bool {
+    let at = match buffer {
+        Some(buffer) => {
+            *size = (*size).min(u32::try_from(buffer.len()).unwrap_or(u32::MAX));
+            buffer.as_mut_ptr()
+        }
+        None => core::ptr::null_mut(),
+    };
+    // SAFETY: NULL, or a buffer of at least `size` bytes that lives for the call; `size` the caller's.
+    unsafe { GetLogicalProcessorInformationEx(relationship, at, size) != 0 }
+}
+
+/// C's `CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, bytes, name)` (core/cpu_home's list
+/// shared by the processes of this session; `name` UTF-16 with a terminating 0, refused otherwise): the
+/// mapping (a new one, or the one of that name made earlier: `last_error()` says ERROR_ALREADY_EXISTS), None
+/// when it failed. Close it with `close` when no view is needed any more.
+pub fn file_mapping_create(bytes: u32, name: &[u16]) -> Option<crate::thread::Handle> {
+    if name.last() != Some(&0) {
+        return None;
+    }
+    let invalid = core::ptr::without_provenance_mut::<c_void>(usize::MAX);
+    // SAFETY: the paging file (INVALID_HANDLE_VALUE), no attributes, a NUL-terminated name for the call.
+    let raw = unsafe { CreateFileMappingW(invalid, core::ptr::null_mut(), 0x04, 0, bytes, name.as_ptr()) };
+    crate::thread::Handle::from_raw(raw)
+}
+
+/// C's `MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, bytes)`: the view's first byte, None when it
+/// failed. The view lives until the process ends (no UnmapViewOfFile: as core/cpu_home's).
+pub fn map_view(mapping: crate::thread::Handle, bytes: usize) -> Option<crate::Address> {
+    // SAFETY: a mapping handle Windows gave; the view is new memory of ours.
+    let view = unsafe { MapViewOfFile(mapping.raw(), 0x000F_001F, 0, 0, bytes) };
+    (!view.is_null()).then(|| crate::Address::new(view as usize))
+}
+
 /// A DLL of that name is loaded (C's `GetModuleHandleA(name) != NULL`).
 #[inline]
 pub fn module_loaded_c(name: &core::ffi::CStr) -> bool {
@@ -429,6 +534,77 @@ pub fn reserve(at: crate::Address, bytes: usize) -> Option<crate::Address> {
 pub fn commit(at: crate::Address, bytes: usize) -> bool {
     // SAFETY: a commit inside the caller's reservation; Windows refuses one outside it.
     unsafe { !VirtualAlloc(at.value() as *mut c_void, bytes, MEM_COMMIT, PAGE_READWRITE).is_null() }
+}
+
+/// C's `_snwprintf(out, out.len(), format, ...)` (the CRT's legacy wide formatter, as
+/// session/periodic_save's paths are built) one piece at a time: `wide` is a `%ls`, `ansi` a `%hs`,
+/// `unsigned` a `%llu`, `unit` a `%c` (of a wchar_t), `text` the format's own characters. `finish` answers
+/// as the CRT: the units of the whole text when it fits, with a terminating 0 only while there is room for
+/// it (exactly `out.len()` units: none); -1 when it is longer (then `out` holds its first `out.len()`
+/// units, no 0).
+#[derive(Debug)]
+pub struct WideFormat<'a> {
+    out: &'a mut [u16],
+    length: usize,
+}
+
+impl<'a> WideFormat<'a> {
+    /// An empty text into `out`.
+    pub fn new(out: &'a mut [u16]) -> WideFormat<'a> {
+        WideFormat { out, length: 0 }
+    }
+
+    /// One unit (C's `%c` of a wchar_t, or a format character).
+    pub fn unit(&mut self, unit: u16) -> &mut Self {
+        if let Some(slot) = self.out.get_mut(self.length) {
+            *slot = unit;
+        }
+        self.length += 1;
+        self
+    }
+
+    /// The format's own characters (ASCII).
+    pub fn text(&mut self, text: &str) -> &mut Self {
+        text.bytes().fold(self, |format, byte| format.unit(u16::from(byte)))
+    }
+
+    /// C's `%ls`: the units up to the first 0 (or all of them).
+    pub fn wide(&mut self, text: &[u16]) -> &mut Self {
+        text.iter().take_while(|&&unit| unit != 0).fold(self, |format, &unit| format.unit(unit))
+    }
+
+    /// C's `%hs` in the CRT's "C" locale: each byte up to the first 0 becomes the unit of the same value.
+    pub fn ansi(&mut self, text: &[u8]) -> &mut Self {
+        text.iter().take_while(|&&byte| byte != 0).fold(self, |format, &byte| format.unit(u16::from(byte)))
+    }
+
+    /// C's `%llu`.
+    pub fn unsigned(&mut self, value: u64) -> &mut Self {
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        let mut rest = value;
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        digits[at..].iter().fold(self, |format, &digit| format.unit(u16::from(digit)))
+    }
+
+    /// The CRT's answer: the units written (with a 0 after them while there is room), -1 when the text is
+    /// longer than `out`.
+    pub fn finish(&mut self) -> i32 {
+        if self.length > self.out.len() {
+            return -1;
+        }
+        if let Some(slot) = self.out.get_mut(self.length) {
+            *slot = 0;
+        }
+        i32::try_from(self.length).unwrap_or(-1)
+    }
 }
 
 /// C's `MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, capacity)` for `text` WITHOUT its 0:

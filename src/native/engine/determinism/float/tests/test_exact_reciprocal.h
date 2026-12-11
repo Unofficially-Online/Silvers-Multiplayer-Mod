@@ -279,6 +279,17 @@ static void test_exact_reciprocal(void) {
     assert(!hash_ok(X4P(w->rva) - 1, w->length + 2, hex));
     /* hash_ok keeps a passed pin's bytes: the same bytes pass again without hashing; other bytes are hashed, and fail. */
     {
+        /* The kept table is a cache keyed by address and length: earlier tests' entries can fill this
+         * pin's probe run or the byte budget (its stack address moves with the build's layout), and then
+         * the pin is not kept. The check starts from an empty table (a cache: no hash_ok answer changes). */
+        AcquireSRWLockExclusive(&hash_kept_lock);
+        for (unsigned k = 0; k < HASH_KEPT_SLOTS; k++) {
+            free(hash_kept_table[k].bytes);
+            memset(&hash_kept_table[k], 0, sizeof(hash_kept_table[k]));
+        }
+        hash_kept_bytes = 0;
+        ReleaseSRWLockExclusive(&hash_kept_lock);
+        const LONG64 full = hash_kept_full;
         unsigned char pin[200];
         for (unsigned k = 0; k < sizeof(pin); k++) {
             pin[k] = (unsigned char)(k * 7u + 3u);
@@ -287,6 +298,7 @@ static void test_exact_reciprocal(void) {
         assert(digest_hex(pin, sizeof(pin), digest));
         const LONG64 hashed = hash_hashed, kept = hash_kept_hits;
         assert(hash_ok(pin, sizeof(pin), digest) && hash_hashed == hashed + 1 && hash_kept_hits == kept);
+        assert(hash_kept_full == full); /* kept */
         assert(hash_ok(pin, sizeof(pin), digest) && hash_hashed == hashed + 1 && hash_kept_hits == kept + 1);
         pin[100] ^= 1u;
         assert(!hash_ok(pin, sizeof(pin), digest) && hash_hashed == hashed + 2 && hash_kept_hits == kept + 1);

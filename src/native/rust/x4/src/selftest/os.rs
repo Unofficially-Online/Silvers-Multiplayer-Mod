@@ -422,3 +422,83 @@ pub extern "C" fn x4_test_r22(dll: *const u16, units: usize, name: *const core::
     thread::yield_processor();
     out[6] = u64::from(thread::switch_to_thread());
 }
+
+/// Batch R25 (core/cpu_home): out[0] process_id, out[1] tick_count, out[2] tick_count64, out[3] the wait(0)
+/// of this process opened to wait on, out[4] 1 when pid 0 opens (it must not), out[5] the processor groups,
+/// out[6] / out[7] the process / system affinity masks, out[8] the bytes RelationAll needs, out[9] the bytes
+/// written into `info` (0 when refused), out[10] the ideal processor before 0 was set, out[11] the answer of
+/// setting it back, out[12] the mapping's view (0x2525 written at its start; the mapping stays open: the C
+/// test opens the same name and reads it, then closes `out[13]`, the mapping's handle).
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r25(
+    name: *const u16,
+    units: usize,
+    info: *mut u8,
+    info_bytes: usize,
+    out: *mut u64,
+) {
+    use crate::{os, thread};
+    let out = ffi::slice_mut(out, 14);
+    if out.len() != 14 {
+        return;
+    }
+    out[0] = u64::from(os::process_id());
+    out[1] = u64::from(os::tick_count());
+    out[2] = os::tick_count64();
+    if let Some(process) = os::open_process_to_wait(os::process_id()) {
+        out[3] = u64::from(process.wait(0));
+        process.close();
+    }
+    out[4] = u64::from(os::open_process_to_wait(0).is_some_and(thread::Handle::close));
+    out[5] = u64::from(os::active_processor_groups());
+    if let Some((process, system)) = os::process_affinity_mask(os::current_process()) {
+        (out[6], out[7]) = (process as u64, system as u64);
+    }
+    let mut size = 0u32;
+    os::logical_processor_information(os::RELATION_ALL, None, &mut size);
+    out[8] = u64::from(size);
+    let buffer = ffi::slice_mut(info, info_bytes);
+    if os::logical_processor_information(os::RELATION_ALL, Some(buffer), &mut size) {
+        out[9] = u64::from(size);
+    }
+    if let Some(me) = thread::open(os::thread_id(), thread::OPEN_SET_INFORMATION | thread::OPEN_QUERY) {
+        let was = me.set_ideal_processor(0);
+        out[10] = u64::from(was);
+        out[11] = u64::from(me.set_ideal_processor(if was == u32::MAX { 0 } else { was }));
+        me.close();
+    }
+    if let Some(mapping) = os::file_mapping_create(64, ffi::slice(name, units)) {
+        if let Some(view) = os::map_view(mapping, 64) {
+            // SAFETY: a fresh 64-byte view of ours.
+            unsafe { view.as_c().cast::<u32>().write(0x2525) };
+            out[12] = view.value() as u64;
+        }
+        out[13] = mapping.raw() as u64;
+    }
+}
+
+/// Batch R26 (session/periodic_save's paths): `case` 0 = "%lsmpsave" of `wide`, 1 = "%ls\\%hs.xml" of `wide`
+/// and `ansi`, 2 = "%ls\\s%llu.%ls" of `wide`, `number`, `wide`, 3 = "\\\\.\\%c:" of `wide`'s first unit,
+/// 4 = "%hs" of `ansi`;
+/// into `out` of `units` units (x4::os::WideFormat); the answer as the CRT's _snwprintf.
+#[unsafe(no_mangle)]
+pub extern "C" fn x4_test_r26(
+    case: c_int,
+    wide: *const u16,
+    ansi: *const u8,
+    number: u64,
+    out: *mut u16,
+    units: usize,
+) -> c_int {
+    let wide = ffi::slice(wide, 64);
+    let ansi = ffi::slice(ansi, 64);
+    let mut format = crate::os::WideFormat::new(ffi::slice_mut(out, units));
+    match case {
+        0 => format.wide(wide).text("mpsave"),
+        1 => format.wide(wide).text("\\").ansi(ansi).text(".xml"),
+        2 => format.wide(wide).text("\\s").unsigned(number).text(".").wide(wide),
+        3 => format.text("\\\\.\\").unit(wide.first().copied().unwrap_or(0)).text(":"),
+        _ => format.ansi(ansi),
+    };
+    format.finish()
+}

@@ -608,6 +608,86 @@ static void test_ro_r22(void) {
            "SwitchToThread, GetCurrentProcess, LoadLibraryW + GetProcAddress on its base as C's PASS\n");
 }
 
+/* Batch R25 (core/cpu_home): process id, tick counts, a process opened to wait on, processor
+ * groups, affinity masks, GetLogicalProcessorInformationEx's two calls, the thread's ideal
+ * processor, a named mapping's view, as C's. */
+void x4_test_r25(const wchar_t *name, size_t units, unsigned char *info, size_t info_bytes, uint64_t *out);
+static void test_ro_r25(void) {
+    static const wchar_t name[] = L"Local\\x4mp-test-r25";
+    static unsigned char info[1u << 16], mine[1u << 16];
+    uint64_t out[14] = {0};
+    const ULONGLONG t0 = GetTickCount64();
+    x4_test_r25(name, sizeof(name) / sizeof(name[0]), info, sizeof(info), out);
+    assert(out[0] == GetCurrentProcessId() && out[2] >= t0 && out[2] - t0 < 5000);
+    assert((DWORD)(out[1] - (uint32_t)t0) < 5000u);
+    assert(out[3] == WAIT_TIMEOUT && out[4] == 0 && out[5] == GetActiveProcessorGroupCount());
+    DWORD_PTR process = 0, system = 0;
+    assert(GetProcessAffinityMask(GetCurrentProcess(), &process, &system) && out[6] == process &&
+           out[7] == system);
+    DWORD size = 0;
+    GetLogicalProcessorInformationEx(RelationAll, NULL, &size);
+    assert(size && out[8] == size && size <= sizeof(mine));
+    assert(GetLogicalProcessorInformationEx(RelationAll, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)mine,
+                                            &size));
+    assert(out[9] == size && !memcmp(info, mine, size));
+    assert(out[10] != (DWORD)-1 && out[11] == 0);
+    HANDLE m = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
+    const uint32_t *view = m ? (const uint32_t *)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, 64) : NULL;
+    assert(out[12] && out[13] && view && *view == 0x2525u);
+    UnmapViewOfFile(view);
+    UnmapViewOfFile((void *)(uintptr_t)out[12]);
+    CloseHandle(m);
+    CloseHandle((HANDLE)(uintptr_t)out[13]);
+    out[12] = out[13] = 7;
+    x4_test_r25(name, sizeof(name) / sizeof(name[0]) - 1, info, sizeof(info), out); /* no terminating 0 */
+    assert(out[12] == 7 && out[13] == 7); /* refused: no mapping, the slots untouched */
+    printf("rust os: R25 process id, GetTickCount / 64, OpenProcess(SYNCHRONIZE) waited, processor groups, "
+           "affinity masks, RelationAll as C's, ideal processor, a named mapping's view PASS\n");
+}
+
+/* Batch R26 (session/periodic_save): x4::os::WideFormat against this program's CRT _snwprintf, every
+ * size from 1 to past the text (fits with its 0, exactly fills without it, -1 when longer), the four
+ * path forms. */
+int x4_test_r26(int which, const wchar_t *wide, const char *ansi, uint64_t number, wchar_t *out,
+                size_t units);
+static void test_ro_r26(void) {
+    static wchar_t folder[64] = L"C:\\Users\\x\\saves\\", base[64] = L"C:\\save";
+    static const char name[64] = "quick_7", high[64] = "\xe9";
+    for (int which = 0; which < 4; which++) {
+        for (size_t units = 1; units < 40; units++) {
+            wchar_t a[48], b[48];
+            for (unsigned k = 0; k < 48; k++) {
+                a[k] = b[k] = 0x7777;
+            }
+            int c = -2;
+            switch (which) {
+                case 0:
+                    c = _snwprintf(a, units, L"%lsmpsave", folder);
+                    break;
+                case 1:
+                    c = _snwprintf(a, units, L"%ls\\%hs.xml", base, name);
+                    break;
+                case 2:
+                    c = _snwprintf(a, units, L"%ls\\s%llu.%ls", base, 18446744073709551615ull, base);
+                    break;
+                default:
+                    c = _snwprintf(a, units, L"\\\\.\\%c:", folder[0]);
+                    break;
+            }
+            const wchar_t *const wide = which == 1 || which == 2 ? base : folder;
+            const int r = x4_test_r26(which, wide, name, 18446744073709551615ull, b, units);
+            assert(r == c && !memcmp(a, b, sizeof(a)));
+        }
+    }
+    /* %hs of a byte >= 0x80 depends on the CRT's locale: shown, not asserted */
+    wchar_t ca[4] = {0}, cb[4] = {0};
+    const int na = _snwprintf(ca, 4, L"%hs", high), nb = x4_test_r26(4, base, high, 0, cb, 4);
+    printf("rust os: R26 note: %%hs of byte 0xe9: CRT %d unit %04x, WideFormat %d unit %04x\n", na, ca[0], nb,
+           cb[0]);
+    printf("rust os: R26 WideFormat as the CRT's _snwprintf (%%ls %%hs %%llu %%c; fits, exactly full, -1 "
+           "longer) PASS\n");
+}
+
 static void test_rs_os(void) {
     test_ro_wait_any();
     test_ro_heap_and_pages();
@@ -620,6 +700,8 @@ static void test_rs_os(void) {
     test_ro_r16();
     test_ro_r10();
     test_ro_r22();
+    test_ro_r25();
+    test_ro_r26();
     test_ro_lua_text();
     test_ro_walk();
     test_ro_figures();

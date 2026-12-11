@@ -209,7 +209,7 @@ def build(args, p):
                               '-o', str(out/'test_wire_crypto.exe')], check=True)
         compile_(common+[str(source/'determinism/float/tests/test_rotation_xml_scope.c'),
                               '-o', str(out/'test_rotation_scope.exe')], check=True)
-        compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'),
+        compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_creation_forward.exe')], check=True)
         compile_(common+['-shared', str(source/'determinism/random/tests/test_creation_rng.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_creation_rng.dll')], check=True)

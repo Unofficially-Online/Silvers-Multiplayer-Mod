@@ -80,6 +80,7 @@ unsafe extern "system" {
         resume: i32,
     ) -> i32;
     fn SwitchToThread() -> i32;
+    fn SetThreadIdealProcessor(thread: *mut c_void, number: u32) -> u32;
 }
 
 /// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
@@ -90,6 +91,10 @@ pub const OPEN_GET_CONTEXT: u32 = 0x0008;
 pub const OPEN_QUERY: u32 = 0x0040;
 /// OpenThread's right to the limited queries (THREAD_QUERY_LIMITED_INFORMATION).
 pub const OPEN_QUERY_LIMITED: u32 = 0x0800;
+/// OpenThread's right to set information (THREAD_SET_INFORMATION: the ideal processor).
+pub const OPEN_SET_INFORMATION: u32 = 0x0020;
+/// OpenThread's right to the limited settings (THREAD_SET_LIMITED_INFORMATION: the selected CPU sets).
+pub const OPEN_SET_LIMITED: u32 = 0x0400;
 
 /// C's `OpenThread(access, FALSE, id)`: the thread's handle, None when it failed. Close it with `close`.
 pub fn open(id: u32, access: u32) -> Option<Handle> {
@@ -210,6 +215,13 @@ impl Handle {
     pub fn close(self) -> bool {
         // SAFETY: as wait.
         unsafe { CloseHandle(self.raw()) != 0 }
+    }
+
+    /// C's `SetThreadIdealProcessor(handle, number)` (core/cpu_home): the previous ideal processor, u32::MAX
+    /// ((DWORD)-1) when it failed.
+    pub fn set_ideal_processor(self, number: u32) -> u32 {
+        // SAFETY: as wait.
+        unsafe { SetThreadIdealProcessor(self.raw(), number) }
     }
 
     /// C's `SuspendThread(handle)`: the previous suspend count (u32::MAX when it failed).
