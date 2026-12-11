@@ -20,6 +20,9 @@ fn after_kind(code: u32) -> bool {
 
 /// The handler on one exception: a line when a budget allows; it always answers EXCEPTION_CONTINUE_SEARCH.
 pub fn run(info: Option<&ExceptionInfo>) -> i32 {
+    if STATE.walking.load(Ordering::SeqCst) == os::thread_id().cast_signed() {
+        return CONTINUE_SEARCH; // a fault of our own guarded chain walk (line_write::step_guarded)
+    }
     let record = info.filter(|info| info.has_record());
     let base = c_api::image_base();
     let armed = || STATE.arming.armed.load(Ordering::SeqCst) != 0;

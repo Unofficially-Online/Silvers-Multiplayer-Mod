@@ -9,7 +9,7 @@ use super::banks_read;
 use super::c_api::{FindFn, find_call, note_call, sink_call};
 use super::captures_compute::shield_time;
 use super::index_build::{build_publish, rebuild};
-use super::items_read::{item_at, item_set};
+use super::items_read::{changed_set, item_at, item_set};
 use super::objects_find::view_anchor_read;
 use super::objects_read::record;
 use super::state::{STATE, stage};
@@ -137,7 +137,7 @@ impl Part {
         self.used += AGGREGATE_ROW;
         if Part::changed(item, &previous) {
             let census = &STATE.census;
-            STATE.tables.changed.get().expect("world_hash_changed").set_at(census.changes.get() as usize, i);
+            changed_set(census.changes.get(), i);
             census.changes.set(census.changes.get() + 1);
         }
         true

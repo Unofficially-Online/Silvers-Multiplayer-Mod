@@ -6,7 +6,7 @@ use x4::os::{self, File};
 use x4::thread::{self, WAIT_FOREVER, WAIT_SIGNALLED};
 use x4::{Address, CText, Ordering, Row};
 
-use super::items_read::{changed_at, item_at};
+use super::items_read::{changed_at, fault_at, item_at};
 use super::state::STATE;
 use super::texts_write::text_bytes;
 use super::types::{FLAG_MOTION, Item, PATH_UNITS, RECORD_KEEP_MAX, RECORD_ROW, RECORD_ROWS_MAX};
@@ -69,7 +69,8 @@ fn head_write(out: &mut [u8], total: u32, rows: u32) -> i32 {
 
 /// The record of the last published capture as one text (the tests' view; the writer makes the same bytes): its
 /// length, 0 when it does not fit; `rows` the rows written (C: world_record_text).
-pub fn text_write(out: &mut [u8], rows: &mut u32) -> usize {
+pub fn text_write(out: &mut [u8], rows: Option<&mut u32>) -> usize {
+    // A NULL `rows` faults only after a text that fits, where C's store faults.
     let total = STATE.census.count.get().wrapping_add(STATE.census.created_count.get());
     let changes = STATE.census.changes.get();
     let n = if changes < RECORD_ROWS_MAX { changes } else { RECORD_ROWS_MAX };
@@ -82,7 +83,10 @@ pub fn text_write(out: &mut [u8], rows: &mut u32) -> usize {
         let at = head + i as usize * RECORD_ROW;
         row_write(&item_at(changed_at(i)), &mut out[at..at + RECORD_ROW]);
     }
-    *rows = n;
+    match rows {
+        Some(rows) => *rows = n,
+        None => fault_at(true, 0),
+    }
     head + n as usize * RECORD_ROW
 }
 

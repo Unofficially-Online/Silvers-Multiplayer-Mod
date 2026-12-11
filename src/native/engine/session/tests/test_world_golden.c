@@ -154,6 +154,18 @@ static void spread_reset(unsigned schema, const wscen_layout *layout) {
     TEST(world_hash_capture_with(1, schema, golden_find));   /* the probe's tick 1: always a full capture */
     wscen_step(2);
 }
+/* world_record_text faulted (an access violation, as C's store through NULL): 1. The pointer goes through a
+ * volatile so the compiler cannot see the NULL and put a trap in place of the store. */
+static __attribute__((noinline)) int record_faults(char *out, size_t capacity, unsigned *rows) {
+    unsigned *volatile through = rows;
+    __try {
+        (void)world_record_text(out, capacity, through);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        return 1;
+    }
+    return 0;
+}
 /* Census record (session/world_hash.h world_record_text/world_record_write, native_gate_world_record): after a published
  * capture, one fixed-width row per changed item with the page's key, type, flags, parent and hash prefixes; the file of the
  * capture's slot holds the same bytes; the first capture and an open cycle write nothing. */
@@ -199,6 +211,14 @@ static void record_checks(unsigned schema, const wscen_layout *layout) {
     unsigned none = 0;
     TEST(world_record_text(back, strlen(head) + (size_t)rows * WORLD_RECORD_ROW - 1, &none) == 0 &&
          !none); /* does not fit: nothing */
+    /* NULL as C: a NULL rows pointer is stored to only when the text fits (the store faults); a missing
+     * changed table faults at its first row. The Rust module raises C's access violation there, no panic. */
+    TEST(world_record_text(back, strlen(head) + (size_t)rows * WORLD_RECORD_ROW - 1, NULL) == 0);
+    TEST(record_faults(back, sizeof(back), NULL));
+    unsigned *const changed = world_hash_changed;
+    world_hash_changed = NULL;
+    TEST(record_faults(back, sizeof(back), &none) && !none);
+    world_hash_changed = changed;
     /* The rows and the file are made on the writer thread: queued at once, written at the join (the next capture's open,
      * the next record, the status, the gate's stop). */
     TEST(world_record_write(5) && world_record_last_rows == world_hash_changes &&

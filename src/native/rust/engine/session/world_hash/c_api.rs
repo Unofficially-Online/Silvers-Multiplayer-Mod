@@ -559,7 +559,7 @@ x4::c_api! {
         fn world_record_status(out: *mut c_char, capacity: usize) -> c_int =
             records_write::status(slice_mut(out.cast::<u8>(), capacity));
         fn world_record_text(out: *mut c_char, capacity: usize, rows: *mut c_uint) -> usize =
-            records_write::text_write(slice_mut(out.cast::<u8>(), capacity), record_mut(rows, "rows"));
+            records_write::text_write(slice_mut(out.cast::<u8>(), capacity), slice_mut(rows, 1).first_mut());
         fn world_record_join() = records_write::join();
         fn world_record_row(item: *const Item, out: *mut c_char) =
             records_write::row_write(refer(item).expect("item"), slice_mut(out.cast::<u8>(), RECORD_ROW));

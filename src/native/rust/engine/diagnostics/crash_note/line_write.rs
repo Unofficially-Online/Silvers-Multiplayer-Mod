@@ -1,9 +1,10 @@
 //! The crash line: "[X4LAN] NATIVE_GATE <label> tick= code= at= access= data= thread= <registers> pilot=
 //! chain=", ended by CR LF (C's crash_note_text_as).
-use x4::guard::ExceptionInfo;
-use x4::{Address, Register, Row, gate, os};
+use x4::guard::{self, ExceptionInfo, Filter, FrameWalk};
+use x4::{Address, Ordering, Register, Row, gate, os};
 
 use super::c_api;
+use super::state::STATE;
 use super::types::{CHAIN, FRAME_ROOM, WHERE_BYTES};
 use super::where_write;
 
@@ -56,9 +57,21 @@ fn chain_write(info: &ExceptionInfo, row: &mut Row<'_>) {
         where_write::at(Address::new(walk.rip() as usize), &mut place);
         row.append_text(if frame != 0 { ">" } else { "" });
         row.append_chars(&place);
-        if !walk.step() {
+        if !step_guarded(&mut walk) {
             break;
         }
         frame += 1;
     }
+}
+
+/// One frame up under a guard; false when the step failed or faulted (where C's unguarded walk would fault).
+fn step_guarded(walk: &mut FrameWalk) -> bool {
+    // A context that no longer matches the stack (a test's saved one, a corrupt stack) can hand Windows' unwinder a
+    // wild stack pointer. Meanwhile this thread is the walking one: its own fault writes no first-chance line and
+    // uses no budget (first_chance_filter::run).
+    let me = os::thread_id().cast_signed();
+    let outer = STATE.walking.swap(me, Ordering::SeqCst);
+    let stepped = guard::catch(Filter::AccessViolation, || walk.step()).unwrap_or(false);
+    STATE.walking.store(outer, Ordering::SeqCst);
+    stepped
 }

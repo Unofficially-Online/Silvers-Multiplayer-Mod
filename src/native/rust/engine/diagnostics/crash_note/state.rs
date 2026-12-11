@@ -21,6 +21,9 @@ pub struct State {
     /// The thread whose access violations its own guard handles: they write no line (crash_note_quiet; the
     /// step watch's walk). 0: none.
     pub quiet: AtomicI32,
+    /// The thread walking a line's chain under a guard (Rust only): an access violation of its own walk is no
+    /// first-chance line. 0: none.
+    pub walking: AtomicI32,
     /// The line buffers.
     pub buffers: Buffers,
 }
@@ -89,6 +92,7 @@ pub static STATE: State = State {
     },
     teardown: Teardown { seen: AtomicI32::new(0), left: AtomicI32::new(0) },
     quiet: AtomicI32::new(0),
+    walking: AtomicI32::new(0),
     buffers: Buffers {
         line: Cell::new([0; LINE_BYTES]),
         first_line: Cell::new([0; LINE_BYTES]),
