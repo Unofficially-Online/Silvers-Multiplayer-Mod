@@ -216,3 +216,10 @@ determinism/physics/bullet_cadence c
 determinism/physics/weapon_fire c
 determinism/navigation/tempzone_local c
 session/join/join_world c
+players/missions/offer_discovery c
+determinism/random/creation_trace_forward c
+determinism/scripts/npc/npc_rng c
+determinism/flight/spline c
+core/timer_resolution c
+core/sha256 c
+core/tick c

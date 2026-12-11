@@ -4,5 +4,6 @@
 // Modules (one line each, sorted).
 pub mod nested_action;
 pub mod npc_action;
+pub mod npc_rng;
 pub mod npc_speak;
 pub mod speak_timer;

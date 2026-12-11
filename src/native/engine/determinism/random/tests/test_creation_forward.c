@@ -10,6 +10,8 @@
 #include <assert.h>
 static unsigned char *image, *thunk;
 #include "x4/builds.h"
+/* With the module in Rust, its calls into C reach the stand-ins below (x4/rust_imports.h after them). */
+#define X4_RUST_OWN_IMPORTS_CREATION_TRACE_FORWARD
 /* native_gate_spawn_rng stays off here too (determinism/random/tests/test_spawn_rng.h runs it). */
 typedef struct {
     int active;
@@ -81,6 +83,9 @@ static void creation_abort(unsigned index) {
     ++aborts;
     SetLastError(0xfadedbad);
 }
+#ifdef X4MP_RUST_CREATION_TRACE_FORWARD
+#include "x4/rust_imports.h"
+#endif
 static void original_check(const uint64_t *args, unsigned count) {
     assert(GetLastError() == 0x12345678 && count == expected_count && !memcmp(args, expected, count * 8));
     ++originals;

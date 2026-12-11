@@ -4,6 +4,7 @@
  * Turn on: native_gate_offer_discovery (on by default; off in mixed Windows/Linux games).
  * History: docs/native/history/offer_discovery.md */
 
+#ifndef X4MP_RUST_OFFER_DISCOVERY /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_mpp_discovery(lua_State *L) {
@@ -11,3 +12,9 @@ static int lua_mpp_discovery(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "players/missions/offer_discovery/rust_check.h"
+#endif
+#else
+#include "players/missions/offer_discovery/rust_lua.h"
+#endif

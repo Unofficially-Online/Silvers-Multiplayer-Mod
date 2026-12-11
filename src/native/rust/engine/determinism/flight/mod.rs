@@ -6,4 +6,5 @@ pub mod dock;
 pub mod dock_store;
 pub mod near_solver;
 pub mod own_solver;
+pub mod spline;
 pub mod spline_phase;

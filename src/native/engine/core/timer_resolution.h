@@ -4,6 +4,7 @@
  * Limits: process-local and wall-clock only; no simulated value depends on either.
  * History: docs/native/history/timer_resolution.md */
 
+#ifndef X4MP_RUST_TIMER_RESOLUTION /* the C module; Rust: src/native/rust/engine */
 /* Entry points (the UI thread; the Lua methods are in core/lua/timer_resolution_lua.h).
  *   full_speed_arm()                       gate.full_speed(): the probe, once per session
  *   timer_resolution_arm(ms)               gate.timer_resolution(ms): the probe, after the start
@@ -13,6 +14,8 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_full_speed         default on
  *   native_gate_timer_resolution   1..15 ms, default off (an experiment) */
+
+#include "core/timer_resolution/types.h"
 
 /* ---- Timer period (experiment) ---- */
 
@@ -51,9 +54,6 @@ static void timer_resolution_restore(void) {
 
 /* SetProcessInformation(ProcessPowerThrottling) on this process: execution speed and timer resolution
  * controlled and off (execution speed only before Windows 11). Returns the flags set (5 or 1), or 0. */
-typedef struct {
-    ULONG Version, ControlMask, StateMask;
-} full_speed_state;
 typedef BOOL(WINAPI *full_speed_set_fn)(HANDLE, int, LPVOID, DWORD);
 static unsigned full_speed_flags;
 static unsigned full_speed_arm(void) {
@@ -82,3 +82,6 @@ static int timer_resolution_status(char *out, size_t capacity) {
     int n = snprintf(out, capacity, "active=%d ms=%u", timer_period_active, timer_period_ms);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#else
+#include "core/timer_resolution/rust.h"
+#endif

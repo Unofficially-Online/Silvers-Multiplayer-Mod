@@ -2,6 +2,7 @@
  * core/gate.c includes this file at the place these functions had in the unit (core/timer_resolution.h).
  * History: docs/native/history/timer_resolution.md */
 
+#ifndef X4MP_RUST_TIMER_RESOLUTION /* the C Lua methods; Rust: rust_lua.h */
 static int lua_timer_resolution(lua_State *L) {
     double ms = p_lua_tonumber(L, 1);
     p_lua_pushnumber(L, isfinite(ms) && ms >= 1 && ms <= 15 && floor(ms) == ms &&
@@ -23,3 +24,9 @@ static int lua_timer_resolution_status(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/timer_resolution/rust_check.h"
+#endif
+#else
+#include "core/timer_resolution/rust_lua.h"
+#endif

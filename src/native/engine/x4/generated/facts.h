@@ -127,6 +127,7 @@ typedef struct { uintptr_t raw; } x4_asset_manager; /*  */
 typedef struct { uintptr_t raw; } x4_asset_key; /*  */
 typedef struct { uintptr_t raw; } x4_asset_handle; /*  */
 typedef struct { uintptr_t raw; } x4_spline_calculator; /*  */
+typedef struct { uintptr_t raw; } x4_spline_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_steering_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_steering_path_job; /*  */
 typedef struct { uintptr_t raw; } x4_jolt_physics_system; /*  */
@@ -246,7 +247,6 @@ typedef struct { uintptr_t raw; } x4_rot_control_a; /*  */
 typedef struct { uintptr_t raw; } x4_sequence_control_unit; /*  */
 typedef struct { uintptr_t raw; } x4_shaking_camera_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_shoot_controller; /*  */
-typedef struct { uintptr_t raw; } x4_spline_flight_control_model; /*  */
 typedef struct { uintptr_t raw; } x4_static_movement_controller; /*  */
 typedef struct { uintptr_t raw; } x4_steering_behaviour; /*  */
 typedef struct { uintptr_t raw; } x4_steering_model; /*  */
@@ -7098,6 +7098,12 @@ static const x4_function x4_fn_asset_manager_queue_load = {0x14bb1d0u, 0x0u, "",
 /* unverified: the first 256 bytes of the route request job, checked before the spline phase jumps its entry to our stub */
 #define X4_RVA_SPLINE_CALCULATOR_RUN_HEAD 0xec0cb0u
 static const x4_function x4_pin_spline_calculator_run_head = {0xec0cb0u, 0x100u, "814c2328b986198ce9699f0dba5ad127a2be2813789eb7cd1e0cbcfc86d5f8bc", "spline_calculator.run_head"};
+/* unverified: the first 629 bytes of the calculator thread's loop (it pops a request, runs it, publishes its status under the result lock), checked before the spline join waits on that publication */
+#define X4_RVA_SPLINE_CALCULATOR_THREAD_LOOP_HEAD 0x1099650u
+static const x4_function x4_pin_spline_calculator_thread_loop_head = {0x1099650u, 0x275u, "8a7a84c0e938f6077cf072946cb6050e594a3a0341c937dd58546e7179ce1ab9", "spline_calculator.thread_loop_head"};
+/* unverified: the calculator queue, whole (90 bytes), checked before the spline join waits on a queued request */
+#define X4_RVA_SPLINE_CALCULATOR_ENQUEUE_WHOLE 0xeb6760u
+static const x4_function x4_pin_spline_calculator_enqueue_whole = {0xeb6760u, 0x5au, "06cb3e7172633ce43392cdb8921e50a8cf394c9616711b5504b91dce30ee8f73", "spline_calculator.enqueue_whole"};
 #define X4_RVA_SPLINE_CALCULATOR_RUN 0xec0cb0u /* audited: SHA-256 of the first 256 bytes */
 static const x4_function x4_fn_spline_calculator_run = {0xec0cb0u, 0x2d5bu, "7e3e1114c607d8ea4717ae26dc7516471ea9aaf3dd0130b761151bda1faa7ffb", "spline_calculator.run"};
 #define X4_RVA_SPLINE_CALCULATOR_ENQUEUE 0xeb6760u /* audited: the calculator queue (pinned 90) */
@@ -7125,6 +7131,45 @@ static const x4_function x4_fn_spline_calculator_thread_loop = {0x1099650u, 0x0u
 /* checked: steering job count, decremented after publication */
 #define X4_RVA_SPLINE_CALCULATOR_STEER_QUEUE_COUNT 0x3d74a08u
 #define X4_RVA_SPLINE_CALCULATOR_WORKER 0x6cf29c0u /* audited: pointer to the calculator worker */
+
+/* ---- spline_flight_control_model ---- */
+
+/* unverified: SplineFlightControlModel::Update, whole (16379 bytes): it consumes the front route request; checked before the spline hook takes its vtable entry */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE_WHOLE 0xeb7230u
+static const x4_function x4_pin_spline_flight_control_model_update_whole = {0xeb7230u, 0x3ffbu, "bf700855ab64122b1142dcf3fceda6f41ea67318f70186e0b2944d9dd5bdfcac", "spline_flight_control_model.update_whole"};
+/* unverified: the route request builder (vtable slot 4), whole (3420 bytes), checked before the spline join waits on the requests it queues */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_ROUTE_WHOLE 0xeb55a0u
+static const x4_function x4_pin_spline_flight_control_model_request_route_whole = {0xeb55a0u, 0xd5cu, "4966db7097c45d251774f62b51dc2896cb57157860c3b6a4c0bc21b4e88c4f21", "spline_flight_control_model.request_route_whole"};
+/* audited: slot 4: builds a route request (pinned 3420) */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_ROUTE 0xeb55a0u
+static const x4_function x4_fn_spline_flight_control_model_request_route = {0xeb55a0u, 0x0u, "", "spline_flight_control_model.request_route"};
+/* audited: SplineFlightControlModel::Update: consumes the front route request, pinned 16379 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE 0xeb7230u
+static const x4_function x4_fn_spline_flight_control_model_update = {0xeb7230u, 0x0u, "", "spline_flight_control_model.update"};
+/* unverified: entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45 */
+#define X4_SPLINE_FLIGHT_CONTROL_MODEL_DEQUE_ENTRY_SIZE 0x50u
+/* unverified: Update's offset in the vtable (slot 14) */
+#define X4_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET 0x70u
+/* checked: two deques {proxy, map, size, offset, count} at +0x70 and +0x98 */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES 0x70u
+/* audited: the progress along the spline, 0..1 (float; +0xd4..+0xdc three speed scale factors) */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS 0xd0u
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR 0xf0u /* checked: obstacle vector (comment) */
+/* unverified: obstacle publication time (set to -1 to force fresh geometry) */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME 0x108u
+/* unverified: two embedded CompositeSpline<5> at +0x158 and +0x1a8 */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES 0x158u
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE 0x218u /* checked: state word (8: no route) */
+/* checked: a caller's argument kept for a later SetTarget */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT 0x418u
+/* audited: pending request deque (proxy, map, map size, offset, size) */
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS 0x428u
+#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT 0x448u /* checked: count of the request deque */
+/* unverified: bytes of the model copied raw (diagnostic) */
+#define X4_SPLINE_FLIGHT_CONTROL_MODEL_SIZE 0x4b0u
+#define X4_SPLINE_FLIGHT_CONTROL_MODEL_SIZE_4C0 0x4c0u /* unverified: the spline model (SPLM) */
+/* checked: U::Path::SplineFlightControlModel vftable */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE 0x2c4f480u
 
 /* ---- steering_flight_control_model ---- */
 
@@ -9323,39 +9368,6 @@ static const x4_function x4_fn_shoot_controller_solve_intercept = {0x7e7460u, 0x
 #define X4_OFF_SHOOT_CONTROLLER_AIM 0x60u /* unverified: aim state */
 #define X4_OFF_SHOOT_CONTROLLER_AIM_CONE 0x80u /* unverified: aim cone (float) */
 #define X4_OFF_SHOOT_CONTROLLER_FLAGS 0x84u /* unverified: flag bit set */
-
-/* ---- spline_flight_control_model ---- */
-
-/* audited: slot 4: builds a route request (pinned 3420) */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_ROUTE 0xeb55a0u
-static const x4_function x4_fn_spline_flight_control_model_request_route = {0xeb55a0u, 0x0u, "", "spline_flight_control_model.request_route"};
-/* audited: SplineFlightControlModel::Update: consumes the front route request, pinned 16379 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE 0xeb7230u
-static const x4_function x4_fn_spline_flight_control_model_update = {0xeb7230u, 0x0u, "", "spline_flight_control_model.update"};
-/* unverified: entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45 */
-#define X4_SPLINE_FLIGHT_CONTROL_MODEL_DEQUE_ENTRY_SIZE 0x50u
-/* unverified: Update's offset in the vtable (slot 14) */
-#define X4_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE_SLOT_OFFSET 0x70u
-/* checked: two deques {proxy, map, size, offset, count} at +0x70 and +0x98 */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES 0x70u
-/* audited: the progress along the spline, 0..1 (float; +0xd4..+0xdc three speed scale factors) */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS 0xd0u
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR 0xf0u /* checked: obstacle vector (comment) */
-/* unverified: obstacle publication time (set to -1 to force fresh geometry) */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME 0x108u
-/* unverified: two embedded CompositeSpline<5> at +0x158 and +0x1a8 */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES 0x158u
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE 0x218u /* checked: state word (8: no route) */
-/* checked: a caller's argument kept for a later SetTarget */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT 0x418u
-/* audited: pending request deque (proxy, map, map size, offset, size) */
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS 0x428u
-#define X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT 0x448u /* checked: count of the request deque */
-/* unverified: bytes of the model copied raw (diagnostic) */
-#define X4_SPLINE_FLIGHT_CONTROL_MODEL_SIZE 0x4b0u
-#define X4_SPLINE_FLIGHT_CONTROL_MODEL_SIZE_4C0 0x4c0u /* unverified: the spline model (SPLM) */
-/* checked: U::Path::SplineFlightControlModel vftable */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE 0x2c4f480u
 
 /* ---- static_movement_controller ---- */
 
@@ -23021,6 +23033,71 @@ static inline int x4_spline_calculator_is_handle(x4_spline_calculator handle) {
 #define x4_spline_calculator_read_worker_running(handle, out, size) ((void)sizeof(x4_spline_calculator_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING), (out), (size)))
 #define x4_spline_calculator_read_worker_running_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_CALCULATOR_WORKER_RUNNING, (out), (size))
 
+/* ---- spline_flight_control_model: sites, tables and accessors ---- */
+
+/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::SplineFlightControlModel::vfunc5 +0x22a */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB653A_SITE 0xeb653au
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb653a_site = {0xeb653au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x176 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB73A6_SITE 0xeb73a6u
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb73a6_site = {0xeb73a6u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss in lockstep_spline_update +0xc0c */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7E3C_SITE 0xeb7e3cu
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7e3c_site = {0xeb7e3cu, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rcpss chain end in lockstep_spline_update +0xc11 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7E41_SITE 0xeb7e41u
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7e41_site = {0xeb7e41u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xcb6 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7EE6_SITE 0xeb7ee6u
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7ee6_site = {0xeb7ee6u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xd06 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7F36_SITE 0xeb7f36u
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7f36_site = {0xeb7f36u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x2563 */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB9793_SITE 0xeb9793u
+static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb9793_site = {0xeb9793u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* audited: the Update entry of SplineFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper */
+#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE 0x2c4f4f0u
+static const x4_site x4_site_spline_flight_control_model_vtable_update = {0x2c4f4f0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+static inline x4_spline_flight_control_model x4_spline_flight_control_model_none(void) {
+    x4_spline_flight_control_model none = {0};
+    return none;
+}
+/* x4/ only: the handle of an address read from X4. */
+static inline x4_spline_flight_control_model x4_spline_flight_control_model_from_raw(uintptr_t raw) {
+    x4_spline_flight_control_model handle = {raw};
+    return handle;
+}
+/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
+static inline x4_spline_flight_control_model x4_spline_flight_control_model_from_pointer(const void *pointer) {
+    x4_spline_flight_control_model handle = {(uintptr_t)pointer};
+    return handle;
+}
+static inline void *x4_spline_flight_control_model_pointer(x4_spline_flight_control_model spline_flight_control_model) {
+    return (void *)spline_flight_control_model.raw;
+}
+static inline int x4_spline_flight_control_model_is_handle(x4_spline_flight_control_model handle) {
+    return handle.raw != 0;
+}
+#define x4_spline_flight_control_model_read_deques(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES), (out), (size)))
+#define x4_spline_flight_control_model_read_deques_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES, (out), (size))
+#define x4_spline_flight_control_model_read_progress(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS), (out), (size)))
+#define x4_spline_flight_control_model_read_progress_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS, (out), (size))
+#define x4_spline_flight_control_model_read_obstacles_vector(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR), (out), (size)))
+#define x4_spline_flight_control_model_read_obstacles_vector_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR, (out), (size))
+#define x4_spline_flight_control_model_read_obstacles_time(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME), (out), (size)))
+#define x4_spline_flight_control_model_read_obstacles_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME, (out), (size))
+#define x4_spline_flight_control_model_read_splines(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES), (out), (size)))
+#define x4_spline_flight_control_model_read_splines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES, (out), (size))
+#define x4_spline_flight_control_model_read_state(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE), (out), (size)))
+#define x4_spline_flight_control_model_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE, (out), (size))
+#define x4_spline_flight_control_model_read_target_argument(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT), (out), (size)))
+#define x4_spline_flight_control_model_read_target_argument_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT, (out), (size))
+#define x4_spline_flight_control_model_read_requests(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS), (out), (size)))
+#define x4_spline_flight_control_model_read_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS, (out), (size))
+#define x4_spline_flight_control_model_read_request_count(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT), (out), (size)))
+#define x4_spline_flight_control_model_read_request_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT, (out), (size))
+
 /* ---- steering_flight_control_model: sites, tables and accessors ---- */
 
 /* unverified: the model's constructor (pinned 1532): first 5 bytes become a jump to the thunk */
@@ -26736,71 +26813,6 @@ static inline int x4_shoot_controller_is_handle(x4_shoot_controller handle) {
 #define x4_shoot_controller_read_aim_cone_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHOOT_CONTROLLER_AIM_CONE, (out), (size))
 #define x4_shoot_controller_read_flags(handle, out, size) ((void)sizeof(x4_shoot_controller_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SHOOT_CONTROLLER_FLAGS), (out), (size)))
 #define x4_shoot_controller_read_flags_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SHOOT_CONTROLLER_FLAGS, (out), (size))
-
-/* ---- spline_flight_control_model: sites, tables and accessors ---- */
-
-/* unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::SplineFlightControlModel::vfunc5 +0x22a */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB653A_SITE 0xeb653au
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb653a_site = {0xeb653au, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x176 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB73A6_SITE 0xeb73a6u
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb73a6_site = {0xeb73a6u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss in lockstep_spline_update +0xc0c */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7E3C_SITE 0xeb7e3cu
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7e3c_site = {0xeb7e3cu, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rcpss chain end in lockstep_spline_update +0xc11 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7E41_SITE 0xeb7e41u
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7e41_site = {0xeb7e41u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xcb6 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7EE6_SITE 0xeb7ee6u
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7ee6_site = {0xeb7ee6u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xd06 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB7F36_SITE 0xeb7f36u
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb7f36_site = {0xeb7f36u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x2563 */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_EXACT_RECIPROCAL_WINDOW_EB9793_SITE 0xeb9793u
-static const x4_site x4_site_spline_flight_control_model_exact_reciprocal_window_eb9793_site = {0xeb9793u, 0u, NULL, &x4_fn_spline_flight_control_model_update, 0x0u, X4_SITE_OTHER, 0x00};
-/* audited: the Update entry of SplineFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper */
-#define X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE 0x2c4f4f0u
-static const x4_site x4_site_spline_flight_control_model_vtable_update = {0x2c4f4f0u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
-static inline x4_spline_flight_control_model x4_spline_flight_control_model_none(void) {
-    x4_spline_flight_control_model none = {0};
-    return none;
-}
-/* x4/ only: the handle of an address read from X4. */
-static inline x4_spline_flight_control_model x4_spline_flight_control_model_from_raw(uintptr_t raw) {
-    x4_spline_flight_control_model handle = {raw};
-    return handle;
-}
-/* The bridge for code not converted yet: a raw pointer as a handle and back (the ratchet counts the uses). */
-static inline x4_spline_flight_control_model x4_spline_flight_control_model_from_pointer(const void *pointer) {
-    x4_spline_flight_control_model handle = {(uintptr_t)pointer};
-    return handle;
-}
-static inline void *x4_spline_flight_control_model_pointer(x4_spline_flight_control_model spline_flight_control_model) {
-    return (void *)spline_flight_control_model.raw;
-}
-static inline int x4_spline_flight_control_model_is_handle(x4_spline_flight_control_model handle) {
-    return handle.raw != 0;
-}
-#define x4_spline_flight_control_model_read_deques(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES), (out), (size)))
-#define x4_spline_flight_control_model_read_deques_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_DEQUES, (out), (size))
-#define x4_spline_flight_control_model_read_progress(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS), (out), (size)))
-#define x4_spline_flight_control_model_read_progress_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_PROGRESS, (out), (size))
-#define x4_spline_flight_control_model_read_obstacles_vector(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR), (out), (size)))
-#define x4_spline_flight_control_model_read_obstacles_vector_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_VECTOR, (out), (size))
-#define x4_spline_flight_control_model_read_obstacles_time(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME), (out), (size)))
-#define x4_spline_flight_control_model_read_obstacles_time_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_OBSTACLES_TIME, (out), (size))
-#define x4_spline_flight_control_model_read_splines(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES), (out), (size)))
-#define x4_spline_flight_control_model_read_splines_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_SPLINES, (out), (size))
-#define x4_spline_flight_control_model_read_state(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE), (out), (size)))
-#define x4_spline_flight_control_model_read_state_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_STATE, (out), (size))
-#define x4_spline_flight_control_model_read_target_argument(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT), (out), (size)))
-#define x4_spline_flight_control_model_read_target_argument_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_TARGET_ARGUMENT, (out), (size))
-#define x4_spline_flight_control_model_read_requests(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS), (out), (size)))
-#define x4_spline_flight_control_model_read_requests_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUESTS, (out), (size))
-#define x4_spline_flight_control_model_read_request_count(handle, out, size) ((void)sizeof(x4_spline_flight_control_model_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT), (out), (size)))
-#define x4_spline_flight_control_model_read_request_count_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_SPLINE_FLIGHT_CONTROL_MODEL_REQUEST_COUNT, (out), (size))
 
 /* ---- static_movement_controller: sites, tables and accessors ---- */
 

@@ -5,4 +5,7 @@
 pub mod net;
 
 // Modules (one line each, sorted).
+pub mod sha256;
+pub mod tick;
 pub mod tick_rate;
+pub mod timer_resolution;

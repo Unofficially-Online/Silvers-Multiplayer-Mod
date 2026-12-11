@@ -6,6 +6,7 @@
 // Modules (one line each, sorted).
 pub mod actor_all;
 pub mod build_rng;
+pub mod creation_trace_forward;
 pub mod death;
 pub mod economy_load;
 pub mod engine_rng;

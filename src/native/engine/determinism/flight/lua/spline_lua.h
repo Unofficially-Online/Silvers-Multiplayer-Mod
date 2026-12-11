@@ -4,6 +4,7 @@
  * stood in the unit.
  * History: docs/native/history/spline.md */
 
+#ifndef X4MP_RUST_SPLINE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* gate.spline_join_all(): every spline update waits for its published route; 1 armed. */
@@ -58,3 +59,9 @@ static int lua_spline(lua_State *L) {
     p_lua_pushlstring(L, out, (size_t)status_length(&row));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/flight/spline/rust_check.h"
+#endif
+#else
+#include "determinism/flight/spline/rust_lua.h"
+#endif

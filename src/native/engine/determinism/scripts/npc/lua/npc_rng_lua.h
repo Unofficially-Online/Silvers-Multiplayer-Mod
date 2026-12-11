@@ -2,6 +2,7 @@
  * npc_exec(n) reads row n and npc_exec_clear() empties them (UI thread).
  * Module: determinism/scripts/npc/npc_rng.h. */
 
+#ifndef X4MP_RUST_NPC_RNG /* the C Lua methods; Rust: rust_lua.h */
 static int lua_npc_exec(lua_State *L) {
     double ordinal = p_lua_tonumber(L, 1);
     if (GetCurrentThreadId() != ui_thread || !isfinite(ordinal) || ordinal < 0 || floor(ordinal) != ordinal) {
@@ -43,3 +44,9 @@ static int lua_npc_exec_clear(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/scripts/npc/npc_rng/rust_check.h"
+#endif
+#else
+#include "determinism/scripts/npc/npc_rng/rust_lua.h"
+#endif

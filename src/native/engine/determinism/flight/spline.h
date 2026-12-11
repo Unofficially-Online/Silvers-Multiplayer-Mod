@@ -5,6 +5,7 @@
  * On in every session: native_gate_spline_diag, _refresh (fresh obstacle geometry), _join, _join_all.
  * History: docs/native/history/spline.md */
 
+#ifndef X4MP_RUST_SPLINE /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   spline_install(refresh, join)    core/gate.c boot with native_gate_spline_diag, after agent_install
  *   spline_join_all_arm()            gate.spline_join_all: UI thread, before the first admitted frame
@@ -22,21 +23,12 @@
  * Stop reasons: 57 the install failed; 58 a read or a wait failed (spline_failures).
  * Status: none here. gate.spline reads spline_samples (the SPLINE rows); gate.poll reads the counters. */
 
-/* ---- X4 facts ---- */
+/* ---- X4 facts and records ---- */
 
-#define SPLINE_ENTRY X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE
-#define SPLINE_UPDATE X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE
+#include "determinism/flight/spline/types.h"
 
 /* ---- Samples and counters ---- */
 
-/* One fixture ship's update: model, slot and flight parameters before [0] and after [1], and its pending
- * request. Raw bytes hold pointers: diagnostics, never portable hashes. Written on the pathing threads. */
-typedef struct {
-    uint64_t tick, calls, time, cheap, applied_cheap, player, waited;
-    uint32_t dt, model[2][0x4b0 / 4], slot[2][0x1a0 / 4], params[0x1a0 / 4];
-    uint64_t pending_count[2];
-    uint32_t pending_status[2], pending_flags[2];
-} spline_sample;
 /* By actor number - 1. */
 static spline_sample spline_samples[ACTOR_CAPACITY];
 /* Set on the UI thread at install and restore. */
@@ -44,28 +36,8 @@ static int spline_installed, spline_restored, spline_refresh, spline_join;
 /* Interlocked counters of the fixture updates. */
 static uint64_t spline_calls, spline_failures, spline_refreshes, spline_joins, spline_waits, spline_timeouts;
 
-/* ---- Motion watch hooks (defined in diagnostics/watches/motion_watch.h) ---- */
-
-/* Request rows for watched ships: begin matches the model's agent, seen reads the front request the update
- * will see (after any join), end reads what the update left. */
-typedef struct {
-    unsigned slot;
-    uint32_t count_in, status, flags, points, result, ordinal;
-    unsigned char cheap, waited;
-} spline_watch_t;
-static int motion_spline_begin(void *model, unsigned char cheap, spline_watch_t *w);
-static void motion_spline_seen(void *model, spline_watch_t *w);
-static void motion_spline_end(void *model, spline_watch_t *w);
-
 /* ---- The pending request deque ---- */
 
-/* The front of a model's pending request deque, its status (0 pending, 1 published) and flags.
- * The update consumes the front request in the first update that finds it published. */
-typedef struct {
-    uint64_t count;
-    uint32_t status, flags;
-    unsigned char *front;
-} spline_front_t;
 static int spline_front(void *model, spline_front_t *f) {
     uint64_t queue[5];
     void *block, *request;
@@ -104,11 +76,9 @@ static int spline_pending(spline_sample *s, void *model, unsigned phase) {
 
 /* ---- Waiting for a published route ---- */
 
-/* The bound of every spline update's wait, in ms (a fixture's own is 1000 ms). Set on the UI thread. */
-#define SPLINE_JOIN_ALL_TIMEOUT 2000u
+/* Set on the UI thread. */
 static int spline_join_all;
-/* Set by determinism/flight/spline_phase.h: under the spline phase no update waits. */
-static int scw_phase_on;
+#include "determinism/flight/spline/c_shared.h"
 /* Interlocked counters of the waits of every update. */
 static uint64_t spline_all_joins, spline_all_waits, spline_all_timeouts, spline_all_failures;
 
@@ -336,3 +306,6 @@ static void spline_restore(void) {
         spline_installed = 0;
     }
 }
+#else
+#include "determinism/flight/spline/rust.h"
+#endif

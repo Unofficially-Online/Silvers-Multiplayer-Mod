@@ -356,6 +356,9 @@ crate::handle!(
     SplineCalculator
 );
 crate::handle!(
+    SplineFlightControlModel
+);
+crate::handle!(
     SteeringFlightControlModel
 );
 crate::handle!(
@@ -711,9 +714,6 @@ crate::handle!(
 );
 crate::handle!(
     ShootController
-);
-crate::handle!(
-    SplineFlightControlModel
 );
 crate::handle!(
     StaticMovementController
@@ -15734,6 +15734,12 @@ pub mod spline_calculator {
             /// unverified: the first 256 bytes of the route request job, checked before the spline phase jumps its entry to our stub
             pub const RUN_HEAD: Function =
                 Function::new(0xec0cb0, 0x100, c"814c2328b986198ce9699f0dba5ad127a2be2813789eb7cd1e0cbcfc86d5f8bc", c"spline_calculator.run_head");
+            /// unverified: the first 629 bytes of the calculator thread's loop (it pops a request, runs it, publishes its status under the result lock), checked before the spline join waits on that publication
+            pub const THREAD_LOOP_HEAD: Function =
+                Function::new(0x1099650, 0x275, c"8a7a84c0e938f6077cf072946cb6050e594a3a0341c937dd58546e7179ce1ab9", c"spline_calculator.thread_loop_head");
+            /// unverified: the calculator queue, whole (90 bytes), checked before the spline join waits on a queued request
+            pub const ENQUEUE_WHOLE: Function =
+                Function::new(0xeb6760, 0x5a, c"06cb3e7172633ce43392cdb8921e50a8cf394c9616711b5504b91dce30ee8f73", c"spline_calculator.enqueue_whole");
         }
         pub mod site {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
@@ -15832,6 +15838,143 @@ pub mod spline_calculator {
                 0x109986b,
                 &[],
                 Some(&crate::generated::spline_calculator::function::THREAD_LOOP),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
+pub mod spline_flight_control_model {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// checked: two deques {proxy, map, size, offset, count} at +0x70 and +0x98
+    pub const DEQUES: usize = 0x70;
+    /// audited: the progress along the spline, 0..1 (float; +0xd4..+0xdc three speed scale factors)
+    pub const PROGRESS: usize = 0xd0;
+    /// checked: obstacle vector (comment)
+    pub const OBSTACLES_VECTOR: usize = 0xf0;
+    /// checked: state word (8: no route)
+    pub const STATE: usize = 0x218;
+    /// checked: a caller's argument kept for a later SetTarget
+    pub const TARGET_ARGUMENT: usize = 0x418;
+    /// audited: pending request deque (proxy, map, map size, offset, size)
+    pub const REQUESTS: usize = 0x428;
+    /// checked: count of the request deque
+    pub const REQUEST_COUNT: usize = 0x448;
+    pub mod function {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: slot 4: builds a route request (pinned 3420)
+        pub const REQUEST_ROUTE: Function =
+            Function::new(0xeb55a0, 0x0, c"", c"spline_flight_control_model.request_route");
+        /// audited: SplineFlightControlModel::Update: consumes the front route request, pinned 16379
+        pub const UPDATE: Function =
+            Function::new(0xeb7230, 0x0, c"", c"spline_flight_control_model.update");
+    }
+    pub mod site {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// audited: the Update entry of SplineFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
+        pub const VTABLE_UPDATE: Site = Site::new(
+            0x2c4f4f0,
+            &[],
+            None,
+            0x0,
+            SiteKind::Other,
+            0x00,
+        );
+    }
+    pub mod global {
+        use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// checked: U::Path::SplineFlightControlModel vftable
+        pub const VTABLE: Global = Global { rva: 0x2c4f480 };
+    }
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45
+        pub const DEQUE_ENTRY_SIZE: u32 = 0x50;
+        /// unverified: Update's offset in the vtable (slot 14)
+        pub const UPDATE_SLOT_OFFSET: u32 = 0x70;
+        /// unverified: obstacle publication time (set to -1 to force fresh geometry)
+        pub const OBSTACLES_TIME: usize = 0x108;
+        /// unverified: two embedded CompositeSpline<5> at +0x158 and +0x1a8
+        pub const SPLINES: usize = 0x158;
+        /// unverified: bytes of the model copied raw (diagnostic)
+        pub const SIZE: u32 = 0x4b0;
+        /// unverified: the spline model (SPLM)
+        pub const SIZE_4C0: u32 = 0x4c0;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: SplineFlightControlModel::Update, whole (16379 bytes): it consumes the front route request; checked before the spline hook takes its vtable entry
+            pub const UPDATE_WHOLE: Function =
+                Function::new(0xeb7230, 0x3ffb, c"bf700855ab64122b1142dcf3fceda6f41ea67318f70186e0b2944d9dd5bdfcac", c"spline_flight_control_model.update_whole");
+            /// unverified: the route request builder (vtable slot 4), whole (3420 bytes), checked before the spline join waits on the requests it queues
+            pub const REQUEST_ROUTE_WHOLE: Function =
+                Function::new(0xeb55a0, 0xd5c, c"4966db7097c45d251774f62b51dc2896cb57157860c3b6a4c0bc21b4e88c4f21", c"spline_flight_control_model.request_route_whole");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::SplineFlightControlModel::vfunc5 +0x22a
+            pub const EXACT_RECIPROCAL_WINDOW_EB653A_SITE: Site = Site::new(
+                0xeb653a,
+                &[],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x176
+            pub const EXACT_RECIPROCAL_WINDOW_EB73A6_SITE: Site = Site::new(
+                0xeb73a6,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss in lockstep_spline_update +0xc0c
+            pub const EXACT_RECIPROCAL_WINDOW_EB7E3C_SITE: Site = Site::new(
+                0xeb7e3c,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rcpss chain end in lockstep_spline_update +0xc11
+            pub const EXACT_RECIPROCAL_WINDOW_EB7E41_SITE: Site = Site::new(
+                0xeb7e41,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xcb6
+            pub const EXACT_RECIPROCAL_WINDOW_EB7EE6_SITE: Site = Site::new(
+                0xeb7ee6,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xd06
+            pub const EXACT_RECIPROCAL_WINDOW_EB7F36_SITE: Site = Site::new(
+                0xeb7f36,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x2563
+            pub const EXACT_RECIPROCAL_WINDOW_EB9793_SITE: Site = Site::new(
+                0xeb9793,
+                &[],
+                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
                 0x0,
                 SiteKind::Other,
                 0x00,
@@ -21553,134 +21696,6 @@ pub mod shoot_controller {
             use crate::facts::{Function, Global, Site, SiteKind, Slot};
             /// unverified: Mindless slot 17: no target; pinned 11 bytes
             pub const NO_TARGET: u32 = 0xa3a20;
-        }
-    }
-}
-
-pub mod spline_flight_control_model {
-    use crate::facts::{Field, Function, Global, Range, Site, Slot};
-    use crate::handle::*;
-    use super::*;
-    /// checked: two deques {proxy, map, size, offset, count} at +0x70 and +0x98
-    pub const DEQUES: usize = 0x70;
-    /// audited: the progress along the spline, 0..1 (float; +0xd4..+0xdc three speed scale factors)
-    pub const PROGRESS: usize = 0xd0;
-    /// checked: obstacle vector (comment)
-    pub const OBSTACLES_VECTOR: usize = 0xf0;
-    /// checked: state word (8: no route)
-    pub const STATE: usize = 0x218;
-    /// checked: a caller's argument kept for a later SetTarget
-    pub const TARGET_ARGUMENT: usize = 0x418;
-    /// audited: pending request deque (proxy, map, map size, offset, size)
-    pub const REQUESTS: usize = 0x428;
-    /// checked: count of the request deque
-    pub const REQUEST_COUNT: usize = 0x448;
-    pub mod function {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: slot 4: builds a route request (pinned 3420)
-        pub const REQUEST_ROUTE: Function =
-            Function::new(0xeb55a0, 0x0, c"", c"spline_flight_control_model.request_route");
-        /// audited: SplineFlightControlModel::Update: consumes the front route request, pinned 16379
-        pub const UPDATE: Function =
-            Function::new(0xeb7230, 0x0, c"", c"spline_flight_control_model.update");
-    }
-    pub mod site {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// audited: the Update entry of SplineFlightControlModel's vtable (vtable = entry - 0x70); swapped to our wrapper
-        pub const VTABLE_UPDATE: Site = Site::new(
-            0x2c4f4f0,
-            &[],
-            None,
-            0x0,
-            SiteKind::Other,
-            0x00,
-        );
-    }
-    pub mod global {
-        use crate::facts::{Function, Global, Site, SiteKind, Slot};
-        /// checked: U::Path::SplineFlightControlModel vftable
-        pub const VTABLE: Global = Global { rva: 0x2c4f480 };
-    }
-    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
-    pub mod proposed {
-        use super::*;
-        /// unverified: entry: spline +0, transform +0x10, word +0x40, flags +0x44 +0x45
-        pub const DEQUE_ENTRY_SIZE: u32 = 0x50;
-        /// unverified: Update's offset in the vtable (slot 14)
-        pub const UPDATE_SLOT_OFFSET: u32 = 0x70;
-        /// unverified: obstacle publication time (set to -1 to force fresh geometry)
-        pub const OBSTACLES_TIME: usize = 0x108;
-        /// unverified: two embedded CompositeSpline<5> at +0x158 and +0x1a8
-        pub const SPLINES: usize = 0x158;
-        /// unverified: bytes of the model copied raw (diagnostic)
-        pub const SIZE: u32 = 0x4b0;
-        /// unverified: the spline model (SPLM)
-        pub const SIZE_4C0: u32 = 0x4c0;
-        pub mod site {
-            use crate::facts::{Function, Global, Site, SiteKind, Slot};
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in U::Path::SplineFlightControlModel::vfunc5 +0x22a
-            pub const EXACT_RECIPROCAL_WINDOW_EB653A_SITE: Site = Site::new(
-                0xeb653a,
-                &[],
-                None,
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x176
-            pub const EXACT_RECIPROCAL_WINDOW_EB73A6_SITE: Site = Site::new(
-                0xeb73a6,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss in lockstep_spline_update +0xc0c
-            pub const EXACT_RECIPROCAL_WINDOW_EB7E3C_SITE: Site = Site::new(
-                0xeb7e3c,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rcpss chain end in lockstep_spline_update +0xc11
-            pub const EXACT_RECIPROCAL_WINDOW_EB7E41_SITE: Site = Site::new(
-                0xeb7e41,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xcb6
-            pub const EXACT_RECIPROCAL_WINDOW_EB7EE6_SITE: Site = Site::new(
-                0xeb7ee6,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0xd06
-            pub const EXACT_RECIPROCAL_WINDOW_EB7F36_SITE: Site = Site::new(
-                0xeb7f36,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
-            /// unverified: rsqrtss->sqrtss + rcpss chain end in lockstep_spline_update +0x2563
-            pub const EXACT_RECIPROCAL_WINDOW_EB9793_SITE: Site = Site::new(
-                0xeb9793,
-                &[],
-                Some(&crate::generated::spline_flight_control_model::function::UPDATE),
-                0x0,
-                SiteKind::Other,
-                0x00,
-            );
         }
     }
 }

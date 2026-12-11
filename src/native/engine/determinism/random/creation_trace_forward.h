@@ -6,6 +6,7 @@
  * Limits: a fault in X4's original aborts the record and goes on unwinding; the thread's last error is kept.
  * History: docs/native/history/creation_trace_forward.md */
 
+#ifndef X4MP_RUST_CREATION_TRACE_FORWARD /* the C module; Rust: src/native/rust/engine */
 /* Entry points (all called by X4 through x4/thunk_emit.h's slots 3072..3552, or the two event calls).
  *   creation_generate(...)            ShipGenerator::Generate: spawn RNG scope, call chain, trace record
  *   creation_initialize(...)          InitializeShip
@@ -262,3 +263,9 @@ static __attribute__((noinline)) void creation_post(uintptr_t owner, uintptr_t e
         }
     }
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "determinism/random/creation_trace_forward/rust_check.h"
+#endif
+#else
+#include "determinism/random/creation_trace_forward/rust.h"
+#endif

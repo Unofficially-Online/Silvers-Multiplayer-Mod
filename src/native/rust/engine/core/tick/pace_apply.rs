@@ -1,0 +1,35 @@
+//! The pace hold on the gate's thread, after the permit, before FrameTick (C's gate_pace_wait).
+use x4::os;
+
+use super::deadlines_compute::{deadline, slip};
+use super::pauses_apply::nap;
+use super::state::{PACE, PACE_INPUTS_AT, PACE_SUM_US, PACE_US, TICK_HZ, TICK_PACE};
+
+/// Holds a step that came early until its deadline; late inputs move the origin first.
+pub fn wait() {
+    PACE_US.set(0);
+    if TICK_PACE.get() == 0 {
+        return;
+    }
+    let frequency = os::performance_frequency();
+    let mut now = os::performance_counter();
+    let start = now;
+    if PACE_INPUTS_AT.get() != 0 {
+        let mut pace = PACE.get();
+        slip(&mut pace, PACE_INPUTS_AT.get(), frequency, TICK_HZ.get());
+        PACE.set(pace);
+        PACE_INPUTS_AT.set(0);
+    }
+    let mut pace = PACE.get();
+    let until = deadline(&mut pace, now, frequency, TICK_HZ.get());
+    PACE.set(pace);
+    if until == 0 {
+        return;
+    }
+    while now < until {
+        nap(until.wrapping_sub(now).wrapping_mul(1_000_000) / frequency);
+        now = os::performance_counter();
+    }
+    PACE_US.set((now.wrapping_sub(start).wrapping_mul(1_000_000) / frequency) as u64);
+    PACE_SUM_US.set(PACE_SUM_US.get().wrapping_add(PACE_US.get()));
+}

@@ -3,4 +3,5 @@
 
 // Modules (one line each, sorted).
 pub mod mission_owners;
+pub mod offer_discovery;
 pub mod ui_missions;

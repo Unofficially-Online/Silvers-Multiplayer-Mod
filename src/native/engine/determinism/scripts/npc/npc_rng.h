@@ -7,6 +7,7 @@
  * Limits: that key is no identity for duplicate cue instances and cannot repair different scheduling.
  * History: docs/native/history/npc_rng.md */
 
+#ifndef X4MP_RUST_NPC_RNG /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/npc_rng_lua.h.
  *   npc_exec_run(exec)               called by X4: the patched entry of ExecState_Run (thunk slot 1088)
@@ -22,19 +23,7 @@
 
 /* ---- The keyed execution experiment ---- */
 
-#define NPC_EXEC_ENTRY X4_RVA_EXEC_STATE_RUN
-#define NPC_EXEC_LIMIT 4096u
-#define NPC_EXEC_KEYS 512u
-typedef void (*npc_exec_fn)(void *);
-typedef struct {
-    uint64_t tick, ordinal, parent, key, call, program, pc, before, scoped, after, restored;
-    unsigned depth;
-    char cue[256];
-} npc_exec_sample;
-typedef struct {
-    uint64_t key, program, pc, tick, calls;
-    char cue[256];
-} npc_exec_key;
+#include "determinism/scripts/npc/npc_rng/types.h"
 static npc_exec_sample npc_exec_samples[NPC_EXEC_LIMIT], *npc_exec_current;
 static npc_exec_key npc_exec_keys[NPC_EXEC_KEYS];
 static unsigned npc_exec_count;
@@ -217,3 +206,6 @@ static int npc_exec_install(void) {
     npc_provenance_enabled = (boot_options & 281474976710656ULL) != 0;
     return 1;
 }
+#else
+#include "determinism/scripts/npc/npc_rng/rust.h"
+#endif

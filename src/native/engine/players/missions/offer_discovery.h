@@ -5,6 +5,7 @@
  * Limits: off in mixed Windows/Linux games (no Linux twin). Found only in its player's space and radius.
  * History: docs/native/history/offer_discovery.md */
 
+#ifndef X4MP_RUST_OFFER_DISCOVERY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * X4's offer routine is hooked at its entry. Outside the gate's pass it answers "listed" with X4's own checks
  * and changes nothing, so every client's menus list what X4 would. In the slots' pass X4's own routine runs
@@ -24,57 +25,10 @@
  *   No stop reason: a failed pin or patch leaves it off, and a lost entry stops the pass ("lost").
  *   Status: ofd_status, part of the MPP row; tools parse its keys. */
 
-/* ---- X4 code we use (9.00): the routine, its two predicates, the memory add, the layouts ---- */
-
-#define OFD_FN 0x114f180u              /* (offer entry) -> listed; changes the player's offer memory */
-#define OFD_FN_SIZE 0x132u
-#define OFD_FN_SHA "a6cb301e3c1dd47e84de7c38795189f1a13177f129ee1c26827623a11114fac9"
-#define OFD_ANCESTOR 0x114f0f0u /* (entry): one of the offer's spaces is an ancestor of X4's player */
-#define OFD_ANCESTOR_SIZE 0x5eu
-#define OFD_ANCESTOR_SHA "e666373e7cb4fae278c5f2e46f3854210593dd6735cf51411e4aee46b0e8ef0c"
-#define OFD_SEEN 0x114efd0u /* (entry): no place or radius, or X4's player within the radius in its sector */
-#define OFD_SEEN_SIZE 0x11fu
-#define OFD_SEEN_SHA "aa2a2bd787aa70bc7134854430e357d89ec942adcbfde1c759894961ae51826a"
-#define OFD_ADD 0x72b060u /* (player, entry, 1): into the memory, PlayerDiscoveredMissionOfferEvent posted */
-#define OFD_ADD_SIZE 0xe6u
-#define OFD_ADD_SHA "75c9e33ce11733528de1fc70c1e00c0da49756de4ed28535f0d98876c342953d"
-/* the universe record and its player (players/slots/virtual_players.h VPS_SINGLETON) */
-#define OFD_UNIVERSE 0x3d198f8u
-#define OFD_PLAYER 0x230u
-#define OFD_MEMORY 0x890a0u /* the player's offer memory */
-#define OFD_MEMORY_HAS 0x30u /* the memory's vtable slot: has(memory, offer ID) */
-#define OFD_IS_CLASS 0x11e8u /* a component's vtable: IsClass(component, class) */
-#define OFD_PLACE_CLASS 0x5fu
-#define OFD_FLAG 0x2e0u /* the place's flag (the routine) and the entry's (the exports skip such entries) */
-#define OFD_ENTRY_VALID 0x08u
-#define OFD_ENTRY_PLACE 0x10u
-#define OFD_HEAD 6u /* the entry's first two instructions, moved to the trampoline */
-#define OFD_STUB 0x00u /* on the page: the jump to ofd_entry */
-#define OFD_TRAMPOLINE 0x20u /* on the page: the entry's first instructions, then the jump back into X4 */
-#define OFD_OFFERS_MAX 4096u
-#define OFD_PERIOD 30u /* ticks between two passes (one second) */
-#define OFD_PHASE 13u
-typedef unsigned char (*ofd_fn)(void *entry);
-typedef unsigned char (*ofd_has_fn)(void *memory, uint64_t id);
-typedef unsigned char (*ofd_class_fn)(void *component, unsigned klass);
-static const unsigned char ofd_head[OFD_HEAD] = {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57};
-
-/* ---- State ---- */
-
-/* The hook: written at install and restore; the pass writes ofd_why "lost". */
-static unsigned char *ofd_page;
-static unsigned char ofd_patched[5];
-static int ofd_installed;
-static const char *ofd_why = "off";
-/* The pass: frame thread. */
-static int ofd_depth; /* > 0: the pass runs X4's own routine (on ofd_thread) */
-static DWORD ofd_thread;
-/* Counters of the status row: interlocked, any thread. */
-static volatile LONG64 ofd_asked, ofd_own, ofd_passes, ofd_listed_count, ofd_refused;
-/* Tests' stand-ins: in place of the trampoline and X4's two predicates. */
-static ofd_fn ofd_original_test, ofd_ancestor_test, ofd_seen_test;
-static int ofd_frame_test = -1; /* >= 0: pslot_frame_thread()'s answer */
-static int (*ofd_scope_test)(unsigned k, int enter); /* in place of pslot_enter / pslot_leave */
+/* Parts: offer_discovery/types.h (X4's code it uses, its offsets, the entry's head),
+ * offer_discovery/c_shared.h (the state and the tests' stand-ins); both C in both builds. */
+#include "players/missions/offer_discovery/types.h"
+#include "players/missions/offer_discovery/c_shared.h"
 
 /* ---- X4's routine, and its answer without changes ---- */
 
@@ -145,8 +99,7 @@ __attribute__((noinline)) static unsigned char ofd_entry(void *entry) {
 /* ---- The pass ---- */
 
 /* Whose offer this is (lua_mpp_owner's rule, mission_owners/mission_owners_lua.h): the slot of its cue or
- * nearest claimed ancestor, 0 nobody's. Tests may answer in its place. */
-static unsigned (*ofd_owner_test)(uint64_t id);
+ * nearest claimed ancestor, 0 nobody's; ofd_owner_test may answer in its place. */
 static unsigned ofd_owner(const unsigned char *entry) {
     uint64_t id = 0;
     if (!read_local(entry, &id, 8) || !id) {
@@ -253,8 +206,6 @@ static unsigned char *ofd_alloc_page(void) {
     }
     return NULL;
 }
-static int view_cas_bytes(unsigned rva, const unsigned char *expected, const unsigned char *value,
-                          unsigned n); /* determinism/attention/view_points/view_points.h */
 /* An absolute jump to target at p: mov rax, target; jmp rax (12 bytes). */
 static void ofd_abs_jump(unsigned char *p, const void *target) {
     p[0] = 0x48;
@@ -338,3 +289,6 @@ static int ofd_status(char *out, size_t cap) {
     status_append_text(&row, ofd_why);
     return status_length(&row);
 }
+#else
+#include "players/missions/offer_discovery/rust.h"
+#endif

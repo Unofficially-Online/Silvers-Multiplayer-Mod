@@ -5,6 +5,7 @@
  * Limits: the relay must run the same rate (--tick-hz); counts in ticks stay counts in ticks.
  * History: docs/native/history/tick.md */
 
+#ifndef X4MP_RUST_TICK /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   gate_tick_configure(hz, pace, started)   gate.tick_rate: the UI thread, before gate.boot
  *   gate_tick_dt(), gate_step_dt()           every module with a per-step deadline or step length
@@ -17,22 +18,17 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_tick_hz     30 (any whole rate 20..60; the gate's own default is 60)
  *   native_gate_tick_pace   default on */
-#ifndef LOCKSTEP_TICK_H
-#define LOCKSTEP_TICK_H
+#pragma once
 #include <math.h>
 #include <stdint.h>
+#include "core/tick/types.h"
 
 /* ---- Rate ---- */
 
-#define GATE_TICK_HZ_DEFAULT 60u
-#define GATE_PACE_CATCHUP_MS 250
-#define GATE_PACE_SPIN_US 1000
 static unsigned gate_tick_hz =
         GATE_TICK_HZ_DEFAULT; /* the rate of the step that runs now (core/tick_rate.h may change it at a step) */
 static unsigned gate_tick_base = GATE_TICK_HZ_DEFAULT; /* the configured one, the session's start rate */
 static int gate_tick_pace;
-#define GATE_TICK_HZ_MIN 20u
-#define GATE_TICK_HZ_MAX 60u
 /* dt = 1/hz is one double division, the same bits on every client for any whole rate. */
 static int gate_tick_hz_valid(unsigned hz) {
     return hz >= GATE_TICK_HZ_MIN && hz <= GATE_TICK_HZ_MAX;
@@ -83,16 +79,10 @@ static __attribute__((unused)) void gate_sim_end(void) {
 
 /* ---- Pacing (pure deadline math, in the performance counter's unit) ---- */
 
-typedef struct {
-    int64_t origin;
-    uint64_t count, rebases, slips;
-    int64_t slipped;
-} gate_pace_state;
 static gate_pace_state gate_pace;
 static uint64_t gate_pace_us, gate_pace_sum_us;
 /* When the next step's inputs were first held, 0 unknown: set by presentation/render/render_frames.h. */
 static int64_t gate_pace_inputs_at;
-#define GATE_PACE_SLIP_CUSHION_US 2000
 /* Inputs held after the deadline move the origin once by the difference plus a cushion: the clock takes their
  * phase. */
 static int gate_pace_slip(gate_pace_state *p, int64_t inputs_at, int64_t freq, unsigned hz) {
@@ -173,9 +163,6 @@ static void gate_pace_nap(int64_t left_us) {
 }
 /* Between two looks at another thread's ready flag: pause and yield, then short naps on a high-resolution
  * timer (one per thread), then Sleep(1). Naps keep the wait near the pass's end without spinning a core. */
-#define GATE_WAIT_YIELD_US 200
-#define GATE_WAIT_NAP_US 100
-#define GATE_WAIT_SPIN_US 20000
 static __attribute__((unused)) _Thread_local HANDLE gate_wait_timer;
 static __attribute__((unused)) _Thread_local int gate_wait_timer_tried;
 static __attribute__((unused)) void gate_wait_pause(const LARGE_INTEGER *since) {
@@ -247,5 +234,13 @@ static void gate_pace_wait(void) {
     gate_pace_us = (uint64_t)((now.QuadPart - start.QuadPart) * 1000000 / f.QuadPart);
     gate_pace_sum_us += gate_pace_us;
 }
+#else
+#include "core/tick/rust.h"
+#endif
 #include "core/tick_rate.h" /* the dynamic step rate (native_gate_tick_dynamic) */
+#ifndef X4MP_RUST_TICK
+
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/tick/rust_check.h"
+#endif
 #endif

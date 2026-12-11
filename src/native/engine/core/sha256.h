@@ -4,6 +4,7 @@
  * Limits: the same results as BCrypt SHA-256 (vectors in linux/test_gate_linux.c); original code.
  * History: docs/native/history/sha256.md */
 
+#ifndef X4MP_RUST_SHA256 /* the C module; Rust: src/native/rust/engine */
 /* Entry points (any thread).
  *   lockstep_sha256(data, n, out)                                 one digest
  *   lockstep_sha256_init / _update / _final                       a digest in pieces (NAT's HMAC, the census)
@@ -25,13 +26,7 @@
 
 /* ---- Context and constants (FIPS 180-4) ---- */
 
-typedef struct {
-    uint32_t h[8];
-    uint64_t bytes;
-    unsigned char block[64];
-    size_t used;
-    int hardware;
-} lockstep_sha256_ctx;
+#include "core/sha256/types.h"
 static const uint32_t lockstep_sha256_k[64] = {
         0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u,
         0xab1c5ed5u, 0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu,
@@ -248,4 +243,10 @@ static void lockstep_sha256(const void *data, size_t length, unsigned char out[3
     lockstep_sha256_update(&c, data, length);
     lockstep_sha256_final(&c, out);
 }
+#endif
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "core/sha256/rust_check.h"
+#endif
+#else
+#include "core/sha256/rust.h"
 #endif
