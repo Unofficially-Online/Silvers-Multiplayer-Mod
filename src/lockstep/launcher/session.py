@@ -1870,7 +1870,7 @@ def alive_for(o, clients, stopped, ended, exited, environ=None):
                  notes).start()
 
 
-def monitor_play(o, run_dir, relay, clients, log, from_end=False):
+def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None):
     """x4ls play: nothing a client logs ends the session. Every row a test session fails on goes to errors.log (the
     console shows the first of each kind per client), the relay's DESYNC/RESYNC/CLOCK_SPLIT/STALL/DROP notices go to
     desyncs.log and the console only (the clients never see them). A client whose gate stops or whose X4 exits is logged;
@@ -1889,6 +1889,9 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False):
                 tail.offset = tail.path.stat().st_size
             except OSError:
                 pass
+    for k, offset in (log_from or {}).items():   # a lobby X4 kept from the last round (netlobby.hand_over): its new rows
+        if k in tails:
+            tails[k].offset = int(offset)
     counts, seen, stopped, exited, over, armed = {}, set(), {}, {}, False, set()
     ended, to_page = {}, set()   # the probe's session end per client (its cause), and who asked for the Multiplayer page
     # Periodic saves (the overlay's native_gate_save_every): each client's saves go from its profile to RUN/saves.

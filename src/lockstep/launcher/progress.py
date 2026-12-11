@@ -639,7 +639,9 @@ class Feed:
             elif phase == 'restarting':
                 if self.tracker is None or not self.tracker.spec['restart'] or self.tracker.state != 'active':
                     self.begin('restart_host' if role == 'host' else 'restart_join', info or {})
-                self.tracker.enter('closing', 'The game is saved. X4 closes now and comes back by itself.')
+                stays = 'stays open' in str((value or {}).get('text') or '')   # a resync in place (rejoin.inplace_words)
+                self.tracker.enter('closing', 'The game is saved. The continued game loads in this X4: it stays open.'
+                                   if stays else 'The game is saved. X4 closes now and comes back by itself.')
             elif phase in ('failed', 'cancelled') and self.active() and self.tracker.spec['restart']:
                 # no restart: the game goes on out of sync in X4, which still runs it: nothing to show over it
                 self.tracker.close()
