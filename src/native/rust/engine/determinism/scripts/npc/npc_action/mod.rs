@@ -9,4 +9,4 @@ mod c_api;
 mod lua_export;
 mod names_read;
 mod state;
-mod types;
+pub(super) mod types;

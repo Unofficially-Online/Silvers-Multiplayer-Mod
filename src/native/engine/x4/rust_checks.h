@@ -3967,6 +3967,10 @@ int64_t x4ww_const_WORLD_WAIT_ENTRY(void);
 int64_t x4ww_const_WORLD_WAIT_CALLER(void);
 int64_t x4ww_const_WORLD_WAIT_VTABLE(void);
 uint64_t x4ww_layout_world_wait_guard(uint32_t index);
+int64_t x4nact_const_NESTED_ACTION_LIMIT(void);
+int64_t x4nact_const_NESTED_ACTION_WORD(void);
+uint64_t x4nact_layout_nested_action_sample(uint32_t index);
+uint64_t x4nact_layout_npc_trigger_action_context(uint32_t index);
 int64_t x4npca_const_NPC_ACTION_LIMIT(void);
 int64_t x4npca_const_NPC_NAME_LIMIT(void);
 uint64_t x4npca_layout_nested_action_sample(uint32_t index);
@@ -38601,6 +38605,111 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4ww_layout_world_wait_guard(24u) != (uint64_t)(offsetof(world_wait_guard, name))) {
         printf("rust shells: determinism/scripts/world_wait: world_wait_guard: offsetof(world_wait_guard, name) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_const_NESTED_ACTION_LIMIT() != X4_RUST_CONST_BITS(NESTED_ACTION_LIMIT)) {
+        printf("rust shells: determinism/scripts/npc/nested_action: NESTED_ACTION_LIMIT differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_const_NESTED_ACTION_WORD() != X4_RUST_CONST_BITS(NESTED_ACTION_WORD)) {
+        printf("rust shells: determinism/scripts/npc/nested_action: NESTED_ACTION_WORD differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(0u) != (uint64_t)(sizeof(nested_action_sample))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: sizeof(nested_action_sample) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(1u) != (uint64_t)(offsetof(nested_action_sample, tick))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, tick) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(2u) != (uint64_t)(offsetof(nested_action_sample, ordinal))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, ordinal) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(3u) != (uint64_t)(offsetof(nested_action_sample, interrupt))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, interrupt) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(4u) != (uint64_t)(offsetof(nested_action_sample, step))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, step) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(5u) != (uint64_t)(offsetof(nested_action_sample, parent))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, parent) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(6u) != (uint64_t)(offsetof(nested_action_sample, program))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, program) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(7u) != (uint64_t)(offsetof(nested_action_sample, pc))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, pc) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(8u) != (uint64_t)(offsetof(nested_action_sample, next))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, next) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(9u) != (uint64_t)(offsetof(nested_action_sample, action))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, action) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(10u) != (uint64_t)(offsetof(nested_action_sample, before))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(11u) != (uint64_t)(offsetof(nested_action_sample, after))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(12u) != (uint64_t)(offsetof(nested_action_sample, actor))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, actor) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(13u) != (uint64_t)(offsetof(nested_action_sample, depth))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, depth) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(14u) != (uint64_t)(offsetof(nested_action_sample, owner))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, owner) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(15u) != (uint64_t)(offsetof(nested_action_sample, chance))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, chance) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(16u) != (uint64_t)(offsetof(nested_action_sample, flags_before))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, flags_before) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_nested_action_sample(17u) != (uint64_t)(offsetof(nested_action_sample, flags_after))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: nested_action_sample: offsetof(nested_action_sample, flags_after) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4nact_layout_npc_trigger_action_context(0u) != (uint64_t)(sizeof(npc_trigger_action_context))) {
+        printf("rust shells: determinism/scripts/npc/nested_action: npc_trigger_action_context: sizeof(npc_trigger_action_context) differs\n");
         abort();
     }
     ++checked;

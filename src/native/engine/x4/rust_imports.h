@@ -28918,6 +28918,133 @@ X4_API uint8_t x4ww_c_ai_wait_call_c(unsigned char *original, void *wait, void *
 }
 #endif
 
+/* ---- determinism/scripts/npc/nested_action ---- */
+
+#if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_NESTED_ACTION)
+X4_API int x4nact_c_stats_active(void);
+X4_API int x4nact_c_stats_active(void) {
+    return stats.active;
+}
+X4_API uint64_t x4nact_c_stats_issued(void);
+X4_API uint64_t x4nact_c_stats_issued(void) {
+    return stats.issued;
+}
+X4_API int x4nact_c_boot_phase(void);
+X4_API int x4nact_c_boot_phase(void) {
+    return boot_phase;
+}
+X4_API uint64_t x4nact_c_boot_options(void);
+X4_API uint64_t x4nact_c_boot_options(void) {
+    return boot_options;
+}
+X4_API unsigned long x4nact_c_ui_thread(void);
+X4_API unsigned long x4nact_c_ui_thread(void) {
+    return ui_thread;
+}
+X4_API int x4nact_c_interrupt_present_c(void);
+X4_API int x4nact_c_interrupt_present_c(void) {
+    return interrupt_current != NULL;
+}
+X4_API int x4nact_c_step_present_c(void);
+X4_API int x4nact_c_step_present_c(void) {
+    return interrupt_step_active != NULL;
+}
+X4_API uint64_t x4nact_c_interrupt_ordinal(void);
+X4_API uint64_t x4nact_c_interrupt_ordinal(void) {
+    return interrupt_current->ordinal;
+}
+X4_API uint64_t x4nact_c_step_ordinal(void);
+X4_API uint64_t x4nact_c_step_ordinal(void) {
+    return interrupt_step_active->ordinal;
+}
+X4_API unsigned x4nact_c_interrupt_actor(void);
+X4_API unsigned x4nact_c_interrupt_actor(void) {
+    return interrupt_current->actor;
+}
+X4_API const char *x4nact_c_interrupt_script(void);
+X4_API const char *x4nact_c_interrupt_script(void) {
+    return interrupt_current->script;
+}
+X4_API const char *x4nact_c_current_script(void);
+X4_API const char *x4nact_c_current_script(void) {
+    return interrupt_current ? interrupt_current->script : NULL;
+}
+X4_API void x4nact_c_dropped_bump(void);
+X4_API void x4nact_c_dropped_bump(void) {
+    (void)++nested_action_dropped;
+}
+X4_API unsigned x4nact_c_fault_site_c(unsigned index);
+X4_API unsigned x4nact_c_fault_site_c(unsigned index) {
+    (void)index;
+    return ((const unsigned[]){IFAULT_ACTION_RNG, IFAULT_ACTION_DEPTH, IFAULT_ACTION_FRAME, IFAULT_ACTION_READ, IFAULT_ACTION_AFTER, IFAULT_ACTION_UNWIND})[index];
+}
+X4_API void x4nact_c_fault_c(unsigned site, unsigned actor, uint64_t pc, unsigned depth, const char *script);
+X4_API void x4nact_c_fault_c(unsigned site, unsigned actor, uint64_t pc, unsigned depth, const char *script) {
+    (void)site;
+    (void)actor;
+    (void)pc;
+    (void)depth;
+    (void)script;
+    interrupt_fault(site, actor, pc, depth, script);
+}
+X4_API void x4nact_c_npc_action_observe_c(void (*original)(void *, void *, void *), void *node, void *exec, void *frame);
+X4_API void x4nact_c_npc_action_observe_c(void (*original)(void *, void *, void *), void *node, void *exec, void *frame) {
+    (void)original;
+    (void)node;
+    (void)exec;
+    (void)frame;
+    npc_action_observe(original, node, exec, frame, interrupt_rng());
+}
+X4_API void x4nact_c_trigger_action_begin_c(size_t context, void *node, void *exec);
+X4_API void x4nact_c_trigger_action_begin_c(size_t context, void *node, void *exec) {
+    (void)context;
+    (void)node;
+    (void)exec;
+    npc_trigger_action_begin((npc_trigger_action_context *)context, node, exec);
+}
+X4_API void x4nact_c_trigger_action_end_c(size_t context);
+X4_API void x4nact_c_trigger_action_end_c(size_t context) {
+    (void)context;
+    npc_trigger_action_end((npc_trigger_action_context *)context);
+}
+X4_API int x4nact_c_layout_pinned_c(void);
+X4_API int x4nact_c_layout_pinned_c(void) {
+    return npc_layout_pinned();
+}
+X4_API int x4nact_c_installed_c(void);
+X4_API int x4nact_c_installed_c(void) {
+    return nested_action_installed;
+}
+X4_API int x4nact_c_set_installed_c(int on);
+X4_API int x4nact_c_set_installed_c(int on) {
+    (void)on;
+    return (nested_action_installed = on);
+}
+X4_API int x4nact_c_set_restored_c(int restored);
+X4_API int x4nact_c_set_restored_c(int restored) {
+    (void)restored;
+    return (nested_action_restored = restored);
+}
+X4_API void x4nact_c_set_original_c(uint8_t (*bytes)[16]);
+X4_API void x4nact_c_set_original_c(uint8_t (*bytes)[16]) {
+    (void)bytes;
+    memcpy(&nested_action_original, *bytes, 16);
+}
+X4_API void x4nact_c_set_patched_c(uint8_t (*bytes)[16]);
+X4_API void x4nact_c_set_patched_c(uint8_t (*bytes)[16]) {
+    (void)bytes;
+    memcpy(&nested_action_patched, *bytes, 16);
+}
+X4_API int x4nact_c_swap_in_c(void);
+X4_API int x4nact_c_swap_in_c(void) {
+    return nested_action_swap(nested_action_original, nested_action_patched);
+}
+X4_API int x4nact_c_swap_back_c(void);
+X4_API int x4nact_c_swap_back_c(void) {
+    return nested_action_swap(nested_action_patched, nested_action_original);
+}
+#endif
+
 /* ---- determinism/scripts/npc/npc_action ---- */
 
 #if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_NPC_ACTION)

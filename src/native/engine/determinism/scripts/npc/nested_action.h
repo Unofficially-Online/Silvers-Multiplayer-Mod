@@ -7,6 +7,7 @@
  * Limits: UI thread only; NESTED_ACTION_LIMIT rows between drains.
  * History: docs/native/history/nested_action.md */
 
+#ifndef X4MP_RUST_NESTED_ACTION /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
  * The gate.* methods are in determinism/scripts/npc/lua/nested_action_lua.h.
  *   nested_action_run(node, exec, frame)   called by X4: ExecState_Run's action call (thunk slot 1024)
@@ -29,18 +30,11 @@
 
 /* ---- Samples ---- */
 
-#define NESTED_ACTION_WORD 0xb58ca0u
-#define NESTED_ACTION_LIMIT 16384u
-typedef void (*nested_action_fn)(void *, void *, void *);
-typedef struct {
-    uint64_t tick, ordinal, interrupt, step, parent, program, pc, next, type, action, before, after;
-    unsigned actor, depth, owner, chance, flags_before, flags_after;
-} nested_action_sample;
+#include "determinism/scripts/npc/nested_action/types.h"
 static nested_action_sample nested_actions[NESTED_ACTION_LIMIT], *nested_current;
 static unsigned nested_action_count;
 static uint64_t nested_action_calls;
-static int nested_action_installed, nested_action_restored;
-static unsigned __int128 nested_action_original, nested_action_patched;
+#include "determinism/scripts/npc/nested_action/c_shared.h"
 
 /* ---- Reading an action ---- */
 
@@ -153,7 +147,9 @@ static void nested_action_observe(nested_action_fn original, void *node, void *e
 }
 
 /* ---- Parts ---- */
-
+#else
+#include "determinism/scripts/npc/nested_action/rust.h"
+#endif
 #include "determinism/scripts/npc/npc_action.h"
 #include "determinism/scripts/npc/npc_provenance.h"
 #include "determinism/scripts/npc/npc_pilot.h"
@@ -165,6 +161,7 @@ static void nested_action_observe(nested_action_fn original, void *node, void *e
 #include "determinism/scripts/npc/npc_finish.h"
 #include "determinism/scripts/npc/npc_ready.h"
 #include "determinism/scripts/npc/npc_deadline.h"
+#ifndef X4MP_RUST_NESTED_ACTION
 
 /* ---- Dispatch chain ---- */
 
@@ -186,17 +183,7 @@ static void nested_action_run(void *node, void *exec, void *frame) {
 
 /* ---- Patch ---- */
 
-static int nested_action_swap(unsigned __int128 expected, unsigned __int128 value) {
-    DWORD old, ignored;
-    if (!VirtualProtect(X4P(NESTED_ACTION_WORD), 16, PAGE_EXECUTE_READWRITE, &old)) {
-        return 0;
-    }
-    unsigned __int128 actual =
-            __sync_val_compare_and_swap((unsigned __int128 *)(X4P(NESTED_ACTION_WORD)), expected, value);
-    VirtualProtect(X4P(NESTED_ACTION_WORD), 16, old, &ignored);
-    FlushInstructionCache(GetCurrentProcess(), X4P(NESTED_ACTION_WORD), 16);
-    return actual == expected;
-}
+#include "determinism/scripts/npc/nested_action/c_kept_swap.h"
 static int nested_action_restore(void) {
     if (!nested_action_installed) {
         return 1;
@@ -233,3 +220,4 @@ static int nested_action_install(void) {
     nested_action_installed = 1;
     return 1;
 }
+#endif

@@ -12960,6 +12960,162 @@ void x4mtint_c_own_slot(void) {
     __builtin_trap();
 }
 #endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_boot_options(void);
+void x4nact_c_boot_options(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_boot_phase(void);
+void x4nact_c_boot_phase(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_current_script(void);
+void x4nact_c_current_script(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_dropped_bump(void);
+void x4nact_c_dropped_bump(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_fault_c(void);
+void x4nact_c_fault_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_fault_site_c(void);
+void x4nact_c_fault_site_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_installed_c(void);
+void x4nact_c_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_interrupt_actor(void);
+void x4nact_c_interrupt_actor(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_interrupt_ordinal(void);
+void x4nact_c_interrupt_ordinal(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_interrupt_present_c(void);
+void x4nact_c_interrupt_present_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_interrupt_script(void);
+void x4nact_c_interrupt_script(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_layout_pinned_c(void);
+void x4nact_c_layout_pinned_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_npc_action_observe_c(void);
+void x4nact_c_npc_action_observe_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_set_installed_c(void);
+void x4nact_c_set_installed_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_set_original_c(void);
+void x4nact_c_set_original_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_set_patched_c(void);
+void x4nact_c_set_patched_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_set_restored_c(void);
+void x4nact_c_set_restored_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_stats_active(void);
+void x4nact_c_stats_active(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_stats_issued(void);
+void x4nact_c_stats_issued(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_step_ordinal(void);
+void x4nact_c_step_ordinal(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_step_present_c(void);
+void x4nact_c_step_present_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_swap_back_c(void);
+void x4nact_c_swap_back_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_swap_in_c(void);
+void x4nact_c_swap_in_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_trigger_action_begin_c(void);
+void x4nact_c_trigger_action_begin_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_trigger_action_end_c(void);
+void x4nact_c_trigger_action_end_c(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_NESTED_ACTION
+void x4nact_c_ui_thread(void);
+void x4nact_c_ui_thread(void) {
+    __builtin_trap();
+}
+#endif
 #ifndef X4_RUST_OWN_IMPORTS_NAV
 void x4nav_c_actor_all_nav_execute_c(void);
 void x4nav_c_actor_all_nav_execute_c(void) {

@@ -59,6 +59,30 @@ pub struct Sample {
     pub flags_after: u32,
 }
 
+impl Sample {
+    /// An empty sample (C's memset).
+    pub const ZERO: Sample = Sample {
+        tick: 0,
+        ordinal: 0,
+        interrupt: 0,
+        step: 0,
+        parent: 0,
+        program: 0,
+        pc: 0,
+        next: 0,
+        type_: 0,
+        action: 0,
+        before: 0,
+        after: 0,
+        actor: 0,
+        depth: 0,
+        owner: 0,
+        chance: 0,
+        flags_before: 0,
+        flags_after: 0,
+    };
+}
+
 /// One NPC lifecycle row (C's npc_action_sample).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -73,30 +97,7 @@ pub struct Action {
 
 impl Action {
     /// An empty row (C's memset).
-    pub const ZERO: Action = Action {
-        state: Sample {
-            tick: 0,
-            ordinal: 0,
-            interrupt: 0,
-            step: 0,
-            parent: 0,
-            program: 0,
-            pc: 0,
-            next: 0,
-            type_: 0,
-            action: 0,
-            before: 0,
-            after: 0,
-            actor: 0,
-            depth: 0,
-            owner: 0,
-            chance: 0,
-            flags_before: 0,
-            flags_after: 0,
-        },
-        named: 0,
-        cue: [0; CUE_TEXT],
-    };
+    pub const ZERO: Action = Action { state: Sample::ZERO, named: 0, cue: [0; CUE_TEXT] };
 }
 
 /// A cue-name cache entry: a cue definition and its path (C's npc_name_entry; md/cue_name.h fills it).

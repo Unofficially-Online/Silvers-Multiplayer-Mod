@@ -210,4 +210,5 @@ core/tick_rate c
 players/ui_reload_hold c
 determinism/physics/physics_calls c
 determinism/scripts/world_wait c
+determinism/scripts/npc/nested_action c
 determinism/scripts/npc/npc_action c
