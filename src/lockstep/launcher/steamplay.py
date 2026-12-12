@@ -1458,12 +1458,7 @@ class HostHandOver(netplay.Job):
         start, story = self.flow.host_start(request.start)   # a start that cannot be hosted is said here, X4 stays
         if start != netkit.HOST_SESSION_START:
             what += f' at the start {self.flow.start_label(start)}'
-        if opened:   # drop-in games play on the master's relay: said here, before X4 closes
-            self.step('asking the master server (drop-in slots)')
-            master, note = self.flow.master()
-            if master is None:
-                raise netplay.JobFailed('Drop-in slots need the master server (it relays the game and keeps the join files).',
-                                        note or 'Host without drop-in slots for a game on the local network.')
+        # (drop-in slots: on the master's relay, or without the master on this PC's own relay: 11 Dec, no refusal here)
         kit = self.config.kit
         self.show('preparing', f'Getting the session for {what} ready...', progress={'what': 'session', 'done': 0.0})
         mode = request.mode or netkit.HOST_SESSION_MODE   # the page's Company: shared (coop) or own (factions)

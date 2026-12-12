@@ -45,14 +45,15 @@ RETRY_KINDS = ('HOST', 'JOIN', 'JOINCODE', 'JOINGAME', 'JOINLAN')   # a failed o
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART')
+                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART', 'OPENHOSTREPORTS')
 # RESTART: the host's /restart after the session ended or Restart from the last save (rejoin.Watch.restart): every
 # player back in the newest save; RESTART|back=N (parse_request): /restart -N, the N-th save of the game, newest first
 # REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
 # the players' chat names in it, why is what prompted it (REPORT_KINDS), note the player's few words. COPYREPORT puts
 # the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game; off
 # unless the player turns it on, since 0.26.5.1); REPORTNOTICE: the player has read the page's line about it (no line is
-# shown any more: kept for older pages).
+# shown any more: kept for older pages). HOSTREPORT|<0/1>: the page's "Send problem data to the host" (hostreports.py: on
+# unless the player turns it off); OPENHOSTREPORTS: the host's folder of the players' records (Explorer).
 REPORT_KINDS = ('manual', 'error', 'ended', 'desync', 'session')
 REPORT_NOTE_MAX_BYTES = 150
 AUTO_REPORTS_VARIABLE = 'X4MP_AUTO_REPORTS'   # 0: no automatic reports in this launcher (test rigs), whatever the page says
@@ -62,6 +63,10 @@ SYNCVIEW_OUT = re.compile(r'SYNCVIEW_OUT first=(\d+)(?: compared=(\S+))?(?: mism
                           r'(?: digests=(\S+))?')
 # The host's own relay (direct and LAN games): its DESYNC notice in relay.log (session.monitor_play's relay_hook).
 RELAY_DESYNC = re.compile(r'NATIVE_GATE DESYNC tick=(\d+) .*?first=(\d+)')
+# The split rule's verdict in this client's X4 log (native_gate_syncview.lua M.note_split, 11 Dec): a split that matched
+# again ('healed': the game is in sync) or a real desync ('apart'). The desync report's part 2 (the whole X4 log and the
+# census after the split) waits for 'apart'; a healed split keeps part 1 only (the log window with the parts that differed).
+SYNCVIEW_SPLIT = re.compile(r'SYNCVIEW_SPLIT kind=(checking|healed|apart) start=(\d+) last=(\d+) steps=(\S+)(?: why=(\w+))?')
 
 
 @dataclass
@@ -80,6 +85,7 @@ class DesyncJob:
     log_sent: dict = field(default_factory=dict)     # client folder -> byte: the whole X4 log a part took up to there
     ips: list = field(default_factory=list)          # the address pseudonyms the parts gave (the game-end report's too)
     state: str = 'waiting'                           # waiting, part1, sent, later, final, off
+    verdict: str = ''                                # the split rule's word: '', checking, healed, apart (Flow.split_seen)
     cancel: threading.Event = field(default_factory=threading.Event)   # the game ended: no part made from now on
     idle: threading.Event = field(default_factory=threading.Event)     # no part is being made or sent
 # OPENLOG: the page's "Open log folder" (the folder of the launcher's log opens in Explorer: the backend's open_log).
@@ -303,10 +309,10 @@ def parse_request(text):
         if len(note.encode('utf-8')) > 3 * REPORT_NOTE_MAX_BYTES:
             return None
         return Request('REPORT', on=names.strip() == '1', about=about.strip(), text=note.strip())
-    if kind == 'AUTOREPORT':
+    if kind in ('AUTOREPORT', 'HOSTREPORT'):
         if fields.strip() not in ('0', '1'):
             return None
-        return Request('AUTOREPORT', on=fields.strip() == '1')
+        return Request(kind, on=fields.strip() == '1')
     if kind == 'JOINLAN':
         index_text = fields.strip()
         if not index_text.isdigit() or not 1 <= int(index_text) <= LAN_SHOWN_MAX:
@@ -366,8 +372,8 @@ def request_text(request):
         return f'STEAMPLAY|{1 if request.on else 0}'
     if request.kind == 'REPORT':
         return f'REPORT|{1 if request.on else 0}|{request.about}|{request.text}'
-    if request.kind == 'AUTOREPORT':
-        return f'AUTOREPORT|{1 if request.on else 0}'
+    if request.kind in ('AUTOREPORT', 'HOSTREPORT'):
+        return f'{request.kind}|{1 if request.on else 0}'
     return request.kind
 
 
@@ -609,6 +615,11 @@ class SessionStart:
     window: int | None = None  # a drop-in game's measured fixed window k (the master's start: relay.lookahead)
     stand_in: tuple = ()  # a continued game started without these saved players: this PC's relay stands in for them
     host_slot: int = 1    # the slot of the PC that hosts: 1, or in a continued game the player who continued it there
+    open_slots: tuple = ()  # the session's drop-in slots (this PC's own relay runs the join path for them: start_relay)
+    files_port: int = 0   # a late start on a host's own relay: the TCP port of its join files (its lobby); 0: the relay's
+    # A slot is a slot (a session with rejoin slots, slots_on): the rejoin slots nobody plays at the Start; this PC's own
+    # relay drops them from tick 0 (--gone-at-start) and a player joins them while the game runs.
+    gone_at_start: tuple = ()
 
 
 @dataclass
@@ -631,6 +642,49 @@ class FlowConfig:
     # The round after a restart after a desync (rejoin.py, netlobby.run): what the old session's job left (its game's
     # code, token, id and secret, the players' names); None in a first round.
     rejoin: dict | None = None
+    # Hosting with the master: the game runs through the server's relay, no port mapping on the router is tried and no
+    # reachability probe (x4ls lobby/host --relay-only, or RELAY_ONLY_ENV=1: relay_only). 10 Dec: a host who wanted no
+    # router change took a drop-in slot only to get this.
+    relay_only: bool = False
+    # Hosting a drop-in game with the master: this PC's own relay in direct mode when the master's probe reaches it, the
+    # join files from this PC (x4ls lobby/host --drop-in-direct, or DROPIN_DIRECT_ENV=1: dropin_direct). Off by default
+    # until proven live (11 Dec): drop-in games with the master play on its relay.
+    dropin_direct: bool = False
+    # A slot is a slot (owner, 11 Dec; hotjoin-2): a game hosted on this PC's own relay (LAN, invite code, direct with
+    # the master) is a join game: every slot 2..N may be empty at the Start, drop and be joined (again) while it runs
+    # (SLOTS_ENV=1: slots_on). Off by default until the live proof.
+    slots: bool = False
+
+
+RELAY_ONLY_ENV = 'X4MP_RELAY_ONLY'
+DROPIN_DIRECT_ENV = 'X4MP_DROPIN_DIRECT'
+SLOTS_ENV = 'X4MP_SLOTS'
+
+
+def slots_on(config, environ=None):
+    """True when this PC hosts its own-relay games as join games (a slot is a slot: FlowConfig.slots or SLOTS_ENV=1)."""
+    environ = os.environ if environ is None else environ
+    return bool(getattr(config, 'slots', False)) or environ.get(SLOTS_ENV, '').strip() == '1'
+
+
+# A join game (rejoin slots) runs on this PC's own relay only: the server's relay as deployed does not run rejoin slots.
+SLOTS_RELAY_REFUSAL = ('This game lets players join and come back at any time, which needs your PC to run the game '
+                       "(direct mode), and the server could not reach your PC's ports.")
+SLOTS_RELAY_HELP = ('Open the ports on your router (or allow port mapping) and host again, or host on the LAN / by '
+                    'invite code. The server\'s relay takes such games after its next update.')
+
+
+def dropin_direct(config, environ=None):
+    """True when this PC hosts a master game's drop-in slots on its own relay in direct mode (FlowConfig.dropin_direct or
+    DROPIN_DIRECT_ENV=1), when the master's probe reaches it; never with relay_only."""
+    environ = os.environ if environ is None else environ
+    return bool(getattr(config, 'dropin_direct', False)) or environ.get(DROPIN_DIRECT_ENV, '').strip() == '1'
+
+
+def relay_only(config, environ=None):
+    """True when this PC hosts master games through the server's relay only (FlowConfig.relay_only or RELAY_ONLY_ENV=1)."""
+    environ = os.environ if environ is None else environ
+    return bool(getattr(config, 'relay_only', False)) or environ.get(RELAY_ONLY_ENV, '').strip() == '1'
 
 
 class Cancelled(Exception):
@@ -1071,11 +1125,12 @@ def player_rows(answer, fallback=()):
     return rows or list(fallback)
 
 
-def slot_info(names=None, new_slots=(), players_max=0, rows=None):
+def slot_info(names=None, new_slots=(), players_max=0, rows=None, opened=()):
     """The state's slot_info (9 Dec, slot select): [{slot, last, new}] for the lobby's slot list: the chat name of the
     player who last played each slot of a continued game (last), and the slots that are new players (new: a continue with
     more players than the save has). rows ({slot: {start, open}}, nethost.new_slot_rows: add-player 3) give a new
-    player's slot its start (a gamestart id) and open (it joins while the game runs). [] for a new game."""
+    player's slot its start (a gamestart id) and open (it joins while the game runs). opened: the session's drop-in slots
+    (11 Dec: a returning player's slot may be one: its row says open too). [] for a new game."""
     names = {int(k): clean_name(v) for k, v in (names or {}).items() if str(k).isdigit() and isinstance(v, str)}
     rows = {int(k): v for k, v in (rows or {}).items() if str(k).isdigit() and isinstance(v, dict)}
     new = {int(k) for k in new_slots or () if isinstance(k, int)} | set(rows)
@@ -1087,18 +1142,18 @@ def slot_info(names=None, new_slots=(), players_max=0, rows=None):
             row = rows.get(slot) or {}
             if isinstance(row.get('start'), str) and START_ID.fullmatch(row['start']):
                 entry['start'] = row['start']
-            if row.get('open') is True:
+            if row.get('open') is True or slot in set(opened or ()):
                 entry['open'] = True
             out.append(entry)
     return out
 
 
-def merged_slot_info(info, rows, players_max):
+def merged_slot_info(info, rows, players_max, opened=()):
     """A joiner's slot_info: the host's or master's (names; an older one has none) with the starts and drop-in marks
     its own copy of the session says (nethost.new_slot_rows: add-player 3), so the slots show with the server as deployed."""
     names = {str(e['slot']): e['last'] for e in info or () if isinstance(e, dict) and e.get('last')}
     new = [e['slot'] for e in info or () if isinstance(e, dict) and e.get('new') is True]
-    return slot_info(names, new, players_max, rows)
+    return slot_info(names, new, players_max, rows, opened)
 
 
 def answer_slot_info(answer, players_max=0):
@@ -1163,8 +1218,10 @@ class StepSender:
     moving on at most every STEP_EVERY_S. In its own thread (a master call must not hold a download), or inline (a LAN
     host's line). A master of an older release (no such path) turns it off; nothing else is ever raised."""
 
-    def __init__(self, send, errors=(OSError,), log=print, inline=False, every=STEP_EVERY_S, clock=time.monotonic):
+    def __init__(self, send, errors=(OSError,), log=print, inline=False, every=STEP_EVERY_S, clock=time.monotonic,
+                 host=False):
         self.send = send
+        self.host = host   # the host's own load step (loadview): a server that refuses it turns this sender off
         self.errors = tuple(errors) or (OSError,)
         self.log = log
         self.inline = inline
@@ -1208,6 +1265,9 @@ class StepSender:
             if code in ('not_found', 'bad_method') or getattr(error, 'status', 0) == 404:
                 self.off = True   # an older master: the host's page shows "Getting ready" as before
                 self.log('netplay: this master takes no joiner steps (an older release): the host sees "Getting ready"')
+            elif self.host and (code == 'forbidden' or getattr(error, 'status', 0) == 403):
+                self.off = True   # the host's own load step (loadview): a server before loadui-1 takes joiners' only
+                self.log("netplay: this master takes no host step: the others see the host's load only in a direct game")
             else:
                 self.log(f'netplay: the step was not told: {error_why(error)}')
             return
@@ -1282,6 +1342,19 @@ def start_adaptive(start, overlay):
 IDLE_LINES =('Host a game, or join one: with a code, from the list, or by address.',)
 
 
+HOST_RECORD_WORDS = {'desync': 'desync', 'stop': 'its game stopped', 'crash': 'its X4 crashed',
+                     'error': 'its start failed', 'end': "the game's end"}
+
+
+def host_record_line(row):
+    """The host's page line of a record that arrived: 'From Brightwater: desync at step 16,200, 1.2 MB'."""
+    who = clean_name(row.get('name') or '') or f'Player {row.get("slot")}'
+    what = HOST_RECORD_WORDS.get(row.get('kind'), str(row.get('kind')))
+    if isinstance(row.get('tick'), int):
+        what += f' at step {row["tick"]:,}'
+    return f'From {who}: {what}, {int(row.get("bytes") or 0) / (1 << 20):.1f} MB'
+
+
 class Flow:
     """The page's requests and its state, and the one job that runs at a time.
 
@@ -1317,6 +1390,7 @@ class Flow:
         self.game_now = None
         self.others_reported = {}         # slot -> why, of the game_now
         self.desync_tick = None
+        self.desync_verdict, self.desync_split = '', None   # the split rule's word on this game (split_seen)
         self.local_desync_at = 0.0
         self.desync_job = None            # the automatic desync report of the game running now (DesyncJob)
         self.report_watching = None       # the game id the master is asked about now (report_watch)
@@ -1497,6 +1571,12 @@ class Flow:
             return
         if request.kind == 'REPORTNOTICE':
             self.seen_report_notice()
+            return
+        if request.kind == 'HOSTREPORT':
+            self.set_host_reports(request.on)
+            return
+        if request.kind == 'OPENHOSTREPORTS':
+            self.open_host_reports()
             return
         if request.kind == 'RESYNC':   # the host's Resync / Cancel: the running session's restart after a desync
             watch = self.session_info.get('rejoin_watch')
@@ -1787,6 +1867,7 @@ class Flow:
         if (self.game_now or {}).get('game_id') != game_id:
             self.others_reported = {}
             self.desync_tick = None
+            self.desync_verdict, self.desync_split = '', None
             if self.desync_job is not None:
                 self.desync_job.cancel.set()
                 self.desync_job = None
@@ -1822,7 +1903,13 @@ class Flow:
 
     def client_line(self, k, line):
         """Every line of this PC's X4 log while the session runs (session.monitor_play's client_hook): the sync view's
-        SYNCVIEW_OUT row is the relay's first differing step, seen by this client."""
+        SYNCVIEW_OUT row is the relay's first differing step, seen by this client; SYNCVIEW_SPLIT the split rule's verdict."""
+        if 'SYNCVIEW_SPLIT ' in line:
+            found = SYNCVIEW_SPLIT.search(line)
+            if found:
+                steps = found.group(4)
+                self.split_seen(found.group(1), int(found.group(2)), int(steps) if steps.isdigit() else None, found.group(5))
+            return
         if 'SYNCVIEW_OUT ' not in line:
             return
         found = SYNCVIEW_OUT.search(line)
@@ -1832,12 +1919,50 @@ class Flow:
             self.trouble_desync(int(found.group(1)), source='client', row=row)
 
     def relay_line(self, line):
-        """Every line of this PC's relay log (a direct or LAN game's host): its DESYNC notice names the first step."""
+        """Every line of this PC's relay log (a direct or LAN game's host): its DESYNC notice names the first step; a
+        drop-in game's join rows (and a join game's DROP rows: the slot is free again) go to the host job's join_host
+        (nethost.serve_drop_ins)."""
+        hook = getattr(self, 'join_host', None)
+        if hook is not None and ('NATIVE_GATE JOIN ' in line or 'NATIVE_GATE DROP ' in line):
+            try:
+                hook(line)
+            except Exception as error:   # the join's service never stops the session's line reading
+                self.log(f'netplay: a drop-in join row was not handled: {error!r}')
         if 'NATIVE_GATE DESYNC ' not in line:
             return
         found = RELAY_DESYNC.search(line)
         if found:
             self.trouble_desync(int(found.group(2)), source='relay')
+
+    def split_seen(self, kind, start, steps=None, why=None):
+        """The split rule's verdict (SYNCVIEW_SPLIT): the page and the chat say a healed split quietly (trouble verdict
+        'healed', split {start, steps}); 'apart' (a real desync) stays. The desync report's part 2 waits for 'apart'."""
+        with self.lock:
+            if getattr(self, 'desync_verdict', '') == 'apart' or kind == 'checking' and getattr(self, 'desync_verdict', ''):
+                return
+            self.desync_verdict = kind
+            self.desync_split = {'start': start, **({'steps': steps} if steps is not None else {}), **({'why': why} if why else {})}
+            job = self.desync_job
+            if job is not None:
+                job.verdict = kind
+        if kind != 'checking':
+            self.log(f'netplay: the split from step {start} ' + ('matched again: the game is in sync' if kind == 'healed' else
+                                                                 f'is a real desync ({why or "apart"})'))
+        if self.desync_tick is not None:
+            self.state.stick(trouble=self.trouble_fields())
+
+    def trouble_fields(self, **fields):
+        """The state's trouble (a desync): the first step, the report's state, and the split rule's verdict."""
+        out = {'kind': 'desync', 'tick': self.desync_tick if fields.get('tick') is None else fields['tick']}
+        job = self.desync_job
+        if job is not None and job.codes and 'report' not in fields:
+            fields = {'report': 'sent', 'code': job.codes[0], **fields}
+        out.update({k: v for k, v in fields.items() if k != 'tick'})
+        verdict = getattr(self, 'desync_verdict', '')
+        if verdict in ('healed', 'apart'):
+            out['verdict'] = verdict
+            out['split'] = dict(getattr(self, 'desync_split', None) or {})
+        return out
 
     def trouble_desync(self, tick, source='master', row=None):
         """The game went out of step at `tick` (seen by this client's sync view, this PC's relay or the master's): the
@@ -1848,9 +1973,10 @@ class Flow:
                 return
             self.desync_tick = tick
         job = self.start_desync_report(tick, source, row)
+        self.host_problem('desync', tick)   # this PC's record of it to the game's host (hostreports.py)
         self.log(f'netplay: the desync at step {tick} was seen ({source}): '
                  + ('the desync report is made and sent now' if job is not None else 'the page offers Send report'))
-        self.state.stick(trouble={'kind': 'desync', 'tick': tick, **({'report': 'sending'} if job is not None else {})})
+        self.state.stick(trouble=self.trouble_fields(tick=tick, **({'report': 'sending'} if job is not None else {})))
 
     def others_seen(self, rows):
         """The master's list of a game's reports: the other players' (not this PC's slot) as state field
@@ -1925,6 +2051,9 @@ class Flow:
                 if isinstance(self.desync_tick, int):   # the census records and the log rows around the desync first
                     sources = replace(sources, desync_tick=self.desync_tick)
                 game = self.game_now or {}
+                attach = self.host_attachments(game.get('game_id') or '')
+                if attach:   # this PC hosts: the players' records of the game go along (hostreports.py)
+                    sources = replace(sources, attach=attach)
                 meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
                         'kind': request.about or 'manual', 'note': report.clean_note(request.text),
                         'phase': self.state.phase, 'desync_tick': self.desync_tick,
@@ -2000,6 +2129,7 @@ class Flow:
         self.auto_error_at = 0.0
         self.auto_wake = threading.Event()
         self.auto_sending = False
+        self.start_host_reports(folder)
         if folder is None:   # a launcher without logs to send: no setting, no notice
             return
         self.publish_report_auto()
@@ -2088,6 +2218,7 @@ class Flow:
             if not job.idle.wait(self.DESYNC_FINAL_WAIT_S):
                 self.log('netplay: a part of the desync report is still being sent; the game-end report goes on')
         kind = report.game_end_kind(result, run_dir)
+        self.host_end(kind, run_dir)
         queued = self.auto_report(kind, wait=True)
         self.log(f'netplay: the game ended ({kind}): automatic report ' + ('queued' if queued else 'off'))
         if queued:   # the zip now: this launcher may end in a moment (what is left goes with the next start); the whole
@@ -2187,14 +2318,16 @@ class Flow:
             outcome = self.desync_part(job, 1)
             if outcome is None:
                 job.state = 'off'
-                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick})
+                self.state.stick(trouble=self.trouble_fields(tick=job.tick))
                 return
             if outcome[0] == 'sent':
                 self.desync_sent(job, outcome[1])
             else:
                 job.state = 'later'
                 self.log(f'netplay: desync report part 1 not sent now ({outcome[1]}): it waits in the queue')
-                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick, 'report': 'later'})
+                self.state.stick(trouble=self.trouble_fields(tick=job.tick, report='later'))
+            if not self.verdict_apart(job):
+                return
             census = self.census_after(job)
             if census is None:
                 return
@@ -2208,9 +2341,27 @@ class Flow:
             import traceback
             self.log(f'netplay: the desync report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
             if job.state in ('waiting', 'part1'):
-                self.state.stick(trouble={'kind': 'desync', 'tick': job.tick})
+                self.state.stick(trouble=self.trouble_fields(tick=job.tick))
         finally:
             job.idle.set()
+
+    DESYNC_VERDICT_WAIT_S = 90.0   # no verdict of the split rule this long after part 1 (an older page): part 2 as before
+
+    def verdict_apart(self, job):
+        """Part 2 (the whole X4 log, the census after the split: megabytes) only for a real desync (11 Dec: a one-step split
+        that matched again at the next step made every PC send it). True once the split rule says 'apart', or when it said
+        nothing for DESYNC_VERDICT_WAIT_S; a healed split waits on (a later real one sends it); False: the game ended."""
+        since = time.time()
+        told = False
+        while True:
+            verdict = job.verdict
+            if verdict == 'apart' or (not verdict and time.time() - since >= self.DESYNC_VERDICT_WAIT_S):
+                return True
+            if verdict == 'healed' and not told:
+                told = True
+                self.log('netplay: the split matched again: the desync report keeps part 1 (no whole log, no census after it)')
+            if job.cancel.wait(self.DESYNC_POLL_S) or self.session_over.is_set():
+                return False
 
     def census_after(self, job):
         """The census ticks after the desync that part 2 takes, once CENSUS_AFTER of them (with those part 1 had) are
@@ -2237,7 +2388,7 @@ class Flow:
         job.codes.append(code)
         job.state = 'sent'
         self.log(f'netplay: desync report part 1 sent as {code} (step {job.tick}, census {sorted(job.census_sent)})')
-        self.state.stick(trouble={'kind': 'desync', 'tick': job.tick, 'report': 'sent', 'code': code},
+        self.state.stick(trouble=self.trouble_fields(tick=job.tick, report='sent', code=code),
                          report_last={'code': code, 'kind': 'desync', 'auto': True})
         if not self.report_code:
             self.report_code = code   # COPYREPORT copies it; the others' reports no longer ask for one
@@ -2284,6 +2435,199 @@ class Flow:
             self.publish_report_auto()
         return sent
 
+    # players' logs to the host (hostreports.py; docs/NETPLAY.md "Players' logs on the host's PC"): every player's record
+    # of a problem (a desync, its own game's stop or crash, a failed start) and of each game's end goes to the game's
+    # host by itself; on unless the player turns "Send problem data to the host" off
+    HOST_SEND_POLL_S = 30          # the records waiting for the host are looked at this often (and at once when made)
+    HOST_SETTLE_S = 5.0            # a desync's record waits this long (the census record of that step, the rows after it)
+
+    def start_host_reports(self, folder):
+        from . import hostreports
+        self.host_target = None           # where this PC's records of the game running now go (hostreports.Target)
+        self.host_made = set()            # (kind, step) of the records of that game made already
+        self.host_inbox = self.host_outbox = None
+        if folder is None:
+            return
+        self.host_inbox = hostreports.Inbox(folder, log=self.log, on_arrival=self.host_record_arrived)
+        self.host_outbox = hostreports.Outbox(folder, log=self.log)
+        self.host_wake = threading.Event()
+        self.publish_report_host()
+        threading.Thread(target=self.host_sender, name='netplay-host-reports', daemon=True).start()
+
+    def publish_report_host(self):
+        from . import hostreports
+        self.state.stick(report_host={'on': self.report_settings.get('host') is not False, 'text': hostreports.HOST_LINE})
+
+    def set_host_reports(self, on):
+        """HOSTREPORT|0/1: the page's "Send problem data to the host"."""
+        from . import report
+        self.report_settings['host'] = bool(on)
+        report.save_settings(self.report_folder(), self.report_settings)
+        self.log(f'netplay: problem data to the host {"on" if on else "off"}')
+        self.publish_report_host()
+        if on and getattr(self, 'host_wake', None) is not None:
+            self.host_wake.set()
+
+    def host_on(self):
+        return getattr(self, 'host_inbox', None) is not None and \
+            (getattr(self, 'report_settings', None) or {}).get('host') is not False
+
+    def host_session(self, start):
+        """A session starts: where this PC's records of it go. The host: its own inbox (the players' records of this
+        game are taken from now on, signed with the session's relay token). A player of a direct or LAN game: the
+        host's lobby it reached. A game on the master's relay: nowhere (the host's PC is not reachable from outside)."""
+        from . import hostreports
+        self.host_target, self.host_made = None, set()
+        if getattr(self, 'host_inbox', None) is None:
+            return
+        info = self.session_info.get('rejoin') if isinstance(self.session_info.get('rejoin'), dict) else {}
+        name = ''
+        try:
+            name = str(self.player_name()[0] or '')
+        except Exception:   # noqa: BLE001 - the file then says 'player K'
+            pass
+        arm_at = int(start.arm_at or 0) if isinstance(start.arm_at, int) else 0
+        game_id = str(info.get('game_id') or (self.game_now or {}).get('game_id') or '')
+        if info.get('role') == 'host':
+            session_info = self.session_info
+            game = self.host_inbox.add_game(start.token, arm_at, game_id, run_dir=lambda: session_info.get('run_dir'))
+            self.host_target = hostreports.Target((), start.token, arm_at, game_id, int(start.slot), name, local=game)
+            self.log(f'netplay: host reports: the players\' records of this game go to {game.folder()}')
+        elif start.mode in ('direct', 'lan') and info.get('address') and info.get('tcp_port'):
+            self.host_target = hostreports.Target(((str(info['address']), int(info['tcp_port'])),), start.token, arm_at,
+                                                  game_id, int(start.slot), name)
+            self.log(f'netplay: host reports: this PC\'s records of the game go to the host\'s lobby '
+                     f'(TCP {int(info["tcp_port"])})' + ('' if self.host_on() else ' (off: none are made)'))
+        else:
+            self.log('netplay: host reports: a game on the master\'s relay: no records to the host')
+
+    def host_problem(self, kind, tick=None, wait=None):
+        """A problem in the game running now: this PC's record of it made (in a thread, at the lowest priority) and
+        sent to the host at once. Once per kind and step a game; nothing when off or without a host to send to."""
+        target = getattr(self, 'host_target', None)
+        if target is None or not self.host_on() or (kind, tick) in self.host_made:
+            return False
+        self.host_made.add((kind, tick))
+        threading.Thread(target=self.host_make, args=(target, kind, tick),
+                         kwargs={'wait': self.HOST_SETTLE_S if wait is None and kind == 'desync' else (wait or 0.0)},
+                         name='netplay-host-record', daemon=True).start()
+        return True
+
+    def host_end(self, kind, run_dir=None):
+        """The game is over: this PC's game-end record (its stop, crash or failed start, else the game's end): the
+        report's zip of the game folder and the X4 log's gate rows, sent once this PC plays no more."""
+        target = getattr(self, 'host_target', None)
+        if target is not None and target.local is not None and run_dir:
+            self.host_inbox.set_run_dir(target.local, run_dir)   # the host's game folder: the records' place
+        self.host_target = None
+        if target is None or not self.host_on():
+            return False
+        own = kind if kind in ('stop', 'crash', 'error') else 'end'
+        if (own, None) in self.host_made:
+            return False
+        self.host_made.add((own, None))
+        threading.Thread(target=self.host_make, args=(target, own, None), kwargs={'run_dir': run_dir},
+                         name='netplay-host-record', daemon=True).start()
+        return True
+
+    def host_make(self, target, kind, tick, wait=0.0, run_dir=None):
+        """One record: made into the outbox (or, on the host, into its own inbox)."""
+        from . import hostreports, report
+        import secrets
+        report.low_priority()
+        making = None
+        try:
+            if wait:
+                time.sleep(wait)
+            sources = self.report_sources()
+            if sources is None:
+                return
+            if run_dir:
+                sources = replace(sources, current=Path(run_dir))
+            meta = {'release': self.config.release, 'game': target.game_id, 'slot': target.slot, 'kind': kind,
+                    'note': '', 'phase': self.state.phase, 'to': 'host',
+                    'desync_tick': tick if kind == 'desync' else self.desync_tick}
+            work = Path(sources.local) / 'reports' / 'to-host'
+            work.mkdir(parents=True, exist_ok=True)
+            making = work / f'{secrets.token_hex(6)}.making'
+            scrubber = report.this_pc_scrubber(keep_ips=report.master_addresses(self.config.master_url or ''),
+                                               names=False)
+            if kind == 'desync':
+                report.collect_desync(replace(sources, desync_tick=tick), making, meta, scrubber, tick)
+            else:
+                if isinstance(self.desync_tick, int):
+                    sources = replace(sources, desync_tick=self.desync_tick)
+                report.collect(sources, making, meta, scrubber)
+                if kind != 'error':
+                    hostreports.add_log_rows(making, report.report_logs(sources), scrubber, log=self.log)
+            if target.local is not None:
+                self.host_inbox.store_own(target.local, making, target.slot, kind, tick, target.name)
+            else:
+                self.host_outbox.add(target, making, kind, tick, problem=kind != 'end')
+                self.host_wake.set()
+            making = None
+        except Exception as error:   # noqa: BLE001 - a record never disturbs the game
+            import traceback
+            self.log(f'netplay: host reports: the {kind} record was not made: {type(error).__name__}: {error}\n'
+                     + traceback.format_exc()[-1200:])
+        finally:
+            if making is not None:
+                making.unlink(missing_ok=True)
+
+    def host_may_send(self, problem):
+        """A record goes now: the switch is on and no game loads; a game-end record only while nobody plays."""
+        if not self.host_on() or self.state.phase == 'loading':
+            return False
+        return problem or not self.playing()
+
+    def host_sender(self):
+        from . import report
+        report.low_priority()
+        while True:
+            self.host_wake.wait(self.HOST_SEND_POLL_S)
+            self.host_wake.clear()
+            try:
+                self.host_outbox.send_due(may_send=self.host_may_send)
+            except Exception as error:   # noqa: BLE001 - the sender lives on
+                self.log(f'netplay: host reports: {type(error).__name__}: {error}')
+
+    def host_lobby_over(self, lobby_host):
+        """The host's job ended: its lobby takes the players' records for a while (hostreports.Inbox.linger)."""
+        if getattr(self, 'host_inbox', None) is not None and self.session_started.is_set():
+            self.host_inbox.linger(lobby_host)
+        else:
+            lobby_host.close()
+
+    def host_record_arrived(self, row):
+        """A player's record reached this host: the page's list (state field host_reports) and the folder."""
+        own = (getattr(self, 'host_target', None) or None)
+        rows = [item for item in self.host_inbox.records(row.get('game') or '')
+                if own is None or own.local is None or item['slot'] != own.slot]
+        self.state.stick(host_reports={'folder': str(Path(row['path']).parent.parent),
+                                       'rows': [host_record_line(item) for item in rows[-8:]],
+                                       'count': len(rows)})
+
+    def open_host_reports(self):
+        view = self.state.view()[3].get('host_reports') if callable(getattr(self.state, 'view', None)) else None
+        folder = (view or {}).get('folder')
+        if not folder:
+            self.note('No player has sent a record to this PC yet.')
+            return
+        from . import report
+        try:
+            report.show_in_explorer(folder)
+        except OSError as error:
+            self.note(f'The folder did not open: {folder} ({error})')
+
+    def host_attachments(self, game_id):
+        """Send report on the host: the players' records of this game, problems first (newest first), then the ends."""
+        inbox = getattr(self, 'host_inbox', None)
+        if inbox is None:
+            return ()
+        rows = [row for row in inbox.records(game_id, since=time.time() - 6 * 3600) if Path(row['path']).is_file()]
+        rows.sort(key=lambda row: (row['kind'] == 'end', -row['at']))
+        return tuple((f'players/{row["event"]}/{Path(row["path"]).name}', row['path']) for row in rows)
+
     # what the jobs report
     def stalled(self, job):
         """A job's step made no progress for job.stall_limit seconds: the job is cancelled and let go (its thread may
@@ -2304,6 +2648,7 @@ class Flow:
             self.state.set('error', (f'X4 Online stopped waiting: {job.step_text} made no progress for {minutes} minute{plural}.',
                                      *self.help_lines(), 'Cancel to go back.'))
         self.auto_report('error')
+        self.host_problem('error')
 
     def failed(self, job, lines):
         with self.lock:
@@ -2313,6 +2658,7 @@ class Flow:
                 self.state.set('error', [*lines, 'Cancel to go back.'], **({'retry': retry} if retry else {}))
         if not job.cancelled.is_set():
             self.auto_report('error')
+            self.host_problem('error')
 
     def ended(self, job):
         with self.lock:
@@ -2322,6 +2668,10 @@ class Flow:
 
     def begin_session(self, start):
         """A job's session starts: the backend takes it from starts."""
+        try:
+            self.host_session(start)
+        except Exception as error:   # noqa: BLE001 - the records to the host never hold the game
+            self.log(f'netplay: host reports: {type(error).__name__}: {error}')
         self.starts.put(start)
 
     def take_start(self, timeout=0.0):

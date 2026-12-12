@@ -275,6 +275,11 @@ if cfg.native_gate_again and gate.spent and gate.spent()==1 then
    if cfg.native_gate_again_release_players and prev.players_drop then
     DebugError('[X4LAN] NATIVE_GATE AGAIN players_drop copy='..(n-1)..' released='..tostring(prev.players_drop()))
    end
+   -- The first session's script values: counted per kind, its groups out of the lists every save walks (a kept X4 crashed
+   -- in its next save on a group naming freed objects, norestart-11; lockstep_again_values.h).
+   if prev.again_values then
+    DebugError('[X4LAN] NATIVE_GATE AGAIN values copy='..(n-1)..' '..tostring(prev.again_values()))
+   end
   end
   local open=package.loadlib('./extensions/x4_lan_lab/native/x4lan_gate_64_'..n..'.dll','luaopen_x4lan_gate')
   local copy=open and open()
@@ -1320,6 +1325,9 @@ ticklog.watched={{'native_gate_engine_refresh_rng','engine_refresh_rng_status','
 function ticklog.watch_statuses(tick)
  if cfg.native_gate_pilot_stock and gate.input_times_status and ticklog.due(tick,600) then ticklog.status('INPUT_TIMES',tick,gate.input_times_status) end
  if cfg.native_gate_pilot_early and gate.pilot_early_status and ticklog.due(tick,600) then ticklog.status('PILOT_EARLY',tick,gate.pilot_early_status) end
+ -- the superhighway players' status (camera_local=: where a client's own camera would have judged a highway's rider
+ -- differently, soakdesync-7): a row every 600 ticks
+ if cfg.native_gate_highway_players and gate.highway_players_status and ticklog.due(tick,600) then ticklog.status('HIGHWAY_PLAYERS',tick,gate.highway_players_status) end
  ticklog.tick_rate(tick)
  if not ticklog.watcher or not ticklog.due(tick,600) then return end
  for _,w in ipairs(ticklog.watched) do
@@ -8858,6 +8866,14 @@ stages.arm_start=function()
   -- (reason 7, 11 Nov), though the join itself was equal.
   local wait_ms=cfg.native_gate_arm_timeout_ms or 60000
   assert(type(wait_ms)=='number' and wait_ms%1==0 and wait_ms>=1000 and wait_ms<=300000,'native_gate_arm_timeout_ms must be 1000..300000')
+  -- native_gate_first_wait_ms (loadui-1, 11 Dec): the wait for the FIRST permit only (the common load: the others wait
+  -- at step 0 for the slowest PC, its progress shown in their windows), wait_ms..900000. A DLL without gate.first_wait
+  -- keeps wait_ms there (said once); the relay's load drop for a live loader stays a minute below what the gate waits.
+  local first_ms=cfg.native_gate_first_wait_ms
+  if first_ms then
+    assert(type(first_ms)=='number' and first_ms%1==0 and first_ms>=wait_ms and first_ms<=900000,'native_gate_first_wait_ms must be native_gate_arm_timeout_ms..900000')
+    ticklog.write('FIRST_WAIT ms='..first_ms..' set='..tostring(gate.first_wait and gate.first_wait(first_ms) or 'none'))
+  end
   local code=start(tonumber(cfg.slot:sub(2)),cfg.port,cfg.token,wait_ms,digest,options)
   if code~=0 then ticklog.refuse('code='..code..(gate.verify_stage and ' stage='..tostring(gate.verify_stage()) or ''),X4LAN_NATIVE_GATE_DEFAULTS and X4LAN_NATIVE_GATE_DEFAULTS.STOP_REASONS[code]);done=true;return end
   native_owned=true
@@ -13239,12 +13255,16 @@ local function mp_menu_line(index)
  if word=='1' or (word and word:sub(1,1)=='2') then
   return mp_menu.inplace_words('Resync under way: the game is saved and restarted for everyone (X4 closes and comes back by itself)')
  end
- local o=mp_menu.resync and mp_menu.resync.oos   -- (mp_menu.oos_check) the first steps of a split, or one that healed
- if first and o and o.count==0 and (o.healed or o.checking) then
-  return o.healed and ('The games differed from step '..first..' and are equal again; the host can still resync')
-   or ('The games differ at step '..first..': checking whether they come back together')
+ -- (11 Dec) a split is judged on its own (mp_menu.split_now): checking, healed (in sync), or apart (a real desync)
+ local kind,st=mp_menu.split_now()
+ if first and kind~='apart' then
+  if kind=='healed' then return mp_menu.split_words(st.healed_split)..': the game is in sync' end
+  if kind=='checking' then return 'In sync with the other players (checking a difference at step '..tostring(st.open and st.open.start or first)..')' end
+  return 'In sync with the other players'
  end
  if first then
+  local later=type(st)=='table' and type(st.apart)=='table' and tonumber(st.apart.start) or nil
+  if later and later>first then first=later end   -- a later split than the session's first
   local how=mp_menu.resync_how()
   if mp_menu_slot()~=mp_host_slot() then
    return 'OUT OF SYNC since step '..first..(how and ': waiting for the host to resync' or ': the host can stop the game and continue its desync save')
@@ -13709,7 +13729,7 @@ function mp_menu.resync_watch(slot,tick)
   elseif word==nil and before=='1' then
    r.called_off=true
    local view=X4LAN_SYNCVIEW
-   mp_menu.resync_notice(type(view)=='table' and tonumber(view.out_first) and 'The restart was called off: the game goes on out of sync.'
+   mp_menu.resync_notice(type(view)=='table' and tonumber(view.out_first) and mp_menu.split_now()=='apart' and 'The restart was called off: the game goes on out of sync.'
     or 'The restart was called off: the game goes on.')
   end
  end
@@ -13730,23 +13750,14 @@ end
 mp_menu.OOS_WAIT_S=0
 mp_menu.OOS_REPEAT_S=120
 mp_menu.OOS_SHOW_S=45
--- A split that comes back together (10 Dec, the owner's hand test: a conversation ended 11 steps apart on the two clients,
--- the digests differed for 12 steps and were equal again, and the notice had already said "will not come back together";
--- the owner pressed Resync, a 4-minute restart, for what had healed in 0.6 s). The first OOS_CHECK_STEPS steps of a split
--- the players read "checking" once; then, from the relay's view of now (gate.sync_view: the compared step, the mismatch
--- count, whether the step compared last differs):
---   - it differs now, or the view is unknown: the out-of-sync notice as before (a split in motion, world or IDs that stays
---     apart is told 2 s after it began);
---   - equal now, but for fewer than OOS_HEAL_STEPS compared steps since the last mismatch: wait for that (at most until
---     OOS_CHECK_MAX_STEPS after the split, then the notice: digests equal at single steps only are no heal, 9 Dec);
---   - equal for OOS_HEAL_STEPS steps: told once that the games differed for a while and are equal again; the game goes on
---     and the host may still resync. A mismatch after that is a new split: the notice at once.
--- A heal is the digests' word only: state outside them may have stayed apart (MD's timing in the 10 Dec case), so the
--- words say "equal again", never "in sync", and the host's Resync stays offered.
-mp_menu.OOS_CHECK_STEPS=60
-mp_menu.OOS_HEAL_STEPS=60
-mp_menu.OOS_CHECK_MAX_STEPS=600
-function mp_menu.sync_now()   -- {compared, mismatches, diverged} from gate.sync_view(), nil without one
+-- A split that comes back together (10 Dec, the owner's hand test: the digests differed for 12 steps and were equal again,
+-- and the notice had already said "will not come back together"; 11 Dec, the owner's games: ONE step differed three times,
+-- the next was equal again, and the second such split was told as out of sync for good, again every 2 minutes, with a
+-- 54 MB desync save on every PC). Each split is judged on its own by the split rule (mp_menu.split_now: the sync view
+-- file's X4LAN_SPLIT_JUDGE): while it is checked nothing is shown (a second or two); one that matched again is told once,
+-- quietly, as in sync; a real desync (still apart 60 steps on, not healed in 600, a census step, or three splits within
+-- 1800 steps) gets the out-of-sync notice, again every OOS_REPEAT_S, the host's Resync and the desync save.
+function mp_menu.sync_now()   -- {compared, mismatches, first, diverged, split} from gate.sync_view(), nil without one
  local ok,text=pcall(function() return gate.sync_view and tostring(gate.sync_view() or '') or '' end)
  local view=ok and text:match('view=(.*)$') or nil
  if not view then return nil end
@@ -13754,7 +13765,38 @@ function mp_menu.sync_now()   -- {compared, mismatches, diverged} from gate.sync
  for field in (view..'|'):gmatch('([^|]*)|') do f[#f+1]=field end
  local compared,mismatches=tonumber(f[1]),tonumber(f[2])
  if not compared or not mismatches then return nil end
- return {compared=compared,mismatches=mismatches,diverged=f[4]=='1'}
+ local s1,s2=tostring(f[11] or ''):match('^(%d+):(%d+)$')   -- the relay's newest split (SYNC_SPLIT_PLAYERS)
+ return {compared=compared,mismatches=mismatches,first=tonumber(f[3]),diverged=f[4]=='1',
+  split=s1 and {start=tonumber(s1),last=tonumber(s2)} or nil}
+end
+-- The split rule (11 Dec; the sync view file's X4LAN_SPLIT_JUDGE, the one rule of every reader): this client's
+-- verdict of the newest split now: 'in_sync', 'checking', 'healed' (one or a few steps differed and matched again: the game
+-- is in sync) or 'apart' (a real desync: the out-of-sync notice, the host's Resync and desync save), and the rule's state
+-- (healed_split, apart, open). Without the rule's file: a split stays apart, as before.
+function mp_menu.split_now()
+ local r=mp_menu.resync
+ if not r then return 'in_sync',{} end
+ r.split=r.split or {}
+ local view=X4LAN_SYNCVIEW
+ if not (type(view)=='table' and tonumber(view.out_first)) and not r.split.kind then return 'in_sync',r.split end
+ if type(X4LAN_SPLIT_JUDGE)~='function' then
+  r.split.kind='apart'
+  r.split.apart=r.split.apart or {start=type(view)=='table' and tonumber(view.out_first) or nil}
+  return 'apart',r.split
+ end
+ local okv,text=pcall(function() return gate.sync_view and tostring(gate.sync_view() or '') or '' end)
+ local view_now=okv and text:match('view=(.*)$') or nil
+ if view_now and view_now==r.split_view and r.split.kind then return r.split.kind,r.split end   -- (once per relay view)
+ r.split_view=view_now
+ local ok,kind=pcall(X4LAN_SPLIT_JUDGE,r.split,mp_menu.sync_now(),cfg.native_gate_world_hash_stride)
+ if not ok then r.split.kind='apart';r.split.apart=r.split.apart or {} return 'apart',r.split end
+ return kind,r.split
+end
+function mp_menu.split_words(s)   -- 'One step differed at step 577 and matched again'
+ if type(s)~='table' then return 'A difference matched again' end
+ local steps=tonumber(s.steps) or 1
+ if steps<=1 then return 'One step differed at step '..tostring(s.start)..' and matched again' end
+ return steps..' steps differed from step '..tostring(s.start)..' and matched again'
 end
 -- Who resyncs this game, and how, in the words of what exists in it (10 Dec: after a hand-test desync, no Resync button
 -- could be found: the notice named the session page's Resync, which only a game of the installed app has):
@@ -13785,27 +13827,18 @@ function mp_menu.oos_text(first,host)
 end
 function mp_menu.oos_check(o,first,tick)   -- (oos_watch) hold the out-of-sync notice for now?, a notice of its own given now?
  if o.count>0 then return false end   -- told once: as before
- local sync=mp_menu.sync_now()
- if sync and sync.mismatches~=o.mismatches then o.mismatches=sync.mismatches;o.mismatch_at=sync.compared end
+ local kind,st=mp_menu.split_now()
  tick=tonumber(tick) or 0
- if tick<first+mp_menu.OOS_CHECK_STEPS then
-  if not o.checking then
-   o.checking=true
-   log('OOS_CHECKING first='..first..' at='..tick)
-   mp_menu.resync_notice('The players\' games differ at step '..tostring(first)..': checking whether they come back together...',
-    'text_warning',10)
-   return true,true
-  end
-  return true,false
+ if kind=='apart' then return false end   -- a real desync: the out-of-sync notice
+ if kind=='checking' and type(st.open)=='table' and o.checking~=st.open.start then
+  o.checking=st.open.start   -- nothing on the screen yet: most splits match again within a second (11 Dec)
+  log('OOS_CHECKING first='..tostring(st.open.start)..' at='..tick)
  end
- if not sync or sync.diverged then return false end
- local equal=sync.compared-(o.mismatch_at or first)
- if equal<mp_menu.OOS_HEAL_STEPS then return tick<first+mp_menu.OOS_CHECK_MAX_STEPS end
- if o.healed~=sync.mismatches then
-  o.healed=sync.mismatches
-  log('OOS_HEALED first='..first..' mismatches='..sync.mismatches..' equal='..equal..' at='..tick)
-  mp_menu.resync_notice('The players\' games differed for '..sync.mismatches..' steps from step '..tostring(first)..
-   ' and are equal again: the game goes on. If something looks wrong, the host can still resync.','text_warning',20)
+ if kind=='healed' and type(st.healed_split)=='table' and o.healed~=st.healed_split then
+  o.healed=st.healed_split
+  local s=st.healed_split
+  log('OOS_HEALED first='..tostring(s.start)..' last='..tostring(s.last)..' steps='..tostring(s.steps)..' at='..tick)
+  mp_menu.resync_notice(mp_menu.split_words(s)..': the game is in sync.','text_normal',10)
   return true,true
  end
  return true,false
@@ -13829,6 +13862,9 @@ function mp_menu.oos_watch(now,tick)
  if o.last and now-o.last<mp_menu.OOS_REPEAT_S and now>=o.last then return false end
  o.last=now
  o.count=o.count+1
+ local _,st=mp_menu.split_now()
+ local later=type(st)=='table' and type(st.apart)=='table' and tonumber(st.apart.start) or nil
+ if later and later>first then first=later end   -- (11 Dec) the real split, after healed ones
  local saved=type(ticklog)=='table' and ticklog.desync_saved or nil
  log('OOS_NOTICE first='..first..' count='..o.count..' save='..tostring(type(saved)=='table' and saved.name or '-')..
   ' at='..tostring(tick))
@@ -13962,7 +13998,7 @@ if X4LAN_RESYNC_UI==nil then
    end
    local s=r.state or {}
    local view=X4LAN_SYNCVIEW
-   local flagged=(type(view)=='table' and tonumber(view.out_first)~=nil) or s.phase=='flagged'
+   local flagged=(type(view)=='table' and tonumber(view.out_first)~=nil and mp_menu.split_now()=='apart') or s.phase=='flagged'
    local phase=s.phase~='flagged' and s.phase or nil
    -- a long session (mp_menu.ids_watch): the share of the runtime IDs used, from the first notice on
    local d=mp_menu.ids
@@ -13992,8 +14028,8 @@ if X4LAN_RESYNC_UI==nil then
    local w=mp_menu.watch
    local tick=tonumber(mp_menu_state().issued) or 0
    if w then w.desync_asked=w.desync_asked or tick end   -- (the split's own save is not asked after a press)
-   local view=X4LAN_SYNCVIEW
-   local first=type(view)=='table' and tonumber(view.out_first) or nil
+   local kind,st=mp_menu.split_now()
+   local first=kind=='apart' and type(st.apart)=='table' and tonumber(st.apart.start) or nil   -- a healed split: in sync
    local asked=false
    if type(ticklog)=='table' and ticklog.desync_save then
     -- (in sync, the host's resync as a way out of a stuck game or a long session's: the save's notice says resync)
@@ -14243,11 +14279,14 @@ local function mp_menu_session_watch()
  if mp_menu.resync_watch(slot,tick) then   -- the restart after a desync ends this session (before the host's drop is read)
   return
  end
- -- the host's save at the game's first desync (the sync view's first differing step: X4LAN_SYNCVIEW.out_first)
- local view=X4LAN_SYNCVIEW
- if slot==host and not w.desync_asked and cfg.native_gate_desync_save~=false and type(view)=='table' and tonumber(view.out_first) then
-  w.desync_asked=tonumber(view.out_first)
-  if ticklog.desync_save then pcall(ticklog.desync_save,w.desync_asked,tick) end
+ -- the host's save at the game's first REAL desync (mp_menu.split_now 'apart'; 11 Dec: a one-step split that matched
+ -- again made a 54 MB save on every PC; a healed split asks none)
+ if slot==host and not w.desync_asked and cfg.native_gate_desync_save~=false then
+  local kind,st=mp_menu.split_now()
+  if kind=='apart' then
+   w.desync_asked=tonumber(type(st.apart)=='table' and st.apart.start) or tonumber(X4LAN_SYNCVIEW and X4LAN_SYNCVIEW.out_first) or tick
+   if ticklog.desync_save then pcall(ticklog.desync_save,w.desync_asked,tick) end
+  end
  end
  mp_menu.oos_watch(now,tick)   -- out of sync and not restarted: every player is told, again and again
  mp_menu.ids_watch(now,tick)   -- a long session: every player is told well before the runtime IDs run out

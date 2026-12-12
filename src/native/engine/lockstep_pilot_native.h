@@ -415,6 +415,7 @@ static void cacc_restore(void);   /* lockstep_company_accounts.h */
 static void esc_restore(void);     /* lockstep_escort_present.h */
 static void odrag_restore(void);   /* lockstep_order_drag.h */
 static void pcol_restore(void);    /* lockstep_player_colours.h */
+static void hown_frame(void);      /* lockstep_head_own.h: whose Move judges this client's camera, on the frame thread */
 static const char *pdeath_why;
 static int pfbody_armed;static const char *pfbody_why;static int pfbody_pass(uint64_t tick,int phase);static void pfbody_restore(void); /* lockstep_pilot_foot_body.h */
 static int pfbody_guard(uint64_t tick);
@@ -903,6 +904,9 @@ static int pnat_ui_hold(void) {
 static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn refresh,uint32_t *counter,const unsigned char *contexts,
                      const unsigned char *flight,pilot_authority_fn authority) {
     int present=controller!=NULL;uint64_t take=pilot_start-PILOT_SUPPRESS_LEAD;
+    /* Whose Move judges this client's camera and sets its speed blur (lockstep_head_own.h): this client's own player, named
+     * here on the frame thread before the tick's scopes and Moves. */
+    if(pnat_mode==PNAT_MODE_STOCK) hown_frame();
     /* A failure found outside the pass stops here, on the frame thread, with its own stage and reason. */
     if(pnat_mode==PNAT_MODE_STOCK && pnat_failed && pnat_fail_stage) return pnat_fail(pnat_fail_stage);
     /* A slot's ship died: before the pieces below rely on it. */

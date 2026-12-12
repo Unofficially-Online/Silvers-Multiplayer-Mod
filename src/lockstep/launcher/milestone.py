@@ -824,17 +824,18 @@ def pool_factions(save):
 
 
 def open_refusal(saved_players, players, opened, fresh=()):
-    """Why `opened` cannot be joined while the continued game runs (None: it can): new players' slots
-    (saved_players+1..players) and the save's slots that were open and never joined (`fresh`: never_joined); the save's
-    other players load together (a missing one stays parked)."""
+    """Why `opened` cannot be joined while the continued game runs (None: it can). Any slot 2..players (11 Dec, flexible
+    player count): new players' slots, the save's slots that were open and never joined (`fresh`: never_joined), and a
+    returning player's slot: absent at the start, its ship in the save, its inventory, library and missions given back at
+    its handover (the continue block's slots state, as for every slot). Slot 1 is X4's own player and loads with the
+    session (the join path never takes it)."""
     if not opened:
         return None
-    can = set(range(saved_players + 1, (players or saved_players) + 1)) | set(fresh or ())
-    if not can:
-        return '--open: only new players (--players more than the save has) can join while the game runs'
-    if not set(opened) <= can:
-        return (f"--open: slots {', '.join(map(str, sorted(can)))} can join while the game runs (new players' or never "
-                f"joined); the save's own players load together")
+    top = players or saved_players
+    if 1 in set(opened):
+        return '--open: player 1 loads with the session (X4\'s own player cannot join while the game runs)'
+    if not set(opened) <= set(range(2, top + 1)):
+        return f"--open: slots 2..{top} can join while the game runs, not {', '.join(map(str, sorted(opened)))}"
     return None
 
 

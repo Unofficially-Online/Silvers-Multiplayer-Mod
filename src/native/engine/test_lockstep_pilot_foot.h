@@ -180,7 +180,20 @@ static void test_pilot_foot(void) {
                r.events[3].id==0xdc && r.events[4].kind==PSTK_RANGE && r.events[4].id==7 && r.events[5].kind==PSTK_ACTION && r.events[5].id==0x115);
         assert(pstk_stage(1,rec,length,8));}
     for(uint64_t t=9;t<=12;t++) test_pfoot_record(t);
-    assert(test_pfoot_pass(9,controller) && test_pfoot_pass(10,controller));
+    /* The frame thread's pass names whose Move judges this client's camera (lockstep_head_own.h hown_frame): client 1's
+     * own player is X4's (the universe's player outside the scopes). Live L1d: the gate tick's call (X4's main thread)
+     * never filled the cell, and F2 ended on slot 3's player. */
+    {   static unsigned char universe[0x400],player[16];unsigned char *at=universe,*const one=player;
+        unsigned char *const volatile *const was_universe=hown_universe;const DWORD was_thread=ui_thread;
+        const int was_installed=hown_installed,was_judge=hown_judge_installed,was_blur=hown_blur_installed,was_mode=hown_mode;
+        memcpy(universe+0x230,&one,8);hown_universe=(unsigned char *const volatile*)&at;ui_thread=GetCurrentThreadId();
+        hown_installed=1;hown_judge_installed=1;hown_blur_installed=1;hown_mode=HOWN_ON;hown_own_test=1;hown_judge.own=hown_blur.own=NULL;
+        assert(test_pfoot_pass(9,controller) && hown_judge.own==(void*)player && hown_blur.own==(void*)player);
+        hown_installed=0;hown_judge.own=hown_blur.own=NULL;   /* the module off: the pass leaves the cell alone */
+        assert(test_pfoot_pass(10,controller) && !hown_judge.own && !hown_blur.own);
+        hown_installed=was_installed;hown_judge_installed=was_judge;hown_blur_installed=was_blur;hown_mode=was_mode;hown_own_test=0;
+        hown_universe=was_universe;ui_thread=was_thread;
+    }
     /* Tick 11: every client runs X4's FIRST_PERSON callback (this client's +0x9063 kept), the walking handlers, the walking
      * handler alone for mouselook, and GET_UP through the player's handler. */
     input[PFOOT_INPUT_FLAG]=0;test_pstk_call_count=0;pnat_base[PFOOT_BANK+0x2a]=0x33;

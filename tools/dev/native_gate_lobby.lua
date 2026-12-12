@@ -290,6 +290,9 @@ function UI.connection(network)
   local text, tip
   if network.mode == 'direct' then
     text, tip = 'Direct connection', MAPPING_WORDS[network.mapping] or 'The other players reach this PC directly.'
+  elseif network.mode == 'relay' and network.relay_only and not tonumber(network.drop_in) then
+    text = 'Through the X4 Online server (relay only)'
+    tip = 'You chose relay only: nothing is asked of your router (no port mapping); the game runs through the server.'
   elseif network.mode == 'relay' and tonumber(network.drop_in) then
     text = 'Through the X4 Online server (drop-in players join there)'
     tip = 'Drop-in games run through the server, which keeps the game for players who join later.'
@@ -386,6 +389,33 @@ end
 UI.AUTO_TIP = 'On: after every game X4 Online sends that game\'s logs (no saves, no personal data) to the developers '
   .. 'by itself (as Send report, without the chat; never while you play). Off (the default): only when you press Send report.'
 
+UI.HOST_TIP = 'On (the default): when something goes wrong, and at each game\'s end, your game\'s logs for that moment go '
+  .. 'to this game\'s host (names and paths taken out; never a save). Off: nothing goes to the host.'
+
+-- Players' logs to the host (hostreports.py): the switch (state.report_host = {on, text}) and, on the host, what
+-- arrived (state.host_reports = {rows = {text...}, count, folder}). Returns {kind, id, label, value, request, tip}.
+function UI.host_report_rows(state)
+  local out = {}
+  local host = type(state) == 'table' and type(state.report_host) == 'table' and state.report_host or nil
+  if host then
+    out[#out + 1] = {kind = 'switch', id = 'x4lan_report_host', label = 'Send problem data to the host',
+      value = host.on and 'On' or 'Off', request = 'HOSTREPORT|' .. (host.on and '0' or '1'), tip = UI.HOST_TIP,
+      on = host.on and true or false}
+    if type(host.text) == 'string' and host.text ~= '' then
+      out[#out + 1] = {kind = 'text', id = 'x4lan_report_host_line', label = host.text}
+    end
+  end
+  local got = type(state) == 'table' and type(state.host_reports) == 'table' and state.host_reports or nil
+  if got and type(got.rows) == 'table' and #got.rows > 0 then
+    out[#out + 1] = {kind = 'button', id = 'x4lan_host_reports', label = 'Players\' logs: ' .. tostring(got.count or #got.rows)
+      .. ' arrived', value = 'Open folder', request = 'OPENHOSTREPORTS', tip = tostring(got.folder or '')}
+    for index, text in ipairs(got.rows) do
+      out[#out + 1] = {kind = 'text', id = 'x4lan_host_report' .. index, label = tostring(text)}
+    end
+  end
+  return out
+end
+
 -- The last automatic report (state.report_last): (title, text, code) or nil.
 function UI.report_last_words(state)
   local last = type(state) == 'table' and state.report_last or nil
@@ -403,8 +433,17 @@ function UI.report_notices(state)
     return out
   end
   local trouble = state.trouble
-  if type(trouble) == 'table' and trouble.kind == 'desync' then
-    local step = tostring(trouble.tick)
+  if type(trouble) == 'table' and trouble.kind == 'desync' and trouble.verdict == 'healed' then
+    -- (11 Dec) a split that matched again (the split rule): in sync, a quiet line
+    local split = type(trouble.split) == 'table' and trouble.split or {}
+    local steps = tonumber(split.steps) or 1
+    local words = steps <= 1 and ('One step differed at step ' .. tostring(split.start or trouble.tick) .. ' and matched again')
+      or (steps .. ' steps differed from step ' .. tostring(split.start or trouble.tick) .. ' and matched again')
+    local code = trouble.report == 'sent' and type(trouble.code) == 'string' and trouble.code ~= '' and
+      (' A small record went to the developers (code ' .. trouble.code .. ').') or ''
+    out[#out + 1] = {words .. ': the game is in sync.' .. code, 'text_normal'}
+  elseif type(trouble) == 'table' and trouble.kind == 'desync' then
+    local step = tostring(trouble.verdict == 'apart' and type(trouble.split) == 'table' and trouble.split.start or trouble.tick)
     if trouble.report == 'sent' and type(trouble.code) == 'string' and trouble.code ~= '' then
       out[#out + 1] = {'Out of sync at step ' .. step .. ' (a desync). A report was sent automatically: code ' .. trouble.code ..
         '. Tell us this code.', 'text_warning'}
@@ -474,6 +513,19 @@ function UI.report_section(ftable, cols, col, info)
     UI.button(row, col + left, span - left, auto.on and 'On' or 'Off', function()
       info.send('AUTOREPORT|' .. (auto.on and '0' or '1'))
     end, info.active ~= false, UI.AUTO_TIP, nil, auto.on and 'text_positive' or nil)
+  end
+  for _, item in ipairs(UI.host_report_rows(state)) do
+    if item.kind == 'text' then
+      row = ftable:addRow(false, {})
+      UI.text(row, col, span, item.label, 'info')
+    else
+      row = ftable:addRow({id = item.id}, {})
+      UI.text(row, col, left, item.label, 'label', nil, item.tip)
+      local request_text = item.request
+      UI.button(row, col + left, span - left, item.value, function()
+        info.send(request_text)
+      end, info.active ~= false, item.tip, nil, item.on and 'text_positive' or nil)
+    end
   end
   local title, text, color, code = UI.report_words(report)
   if not title then
@@ -630,7 +682,7 @@ end
 -- resync does (a resync pauses every player's game); in sync the others see nothing new.
 UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 4 minutes)"
 UI.RESYNC_COLORS = {saving = 'text_warning', restarting = 'text_warning', waiting = 'text_warning', back = 'text_positive',
-  failed = 'text_error', cancelled = 'text_warning'}
+  failed = 'text_error', cancelled = 'text_warning', healed = 'text_normal', checking = 'text_normal'}
 UI.RESYNC_ASK = 'Restart the game for everyone from a save taken now? (about 3 minutes) Press Yes, restart to confirm.'
 UI.RESYNC_IN_SYNC = 'In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 3 minutes).'
 function UI.resync_text(s, host, asked)
@@ -2592,6 +2644,16 @@ local function report_rows(rows, why)
       request('AUTOREPORT|' .. (auto.on and '0' or '1'))
     end, true, UI.AUTO_TIP)
   end
+  for _, item in ipairs(UI.host_report_rows(lobby.state)) do
+    if item.kind == 'text' then
+      rows[#rows + 1] = info(item.id, item.label)
+    else
+      local request_text = item.request
+      rows[#rows + 1] = button(item.id, item.label, item.value, function()
+        request(request_text)
+      end, true, item.tip)
+    end
+  end
   for index, notice in ipairs(UI.report_notices(lobby.state)) do
     rows[#rows + 1] = info('x4lan_report_notice' .. index, notice[1])
   end
@@ -2965,10 +3027,18 @@ local function game_facts(game, kind, index)
   local players, max = tonumber(game.players), tonumber(game.max)
   local running = game.state == 'started' or game.state == 'running'
   local free_slots = tonumber(game.open)
-  facts.players = players and (whole(players) .. ' / ' .. (max and whole(max) or '?')) or ''
+  -- who is here and the slots left, not a fixed count (11 Dec, flexible player count): before the start every slot
+  -- nobody holds, once it runs the free drop-in slots (game.open); the host's cap (max) is in the tip
+  local left = running and free_slots or ((players and max) and math.max(0, max - players) or nil)
+  facts.players = players and (whole(players) .. ' here') or ''
   if running then
     facts.players = facts.players .. ' · running'
   end
+  if players and left then
+    facts.players = facts.players .. ' · ' .. whole(left) .. ' left'
+  end
+  facts.cap = max and ('Up to ' .. count(whole(max), 'player', 'players') .. (players and (': ' .. whole(players) .. ' here'
+    .. (left and (', ' .. count(whole(left), 'slot', 'slots') .. ' left') or '')) or '') .. '.') or nil
   facts.start = game_start_name(game.start) or ''
   facts.ping = tonumber(game.ping_ms)
   if kind == 'lan' then
@@ -2988,6 +3058,9 @@ local function game_facts(game, kind, index)
     facts.why, facts.tip = '-', 'This game cannot be joined from here.'
   elseif running and free_slots and free_slots > 0 then
     facts.tip = 'A running game: you join it in one of its ' .. count(whole(free_slots), 'free drop-in slot', 'free drop-in slots') .. '.'
+  end
+  if not facts.tip then
+    facts.tip = facts.cap
   end
   return facts
 end
@@ -3675,11 +3748,13 @@ function native.slot_owner_text(info)
     return ''
   end
   local when = (info.when or '') ~= '' and (' · last played ' .. info.when:sub(1, 1):lower() .. info.when:sub(2)) or ''
+  -- a returning player's drop-in place (11 Dec, flexible player count): it joins while the game runs
+  local later = info.open and ' · joins while the game runs' or ''
   if info.yours then
-    return 'Your player last time' .. (info.last ~= '' and (' (' .. info.last .. ')') or '') .. when
+    return 'Your player last time' .. (info.last ~= '' and (' (' .. info.last .. ')') or '') .. when .. later
   end
   if info.last ~= '' then
-    return info.last .. "'s player" .. when
+    return info.last .. "'s player" .. when .. later
   end
   if not info.new then
     return ''

@@ -92,6 +92,42 @@ static void test_highway_players(void) {
         out=NULL;hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[l]);
         TDHWP_PUT(ships[1],0x70,zone);TDHWP_PUT(ships[l],0x70,zone);
     }
+    /* soak-3 (11 Dec, header): slot 1 rides the highway and an NPC ship enters behind it. X4's camera answer is per client:
+     * slot 1's ship on one client, something out of the highway (NULL, another slot's ship, an NPC the camera targets) on
+     * another. Every client must answer the same: the scene's slot 684 call (site 1) and the entry test (site 10) name slot
+     * 1's ship, so the NPC is the scene's traffic everywhere; the camera's other answers are counted (camera_local=). */
+    {   memset(hwp_records,0,sizeof(hwp_records));memset(tdhwp_ships,0,sizeof(tdhwp_ships));hwp_installed=1;
+        tdhwp_ships[2]=ships[2];TDHWP_PUT(ships[1],0x70,highway);TDHWP_PUT(ships[2],0x70,zone);
+        hwp_camera_local=0;hwp_local_mask=0;
+        unsigned char *const cameras[4]={ships[1],NULL,ships[2],npc};   /* npc: in the highway (its parent), a camera target */
+        for(unsigned c=0;c<4;c++) {
+            void *out=NULL;tdhwp_native=cameras[c];
+            hwp_out_rule(1,NULL,&out,scene,NULL);assert(out==ships[1]);           /* slot 684: slot 1 rides this scene's highway */
+            for(unsigned i=0;i<9;i++) {
+                unsigned char *ctx=hwp_sites[i].ctx==HWP_CTX_CONTROLLER?controller:i==2?booster:scene;
+                out=NULL;hwp_out_rule(i,NULL,&out,ctx,NULL);assert(out==ships[1]);
+            }
+            out=NULL;hwp_out_rule(10,NULL,&out,npc,highway);assert(out==ships[1]);   /* the NPC is not X4's player's: traffic */
+        }
+        assert(hwp_camera_local>0 && (hwp_local_mask&2) && hwp_last_local_tick>=0);
+        /* nobody rides it: slot 1's ship (out of it) on every client, whatever the camera holds (an NPC riding it, too) */
+        TDHWP_PUT(ships[1],0x70,zone);
+        for(unsigned c=0;c<4;c++) {void *out=NULL;tdhwp_native=cameras[c];hwp_out_rule(1,NULL,&out,scene,NULL);assert(out==ships[1]);}
+        /* slot 2 rides it, slot 1 elsewhere: slot 2 on every client (its own camera, slot 1's, none) */
+        TDHWP_PUT(ships[2],0x70,highway);
+        for(unsigned c=0;c<4;c++) {void *out=NULL;tdhwp_native=cameras[c];hwp_out_rule(1,NULL,&out,scene,NULL);assert(out==ships[2]);
+            out=NULL;hwp_out_rule(10,NULL,&out,npc,highway);assert(out==ships[1]);}   /* the NPC: X4's player's ship is slot 1's */
+        /* slots 1 and 2 ride it: slot 1 on every client (slot order), the NPC traffic, slot 2 rides as X4's player's */
+        TDHWP_PUT(ships[1],0x70,highway);
+        for(unsigned c=0;c<4;c++) {void *out=NULL;tdhwp_native=cameras[c];hwp_out_rule(1,NULL,&out,scene,NULL);assert(out==ships[1]);
+            out=NULL;hwp_out_rule(10,NULL,&out,npc,highway);assert(out==ships[1]);
+            out=NULL;hwp_out_rule(10,NULL,&out,ships[2],highway);assert(out==ships[2]);}
+        {char row[512];assert(hwp_status(row,sizeof(row)) && strstr(row," camera_local=") && strstr(row," last_local=10:"));}
+        /* slot 1 not resolved (or dead): X4's answer stands */
+        pilot_slots[0].object=NULL;tdhwp_native=ships[2];
+        {void *out=NULL;hwp_out_rule(10,NULL,&out,npc,highway);assert(out==ships[2]);}
+        pilot_slots[0].object=ships[1];tdhwp_native=ships[1];
+        TDHWP_PUT(ships[1],0x70,zone);TDHWP_PUT(ships[2],0x70,zone);memset(hwp_records,0,sizeof(hwp_records));memset(tdhwp_ships,0,sizeof(tdhwp_ships));}
     /* off: X4's answers */
     hwp_installed=0;{void *out=NULL;TDHWP_PUT(ships[2],0x70,highway);tdhwp_ships[2]=ships[2];hwp_out_rule(0,NULL,&out,scene,NULL);assert(out==ships[1]);
         TDHWP_PUT(ships[2],0x70,zone);}
@@ -197,7 +233,7 @@ static void test_highway_players(void) {
     #undef TDHWP_PUT
     hwp_installed=0;hwp_why="-";hwp_check_why="-";memset(hwp_records,0,sizeof(hwp_records));hwp_slot_ship=NULL;
     hwp_fn.camera=saved_camera;hwp_fn.ship=saved_ship;hwp_fn.id=saved_id;hwp_fn.highway_vt=saved_vt;pilot_slots[0].object=saved_slot1;
-    printf("highway players: a highway's player (X4's, the recorded slot, the first seated slot), the camera calls of its scene, booster and controllers, the add / remove tests, two players in one highway (beside X4's player, beside a slot's), the flight model's ID (slots 2, 3, 8), another highway, no highway, off, laps of two chains with no remove (stale records free), the table full, the sites, the check, another module's view tests PASS\n");
+    printf("highway players: a highway's player (X4's, the recorded slot, the first seated slot), the camera calls of its scene, booster and controllers, the add / remove tests, every client alike whatever its camera (soak-3), two players in one highway (beside X4's player, beside a slot's), the flight model's ID (slots 2, 3, 8), another highway, no highway, off, laps of two chains with no remove (stale records free), the table full, the sites, the check, another module's view tests PASS\n");
 }
 static void test_highway_players_image(const char *path) {
     FILE *f=fopen(path,"rb");assert(f);IMAGE_DOS_HEADER dos;IMAGE_NT_HEADERS64 nt;IMAGE_SECTION_HEADER sections[32];

@@ -13,6 +13,7 @@ from pathlib import Path
 import random
 import re
 import select
+import types
 import socket
 import struct
 import subprocess
@@ -172,12 +173,53 @@ class SyncStatusTests(unittest.TestCase):
         b, _, now = measured_barrier(rtt=0.04)
         b.held_shares = lambda at: {2: 413, 1: 0}
         f = b.sync_packets(now+5)[0][1].decode().split('|')
-        self.assertEqual((len(f), f[12]), (13, '1:0,2:413'))
+        self.assertEqual((len(f), f[12], f[13]), (17, '1:0,2:413', ''))      # held, the rate ('' without one), ...
+        self.assertEqual(f[14], '-')                                          # ... no split, ...
+        self.assertRegex(f[15], r'^1:\d+,2:\d+$')                             # ... the network round trips, the step times
         b.held_shares = lambda at: {}
-        self.assertEqual(b.sync_packets(now+9)[0][1].decode().split('|')[12:], [''])
+        self.assertEqual(b.sync_packets(now+9)[0][1].decode().split('|')[12], '')
         text = '|'.join(f[4:])
         self.assertLess(len(text), 400)                                       # lockstep_sync_view.h SYNC_VIEW_TEXT_MAX
         self.assertRegex(text, r'^[|,:0-9a-f-]*$')                            # and its characters
+
+    def test_the_network_round_trip_leaves_out_the_pcs_own_step(self):
+        """11 Dec, the owner: a slow PC's 'ping' was 'ridiculously high': the pong waits for the client's frame (54 ms a
+        step there) and the shown p90 of the middle held half of it and every hitch. The network field takes the lower end
+        (the measured round trip less the pong's own wait) over the last 30 s; the step field is the PC's own work per
+        step (its NGLOAD)."""
+        b, _, now = measured_barrier(rtt=0.04)
+        for slot in (1, 2):
+            b.rtt.samples[slot].clear()
+        for i in range(20):   # player 2: 90 ms measured of which 50 ms waited for its frame; a 900 ms hitch once
+            b.rtt.add(1, now+i, 42.0, 2.0)
+            b.rtt.add(2, now+i, 900.0 if i == 7 else 90.0, 0.0 if i == 7 else 50.0)
+        self.assertEqual({s: round(ms) for s, ms in b.sync_network().items()}, {1: 40, 2: 40})
+        self.assertEqual(b.sync_extra()[0][2], 65.0)                         # the old field: the middle's p90, as before
+        b.rate = types.SimpleNamespace(epoch=0)
+        b.rate_note = lambda: '25:2:a'
+        b.rate_policy = types.SimpleNamespace(loads={1: {'step_us': 9800.0}, 2: {'step_us': 54300.0}, 9: {'step_us': 1.0}})
+        self.assertEqual(b.sync_split_players()[1:], ['1:40,2:40', '1:10,2:54'])
+        self.assertEqual(b.status(now)['step_ms'], {1: 9.8, 2: 54.3})
+        self.assertEqual(b.status(now)['net_ms'], {1: 40.0, 2: 40.0})
+
+    def test_eight_players_stay_within_the_gates_400_characters(self):
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=8)
+        b.compared, b.compared_digests = 123456, {s: 'abcdef01' for s in range(1, 9)}
+        b.mismatches, b.split_start = [100000, 123450], 123450
+        for s in range(1, 9):
+            b.rtt.add(s, 1.0, 999.0, 0.0)
+        b.sync_held = {s: 1000 for s in range(1, 9)}
+        b.rate = True
+        b.rate_note = lambda: '25:3:a'
+        b.rate_policy = types.SimpleNamespace(loads={s: {'step_us': 999000.0} for s in range(1, 9)})
+        text = b.sync_text(1).decode().split('|', 4)[4]
+        self.assertLess(len(text), 400)
+        self.assertRegex(text, r'^[|,:0-9a-f-]*$')
+        self.assertEqual(text.split('|')[10], '123450:123450')                 # the newest split: its first and last step
+        b.resync = {'word': '2:' + 'ab' * 16 + ':bb80:' + ','.join(['0a000001'] * 3)}
+        text = b.sync_text(1).decode().split('|', 4)[4]
+        self.assertLess(len(text), 400)                                       # the restart's word: the new fields left out
+        self.assertNotIn('123450:123450', text)
 
     def test_a_split_says_since_when_and_how_often(self):
         b = relay.Barrier(TOKEN, ticks=20, hold_tick=99, observe=True, tick_hz=30)
@@ -189,6 +231,21 @@ class SyncStatusTests(unittest.TestCase):
         self.assertEqual((f[4], f[5], f[6], f[7]), ('2', '2', '1', '1'))      # compared 2, 2 mismatches since 1, diverged
         self.assertEqual(f[8], '1:bbbbbbbb,2:cccccccc')
         self.assertEqual((f[9], f[10], f[11]), ('', '-', '-'))                # protocol 3: no round trips or window
+        self.assertEqual(f[14], '1:2')                                        # the split: from step 1, last differing 2
+
+    def test_the_split_field_names_the_newest_split(self):
+        """A one-step split that matched again, then another one: the field names the newest (its first and last step),
+        the page judges each split on its own (native_gate_syncview.lua M.judge)."""
+        b = relay.Barrier(TOKEN, ticks=30, hold_tick=99, observe=True, tick_hz=30)
+        b.keep_going = True
+        for tick in range(12):
+            b.receive(state(1, tick, version=3), address(1), 0.0)
+            b.receive(state(2, tick, version=3, digest=('c' if tick in (3, 8, 9) else 'b')*64), address(2), 0.0)
+        self.assertEqual(b.notices[-4:], ['NATIVE_GATE DESYNC tick=3 slots=2 first=3 mismatches=1',
+                                          'NATIVE_GATE RESYNC tick=4 mismatches=1',
+                                          'NATIVE_GATE DESYNC tick=8 slots=2 first=3 mismatches=2',
+                                          'NATIVE_GATE RESYNC tick=10 mismatches=3'])
+        self.assertEqual(b.sync_text(1).decode().split('|')[14], '8:9')
 
 
 class ScheduleTests(unittest.TestCase):
@@ -1305,8 +1362,61 @@ class AdaptiveSimulationTests(unittest.TestCase):
         from lockstep.launcher import session
         wait = int(re.search(r'native_gate_arm_timeout_ms = (\d+)', session.client_tail(0)).group(1))/1000
         self.assertLessEqual(adaptive.LOAD_DROP_S+60, wait)
+        first = int(re.search(r'native_gate_first_wait_ms = (\d+)', session.client_tail(0)).group(1))/1000
+        self.assertLessEqual(adaptive.LOAD_ALIVE_DROP_S+60, first)  # a live loader: a minute below the first permit's wait
+        self.assertLessEqual(first, 900)       # the probe's and gate.first_wait's bound
         self.assertLessEqual(wait, 300)        # the probe's bound for native_gate_arm_timeout_ms
         self.assertGreaterEqual(adaptive.LOAD_DROP_S, 120)   # a slow loader is still waited for
+        self.assertGreater(adaptive.LOAD_ALIVE_DROP_S, adaptive.LOAD_DROP_S)
+        # the default (the lobby server's relay: games of every release) stays a minute below a released DLL's 300 s
+        self.assertLessEqual(adaptive.LOAD_ALIVE_DROP_S+60, 300)
+        # a host's own relay of this release (--load-alive-drop-ms): a minute below this release's first permit's wait
+        self.assertLessEqual(session.OWN_RELAY_LOAD_ALIVE_MS/1000+60, first)
+
+    def test_a_hosts_own_relay_waits_longer_for_a_live_loader_when_told(self):
+        """--load-alive-drop-ms (a host's own relay of a release whose DLL waits 900 s for its first permit)."""
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=3, kmax=2, hold_tick=10**6, tick_hz=30, stall_report_ms=1000,
+                                     stall_drop_ms=15000, load_alive_drop_ms=840000)
+        for s in (1, 3):
+            b.receive(state(s, 0, clients=3), address(s), 0.0)
+        now = 0.0
+        while now < 839:
+            b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), ('127.0.0.1', 40000), now)
+            b.poll(now)
+            now += ALIVE_EVERY_S
+        self.assertEqual(b.dropped, {})
+        self.assertIn('why=loading drop_after_s=840', ' '.join(b.take_notices()))
+        self.plan_after(b, 840.5)
+        self.assertEqual(b.dropped, {2: 0})
+        with self.assertRaises(ValueError):
+            adaptive.AdaptiveBarrier(TOKEN, clients=2, load_alive_drop_ms=float('nan'))
+
+    def test_a_slow_loader_whose_launcher_lives_is_waited_for_longer(self):
+        """11 Dec (a live game): a slow PC reached its first step 153 s after the host, 47 s short of the load drop.
+        A slot still loading whose launcher says NGALIVE (before its first report: by the token alone) is waited for up to
+        LOAD_ALIVE_DROP_S (BUSY ... why=loading once past LOAD_DROP_S); one whose launcher went quiet is dropped as before."""
+        b = self.load_without(2)
+        now = 0.0
+        while now < adaptive.LOAD_ALIVE_DROP_S-1:
+            b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), ('127.0.0.1', 40000), now)   # its launcher's own socket
+            b.poll(now)
+            now += ALIVE_EVERY_S
+        self.assertEqual(b.dropped, {})
+        notices = b.take_notices()
+        busy = [n for n in notices if n.startswith('NATIVE_GATE BUSY slot=2 tick=0 ')]
+        self.assertEqual(len(busy), 1, notices)
+        self.assertIn(f'why=loading drop_after_s={adaptive.LOAD_ALIVE_DROP_S:g}', busy[0])
+        self.plan_after(b, adaptive.LOAD_ALIVE_DROP_S+.5)
+        self.assertEqual(b.dropped, {2: 0})
+        # its launcher stopped speaking at 100 s (X4 gone): dropped at the silent bound
+        b = self.load_without(2)
+        for t in range(0, 100, 2):
+            b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), address(2), float(t))
+            b.poll(float(t))
+        b.poll(adaptive.LOAD_DROP_S-1)
+        self.assertEqual(b.dropped, {})
+        self.plan_after(b, adaptive.LOAD_DROP_S+.5)
+        self.assertEqual(b.dropped, {2: 0})
 
     def test_the_hosts_remove_drops_a_joiner_during_the_load(self):
         """The host's Remove (kick) during the common load: the slot that never came is dropped from tick 0 at once."""
@@ -1447,9 +1557,9 @@ class AdaptiveSimulationTests(unittest.TestCase):
         self.assertEqual(b.alive_at, {})
         self.assertEqual(b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), own_ip_other_port, now), [])   # never answered
         self.assertEqual(b.alive_at, {2: now})
-        fresh = adaptive.AdaptiveBarrier(TOKEN, clients=2, **self.PLAYED)            # before the slot's first report: unknown
-        fresh.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), address(2), 0.0)
-        self.assertEqual(fresh.alive_at, {})
+        fresh = adaptive.AdaptiveBarrier(TOKEN, clients=2, **self.PLAYED)            # before the slot's first report: its
+        fresh.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), address(2), 0.0)           # X4 still loads (loadui-1, 11 Dec):
+        self.assertEqual(fresh.alive_at, {2: 0.0})                                   # the token alone says it
         b.kick(3, now)
         b.receive(f'NGALIVE|5|{TOKEN}|3|1'.encode(), address(3), now)            # a dropped slot's word changes nothing
         self.assertNotIn(3, b.alive_at)

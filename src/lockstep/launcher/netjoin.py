@@ -19,7 +19,7 @@ from pathlib import Path
 import shutil
 
 from . import game as x4game   # "game" is the joined game in this module
-from . import lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
+from . import loadview, lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 ANSWER_WAIT_S = 10            # the host's lobby answers a hello within this
 ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across the internet or a VPN
@@ -601,23 +601,29 @@ class JoinJob(netplay.Job):
                       game={'name': game['name'], 'players_max': int(files.players), 'open': list(game.get('open') or ()),
                             'mode': session_mode(files)},
                       **slot_fields(game, with_own_record(netplay.merged_slot_info(
-                                        netplay.answer_slot_info(answer, files.players), game.get('new_rows'), files.players),
+                                        netplay.answer_slot_info(answer, files.players), game.get('new_rows'), files.players,
+                                        game.get('open') or ()),
                                         game.get('own_record')),
                                     (answer or {}).get('slot_choice') is True and not game.get('late')))
             self.sleep(LOOP_S)
         start = netplay.checked_start(start)
         game['network'] = dict(game['network'], mode=start['mode'])
-        if game.get('late') and start['mode'] != 'relay':
-            raise netplay.JobFailed('This game runs on the host\'s relay, which takes no drop-in players yet.',
-                                    'Ask the host for a game with drop-in slots at the master server.')
         relay_host = self.relay_address(start, game, hint)
+        # direct mode (11 Dec): a drop-in player joins on the host's own relay, its join files from the host's lobby port
+        files_port = self.lobby_port(start, game) if game.get('late') and start['mode'] == 'direct' else 0
         self.flow.log(f'netplay: the game starts in {start["mode"]} mode: player {game["slot"]}, relay {relay_host}:'
                       f'{start["port"]}, ' + ('a drop-in join' if game.get('late') else f'load at {start["load_at"]}'))
         return netplay.SessionStart(slot=game['slot'], clients=files.players, relay_host=relay_host, port=start['port'],
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
                                     snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')),
                                     adaptive=not game.get('late') and netplay.start_adaptive(start, files.overlay),
-                                    window=start.get('window'), host_slot=game.get('host_slot', 1))
+                                    window=start.get('window'), host_slot=game.get('host_slot', 1), files_port=files_port)
+
+    @staticmethod
+    def lobby_port(start, game):
+        """The host's TCP lobby port of a direct game (its check-ins; the join files of its own relay's drop-in game)."""
+        lan = game['info'].get('lan') if isinstance(game['info'].get('lan'), dict) else {}
+        return int(lan.get('tcp_port') or start['port'] + 1)
 
     def take_master_slot(self, game, slot):
         """The page's Take this slot (SLOT|K) before the start: the master moves this player (first come). An older
@@ -646,7 +652,7 @@ class JoinJob(netplay.Job):
         if start['mode'] != 'direct':
             return netplay.resolve_ipv4(start['host'])
         lan = game['info'].get('lan') if isinstance(game['info'].get('lan'), dict) else {}
-        tcp_port = int(lan.get('tcp_port') or start['port'] + 1)
+        tcp_port = self.lobby_port(start, game)
         candidates = [str(ip) for ip in lan.get('candidates') or [] if netplay.session.IPV4.fullmatch(str(ip))]
         addresses = [(ip, tcp_port) for ip in netplay.order_candidates(candidates, self.net)]
         addresses += [address for address in hint if address not in addresses]
@@ -690,6 +696,7 @@ class JoinJob(netplay.Job):
         self.wait_until_running(start, code=game.get('code') or None, host=False, network=game.get('network'))
         if game.get('open') and not start.late and start.mode == 'relay' and game.get('watch') is not None:
             self.send_joins(game)
+        share = self.load_share(start, game)
         while not self.flow.session_over.is_set():
             if self.cancelled.is_set():
                 return
@@ -701,6 +708,8 @@ class JoinJob(netplay.Job):
             latest = watch.latest() if watch else None
             self.flow.lobby_news(latest)
             players = netplay.player_rows(latest, game.get('players') or [])
+            if not game.get('left'):
+                share.tick(players)
             first = ('You left the session; it goes on for the others.' if game.get('left')
                      else f'You are player {start.slot} of {start.clients}' + (', joined while it runs.' if start.late else '.'))
             left = netplay.load_in(start.arm_at) if isinstance(start.arm_at, int) and not start.late else 0
@@ -710,6 +719,21 @@ class JoinJob(netplay.Job):
             self.show('session', first, session_line(start), code=game.get('code') or None, host=False,
                       network=game['network'], players=players, slot=start.slot, arm_at=start.arm_at, **extra)
             self.sleep(1.0)
+
+    def load_share(self, start, game):
+        """Every player's load (loadview): this player's phase to the master (its step: a master game) and to the host's
+        lobby TCP (a LAN game, a master game in direct mode: the host's PC answers every player's phase)."""
+        send = None
+        sender = getattr(self, 'step_sender', None)
+        if game.get('master') is not None and sender is not None:
+            send = lambda step: sender.put(step['what'], step.get('done'), None, step.get('why'))   # noqa: E731
+        ask = None
+        if start.mode == 'lan' and start.token:
+            ask = loadview.ask_host([(start.relay_host, int(game.get('tcp_port') or start.port + 1))], start.token, start.slot)
+        elif start.mode == 'direct' and game.get('game_id'):
+            lan = (game.get('info') or {}).get('lan') if isinstance((game.get('info') or {}).get('lan'), dict) else {}
+            ask = loadview.ask_host([(start.relay_host, int(lan.get('tcp_port') or start.port + 1))], game['game_id'], start.slot)
+        return loadview.Share(send=send, watch=game.get('watch'), ask=ask, log=self.flow.log)
 
     def send_joins(self, game):
         folder = self.flow.backend.save_folder()
@@ -739,7 +763,11 @@ class JoinJob(netplay.Job):
         if joined is None:   # the host's game is the master's: joined by its code (refused)
             return
         sock, lines, game, files = joined
-        self.install(files)
+        # a drop-in slot of a game on the host's own relay (11 Dec): joined while it runs (hotjoin), X4 not started here
+        game['open'] = tuple(sorted(int(slot) for slot in (getattr(files, 'recipe', None) or {}).get('open') or ()))
+        game['late'] = game['slot'] in game['open'] or bool(game.get('running'))
+        if not game['late']:
+            self.install(files)
         lobby.send(sock, {'ready': True, 'page': bool(getattr(self, 'page', False))})   # page: netplay.LOAD_LEAD_S
         self.tell_step('ready')
         start = self.wait_for_lan_start(lines, game, files)
@@ -820,6 +848,12 @@ class JoinJob(netplay.Job):
 
     def refused(self, answer, sock, address, tcp_port):
         """A refusal; one that names a code is a master game: joined by its code, this host's address first."""
+        if answer.get('over'):
+            # The host's ended game's lobby (it takes the players' records a while: hostreports Inbox.linger). In the round
+            # after a restart its port is the continued game's soon: join_lan asks again until that lobby answers (with
+            # the continued game's code). Never its old code: a direct game's continued game has a new one (L3a, 11 Dec).
+            sock.close()
+            raise netplay.JobFailed('The host\'s game is over.', 'Its next game is not open yet.')
         nat = self.net.get('nat')
         code = nat.normalize_code(str(answer.get('code'))) if nat is not None and answer.get('code') else None
         if code:
@@ -849,7 +883,8 @@ class JoinJob(netplay.Job):
             raise netplay.JobFailed('The host\'s answer is not one this launcher understands.')
         self.flow.log(f'netplay: joined {address} as player {slot} of {clients}')
         return {'slot': slot, 'clients': clients, 'token': token, 'address': address, 'code': '',
-                'network': {'mode': 'lan', 'mapping': 'none'}, 'name': address}
+                'network': {'mode': 'lan', 'mapping': 'none'}, 'name': address,
+                'running': answer.get('late') is True}   # a join game that runs: this player joins it (a slot is a slot)
 
     @staticmethod
     def hosts_own(own, answer):
@@ -894,7 +929,7 @@ class JoinJob(netplay.Job):
         from . import nethost
         players = []
         new_rows = nethost.new_slot_rows(files)   # a continued game's new players and their starts (add-player 3)
-        info, choice = netplay.slot_info({}, (), files.players, new_rows), False
+        info, choice = netplay.slot_info({}, (), files.players, new_rows, game.get('open') or ()), False
         game['new_rows'] = new_rows
         session = ((getattr(files, 'recipe', None) or {}).get('session')) or {}
         game['own_record'] = own_record_of(self.flow, session)
@@ -931,7 +966,7 @@ class JoinJob(netplay.Job):
                     rows = [row for row in message.get('slot_info') or [] if isinstance(row, dict)]
                     info = netplay.slot_info({str(row.get('slot')): row.get('last') for row in rows if row.get('last')},
                                              [row.get('slot') for row in rows if row.get('new') is True], files.players,
-                                             new_rows)
+                                             new_rows, game.get('open') or ())
                     choice = message.get('slot_choice') is True
             if lines.closed:
                 raise netplay.JobFailed('The host closed the game.')
@@ -954,8 +989,10 @@ class JoinJob(netplay.Job):
                 except OSError as error:
                     self.flow.log(f'netplay: the take of slot {command.slot} was not sent: {error}')
             here = len(players) or '?'
+            last = (late_line(game, self.flow) if game.get('late')
+                    else waiting_line(players, files.players - len(game.get('open') or ())))
             self.show('waiting', f'Joined the host\'s game as player {game["slot"]} of {files.players}.',
-                      f'{here} of {files.players} players are here.', waiting_line(players, files.players),
+                      f'{here} of {files.players} players are here.', last,
                       *new_player_lines(game, self.flow),
                       host=False, network=game['network'], players=players, slot=game['slot'],
                       game={'players_max': int(files.players), 'mode': session_mode(files)},
@@ -975,9 +1012,16 @@ class JoinJob(netplay.Job):
         if not (isinstance(host_slot, int) and 1 <= host_slot <= files.players):
             host_slot = netplay.host_slot_of(game.get('players') or [], 1)
         # the address this PC reached the host's lobby at is the one its relay answers on (the host binds every one)
+        late = start.get('late') is True   # a drop-in slot (11 Dec): the running game, the join files from the lobby port
+        files_port = start.get('files_port') if late else 0
+        if late and not (isinstance(files_port, int) and 0 < files_port < 65536):
+            files_port = getattr(self, 'lan_port', 0) or port + 1
+        if late:
+            self.flow.log(f'netplay: player {slot} joins the host\'s running game (drop-in)')
         return netplay.SessionStart(slot=slot, clients=files.players, relay_host=game['address'], port=port, token=token,
                                     arm_at=arm_at, overlay=files.overlay, snapshot=files.snapshot, mode='lan',
-                                    adaptive=session.adaptive_window(files.overlay), host_slot=host_slot)
+                                    adaptive=not late and session.adaptive_window(files.overlay), host_slot=host_slot,
+                                    late=late, files_port=files_port)
 
 
 def packed_save_spec(folder, listed):

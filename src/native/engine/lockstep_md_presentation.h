@@ -92,6 +92,94 @@ static unsigned mdp_help_owner(void) {
     const unsigned s=pstk_scope_slot;
     return s>=1 && s<=PILOT_SLOTS?s:1u;
 }
+/* ---- what a player's own frame signals (11 Dec, live H1 of 0.26.5.4) ----
+ * A frame of a cue slot k owns that signals another cue with signal_cue (MD::SignalCueAction, kind 0x956: the MD
+ * scheduler's kind 5, the signalled cue's check a frame of its own afterwards) hands the presentation of that frame to
+ * nobody: the signalled cue is in another branch of the script, nobody owns it, and its frame runs outside every scope.
+ * md.Story_Hyperion: player 2's sighting call (Hyperion_Sighting_Noise_Cutscene_Started, slot 2's by its place tree)
+ * signals Ch1_CreateOffer, whose show_help 833 ("A new story mission is now available in the MISSION OFFERS tab") went to
+ * player 1's screen (the help rule above: nobody's frame -> slot 1's client), six times in the H1 run, never to player 2's.
+ * In a game of one the player who got the call is the player who reads it. Now such a signal notes the static cue it
+ * names (one nobody owns, waiting) with the signalling frame's player (mpp_show_slot), and that cue's next frame,
+ * outside every scope, within MDP_SIGNAL_TICKS, presents for that player as a frame of a script shown to it does
+ * (lockstep_mission_owners.h MPP_FRAME_SHOWN): its help, notifications, music, lines on that player's client. Presentation
+ * only: the frame runs as it did (no scope, the canonical player, no claim), so the listeners it registers (a reset
+ * that arms a world trigger again on player.entity) stay player 1's object as before, and every client runs the same.
+ * signal_cue_instantly (0x957) needs nothing: its frames run inside the signalling one. The cue is the action's own
+ * (X4's 0xcc8920(action +0x28, frame), the first call of Execute, read again here: a cue reference, no RNG). Pins: the
+ * vtable slot, the routine (the same pin as lockstep_npc_provenance.h) and its call. Status signals=on/noted/shown. */
+#define MDP_SIGNAL_VT 0x2c74ee8u       /* MD::SignalCueAction::vftable */
+#define MDP_SIGNAL_EXECUTE 0x1123610u
+#define MDP_SIGNAL_EXECUTE_SIZE 615u
+#define MDP_SIGNAL_EXECUTE_SHA "bde93a061287442fbea87795c10b3f0be68d246372776caeb8c850dd012fc989"
+#define MDP_SIGNAL_TARGET 0xcc8920u    /* the action's cue: (action +0x28, frame), called at Execute +0x21 */
+#define MDP_SIGNAL_KIND 0x956u         /* the action's +8: signal_cue */
+#define MDP_SIGNAL_TICKS 2u
+#define MDP_SIGNAL_WAITING 1u         /* a cue's state +0x180: waiting (lockstep_mission_owners.h MPP_STATE_WAITING) */
+#define MDP_SIGNALS 16u
+static mdp_fn mdp_signal_original;
+static int mdp_signal_installed;
+static struct {uint64_t id,tick;unsigned slot;} mdp_signals[MDP_SIGNALS];
+static unsigned mdp_signal_count;
+static volatile LONG64 mdp_signal_noted,mdp_signal_shown;
+static unsigned char *(*mdp_signal_target_test)(void *action,void *frame);   /* tests: in place of X4's lookup */
+static uint64_t mpp_static_id(const unsigned char *cue);static uint32_t mpp_cue_state(const unsigned char *cue);   /* lockstep_mission_owners.h */
+static unsigned mpp_slot_of(const unsigned char *cue);
+static void mdp_signal_note(uint64_t id,unsigned slot) {
+    for(unsigned i=0;i<mdp_signal_count;i++) if(mdp_signals[i].id==id) {mdp_signals[i].slot=slot;mdp_signals[i].tick=stats.issued;return;}
+    if(mdp_signal_count==MDP_SIGNALS) {memmove(mdp_signals,mdp_signals+1,(MDP_SIGNALS-1)*sizeof(*mdp_signals));--mdp_signal_count;}   /* the oldest goes */
+    mdp_signals[mdp_signal_count].id=id;mdp_signals[mdp_signal_count].slot=slot;mdp_signals[mdp_signal_count].tick=stats.issued;++mdp_signal_count;
+}
+/* A frame of this cue begins outside every scope, nobody's: the player a signal of an owned frame named it for, 0 none
+ * (taken: the note goes; a note older than MDP_SIGNAL_TICKS names nobody). */
+static unsigned mdp_signal_take(const unsigned char *cue) {
+    if(!mdp_signal_count) return 0;
+    const uint64_t id=mpp_static_id(cue);
+    if(!id) return 0;
+    for(unsigned i=0;i<mdp_signal_count;i++) if(mdp_signals[i].id==id) {
+        const unsigned slot=stats.issued-mdp_signals[i].tick<=MDP_SIGNAL_TICKS?mdp_signals[i].slot:0u;
+        memmove(mdp_signals+i,mdp_signals+i+1,(size_t)(mdp_signal_count-i-1)*sizeof(*mdp_signals));--mdp_signal_count;
+        if(slot) InterlockedIncrement64(&mdp_signal_shown);
+        return slot;
+    }
+    return 0;
+}
+static void mdp_signal_execute(void *action,void *exec,void *frame) {
+    if(mdp_armed && stats.active && GetCurrentThreadId()==ui_thread) {
+        uint32_t kind=0;const unsigned k=mpp_show_slot();
+        if(k && read_local((const unsigned char*)action+8,&kind,4) && kind==MDP_SIGNAL_KIND) {
+            unsigned char *cue=NULL;
+            __try {cue=mdp_signal_target_test?mdp_signal_target_test(action,frame):
+                       ((unsigned char*(*)(void*,void*))(void*)(X4P(MDP_SIGNAL_TARGET)))((unsigned char*)action+0x28,frame);}
+            __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {cue=NULL;}
+            const uint64_t id=cue?mpp_static_id(cue):0;
+            if(id && !mpp_slot_of(cue) && mpp_cue_state(cue)==MDP_SIGNAL_WAITING) {mdp_signal_note(id,k);InterlockedIncrement64(&mdp_signal_noted);}
+        }
+    }
+    mdp_signal_original(action,exec,frame);
+}
+static int mdp_signal_swap(void *expected,void *value) {
+    void **slot=(void **)(X4P(MDP_SIGNAL_VT)+MDP_SLOT);DWORD old,ignored;
+    if(!VirtualProtect(slot,8,PAGE_READWRITE,&old)) return 0;
+    void *actual=InterlockedCompareExchangePointer((PVOID volatile*)slot,value,expected);
+    VirtualProtect(slot,8,old,&ignored);return actual==expected;
+}
+static int mdp_signal_pins(void) {
+    void *now=NULL;int32_t rel=0;
+    return read_local(X4P(MDP_SIGNAL_VT)+MDP_SLOT,&now,8) && now==(void*)(X4P(MDP_SIGNAL_EXECUTE)) &&
+        hash_ok(X4P(MDP_SIGNAL_EXECUTE),MDP_SIGNAL_EXECUTE_SIZE,MDP_SIGNAL_EXECUTE_SHA) && X4P(MDP_SIGNAL_EXECUTE+0x21u)[0]==0xe8 &&
+        read_local(X4P(MDP_SIGNAL_EXECUTE+0x22u),&rel,4) && X4REL(MDP_SIGNAL_EXECUTE+0x26u,rel)==MDP_SIGNAL_TARGET;
+}
+static void mdp_signal_install(void) {
+    mdp_signal_count=0;mdp_signal_noted=mdp_signal_shown=0;
+    if(mdp_signal_installed || !mdp_signal_pins()) return;
+    mdp_signal_original=(mdp_fn)(X4P(MDP_SIGNAL_EXECUTE));
+    if(mdp_signal_swap((void*)mdp_signal_original,(void*)mdp_signal_execute)) mdp_signal_installed=1;
+}
+static void mdp_signal_uninstall(void) {
+    if(mdp_signal_installed && mdp_signal_swap((void*)mdp_signal_execute,(void*)mdp_signal_original)) mdp_signal_installed=0;
+    mdp_signal_count=0;
+}
 static void mdp_run(unsigned i,void *node,void *exec,void *frame) {
     if(i==MDP_OPEN_MENU && mdp_menu_on && mdp_armed && stats.active && GetCurrentThreadId()==ui_thread) {
         const unsigned k=mpp_show_slot();
@@ -145,6 +233,7 @@ static int mdp_arm(void) {
     }
     mdp_runs=0;memset((void*)mdp_skips,0,sizeof(mdp_skips));mdp_armed=1;mdp_why="-";
     mdp_menu_kept=mdp_menu_cancelled=0;mdp_help_held=0;
+    mdp_signal_install();   /* what an owned frame signals (above): off when its pins differ, the rest stays */
     mdp_menu_on=hash_ok(X4P(0xbf4500u),0xa5u,"50719254f93854ed58cc683d48d1b6d107daaec95d89d8c4cd797cf6434c5184") &&
                 hash_ok(X4P(CONV_CANCEL),CONV_CANCEL_SIZE,CONV_CANCEL_SHA);
     return 1;
@@ -159,6 +248,7 @@ static int mdp_help(int on) {
 static void mdp_restore(void) {
     mdp_help_on=0;
     if(!mdp_armed) return;
+    mdp_signal_uninstall();
     if(!mdp_uninstall()) mdp_why="restore";
     mdp_armed=0;
 }
@@ -170,6 +260,8 @@ static int mdp_status(char *out,size_t capacity) {
                    (long long)mdp_help_held,mdp_why);
     for(unsigned i=0;n>0 && (size_t)n<capacity && i<MDP_ACTIONS;i++)
         n+=snprintf(out+n,capacity-(size_t)n,"%s%lld",i?"/":"",(long long)mdp_skips[i]);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," signals=%d/%lld/%lld",mdp_signal_installed,
+                                              (long long)mdp_signal_noted,(long long)mdp_signal_shown);
     return n>0 && (size_t)n<capacity?n:0;
 }
 

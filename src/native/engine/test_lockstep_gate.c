@@ -1469,6 +1469,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_runtime_ids_again_evict();
     test_image_restore();
     test_players_drop();
+    test_again_values();
     test_gravidar_time_again();
     test_join_ids();
     test_guidance_local();
@@ -1574,7 +1575,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_mission_owner_switch();
     test_mission_waypoint();
     test_offer_discovery();
-    test_md_presentation();
+    test_md_presentation();test_md_signal_carry();
     test_md_media();
     test_md_media_line();
     test_md_fullscreen();

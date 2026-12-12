@@ -22,7 +22,8 @@ not save, and a save has effects on the world that made it), and off unless aske
 Story milestones (a session with --session): each completed mission chapter of a story the session runs
 (tools/dev/native_gate_milestones.py) makes every client save the world at one tick, collected by x4ls play as
 RUN/saves/milestones/<story>-M<n>-slot<k>.xml.gz; x4ls continue starts a session from one. By the periodic save's rule:
-not with --mixed-platform or --open (logged only).
+not with --mixed-platform (logged only). With --open too (since 10 Dec): a joiner's slot is an ordinary slot of every
+save made after its handover.
 
 Hot join (--open K[,K...]): slots K start absent and a player can join one of them while the session runs (x4ls play
 --open K, x4ls join without --arm-at). The base gets the join stack (--world-identities, --join report|strict,
@@ -193,6 +194,18 @@ def open_slots(text, players):
     return opened
 
 
+def rejoin_slots(text, players, opened=()):
+    """--rejoin K[,K...]: sorted slots 2..players played from the start that may drop and be joined again (none of the
+    open ones; a slot is a slot, hotjoin-1)."""
+    parts = [v.strip() for v in text.split(',') if v.strip()]
+    if not all(v.isdigit() for v in parts):
+        raise SystemExit('--rejoin takes slot numbers K[,K...]')
+    again = sorted({int(v) for v in parts})
+    if again and (min(again) < 2 or max(again) > players or set(again) & set(opened)):
+        raise SystemExit(f'--rejoin: slots 2..{players}, none of --open (slot 1 plays from the start)')
+    return again
+
+
 def read_recipe(overlay):
     """The recipe a play overlay was built with (OUT/play-recipe.json), checked field by field; None for an older overlay."""
     path = Path(overlay) / RECIPE
@@ -252,9 +265,12 @@ def seta_set(rule):
 
 
 def milestone_saves(mixed_platform, opened):
-    """'on' when a session's clients save at its story milestones (tools/dev/native_gate_milestones.py): the periodic
-    save's rule, without its interval (a session with --save-every 0 still saves its milestones)."""
-    return 'off' if mixed_platform or opened else 'on'
+    """'on' when a session's clients save at its story milestones (tools/dev/native_gate_milestones.py), a person's Save
+    game and the resync's save: every session but one with a Linux client (it would not save, and a save has effects on
+    the world that made it). A session with open slots saves too (10 Dec: off there, its host's Resync had no save to
+    restart from and was refused; its periodic saves always ran): a joiner loads a world saved after the saves before
+    its join and makes every save after its handover, its slot an ordinary one of that save."""
+    return 'off' if mixed_platform else 'on'
 
 
 def joiner_command(recipe, snapshot, gate_dll, out, package, package_sha, session=None):
@@ -264,7 +280,8 @@ def joiner_command(recipe, snapshot, gate_dll, out, package, package_sha, sessio
     joined = ['--join-early'] if package is None else ['--join-package', str(package), '--join-package-sha', package_sha]
     cmd = ['--snapshot', str(snapshot), '--gate-dll', str(gate_dll), '--out', str(out), '--players', str(recipe['players']),
            '--mode', recipe['mode'], '--minutes', repr(recipe['minutes']), '--lua-block', recipe['lua_block'],
-           '--open', ','.join(map(str, recipe['open'])), '--join-mode', recipe['join_mode'], *joined,
+           '--open', ','.join(map(str, recipe['open'])), '--rejoin', ','.join(map(str, recipe.get('rejoin', []))),
+           '--join-mode', recipe['join_mode'], *joined,
            '--save-every', repr(recipe.get('save_every', 0))]   # the session's own (an older recipe: none)
     if recipe['full_logs']:
         cmd.append('--full-logs')
@@ -395,6 +412,10 @@ def main(argv=None):
                    help='extra config key (repeatable), e.g. native_gate_own_predict=false')
     p.add_argument('--open', default='', metavar='K[,K...]',
                    help='hot join: these slots start absent; a player joins one while the session runs (x4ls play --open)')
+    p.add_argument('--rejoin', default='', metavar='K[,K...]',
+                   help="a slot is a slot (hotjoin-1, 11 Dec): these slots play from the start, may drop and be joined again "
+                        "while the session runs (native_gate_join.rejoin; the relay's --rejoin; one nobody plays at the start "
+                        "is dropped from tick 0: relay --gone-at-start); never 1, none of --open")
     p.add_argument('--join-mode', choices=('report', 'strict'), default='report',
                    help="with --open: the join's mode (report: what the live join tests run; strict refuses diagnostic packages)")
     p.add_argument('--join-package', type=Path, help="the joiner's overlay: the saver's j<T>.x4join (--snapshot is the join save)")
@@ -422,10 +443,12 @@ def main(argv=None):
         if not args.join_package and not args.join_early and sha256(args.snapshot) != session_data.get('snapshot', {}).get('sha256'):
             raise SystemExit('--session: --snapshot is not its session save')
     opened = open_slots(args.open, args.players)
-    if bool(args.join_package) != bool(args.join_package_sha) or (args.join_package and not opened):
-        raise SystemExit('--join-package needs --join-package-sha and --open')
-    if args.join_early and (args.join_package or not opened or not session_data):
-        raise SystemExit('--join-early needs --open and --session, and no --join-package')
+    rejoined = rejoin_slots(args.rejoin, args.players, opened)
+    joinable = opened or rejoined   # the join path's settings: open slots, rejoin slots or both
+    if bool(args.join_package) != bool(args.join_package_sha) or (args.join_package and not joinable):
+        raise SystemExit('--join-package needs --join-package-sha and --open or --rejoin')
+    if args.join_early and (args.join_package or not joinable or not session_data):
+        raise SystemExit('--join-early needs --open or --rejoin and --session, and no --join-package')
     joiner = bool(args.join_package or args.join_early)
     out = args.out.resolve()
     base = out.with_name(out.name + '.base')
@@ -453,10 +476,11 @@ def main(argv=None):
     if args.mixed_platform:
         named = {t.replace(' ', '').split('=', 1)[0] for t in sets}
         sets += [t for t in MIXED_PLATFORM_SETS + MIXED_PLATFORM_WINDOWS_SETS if t.split('=', 1)[0] not in named]
-    if opened:
+    if joinable:
         sys.path.insert(0, str(DEV))
         import native_gate_join_overlays as join_overlays
-        join_base = ['--world-identities', '--join-absent', ','.join(map(str, opened))]
+        join_base = ['--world-identities'] + (['--join-absent', ','.join(map(str, opened))] if opened else [])
+        join_base += ['--join-rejoin', ','.join(map(str, rejoined))] if rejoined else []
         join_base += (['--join-package', args.join_package.resolve(), '--join-package-sha', args.join_package_sha.lower(),
                        '--join-mode', args.join_mode] if args.join_package else
                       ['--join-early', '--join-mode', args.join_mode] if args.join_early else ['--join', args.join_mode])
@@ -514,8 +538,8 @@ def main(argv=None):
         cmd += ['--set', f'native_gate_save_every={save_ticks}', '--set', f'native_gate_save_keep={args.save_keep}']
     if args.session:
         cmd += ['--session', args.session.resolve()] + (['--session-joiner'] if joiner else [])
-        # Story milestones save the world as the periodic saves do, so by the same rule: Windows clients only, no open slots
-        # (a save has effects on the world that made it; a Linux client or a joiner would not make it). Logged either way.
+        # Story milestones, a person's save and the resync's save: Windows clients only (milestone_saves; a save has
+        # effects on the world that made it, a Linux client would not make it). Logged either way.
         if milestone_saves(args.mixed_platform, opened) == 'off':
             cmd += ['--milestone-saves', 'off']
     for item in sets:
@@ -526,7 +550,7 @@ def main(argv=None):
         check_joiner(out, args.join_package, args.join_package_sha.lower(), args.snapshot, args.players, args.join_mode)
     recipe = {'kind': RECIPE_KIND, 'version': RECIPE_VERSION, 'role': 'joiner' if joiner else 'session',
               'players': args.players, 'mode': args.mode, 'minutes': args.minutes, 'full_logs': args.full_logs,
-              'lua_block': args.lua_block, 'set': list(args.set), 'open': opened, 'join_mode': args.join_mode,
+              'lua_block': args.lua_block, 'set': list(args.set), 'open': opened, 'rejoin': rejoined, 'join_mode': args.join_mode,
               'window': [WINDOW_START, end], 'gate_dll_sha': sha256(out / 'native/x4lan_gate_64.dll'),
               'snapshot_sha': sha256(args.snapshot), 'session': session_data, 'mixed_platform': args.mixed_platform,
               'save_every': save_ticks / (60 * TICK_HZ)}

@@ -5645,6 +5645,15 @@ class LrsFull:
                   ('send_h', 'op', 'missile', 0),
                   ('sent_h_wait', 'wait', 40),
                   ('sent_h', 'op', 'lrs_status'),
+                  ('rest_h', 'wait', 120),
+                  # held past the full window (the owner's game of 11 Dec: player 2's charge was lost, its release
+                  # sent a scan at power 0): the charge is lost, the release still sends
+                  ('charge_l', 'op', 'missile', 1),
+                  ('lost', 'try', r'^lrs charging=1 shown=0%.0000 decided=0%.0000 t=%-1', 1, 600, 'lrs_look'),
+                  ('lost_hold', 'wait', 25),
+                  ('send_l', 'op', 'missile', 0),
+                  ('sent_l_wait', 'wait', 40),
+                  ('sent_l', 'op', 'lrs_status'),
                   ('lrs_key2', 'op', 'input', 'action', 0x131, 0),
                   ('lrs_off', 'try', 'activity=none ', 5, 300, 'mode_look'),
                   ('end', 'wait', 30)]
@@ -5678,6 +5687,11 @@ class LrsFull:
             m = re.search(r'shown=([\d.]+)', half['text']) if half else None
             check('half', bool(m) and bool(got) and abs(got[1] - float(m.group(1))) <= 0.12,
                   'player %d release at part charge: shown %s, decided %s' % (k, m.group(1) if m else shown(c, 'half'), got))
+            lost, got_l, row_l = last_answer(c, 'lost'), sent(c, 'sent_l'), last_answer(c, 'sent_l')
+            n_lost = re.search(r' lost=(\d+)', row_l['text']) if row_l else None
+            check('lost', bool(lost) and bool(got_l) and got_l[1] == 0.0 and bool(n_lost) and int(n_lost.group(1)) >= 1,
+                  'player %d release after the charge was lost: seen %s, sent %s, lost %s' % (
+                      k, lost['text'][:80] if lost else shown(c, 'lost'), got_l, n_lost.group(1) if n_lost else shown(c, 'sent_l')))
             check.note('powers', 'player %d: full releases decided %s (1.0 = full range)' % (k, powers))
 
 

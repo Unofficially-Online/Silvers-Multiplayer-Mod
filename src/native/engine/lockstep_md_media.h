@@ -127,7 +127,9 @@ typedef struct {mdv_action_fn action;mdv_make_fn make;mdv_start_fn start;mdv_sto
     mdv_target_fn target;int (*now)(double *);mdv_interaction_fn interaction;mdv_raise_fn raise;mdv_add_fn add;} mdv_fns;
 static mdv_fns mdv_fn;                   /* the image's; tests set their own */
 static unsigned char *mdv_base;          /* the image, or a test region */
-typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,show,seq;unsigned char used,answered;} mdv_t;
+typedef struct {unsigned char *note,*desc;double end;int id,cutscene;unsigned owner,show,seq;unsigned char used,answered,scope;} mdv_t;
+/* scope: the slot (2..N) whose scope was open when the action made it, 0 none: the cues that wait for its answer began to
+ * listen in that frame, on that scope's player (mdv_answer_as). */
 static mdv_t mdv[MDV_MAX];
 static unsigned mdv_seq;                 /* started notifications, in the simulation's order: the same on every client */
 static volatile LONG64 mdv_answers,mdv_answers_gone;
@@ -156,6 +158,11 @@ static const char mdv_target_name[]="ui\\core\\presentations\\monitors\\monitors
 /* ...and where another player's picture goes on this client: a texture name of our own without the "-rendertarget" suffix,
  * which the GFX system never renders (mdv_begin). */
 static const char mdv_hidden_name[]="x4lan\\md_media\\hidden-call";
+/* The name MDV_TARGET is given: {text, length}, read with one MOVAPS (0x317b83), so it must sit on 16 bytes. A plain
+ * struct on our stack is only 8-aligned: the 0.26.5.4 test build (11 Dec) put it at rbp-8 and the host's X4 died
+ * (c0000005 at 0x317b83) at the game's first call picture; the build before had it at rbp by luck. */
+typedef struct __attribute__((aligned(16))) {const char *text;size_t length;} mdv_name;
+_Static_assert(_Alignof(mdv_name)==16 && sizeof(mdv_name)==16,"MDV_TARGET reads its name with MOVAPS");
 static unsigned mpp_show_slot(void);     /* lockstep_mission_owners.h */
 static unsigned mpp_present_slot(void);  /* ...where an AI frame of a ship a slot commands is shown */
 static volatile LONG64 mdv_present_scope,mdv_present_world,mdv_present_cmd;
@@ -170,17 +177,28 @@ static volatile LONG64 mdv_present_scope,mdv_present_world,mdv_present_cmd;
  *     k's): slot k, the player whose deed woke it (X4's player there is P_k);
  *   - an MD frame outside every scope: slot 1, whose player is X4's player there (a world story's "player" checks,
  *     its "player.entity" and its calls are player 1's);
- *   - else (an AI frame of a ship nobody commands, a conversation's picture without an owner): everybody's, as before.
+ *   - an AI frame outside every scope of a ship nobody commands (since 11 Dec, live L1 of 0.26.5.5: two NPC hails,
+ *     ShowNPCFaceArgon at ticks 9388 and 9608, cue player.interaction, owner 0 scope 0, were on all three screens):
+ *     slot 1 as well. aiscripts/player.interaction.xml names no addressee: it hails "the player" (player.age,
+ *     player.isinconversation, global.$NextPlayerInteraction) and waits for event_player_interaction on the universe's
+ *     player of its frame, player 1's object outside every scope; its answer is raised there (mdv_answer_as: asked
+ *     outside every scope). So X4's player of that frame is player 1, and only player 1's answer reaches the waiting
+ *     script: the picture is player 1's. A pilot of a slot's own ship (lockstep_mission_owners.h AI show frames), a ship
+ *     a slot commands (above) and an AI frame in slot k's scope are that slot's;
+ *   - else (no script frame: a conversation's picture without an owner): everybody's, as before.
  * Presentation only, on every client alike: the owner stays what the simulation reads; this only picks the render
  * target and what the UI's four functions answer here (and lockstep_md_fullscreen.h's owner of a scene). Status
- * present=scope/world/cmd. */
+ * present=scope/world/cmd/ai. */
 static int mdv_md_frame(void) {return script_rng_current && script_rng_current->id.kind==SCRIPT_RNG_MD;}
+static int mdv_ai_frame(void) {return script_rng_current && script_rng_current->id.kind==SCRIPT_RNG_AI;}
+static volatile LONG64 mdv_present_ai;
 static unsigned mdv_present(unsigned owner) {
     if(owner) return owner;
     const unsigned cmd=mpp_present_slot(),scope=pstk_scope_slot;
     if(cmd) {InterlockedIncrement64(&mdv_present_cmd);return cmd;}
     if(scope>=1 && scope<=PILOT_SLOTS) {InterlockedIncrement64(&mdv_present_scope);return scope;}
     if(!scope && mdv_md_frame()) {InterlockedIncrement64(&mdv_present_world);return 1u;}
+    if(!scope && mdv_ai_frame()) {InterlockedIncrement64(&mdv_present_ai);return 1u;}
     return 0u;
 }
 static int mdv_live(void) {return mdv_armed && stats.active && GetCurrentThreadId()==ui_thread;}
@@ -259,8 +277,8 @@ static void mdv_begin(unsigned char *note,unsigned owner,unsigned show) {
     }
     const int shown=mdv_shown_here(show),hidden_target=!shown && cr_armed;
     running=NULL;memcpy(manager+0xa8,&running,8);
-    {struct {const char *text;size_t length;} name={hidden_target?mdv_hidden_name:mdv_target_name,
-                                                     hidden_target?sizeof(mdv_hidden_name)-1:sizeof(mdv_target_name)-1};
+    {const mdv_name name={hidden_target?mdv_hidden_name:mdv_target_name,
+                          hidden_target?sizeof(mdv_hidden_name)-1:sizeof(mdv_target_name)-1};
      (void)mdv_fn.target(&target,&name,0);}
     memcpy(&mode,manager+0xc0,4);
     cutscene=mdv_fn.start(manager,desc,2,id,desc+0x20,desc+0x60,0,(uintptr_t)(unsigned)mode,(uintptr_t)target,1,0,0,0);
@@ -269,6 +287,7 @@ static void mdv_begin(unsigned char *note,unsigned owner,unsigned show) {
     if(hidden_target) InterlockedIncrement64(&mdv_hidden_starts);
     memcpy(&cid,cutscene+8,4);memcpy(desc+0xa0,&cid,4);
     memset(e,0,sizeof(*e));e->note=note;e->desc=desc;e->id=id;e->cutscene=cid;e->owner=owner;e->show=show;e->seq=++mdv_seq;
+    e->scope=pstk_scope_slot>=2 && pstk_scope_slot<=PILOT_SLOTS?(unsigned char)pstk_scope_slot:0u;
     if(seconds>0 && mdv_fn.now && mdv_fn.now(&now)) e->end=now+(double)seconds;
     e->used=1;InterlockedIncrement64(&mdv_started);
 }
@@ -366,21 +385,62 @@ static int mdv_question_of(int here,unsigned *owner) {
     return best;
 }
 static int mdv_question(void) {return mdv_question_of(0,NULL);}
-/* The apply, every client at one tick: the question of notification `seq` is answered as the UI's call answers it.
- * 1 the event is raised, 0 the notification or its question is gone, or it was answered already (two answers of one
- * press: X4's own key and the chat's, native_gate_chat.lua M.poll_answer): the same everywhere. */
-static int mdv_answer(unsigned seq) {
+/* The apply, every client at one tick: the question of notification `seq` is answered by player `slot` as the UI's call
+ * answers it for X4's own player. 1 the event is raised, 0 the notification or its question is gone, or it was answered
+ * already (two answers of one press: X4's own key and the chat's, native_gate_chat.lua M.poll_answer), -1 the asker's
+ * scope could not be opened: the same everywhere.
+ * Where it is raised (11 Dec, live H1 of 0.26.5.4: player 2 pressed F at md.Story_Hyperion's sighting call five times,
+ * every answer applied, the story never heard one). X4's 0x157950 posts the U::PlayerInteractionEvent at once on the
+ * universe's player (Universe +0x230), and MD's and the AI's listener (Scripts::ScriptEventHandler::OnPlayerInteraction
+ * 0xcb53c0, event_player_interaction) takes it only when its source IS the universe's player at the delivery. Who waits
+ * for the answer began to wait in the frame that asked (the call's cue completes, its sub-cues listen; an AI script's
+ * <wait> after its play_cutscene), on the universe's player of THAT frame: the call of a cue slot k owns is asked in slot
+ * k's scope, so its listeners sit on P_k. Raised outside every scope, as before, the event went to player 1's object and
+ * no listener of player 2's heard it (the forward of lockstep_pilot_death.h, P_k's events to the listeners nobody owns on
+ * player 1's object, never ran: kinds forwarded stayed 8 all game). So the answer is raised in the scope its question was
+ * asked in (e->scope, noted at the start; lockstep_mission_owners.h mpp_call_enter, as a replayed call of slot k's): the
+ * same object X4's own player's answer reaches in a game of one. A question asked outside every scope (a fleet ship's,
+ * aiscripts/player.interaction.xml: the pilot's AI frame, shown to the slot that gave the orders; a world script's) is
+ * raised outside every scope as before, whoever answers it, so its listener on player 1's object hears it. `slot` is the
+ * answering player: an answer of another player than the asker's scope's is counted (answers foreign). */
+static int mpp_call_enter(unsigned k);static int mpp_call_leave(unsigned k);   /* lockstep_mission_owners.h */
+static int (*mdv_scope_enter_test)(unsigned),(*mdv_scope_leave_test)(unsigned);   /* tests: in place of those two */
+static volatile LONG64 mdv_answers_scoped,mdv_answers_refused,mdv_answers_foreign;
+static int mdv_answer_as(unsigned seq,unsigned slot) {
     unsigned char *notes=NULL;
     if(!mdv_live() || !seq || !mdv_fn.raise || !read_local(X4B(mdv_base,MDV_NOTES),&notes,8) || !notes) return 0;
     for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==seq) {
         mdv_t *e=mdv_valid(&mdv[i]);const int id=e?mdv_interaction_id(e):0;
         if(!id || e->answered) break;
+        const unsigned k=e->scope>=2 && e->scope<=PILOT_SLOTS?e->scope:0u;
+        if(k && slot!=k) InterlockedIncrement64(&mdv_answers_foreign);
+        if(k && !(mdv_scope_enter_test?mdv_scope_enter_test:mpp_call_enter)(k)) {InterlockedIncrement64(&mdv_answers_refused);return -1;}
         unsigned char text[32];memset(text,0,sizeof(text));   /* X4 builds its std::string answer here: empty when raised */
         (void)mdv_fn.raise(notes,text,id);
+        if(k) {(void)(mdv_scope_leave_test?mdv_scope_leave_test:mpp_call_leave)(k);InterlockedIncrement64(&mdv_answers_scoped);}
         e->answered=1;
         InterlockedIncrement64(&mdv_answers);return 1;
     }
     InterlockedIncrement64(&mdv_answers_gone);return 0;
+}
+/* The person who asks (md's <interaction param="$Actor">, the first parameter that 0x157950 copies into the event: the
+ * descriptor's +0x10 holds the script value, its type at +0, a component's ID at +8): the ID of notification `seq`'s
+ * first parameter when that is a component, 0 else (no such question, a list, a text). The Lua core asks it before the
+ * answer of a player is raised: a story's call is the mission offer of that person (md.Story_Hyperion's Huntress, the
+ * offer of Ch1_CreateOffer), and the answering player takes the offer as a board accept of it would
+ * (native_gate_ui_replay_core.lua K.ANSWER). gate.md_media_actor(sequence). */
+#define MDV_VALUE_COMPONENT 0xau
+static uint64_t mdv_question_actor(unsigned seq) {
+    if(!mdv_live() || !seq) return 0;
+    for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==seq) {
+        const mdv_t *e=mdv_valid(&mdv[i]);
+        unsigned char *interaction=NULL,*value=NULL;uint32_t type=0;uint64_t id=0;
+        if(!e || !mdv_interaction_id(e) || !read_local(e->note+0x80,&interaction,8) || !interaction ||
+           !read_local(interaction+0x10,&value,8) || !value || !read_local(value,&type,4) || type!=MDV_VALUE_COMPONENT ||
+           !read_local(value+8,&id,8)) return 0;
+        return id;
+    }
+    return 0;
 }
 /* ---- arm, install, the frame, restore ---- */
 static int mdv_pins(void) {
@@ -418,10 +478,10 @@ static int mdv_arm(void) {
     mdv_fn.interaction=(mdv_interaction_fn)(X4P(MDV_INTERACTION));mdv_fn.raise=(mdv_raise_fn)(X4P(MDV_RAISE));
     mdv_fn.add=(mdv_add_fn)(X4P(MDV_ADD));
     mdv_conv_pinned=hash_ok(X4P(MDV_CONV_MOVE),MDV_CONV_MOVE_SIZE,MDV_CONV_MOVE_SHA);mdv_conv_adds=0;
-    memset(mdv,0,sizeof(mdv));mdv_made=NULL;mdv_install_tried=0;mdv_seq=0;mdv_answers=mdv_answers_gone=0;
+    memset(mdv,0,sizeof(mdv));mdv_made=NULL;mdv_install_tried=0;mdv_seq=0;mdv_answers=mdv_answers_gone=0;mdv_answers_scoped=mdv_answers_refused=mdv_answers_foreign=0;
     mdv_actions=mdv_started=mdv_replaced=mdv_failed=mdv_interactive=mdv_full=mdv_timeouts=mdv_gone=0;
     mdv_ui_starts=mdv_ui_none=mdv_ui_stops=mdv_ui_releases=mdv_ui_hidden=mdv_ui_shown=mdv_hidden_starts=mdv_refills=0;
-    mdv_present_scope=mdv_present_world=mdv_present_cmd=0;
+    mdv_present_scope=mdv_present_world=mdv_present_cmd=mdv_present_ai=0;
     mdv_armed=1;mdv_why="-";return 1;
 }
 /* One of the UI's four entries: its first six bytes run from the trampoline, the entry jumps to the function here. */
@@ -565,7 +625,10 @@ static int mdv_status(char *out,size_t capacity) {
         (long long)mdv_timeouts,(long long)mdv_gone,(long long)mdv_ui_starts,(long long)mdv_ui_none,(long long)mdv_ui_stops,
         (long long)mdv_ui_releases,(long long)mdv_ui_hidden,(long long)mdv_ui_shown,mdv_why,mdv_conv_installed,(long long)mdv_conv_adds,
         (long long)mdv_hidden_starts,(long long)mdv_refills,mdv_line_on,(long long)mdv_line_swaps,(long long)mdv_line_kept);
-    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," present=%lld/%lld/%lld",(long long)mdv_present_scope,
-                                              (long long)mdv_present_world,(long long)mdv_present_cmd);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," present=%lld/%lld/%lld/%lld",(long long)mdv_present_scope,
+                                              (long long)mdv_present_world,(long long)mdv_present_cmd,(long long)mdv_present_ai);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," answers=%lld/%lld/%lld/%lld/%lld",(long long)mdv_answers,
+                                              (long long)mdv_answers_gone,(long long)mdv_answers_scoped,(long long)mdv_answers_refused,
+                                              (long long)mdv_answers_foreign);
     return n>0 && (size_t)n<capacity?n:0;
 }

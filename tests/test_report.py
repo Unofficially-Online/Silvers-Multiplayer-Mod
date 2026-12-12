@@ -368,11 +368,15 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(report.queued(self.local, now=time.time() + report.CLAIM_STALE_S + 5)), 1)   # it died
 
     def test_settings_default_off(self):
-        self.assertEqual(report.load_settings(self.local), {'auto': False, 'notice_release': '', 'last': None})
+        # developer sending off by default; problem data to the host (hostreports.py) on unless turned off
+        self.assertEqual(report.load_settings(self.local), {'auto': False, 'notice_release': '', 'last': None,
+                                                            'host': True})
         report.save_settings(self.local, {'auto': True, 'notice_release': 'r1', 'last': None})
         self.assertTrue(report.load_settings(self.local)['auto'])
         self.assertEqual(json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')),
-                         {'send': True, 'notice_release': 'r1', 'last': None})
+                         {'send': True, 'notice_release': 'r1', 'last': None, 'host': True})
+        report.save_settings(self.local, {'auto': True, 'notice_release': 'r1', 'last': None, 'host': False})
+        self.assertFalse(report.load_settings(self.local)['host'])
         report.save_settings(self.local, {'auto': False, 'notice_release': 'r1', 'last': None})
         self.assertFalse(report.load_settings(self.local)['auto'])
 

@@ -290,11 +290,13 @@ class HostJoinsTests(unittest.TestCase):
                 hosting.line('NATIVE_GATE tick=601 failure=none done=False')        # not a join notice
                 hosting.line(f'NATIVE_GATE JOIN slot=3 saved slot=1 tick=600 bytes=11000 package={sha} portable={"a" * 32}')
                 hosting.line(f'NATIVE_GATE JOIN slot=3 saved slot=2 tick=600 bytes=11000 package={sha} portable={"a" * 32}')
+                self.assertEqual(hosting.threads, [])   # SAVED rows alone: the relay has not chosen the package yet
+                hosting.line(f'NATIVE_GATE JOIN slot=3 ready saver=1 package={sha}')
                 for thread in hosting.threads:
                     thread.join(10)
                 self.assertEqual(sorted(service.offered), ['j600.x4join', 'j600.x4join.gz', 'j600.xml.gz'])
                 self.assertIn((3, 600, 1), hosting.offered)
-                self.assertEqual(hosting.failed, {(3, 600, 2): 'saver_not_local'})
+                self.assertEqual(hosting.failed, {})   # saver 2's files are never wanted: the relay chose saver 1's
                 self.assertTrue(any('serving j600 from saver 1' in l for l in lines))
                 # The joiner side fetches and verifies both against the relay's announcement.
                 state = {'tick': 600, 'package_sha': sha}
@@ -306,6 +308,7 @@ class HostJoinsTests(unittest.TestCase):
                 self.assertTrue(any('compressed copy' in l for l in lines), lines[-3:])   # the .gz, unpacked and checked
                 # A saver whose package is not the announced one is not served.
                 hosting.line(f'NATIVE_GATE JOIN slot=3 saved slot=1 tick=600 bytes=11000 package={"e" * 64} portable={"a" * 32}')
+                hosting.line(f'NATIVE_GATE JOIN slot=3 ready saver=1 package={"e" * 64}')
                 for thread in hosting.threads:
                     thread.join(10)
                 self.assertIn('the saver announced eeeeeeeeeeeeeeee', hosting.failed[(3, 600, 1)])
@@ -380,6 +383,45 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(hotjoin.previous_nonce(runs, 2, '127.0.0.1:47010'), '0d537d044f1f9b4a')
             self.assertIsNone(hotjoin.previous_nonce(runs, 2, '192.0.2.1:47010'))   # another session's relay
             self.assertIsNone(hotjoin.previous_nonce(runs, 2, '127.0.0.1:47010', max_age_s=-1))   # past the joiner timeout
+
+
+class GiveUpTests(unittest.TestCase):
+    def test_give_up_cancels_at_the_relay_and_is_not_resumed(self):
+        """A joiner that cannot load its join tells the relay at once (NGJOINCANCEL: the relay's ABORT ends the join's holds
+        in the session, v0.26.5) and its next try asks for a new join instead of resuming the failed one."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as relay, tempfile.TemporaryDirectory() as d:
+            relay.bind(('127.0.0.1', 0))
+            relay.settimeout(5)
+            runs = Path(d)
+            state_file = runs / '20261210-211429-hotjoin3' / 'join' / 'state.json'
+            state_file.parent.mkdir(parents=True)
+            state = {'slot': 3, 'nonce': '0d537d044f1f9b4a', 'state': 'saved', 'tick': 7151, 'relay': '127.0.0.1:47200'}
+            state_file.write_text(json.dumps(state))
+            self.assertEqual(hotjoin.previous_nonce(runs, 3, '127.0.0.1:47200'), '0d537d044f1f9b4a')
+            lines = []
+            hotjoin.give_up('127.0.0.1', relay.getsockname()[1], TOKEN, 3, state, state_file, lines.append)
+            data, _ = relay.recvfrom(2048)
+            self.assertEqual(join.parse(data, TOKEN, 'NGJOINCANCEL', 2), ['3', '0d537d044f1f9b4a'])
+            self.assertIsNone(hotjoin.previous_nonce(runs, 3, '127.0.0.1:47200'))
+            self.assertTrue(json.loads(state_file.read_text())['cancelled'])
+            self.assertIn('cancelled at the relay', lines[0])
+
+    def test_a_refused_package_gives_up(self):
+        """hot_join's path: the files of a saved join are refused (the live FetchError) -> the relay hears the cancel."""
+        cancels = []
+        state = {'slot': 3, 'nonce': 'aaaaaaaaaaaaaaaa', 'state': 'saved', 'tick': 600, 'saver': 1, 'package_sha': 'b' * 64}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(hotjoin, 'recipe_tools', return_value=mock.Mock(read_recipe=lambda _o: {'open': [3], 'session': {}})), \
+                mock.patch.object(hotjoin, 'session_window', return_value=None), \
+                mock.patch.object(hotjoin, 'request', return_value=dict(state)), \
+                mock.patch.object(hotjoin, 'fetch_files', side_effect=joinfiles.FetchError('the unpacked package does not match')), \
+                mock.patch.object(hotjoin, 'cancel', side_effect=lambda *a, **k: cancels.append(a)), \
+                mock.patch.object(session, 'x4_running', return_value=False):
+            o = hotjoin.HotJoinOptions(relay='127.0.0.1:47200', token=TOKEN, slot=3, overlay=Path(d), runs=Path(d) / 'runs',
+                                       state=Path(d) / 'state', early=False)
+            with self.assertRaises(joinfiles.FetchError):
+                hotjoin.hot_join(o, log=lambda *_: None)
+        self.assertEqual(cancels, [('127.0.0.1', 47200, TOKEN, 3, 'aaaaaaaaaaaaaaaa')])
 
 
 class CollectTests(unittest.TestCase):

@@ -139,9 +139,110 @@ function M.parse(text)
   for slot, ms in pairs(pairs_of(f[6])) do
     rtt[slot] = tonumber(ms)
   end
+  -- (11 Dec, the relay's SYNC_SPLIT_PLAYERS) the newest split 'first:last', the network round trips, the PCs' step times
+  local s1, s2 = tostring(f[11] or ''):match('^(%d+):(%d+)$')
+  local function numbers(text)
+    if text == nil then
+      return nil
+    end
+    local out = {}
+    for slot, ms in pairs(pairs_of(text)) do
+      out[slot] = tonumber(ms)
+    end
+    return out
+  end
   return {age = age / 1000, count = tonumber(text:match('count=(%d+)')), compared = tonumber(f[1]),
     mismatches = tonumber(f[2]) or 0, first = tonumber(f[3]), diverged = f[4] == '1', digests = pairs_of(f[5]), rtt = rtt,
-    k = tonumber(f[7]), pilot = tonumber(f[8]), held = f[9] and M.shares(f[9]) or nil, rate = M.rate_of(f[10])}
+    k = tonumber(f[7]), pilot = tonumber(f[8]), held = f[9] and M.shares(f[9]) or nil, rate = M.rate_of(f[10]),
+    split = s1 and {start = tonumber(s1), last = tonumber(s2)} or nil, net = numbers(f[12]), step_ms = numbers(f[13])}
+end
+
+-- ---- the split rule (11 Dec) --------------------------------------------------------------------------------------
+-- The owner's games of 11 Dec: three times one step differed (only the pilot part of the check) and the next step was
+-- equal again, and the page said OUT OF SYNC for good ("will not come back together"), the host's PC wrote a 54 MB desync
+-- save. A split is a run of differing steps (the relay compares every client's digest of every step); each one is judged
+-- on its own (the relay's field 'first:last' of the newest split; an older relay: the compared step when the count rose):
+--   healed    equal again: no differing step for HEAL_STEPS compared steps after its last one. A quiet note, in sync.
+--   apart     a real desync, told as before (the host's Resync, the desync save): still differing CHECK_STEPS after its
+--             first step; not healed CHECK_MAX_STEPS after it (digests equal at single steps only, 9 Dec, are no heal); a
+--             split at a census step (first % the census stride: the world census joins the digest at that one step
+--             only, so a census difference is ONE differing step: real at once); or FLAP_SPLITS healed splits within
+--             FLAP_STEPS (a game that keeps parting). Apart stays apart until a resync.
+--   checking  until one of those: nothing told yet (a second or two).
+-- X4LAN_SPLIT_JUDGE is the one rule of every reader (this view, the probe's notices and desync save); the launcher's
+-- rejoin.py and netplay.py read the same verdict (this file's SYNCVIEW_SPLIT rows, the relay's DESYNC / RESYNC rows).
+M.CHECK_STEPS = 60
+M.HEAL_STEPS = 60
+M.CHECK_MAX_STEPS = 600
+M.FLAP_SPLITS = 3
+M.FLAP_STEPS = 1800
+M.CENSUS_STRIDE = 1800
+
+-- st: the caller's state table; sync: M.parse's table; stride: the census stride (native_gate_world_hash_stride).
+-- Returns the verdict ('in_sync', 'checking', 'healed', 'apart'); st.open (the split being checked), st.healed_split /
+-- st.apart ({start, last, steps, why}) say which.
+function X4LAN_SPLIT_JUDGE(st, sync, stride)
+  if st.kind == 'apart' or type(sync) ~= 'table' or not tonumber(sync.compared) then
+    return st.kind or 'in_sync'
+  end
+  local n, c = tonumber(sync.mismatches) or 0, sync.compared
+  local split = type(sync.split) == 'table' and sync.split or nil
+  if n > (st.count or 0) then
+    local fresh = (st.count or 0) == 0
+    if not st.open then
+      local start = split and split.start or (fresh and tonumber(sync.first)) or c
+      st.open = {start = start, exact = split ~= nil or (fresh and tonumber(sync.first) ~= nil)}
+    end
+    st.count = n
+    st.open.last = split and split.last or c
+  end
+  local o = st.open
+  if not o then
+    return st.kind or 'in_sync'
+  end
+  stride = tonumber(stride) or M.CENSUS_STRIDE
+  local why
+  if o.exact and stride > 0 and o.start % stride == 0 then
+    why = 'census'
+  elseif sync.diverged and c - o.start >= M.CHECK_STEPS then
+    why = 'stays'
+  elseif not sync.diverged and c - o.last >= M.HEAL_STEPS then
+    st.healed = st.healed or {}
+    st.healed[#st.healed + 1] = o.start
+    local recent = 0
+    for _, start in ipairs(st.healed) do
+      if o.start - start < M.FLAP_STEPS then
+        recent = recent + 1
+      end
+    end
+    st.healed_split = {start = o.start, last = o.last, steps = n - (st.base or 0), exact = o.exact}
+    st.base, st.open = n, nil
+    if recent < M.FLAP_SPLITS then
+      st.kind = 'healed'
+      return 'healed'
+    end
+    why = 'often'
+  elseif c - o.start >= M.CHECK_MAX_STEPS then
+    why = 'flicker'
+  else
+    st.kind = 'checking'
+    return 'checking'
+  end
+  st.kind, st.apart = 'apart', {start = o.start, last = o.last, steps = n - (st.base or 0), why = why}
+  return 'apart'
+end
+M.judge = X4LAN_SPLIT_JUDGE
+
+-- 'step 577' / 'steps 8 to 9': the healed split's words.
+function M.split_words(s)
+  if type(s) ~= 'table' then
+    return ''
+  end
+  local steps = tonumber(s.steps) or 1
+  if steps <= 1 then
+    return 'One step differed at step ' .. M.grouped(s.start) .. ' and matched again'
+  end
+  return steps .. ' steps differed from step ' .. M.grouped(s.start) .. ' and matched again'
 end
 
 -- The verdict line: (text, colour name).
@@ -153,17 +254,53 @@ function M.verdict(view)
   if sync.age > M.STALE_S then
     return string.format('SYNC: no word from the relay for %d s', math.floor(sync.age)), 'text_warning'
   end
-  if sync.diverged then
-    return string.format('OUT OF SYNC  since step %s  (mismatches %d)', M.grouped(sync.first), sync.mismatches), 'text_error'
+  local st = M.split_state or {}
+  if st.kind == 'apart' then
+    local a = st.apart or {}
+    return string.format('OUT OF SYNC  since step %s  (mismatches %d%s)', M.grouped(a.start or sync.first), sync.mismatches,
+      a.why == 'census' and '; the world census differs' or sync.diverged and '' or '; digests equal at this step'), 'text_error'
   end
-  -- Once a step differed the games stay apart, whatever the digests of a later step say (9 Dec: a continued game
-  -- differed at step 120, its digests were equal again at some steps, and the view said 'IN SYNC again' while the two
-  -- worlds stayed apart for good): never 'in sync' again.
-  if sync.mismatches > 0 or sync.first then
-    return string.format('OUT OF SYNC  since step %s  (mismatches %d; digests equal at this step)', M.grouped(sync.first),
-      sync.mismatches), 'text_error'
+  if st.kind == 'checking' then
+    return 'IN SYNC  (checking a difference at step ' .. M.grouped(st.open and st.open.start or sync.first) .. ')', 'text_normal'
+  end
+  if st.kind == 'healed' then
+    return 'IN SYNC  (' .. M.split_words(st.healed_split) .. ')', 'text_positive'
   end
   return 'IN SYNC  (every compared step equal)', 'text_positive'
+end
+
+-- A player's network and PC (11 Dec, the owner: "<player 3>'s ping is ridiculously high": that PC needs 54 ms a step and
+-- its 'ping' held that): 'network 40 ms   PC 54 ms a step', and the word when its PC is what slows the game. The network
+-- round trip leaves out the time the PC takes to answer (the relay's field 12); a relay without it: the round trip as
+-- before, said as such. (text, slows: the words or nil)
+function M.player_numbers(view, slot)
+  local sync = view.sync
+  if not sync or sync.age > M.STALE_S then
+    return '', nil
+  end
+  local parts = {}
+  local net = sync.net and sync.net[slot]
+  if net then
+    parts[#parts + 1] = 'network ' .. net .. ' ms'
+  elseif sync.rtt[slot] then
+    parts[#parts + 1] = 'round trip ' .. sync.rtt[slot] .. ' ms'
+  end
+  local step = sync.step_ms and sync.step_ms[slot]
+  local slows
+  if step then
+    parts[#parts + 1] = 'PC ' .. step .. ' ms a step'
+    local hz = tonumber(view.target) or 0
+    local rate = sync.rate
+    local room = hz > 0 and 1000 / hz or nil
+    -- its step does not fit the rate's time; or its PC is the one the automatic rate was lowered for
+    if room and step > room then
+      slows = string.format('slows the game: %d ms per step; %d ms needed for full speed at %d steps a second', step,
+        math.floor(room), hz)
+    elseif rate and rate.why == 'a' and rate.slot == slot and hz > 0 then
+      slows = string.format('sets the speed: %d ms per step, so the game runs at %d steps a second', step, hz)
+    end
+  end
+  return table.concat(parts, '   '), slows
 end
 
 local function palette(slot)
@@ -208,9 +345,12 @@ function M.lines(view)
   out[#out + 1] = {label = 'Network', text = table.concat(window, '   ')}
   for slot = 1, tonumber(view.clients) or 0 do
     local name = type(view.names) == 'table' and view.names[slot] or ('Player ' .. slot)
-    local ms = sync and sync.rtt[slot]
+    local numbers, slows = M.player_numbers(view, slot)
     out[#out + 1] = {label = slot == 1 and 'Players' or '', slot = slot,
-      text = string.format('%d %-16s %s', slot, tostring(name):sub(1, 16), ms and (ms .. ' ms') or '')}
+      text = (string.format('%d %-16s %s', slot, tostring(name):sub(1, 16), numbers):gsub('%s+$', ''))}
+    if slows then
+      out[#out + 1] = {label = '', text = '  ' .. slows, color = 'text_warning'}
+    end
   end
   out[#out + 1] = {label = 'Session', text = 'uptime ' .. M.clock(view.uptime) .. '   ' .. tostring(view.release or '')}
   return out
@@ -260,6 +400,19 @@ function M.note_out(sync)
   end
 end
 
+-- The verdict of a split, once per change (X4LAN_SPLIT_JUDGE): SYNCVIEW_SPLIT kind=<checking|healed|apart> start=<step>
+-- last=<step> steps=<n> [why=<stays|flicker|census|often>]. The launcher reads it in this client's log (rejoin.py: the host's
+-- page; netplay.py: the desync report's second part only for a real desync). A log row only.
+function M.note_split(kind)
+  local st = M.split_state or {}
+  local s = kind == 'apart' and st.apart or kind == 'healed' and st.healed_split or kind == 'checking' and st.open or nil
+  if type(s) ~= 'table' then
+    return
+  end
+  log(string.format('SYNCVIEW_SPLIT kind=%s start=%s last=%s steps=%s%s', kind, tostring(s.start), tostring(s.last or s.start),
+    tostring(s.steps or '-'), s.why and (' why=' .. s.why) or ''))
+end
+
 function M.hz_now()   -- the step rate now (the dynamic step rate moves it: lockstep_tick_rate.h)
   if M.cfg.native_gate_tick_dynamic and M.gate and type(M.gate.tick_now) == 'function' then
     local ok, hz = pcall(M.gate.tick_now)
@@ -289,6 +442,13 @@ function M.read()
   end
   view.sync = M.parse(text)
   M.note_out(view.sync)
+  M.split_state = M.split_state or {}
+  local before = M.split_state.kind
+  local healed = M.split_state.healed_split
+  local kind = X4LAN_SPLIT_JUDGE(M.split_state, view.sync, M.cfg and M.cfg.native_gate_world_hash_stride)
+  if kind ~= before or M.split_state.healed_split ~= healed then
+    M.note_split(kind)
+  end
   view.step, view.game, view.slot, view.clients = step, game_time(), M.slot, M.clients
   view.target = M.hz_now()
   view.uptime = t - (M.started_at or t)
@@ -579,10 +739,14 @@ function M.box_lines(view)
   local sync = view.sync
   local fresh = sync and sync.age <= M.STALE_S
   for slot = 1, tonumber(view.clients) or 0 do
-    local ms, held = fresh and sync.rtt[slot], fresh and sync.held and sync.held[slot]
+    local held = fresh and sync.held and sync.held[slot]
+    local numbers, slows = M.player_numbers(view, slot)
     local name = type(view.names) == 'table' and view.names[slot] or ('Player ' .. slot)
-    row(slot == 1 and 'Players' or '', (string.format('%d %-16s %-12s %s', slot, tostring(name):sub(1, 16), ms and ('ping ' .. ms .. ' ms') or '',
-      held and string.format('game waited for it %d%%', math.floor(held + 0.5)) or ''):gsub('%s+$', '')), nil, slot)
+    row(slot == 1 and 'Players' or '', (string.format('%d %-12s %s%s', slot, tostring(name):sub(1, 12), numbers,
+      held and string.format('   waited for it %d%%', math.floor(held + 0.5)) or ''):gsub('%s+$', '')), nil, slot)
+    if slows then
+      row('', '  ' .. slows, 'text_warning')
+    end
   end
   local pilot = sync and sync.pilot or view.pilot
   if pilot then

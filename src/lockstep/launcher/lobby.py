@@ -71,6 +71,8 @@ class LobbyOptions:
     kit: Path | None = None    # the kit folder (default: the kit around this checkout, if any)
     master: str = ''           # the master server's URL (default: X4MP_MASTER, else the kit's master.json)
     no_master: bool = False    # LAN games only
+    relay_only: bool = False   # hosting with the master: its relay, no port mapping (netplay.relay_only)
+    dropin_direct: bool = False   # drop-in slots with the master on this PC's own relay in direct mode (netplay.dropin_direct)
     master_url: str | None = None   # what the launcher found (set by netlobby.run)
     request: str = ''          # the page's first request, as if it had sent it (the Steam helper's hand-over, x4ls host/join)
     restarted: str = ''        # the Steam helper's hand-over: the game this X4 restarted for (its page says so)

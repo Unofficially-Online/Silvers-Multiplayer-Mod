@@ -379,13 +379,14 @@ def lobby_answer(game, player, pending_joins=None, now=None):
             row['name'] = member.name
         if player.host and game.mode == 'direct':
             row['ip'] = member.ip
-        if member.step is not None and not member.host:
+        if member.step is not None and (not member.host or game.state == 'started'):   # the host's: its load (loadui-1)
             row['step'] = step_row(member.step, member.step_at, now)
         rows.append(row)
     answer = {'ok': True, 'stamp': game.stamp, 'state': game.state, 'slot': player.slot, 'players': rows,
               'start': game.start, 'host_starts': game.host_starts,
               'slot_choice': True,   # 9 Dec: POST .../slot moves a joiner to a free slot before the start
-              'host_move': True}     # 11 Dec (slotui-1): POST .../move: the host moves or swaps joiners before the start
+              'host_move': True,     # 11 Dec (slotui-1): POST .../move: the host moves or swaps joiners before the start
+              'load_steps': True}    # 11 Dec (loadui-1): the host's step too once the game has started (its load)
     if game.slot_names:
         answer['slot_names'] = {str(slot): name for slot, name in sorted(game.slot_names.items())}
     if game.new_slots:

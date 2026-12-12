@@ -25,16 +25,30 @@
  * Here, on every client alike (simulation): each of those 15 calls goes through a trampoline on this module's page near
  * the image that passes the call's context registers (the scene, booster or controller; the ship and the highway; the
  * ship's ID) to a rule. A highway's player:
- *   - X4's answer when that ship is in the highway (its parent is the highway or the highway's scene): slot 1, as stock;
+ *   - slot 1's ship (the pilot slot's resolved object, simulation state) when that ship is in the highway (its parent is
+ *     the highway or the highway's scene);
  *   - else the slot 2..N ship the highway took as its player (recorded at slot 129 / slot 701, first come), while that
  *     ship is still in that highway (a record whose ship left its highway, or is gone, is stale: free for the next);
- *   - else the first seated slot 2..N ship in slot order that is in it; else X4's answer (nothing changes).
+ *   - else the first seated slot 2..N ship in slot order that is in it; else nobody rides it: slot 1's ship (out of it,
+ *     as X4's camera is on its one player's ship elsewhere).
+ * X4's own answer (0x9f9da0: the CLIENT's camera anchor, [g_Universe+0x3d0]+0x770 or the cutscene camera; 0x9f7780:
+ * the player object's ship) is never the answer: until 11 Dec it stood whenever its ship was in the highway, and
+ * the scene's slot 684 (asked by slot 129 for every ship that enters: in the scene's highway -> the ship becomes the
+ * scene's TRAFFIC, 0x5f0320) then answered per client. soak-3 (11 Dec, the owner's two-player save, player 1 riding the
+ * cluster_08 / cluster_29 superhighways on autopilot): an NPC ship entering behind player 1 became the scene's traffic
+ * on the joiner (parent = the scene made at player 1's entry, the same ID on both) and stayed a plain child of the highway
+ * on the host, whose own camera did not walk to slot 1's ship: motion split at 9327 (R1) and 8878 (R2). Now every
+ * client answers the riders in slot order, so an entering ship is the traffic of every highway a player rides, on every
+ * client (as slots 2..N's highways already were). Status camera_local= counts the calls where X4's answer would have
+ * judged "a player is in this highway" differently (last_local=site:highway:x4's:ours@tick): the per-client input
+ * this removes. Two players in one highway: the scene follows the first in slot order on every client (slot k's client
+ * sees the tube around the other rider then: presentation only).
  * The camera calls and the density answer that ship; slot 129 / 701 answer every slot 2..N ship as X4's player's ship
  * (recording it when its highway has no player yet), slot 130 the recorded player; the ID calls answer the asked ID when
  * its ship is a slot 2..N ship in a highway. So each highway's scene follows its own player, no player is its traffic,
  * and every player's flight model is the player's, as X4 makes them for its one player; slot k's own client sees the tube
- * around slot k's ship (its camera is in that ship). Every input is the simulation's (the slots' seats, the ships'
- * parents, the record kept in the simulation's order); nothing here reads a client's camera, view or input. Two players
+ * around slot k's ship (its camera is in that ship). Every input is the simulation's (the slots' ships and seats, the
+ * ships' parents, the record kept in the simulation's order); nothing here reads a client's camera, view or input. Two players
  * in one highway: see below. Not covered: the highway parameter of UniverseFrameUpdate (lockstep_region_camera.h answers
  * it per view point), the Linux gate (no twin: a mixed session leaves this off).
  * Pins (refuse the arming): the three functions and a block around each site (its context registers' set-up), the
@@ -137,6 +151,10 @@ static unsigned char hwp_patched[HWP_SITES][5];
 static hwp_record hwp_records[HWP_RECORDS];
 static SRWLOCK hwp_lock=SRWLOCK_INIT;
 static volatile LONG64 hwp_calls[3],hwp_follow,hwp_players,hwp_ids,hwp_recorded_count,hwp_released,hwp_full,hwp_no_highway,hwp_stale,hwp_shared;
+/* Where X4's own (per-client) answer would have judged differently (header): count, site mask, the last one. */
+static volatile LONG64 hwp_camera_local,hwp_last_local_tick=-1;
+static volatile LONG hwp_local_mask,hwp_last_local_site=-1;
+static volatile uint64_t hwp_last_local_ids[3];   /* the highway, X4's answer, ours (runtime IDs, 0 none) */
 static struct {hwp_out_fn camera,ship;hwp_id_fn id;const unsigned char *highway_vt;} hwp_fn;   /* X4's, or a test's */
 static unsigned char *(*hwp_slot_ship)(unsigned k);   /* tests; NULL: the seated slot's ship (pslots) */
 static unsigned char *hwp_seated_ship(unsigned k) {
@@ -175,10 +193,15 @@ static unsigned char *hwp_record_of(const unsigned char *highway) {
         if(hwp_records[i].highway==highway && hwp_records[i].ship) return hwp_record_live(&hwp_records[i])?hwp_records[i].ship:NULL;
     return NULL;
 }
-/* The highway's player (header): NULL when X4's answer stands. */
-static unsigned char *hwp_player_of(unsigned char *highway,unsigned char *native) {
+/* Slot 1's ship as the simulation has it (its pilot slot's resolved object; NULL none or dead): the same on every client,
+ * in or out of a presentation scope (X4's 0x9f7780 / 0x9f9da0 are not). */
+static unsigned char *hwp_slot1_ship(void) {return pilot_slots[0].dead?NULL:pilot_slots[0].object;}
+/* The highway's player (header): its riders in slot order (slot 1, the recorded slot 2..N ship, the first seated slot 2..N
+ * ship in it); NULL nobody rides it. Simulation state only. */
+static unsigned char *hwp_player_of(unsigned char *highway) {
     if(!highway) return NULL;
-    if(native && hwp_in(native,highway)) return native;
+    unsigned char *const first=hwp_slot1_ship();
+    if(first && hwp_in(first,highway)) return first;
     AcquireSRWLockShared(&hwp_lock);unsigned char *recorded=hwp_record_of(highway);ReleaseSRWLockShared(&hwp_lock);
     if(recorded && hwp_in(recorded,highway)) return recorded;
     for(unsigned k=2;k<=PILOT_SLOTS;k++) {unsigned char *ship=hwp_seated_ship(k);if(ship && hwp_in(ship,highway)) return ship;}
@@ -214,6 +237,17 @@ static int hwp_record_remove(unsigned char *highway,unsigned char *ship) {
     ReleaseSRWLockExclusive(&hwp_lock);
     return was;
 }
+/* Observe only (header): X4's own answer would have named another rider of this highway (or one where ours names none, or
+ * none where ours names one): counted with the site, the last one kept by runtime IDs and tick. */
+static void hwp_note_local(unsigned i,unsigned char *highway,unsigned char *native,unsigned char *player) {
+    unsigned char *const seen=native && hwp_in(native,highway)?native:NULL;
+    if(seen==player) return;
+    InterlockedIncrement64(&hwp_camera_local);
+    InterlockedOr(&hwp_local_mask,(LONG)(1u<<i));
+    hwp_last_local_ids[0]=hwp_id_of(highway);hwp_last_local_ids[1]=hwp_id_of(seen);hwp_last_local_ids[2]=hwp_id_of(player);
+    InterlockedExchange(&hwp_last_local_site,(LONG)i);
+    InterlockedExchange64(&hwp_last_local_tick,(LONG64)stats.issued);
+}
 static unsigned char *hwp_context_highway(const hwp_site *s,unsigned char *ctx) {
     if(s->ctx==HWP_CTX_CONTROLLER && ctx && !read_local(ctx+0x70,&ctx,8)) return NULL;
     return hwp_highway_of(ctx);
@@ -224,19 +258,26 @@ static void **hwp_out_rule(unsigned i,void *unused,void **out,unsigned char *ctx
     void **answer=(s->kind==HWP_KIND_CAMERA?hwp_fn.camera:hwp_fn.ship)(unused,out);
     InterlockedIncrement64(&hwp_calls[s->kind]);
     if(!hwp_installed || !out) return answer;
-    unsigned char *native=(unsigned char*)*out;
+    /* slot 1's ship; X4's answer only while the slot has none resolved (before its first resolve, after its death: X4's
+     * own player is then no slot ship in a highway either) */
+    unsigned char *native=(unsigned char*)*out,*const first=hwp_slot1_ship()?hwp_slot1_ship():native;
     if(s->ctx==HWP_CTX_OBJECT || s->ctx==HWP_CTX_CONTROLLER) {        /* the player of the context's highway */
         unsigned char *at=hwp_context_highway(s,ctx);
-        if(!at) {InterlockedIncrement64(&hwp_no_highway);return answer;}
-        unsigned char *player=hwp_player_of(at,native);
-        if(player && player!=native) {*out=player;InterlockedIncrement64(&hwp_follow);}
+        if(!at) {InterlockedIncrement64(&hwp_no_highway);*out=first;return answer;}
+        unsigned char *player=hwp_player_of(at);
+        hwp_note_local(i,at,native,player);
+        if(player) {if(player!=native) InterlockedIncrement64(&hwp_follow);*out=player;}
+        else *out=first;   /* nobody rides it: slot 1's ship, out of it */
         return answer;
     }
-    /* "is this ship X4's player's" for a ship that enters / leaves: every slot ship that enters (header: never the scene's
-     * traffic), recorded when its highway has no player yet; a leaving one that was the recorded player */
-    if(!ctx || ctx==native || !highway || !hwp_slot_of(ctx)) return answer;
+    /* "is this ship X4's player's" for a ship that enters / leaves: slot 1's (simulation) for every ship but a slot 2..N
+     * ship; every slot ship that enters (header: never the scene's traffic), recorded when its highway has no player yet; a
+     * leaving one that was the recorded player */
+    if(highway) hwp_note_local(i,highway,native && hwp_in(native,highway)?native:NULL,first && hwp_in(first,highway)?first:NULL);
+    *out=first;
+    if(!ctx || ctx==first || !highway || !hwp_slot_of(ctx)) return answer;
     if(s->ctx==HWP_CTX_ADD) {
-        if(!(native && hwp_in(native,highway)) && hwp_record_add(highway,ctx)) InterlockedIncrement64(&hwp_players);
+        if(!(first && hwp_in(first,highway)) && hwp_record_add(highway,ctx)) InterlockedIncrement64(&hwp_players);
         else InterlockedIncrement64(&hwp_shared);   /* beside X4's own player or another slot's recorded one (or the table full) */
         *out=ctx;
     } else if(hwp_record_remove(highway,ctx)) {*out=ctx;InterlockedIncrement64(&hwp_players);}
@@ -369,9 +410,12 @@ static int hwp_status(char *out,size_t capacity) {
     for(unsigned i=0;i<HWP_RECORDS;i++) if(hwp_records[i].ship) {entries++;live+=hwp_record_live(&hwp_records[i])!=0;}
     ReleaseSRWLockShared(&hwp_lock);
     const int n=snprintf(out,capacity,"installed=%d calls=%lld/%lld/%lld follow=%lld players=%lld ids=%lld recorded=%lld released=%lld stale=%lld "
-        "shared=%lld live=%u entries=%u/%u table_full=%lld no_highway=%lld why=%s check=%s",hwp_installed,(long long)hwp_calls[0],
+        "shared=%lld live=%u entries=%u/%u table_full=%lld no_highway=%lld camera_local=%lld/%lx last_local=%ld:%llx:%llx:%llx@%lld why=%s check=%s",
+        hwp_installed,(long long)hwp_calls[0],
         (long long)hwp_calls[1],(long long)hwp_calls[2],(long long)hwp_follow,(long long)hwp_players,(long long)hwp_ids,(long long)hwp_recorded_count,
         (long long)hwp_released,(long long)hwp_stale,(long long)hwp_shared,live,entries,(unsigned)HWP_RECORDS,(long long)hwp_full,
-        (long long)hwp_no_highway,hwp_why,hwp_check_why);
+        (long long)hwp_no_highway,(long long)hwp_camera_local,(unsigned long)hwp_local_mask,(long)hwp_last_local_site,
+        (unsigned long long)hwp_last_local_ids[0],(unsigned long long)hwp_last_local_ids[1],(unsigned long long)hwp_last_local_ids[2],
+        (long long)hwp_last_local_tick,hwp_why,hwp_check_why);
     return n>0 && (size_t)n<capacity?n:0;
 }

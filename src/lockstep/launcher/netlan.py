@@ -11,6 +11,8 @@ One JSON line comes in on each connection (lobby.send / lobby.Lines, as x4ls lob
 - a check-in of a master game's player in direct mode: {'checkin': GAME_ID, 'slot': K}, once, before the load. The
   address the host sees it from (public, LAN, VLAN or VPN) is what the relay allows (docs/NETPLAY.md "VLANs": who may
   send to a relay is learned, never claimed).
+- a player's load while the game loads (loadview): {'loads': TOKEN or GAME_ID, 'slot': K, 'step': ...}, answered with
+  every player's phase ({'loads': [...]}) and closed.
 - an older launcher's join (x4ls lobby before netplay): {'token': T, 'kit': K}: a LAN game of the same playtest kit;
   it is ready at once and its start message has the fields it knows.
 A join of a game the master holds is refused with the game's code, so the joiner can take the code path instead.
@@ -92,12 +94,37 @@ class GameHost:
         self.away = {}             # slot -> (step, monotonic time): left for X4's restart or with an error
         self.host_name = ''        # the host's chat name, and a continued game's slot_info (netplay.slot_info): the
         self.slot_info = []        # 'here' lines and the host's page show whose player each slot was (9 Dec)
+        # Drop-in slots of a game on this PC's own relay (LAN or direct, 11 Dec; docs/NETPLAY.md "Drop-in games without
+        # the server"): not part of the common load; before the start they are given after the common load's slots, after
+        # it only they are. A drop-in player gets a late start (hotjoin.hot_join against this PC's relay) once it is ready
+        # and the game runs; the join files come through this lobby's port (join_files: a joinfiles.FileService without a
+        # listener, handed every connection whose first bytes are X4JF).
+        self.open_slots = frozenset()
+        self.join_files = None
+        self.late_start = None     # after start(): {port, arm_at, token} for the drop-in players' late starts
+        self.late_given = {}       # open slot -> monotonic time its player was given a late start (held while it joins)
+        self.played = set()        # open slots this PC's relay took for a join (relay rows; gone with their players)
+        # A slot is a slot (a join game: hotjoin-2): the session's rejoin slots (every slot 2..N). The ones nobody plays at
+        # the Start and the ones whose player dropped later (the relay's DROP row) are `gone`: given as late starts while
+        # the game runs, to a returning player by its name key first (slot_for), and kept so until the relay takes a join.
+        self.rejoin_slots = frozenset()
+        self.gone = set()
+        self.held_by = {}          # rejoin slot -> name key of the player who played it (its own slot when it returns)
         self.told = None
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind((bind, port + 1))
         self.server.listen(BACKLOG)
         self.server.setblocking(False)
+
+    def release_players(self):
+        """The joiners' connections closed (the game is over); the listening socket stays (Inbox.linger)."""
+        for player in self.players.values():
+            try:
+                player.lines.sock.close()
+            except OSError:
+                pass
+        self.players = {}
 
     def close(self):
         for entry in [*self.pending, *self.players.values()]:
@@ -114,19 +141,76 @@ class GameHost:
             pass
 
     def free_slots(self):
+        """The slots a joiner may be given: before the start the common load's first, then the drop-in slots; once the
+        game runs only drop-in slots nobody holds (a late start given and not failed, or taken by the relay)."""
         host = getattr(self, 'host_slot', 1)
-        return [slot for slot in range(1, self.clients + 1) if slot != host and slot not in self.players]
+        opened = getattr(self, 'open_slots', frozenset())
+        if getattr(self, 'late_start', None) is not None:
+            held = self.late_held()
+            return [slot for slot in sorted(self.late_slots()) if slot not in self.players and slot not in held]
+        order = [slot for slot in range(1, self.clients + 1) if slot not in opened] + sorted(opened)
+        return [slot for slot in order if slot != host and slot not in self.players]
+
+    def late_slots(self):
+        """The slots joined while the game runs: the drop-in slots and a join game's gone rejoin slots."""
+        return set(getattr(self, 'open_slots', ())) | set(getattr(self, 'gone', ()))
+
+    def join_game(self):
+        return bool(getattr(self, 'rejoin_slots', ()))
+
+    LATE_HOLD_S = 960   # a late start the relay never took is free again after this (the relay's joiner timeout, 900 s)
+
+    def late_held(self):
+        """The drop-in slots that are not free: taken by the relay, or given a late start lately."""
+        now = time.monotonic()
+        return set(self.played) | {slot for slot, at in self.late_given.items() if now - at < self.LATE_HOLD_S}
+
+    def relay_row(self, slot, state):
+        """This PC's relay says what became of a join (serve.JOIN_ROW): a taken slot stays held; a failed join frees it."""
+        if slot not in self.late_slots():
+            return
+        if state == 'failed':
+            self.played.discard(slot)
+            self.late_given.pop(slot, None)
+            self.log(f'netplay: the join of slot {slot} failed: the slot is free again')
+        elif state in ('requested', 'queued', 'saved', 'catching_up', 'handover', 'joined'):
+            self.played.add(slot)
+
+    def relay_drop(self, slot):
+        """This PC's relay dropped `slot` (its DROP row: gone, kicked, never loaded): a join game's rejoin slot is free for
+        a late start from now on (its player's own first, by name key). Other slots: nothing (an ordinary game)."""
+        if slot not in getattr(self, 'rejoin_slots', ()) or getattr(self, 'late_start', None) is None:
+            return
+        self.gone.add(slot)
+        self.played.discard(slot)
+        self.late_given.pop(slot, None)
+        player = self.players.pop(slot, None)   # a lobby connection of the dropped player (it rejoins with a new one)
+        if player is not None:
+            try:
+                player.lines.sock.close()
+            except OSError:
+                pass
+        self.log(f'netplay: slot {slot} dropped out of the running game: it may be joined again')
+        self.tell_here()
+
+    def present_players(self):
+        """The joiners of the common load (not the drop-in slots, not a join game's slots nobody plays at the Start)."""
+        late = self.late_slots()
+        return {slot: player for slot, player in self.players.items() if slot not in late}
 
     def ready_slots(self):
         return sorted(slot for slot, player in self.players.items() if player.ready)
 
     def all_ready(self):
-        return len(self.ready_slots()) == self.clients - 1
+        """Every slot of the common load has a ready joiner (drop-in slots join while the game runs)."""
+        opened = getattr(self, 'open_slots', frozenset())
+        ready = [slot for slot, player in self.present_players().items() if player.ready]
+        return len(ready) == self.clients - 1 - len(opened)
 
     def all_on_page(self):
         """Every joiner's ready said its X4 shows the Multiplayer page (netplay.LOAD_LEAD_S): the load second may be a
         few seconds after the start. An older joiner (no page in its ready, a legacy one) keeps the long wait."""
-        return all(player.ready and player.page for player in self.players.values())
+        return all(player.ready and player.page for player in self.present_players().values())
 
     def rows(self):
         """The players as the state's players list: the host first."""
@@ -142,6 +226,10 @@ class GameHost:
             if player.step is not None:
                 row['step'] = dict(player.step, age_s=max(0, int(now - player.step_at)))
             rows.append(row)
+        if getattr(self, 'late_start', None) is not None:   # drop-in players who left the lobby for their join
+            for slot in sorted(self.late_held() - set(self.players)):
+                rows.append({'slot': slot, 'ready': True, 'host': False})
+            rows.sort(key=lambda row: (not row['host'], row['slot']))
         return rows
 
     def away_rows(self):
@@ -160,6 +248,8 @@ class GameHost:
                 if isinstance(message, dict) and message.get('ready'):
                     player.ready = True
                     player.page = message.get('page') is True
+                    if slot in self.late_slots() and getattr(self, 'late_start', None) is not None:
+                        self.tell_late(slot, player)   # the game runs: this drop-in player joins it now
                 if isinstance(message, dict) and 'take' in message:
                     slot = self.take(slot, message.get('take'))   # the slot it holds from now on
                 if isinstance(message, dict) and 'step' in message:
@@ -187,8 +277,35 @@ class GameHost:
             local = sock.getsockname()[0]
             self.pending.append((lobby.Lines(sock), peer[0], local, time.time()))
 
+    def join_files_request(self, entry):
+        """A connection whose first bytes are a join file request (X4JF, joinfiles.py) goes to join_files. True when
+        the lobby must not read it now: handed over, or the first bytes of the tag are there and the rest is still on its
+        way (looked at again at the next poll; the hello wait still ends it). Looked at without reading (MSG_PEEK), so a
+        lobby message is read as before."""
+        lines, ip, _local, since = entry
+        if getattr(self, 'join_files', None) is None or lines.buffer:
+            return False
+        try:
+            if not select.select([lines.sock], [], [], 0)[0]:
+                return False
+            head = lines.sock.recv(4, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return False
+        if not head or head != b'X4JF'[:len(head)]:
+            return False
+        if len(head) < 4:
+            if time.time() - since > HELLO_WAIT_S:
+                self.pending.remove(entry)
+                lines.sock.close()
+            return True
+        self.pending.remove(entry)
+        self.join_files.serve_connection(lines.sock, (ip, 0))
+        return True
+
     def read_hello(self, entry):
         lines, ip, local, since = entry
+        if self.join_files_request(entry):
+            return
         messages = lines.poll()
         if not messages:
             if lines.closed or time.time() - since > HELLO_WAIT_S:
@@ -197,8 +314,28 @@ class GameHost:
             return
         self.pending.remove(entry)
         hello = messages[0]
+        if isinstance(hello, dict) and 'hostreport' in hello:   # a player's record for the host (hostreports.py)
+            inbox = getattr(self, 'inbox', None)
+            if inbox is None:
+                self.refuse(lines, ip, 'this host takes no records')
+                return
+            import threading
+            threading.Thread(target=inbox.receive, args=(lines.sock, hello['hostreport'], ip, lines.buffer),
+                             name='host-reports-receive', daemon=True).start()
+            return
+        if getattr(self, 'reports_only', False):   # the game is over: the lobby only takes records (Inbox.linger)
+            # A joiner of the round after a restart that reaches this ended game's lobby (its port is the next round's,
+            # resync-1, 11 Dec: L3a): no code (the ended game's is not the continued game's: a direct game's continued
+            # game has a new one) and 'over', so it asks again until the next lobby answers; its knock is kept for the
+            # next round's host (it is on its way back: nethost.start_after_due).
+            self.knocked(hello)
+            self.refuse(lines, ip, 'the game is over', over=True)
+            return
         if isinstance(hello, dict) and 'checkin' in hello:
             self.check_in(lines, ip, hello)
+            return
+        if isinstance(hello, dict) and 'loads' in hello:
+            self.load_query(lines, ip, hello)
             return
         why = self.refusal(hello)
         if why:
@@ -218,6 +355,25 @@ class GameHost:
         self.answer(lines, {'ok': True, 'checked_in': slot})
         lines.sock.close()
 
+    def load_query(self, lines, ip, hello):
+        """A player's load (loadview, docs/NETPLAY.md "Every player's load"): its phase in, every player's phase out, on
+        a connection of its own (once every loadview.ASK_S while the game loads). The key is the LAN game's token or
+        the master game's id; the slot one of the game's. Nothing is answered when no load is shown on this PC."""
+        from . import loadview
+        key, slot = str(hello.get('loads') or ''), hello.get('slot')
+        keys = [k for k in (self.token, self.game_id) if k]
+        ok_key = any(hmac.compare_digest(key.encode('utf-8'), str(k).encode('utf-8')) for k in keys)   # any text: bytes
+        if not ok_key or type(slot) is not int or not 1 <= slot <= self.clients or slot == getattr(self, 'host_slot', 1):
+            self.refuse(lines, ip, 'not a player of this game')
+            return
+        board = loadview.board()
+        if board is None:
+            self.answer(lines, {'ok': True, 'loads': []})
+        else:
+            board.take(slot, hello.get('step'), 0, board.clock())
+            self.answer(lines, {'ok': True, 'loads': board.export()})
+        lines.sock.close()
+
     def refusal(self, hello):
         if not isinstance(hello, dict):
             return 'not a lobby message'
@@ -235,6 +391,11 @@ class GameHost:
         if why:
             return why
         if not self.free_slots():
+            if getattr(self, 'late_start', None) is not None:
+                if self.join_game():
+                    return 'every player slot is taken'
+                return ('the game runs and has no drop-in slot free' if getattr(self, 'open_slots', ())
+                        else 'the game runs and takes no more players')
             return 'the game is full'
         return None
 
@@ -243,16 +404,23 @@ class GameHost:
         first free slot no saved player's name holds (a new player's place: add-player, 9 Dec), else the first free one."""
         free = self.free_slots()
         key = hello.get('name_key') if isinstance(hello, dict) else None
+        held_by = getattr(self, 'held_by', {})
         if isinstance(key, str) and key:
-            for slot in free:
-                if self.slot_keys.get(slot) == key:
+            for slot in free:   # a continued game's saved player, or a join game's player who comes back
+                if self.slot_keys.get(slot) == key or held_by.get(slot) == key:
                     return slot
-        return next((slot for slot in free if not self.slot_keys.get(slot)), free[0])
+        return next((slot for slot in free if not self.slot_keys.get(slot) and not held_by.get(slot)),
+                    next((slot for slot in free if not self.slot_keys.get(slot)), free[0]))
 
     def admit(self, lines, ip, local, hello):
         slot = self.slot_for(hello)
         legacy = 'release' not in hello
         answer = {'ok': True, 'slot': slot, 'clients': self.clients, 'token': self.token, 'kit': self.kit}
+        if getattr(self, 'late_start', None) is not None and slot in self.late_slots():
+            answer['late'] = True   # the game runs: this player joins it (its X4 takes no common load)
+        key = hello.get('name_key') if isinstance(hello, dict) else None
+        if slot in getattr(self, 'rejoin_slots', ()) and isinstance(key, str) and key:
+            self.held_by[slot] = key   # its own slot when it comes back after a drop
         if self.files and not legacy:
             answer['files'] = self.files
             answer['file_port'] = self.file_port
@@ -271,7 +439,9 @@ class GameHost:
         if player is None:
             return slot
         why = None
-        if type(wanted) is not int or not 1 <= wanted <= self.clients:
+        if getattr(self, 'late_start', None) is not None:
+            why = 'the game has started: the slots are fixed'
+        elif type(wanted) is not int or not 1 <= wanted <= self.clients:
             why = 'not a slot of this game'
         elif wanted == getattr(self, 'host_slot', 1):
             why = "that is the host's slot"
@@ -283,6 +453,8 @@ class GameHost:
         if wanted != slot:
             del self.players[slot]
             self.players[wanted] = player
+            if slot in getattr(self, 'held_by', {}):
+                self.held_by[wanted] = self.held_by.pop(slot)
             self.away.pop(wanted, None)
             self.log(f'netplay: player {slot} ({player.ip}) took slot {wanted}')
         self.answer(player.lines, {'moved': wanted})
@@ -330,9 +502,19 @@ class GameHost:
         self.tell_here()
         return True
 
-    def refuse(self, lines, ip, why):
+    def knocked(self, hello):
+        """A joiner's hello at the ended game's lobby: its name key goes to the records' inbox (Inbox.knock), which the
+        next round's host reads (a player on its way back)."""
+        inbox = getattr(self, 'inbox', None)
+        key = hello.get('name_key') if isinstance(hello, dict) else None
+        if inbox is not None and callable(getattr(inbox, 'knock', None)) and isinstance(key, str) and key:
+            inbox.knock(key)
+
+    def refuse(self, lines, ip, why, over=False):
         message = {'ok': False, 'why': why}
-        if self.game_id and self.code:
+        if over:   # the game is over: no code (a joiner must not join the ended game's code), ask again later
+            message['over'] = True
+        elif self.game_id and self.code:
             message['code'] = self.code
         self.answer(lines, message)
         lines.sock.close()
@@ -358,14 +540,41 @@ class GameHost:
             self.answer(player.lines, {'here': here[0], 'clients': self.clients, 'players': self.rows(),
                                        'slot_info': list(getattr(self, 'slot_info', []) or []), 'slot_choice': True})
 
-    def start(self, arm_at, token):
-        """Tell every player the load second; the joiners' source addresses (the relay allows them)."""
-        for slot, player in self.players.items():
+    def gone_at_start(self):
+        """A join game's rejoin slots nobody plays at the Start: no ready joiner holds them (a joiner not ready yet joins
+        the running game once it is: a late start)."""
+        ready = {slot for slot, player in self.players.items() if player.ready}
+        return tuple(sorted(slot for slot in getattr(self, 'rejoin_slots', ()) if slot not in ready
+                            and slot != getattr(self, 'host_slot', 1)))
+
+    def start(self, arm_at, token, gone=()):
+        """Tell every player of the common load the load second, and every ready drop-in player its late start; the
+        joiners' source addresses (the relay allows them). From now on drop-in players are given late starts. gone: a
+        join game's slots nobody plays at the Start (gone_at_start): late slots from now on."""
+        self.gone = set(getattr(self, 'gone', ())) | set(gone)
+        opened = self.late_slots()
+        self.late_start = {'port': self.port, 'arm_at': arm_at, 'token': token}
+        for slot, player in list(self.players.items()):
+            if slot in opened:
+                if player.ready:
+                    self.tell_late(slot, player)
+                continue
             start = {'host': player.local, 'port': self.port, 'arm_at': arm_at, 'slot': slot, 'token': token}
             if getattr(self, 'host_slot', 1) != 1:
                 start['host_slot'] = self.host_slot   # a continued game hosted by its player K (older joiners ignore it)
             self.answer(player.lines, {'start': start})
         return tuple(dict.fromkeys(player.ip for player in self.players.values()))
+
+    def tell_late(self, slot, player):
+        """A drop-in player's start: it joins the running game (late; hotjoin.hot_join against this PC's relay at the
+        address it reached this lobby at), its join files from this lobby's port (files_port)."""
+        late = self.late_start
+        start = {'host': player.local, 'port': late['port'], 'arm_at': late['arm_at'], 'slot': slot, 'token': late['token'],
+                 'late': True, 'files_port': self.port + 1}
+        if self.answer(player.lines, {'start': start}):
+            self.late_given[slot] = time.monotonic()
+            self.allow.add(player.ip)
+            self.log(f'netplay: drop-in player {slot} ({player.ip}) joins the running game')
 
 
 def netplay_name(value):

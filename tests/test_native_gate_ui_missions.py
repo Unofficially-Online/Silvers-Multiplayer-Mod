@@ -472,12 +472,66 @@ class ConversationTests(unittest.TestCase):
         event = '11' + '01' + '03' + double_hex(4.0)
         for client in (1, 2):
             lua, g = self.owner_session(client)
-            lua.execute(f"RAISED={{}};gate.md_media_answer=function(seq) RAISED[#RAISED+1]=seq;return 1 end;DUE={{[50]='2:73:{event}'}};S.apply(50)")
-            self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED)), (['take:2'], [4]))
+            # the answering slot goes with the sequence: slot k's answer is raised in slot k's scope (mdv_answer_as)
+            lua.execute(f"RAISED={{}};AS={{}};gate.md_media_answer=function(seq,slot) RAISED[#RAISED+1]=seq;AS[#AS+1]=slot;return 1 end;DUE={{[50]='2:73:{event}'}};S.apply(50)")
+            self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED), uirep.values(g.AS)), (['take:2'], [4], [2]))
             self.assertTrue(any('slot=2 op=73 result=applied what=answer(4)' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
             lua.execute(f"owner_calls={{}};OWNER_TAKE=0;DUE={{[60]='1:73:{event}'}};S.apply(60)")
             self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED)), (['take:1'], [4]))
             self.assertTrue(any('slot=1 op=73 result=refused what=busy' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
+            self.assertIsNone(g.FAILED)
+
+    def test_an_answer_takes_the_callers_offer_as_the_boards_accept_does(self):
+        # live H1 (11 Dec): md.Story_Hyperion's call is the Huntress' offer; the board's accept claims the offer for its slot
+        # first, the answer took nothing and the mission would have run as nobody's. After a raised answer the offer whose
+        # person the question is about (GetMissionOfferDetails' 22nd answer) and that nobody owns is claimed for the
+        # answering slot; one of the slot's own stays, another player's is not taken, no person or no raise: nothing.
+        event = '11' + '01' + '03' + double_hex(4.0)
+        for client in (1, 2):
+            lua, g = uirep.client()
+            lua.execute(MOCK)
+            lua.execute(self.OWNER)
+            lua.execute(r"""
+              OWNERS={};CLAIMS={};ACTOR=make_id('555');OTHER=make_id('556');RAISE=1;WHO='555'
+              gate.mpp_owner=function(d) return OWNERS[d] or 0 end
+              gate.mpp_claim=function(k,d) CLAIMS[#CLAIMS+1]=k..':'..d;OWNERS[d]=k;return 1 end
+              gate.md_media_actor=function(seq) return WHO end
+              gate.md_media_answer=function(seq,slot) return RAISE end
+              C=C or {}
+              C.GetNumCurrentMissionOffers=function(board) return board and 2 or 0 end
+              C.GetCurrentMissionOffers=function(list,n,board) list[0]=9100;list[1]=9101;return 2 end
+              env.ConvertStringToLuaID=function(s) return s end
+              env.GetMissionOfferDetails=function(id) local t={};t[1]='offer '..id;t[22]=(id=='9101' and ACTOR or OTHER);return unpack(t,1,22) end
+            """)
+            lua.execute(f"missions_session({client},{MASK},{{mpp=true,conv_slots=true,galaxy=function() return make_id('777') end}})")
+            lua.execute(f"DUE={{[50]='2:73:{event}'}};S.apply(50)")
+            logs = uirep.values(g.logs)
+            self.assertTrue(any('slot=2 op=73 result=applied what=answer(4) offer=9101:claimed' in l for l in logs), logs[-3:])
+            self.assertEqual(uirep.values(g.CLAIMS), ['2:9101'])
+            lua.execute(f"OWNER_TAKE=1;DUE={{[60]='2:73:{event}'}};S.apply(60)")                     # the slot's own already
+            self.assertTrue(any('what=answer(4) offer=9101:own' in l for l in uirep.values(g.logs)))
+            lua.execute(f"DUE={{[70]='3:73:{event}'}};S.apply(70)")                                  # player 2's: not player 3's to take
+            self.assertTrue(any('slot=3 op=73 result=applied what=answer(4) offer=9101:slot2' in l for l in uirep.values(g.logs)))
+            lua.execute(f"WHO='999';DUE={{[80]='3:73:{event}'}};S.apply(80)")                       # nobody's offer of that person
+            self.assertTrue(any(l.endswith('slot=3 op=73 result=applied what=answer(4)') or 'what=answer(4)' in l and 'offer=' not in l
+                                for l in uirep.values(g.logs)[-2:]), uirep.values(g.logs)[-2:])
+            lua.execute(f"WHO='555';RAISE=0;OWNERS={{}};DUE={{[90]='3:73:{event}'}};S.apply(90)")    # not raised: nothing taken
+            self.assertEqual(uirep.values(g.CLAIMS), ['2:9101'])
+            self.assertIsNone(g.FAILED)
+
+    def test_with_owners_the_answer_carries_its_slot_for_slots_1_3_and_8_and_a_refused_scope_raises_nothing(self):
+        # live H1 (11 Dec): player 2's Hyperion answer was raised outside its scope, on player 1's object; the slot rides
+        # every answer now, and a scope the gate cannot open (-1) is 'mpp_scope' on every client, not a failed session
+        event = '11' + '01' + '03' + double_hex(4.0)
+        for client in (1, 2):
+            lua, g = self.owner_session(client)
+            lua.execute("RAISED={};AS={};gate.md_media_answer=function(seq,slot) RAISED[#RAISED+1]=seq;AS[#AS+1]=slot;return 1 end")
+            for tick, slot in ((50, 1), (60, 3), (70, 8)):
+                lua.execute(f"OWNER_TAKE=1;DUE={{[{tick}]='{slot}:73:{event}'}};S.apply({tick})")
+                self.assertTrue(any(f'slot={slot} op=73 result=applied what=answer(4)' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
+            self.assertEqual(uirep.values(g.AS), [1, 3, 8])
+            lua.execute(f"gate.md_media_answer=function(seq,slot) return -1 end;OWNER_TAKE=1;DUE={{[80]='3:73:{event}'}};S.apply(80)")
+            self.assertTrue(any('slot=3 op=73 result=refused what=mpp_scope' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
             self.assertIsNone(g.FAILED)
 
     def test_an_ai_dock_signal_of_slot_k_runs_in_its_scope_with_the_generation_open(self):

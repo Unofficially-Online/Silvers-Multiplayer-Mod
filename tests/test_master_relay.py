@@ -262,7 +262,7 @@ class RelayGameTests(MasterCase):
         stand_in = running.run_dir / 'stand-in-relay.log'
         running.dropin.relay_log = serve.RelayLog(stand_in)
         stand_in.write_text(f'NATIVE_GATE JOIN slot=2 saved slot=1 tick=900 bytes={len(save)} package={sha256(package)} '
-                            f'portable={"f" * 32}\n')
+                            f'portable={"f" * 32}\nNATIVE_GATE JOIN slot=2 ready saver=1 package={sha256(package)}\n')
         deadline = time.monotonic() + 10
         host_view = {}
         while time.monotonic() < deadline and 'send_join' not in host_view:
@@ -306,7 +306,7 @@ class RelayGameTests(MasterCase):
         stand_in = running.run_dir / 'stand-in-relay.log'
         running.dropin.relay_log = serve.RelayLog(stand_in)
         stand_in.write_text(f'NATIVE_GATE JOIN slot=2 saved slot=1 tick={tick} bytes={len(save)} package={sha256(package)} '
-                            f'portable={"f" * 32}\n')
+                            f'portable={"f" * 32}\nNATIVE_GATE JOIN slot=2 ready saver=1 package={sha256(package)}\n')
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             if 'send_join' in self.lobby(game, game['host_ticket'], ip=HOST_IP).json:
@@ -363,6 +363,24 @@ class RelayGameTests(MasterCase):
         self.assertTrue(running.dropin.played(3))
         self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': second['ticket']}, ip='192.0.2.50')
         self.assertError(self.join(game, ip='192.0.2.51'), 409, 'full')   # the relay took slot 3: it is gone
+
+    def test_the_hosts_resync_reaches_the_relay_of_a_game_with_drop_in_slots(self):
+        """10 Dec: a game with drop-in slots runs the join relay (protocol 4, JoinBarrier), which refused the host's
+        'resync W' ('CONTROL refused'): the host's Resync did nothing for anyone. The relay now takes the word as protocol
+        5's does (every NGSYNC carries it; '2' ends the session once the players left)."""
+        game, tickets, start = self.start_game(players=3, open_slots=(3,), present_ips=(PLAYER_IP,))
+        running = self.master.games[game['game_id']].relay
+        for info in ('1', '2:-:-:-'):
+            answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/resync', {'secret': game['secret'], 'info': info},
+                               ip=HOST_IP)
+            self.assertEqual(answer.status, 200, answer.body)
+            deadline = time.monotonic() + 10
+            log = running.run_dir / 'relay.log'
+            while time.monotonic() < deadline and f'CONTROL resync word={info}' not in log.read_text():
+                time.sleep(0.2)
+            text = log.read_text()
+            self.assertIn(f'NATIVE_GATE RELAY CONTROL resync word={info}', text)
+            self.assertNotIn('CONTROL refused', text)
 
 
 class RelayPoolTests(MasterCase):

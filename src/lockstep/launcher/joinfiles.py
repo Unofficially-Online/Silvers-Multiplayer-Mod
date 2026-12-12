@@ -69,14 +69,21 @@ def sha256_file(path):
 
 
 class FileService:
-    """The host's side: serve the offered files to the session's allowed addresses (127.0.0.1 always)."""
-    def __init__(self, token, bind='127.0.0.1', port=0, allow=(), slots=()):
+    """The host's side: serve the offered files to the session's allowed addresses (127.0.0.1 always).
+
+    listen=False: no listener of its own; another server hands it the connections whose first line is X4JF (the netplay
+    host's TCP lobby, netlan.GameHost.join_files: a LAN or direct game's own relay, 11 Dec, where the lobby's port is the
+    one a joiner on the internet reaches). port is then 0 and start/close do nothing."""
+    def __init__(self, token, bind='127.0.0.1', port=0, allow=(), slots=(), listen=True):
         if not re.fullmatch(r'[0-9a-f]{32}', token):
             raise ValueError('the session token is 32 hex digits')
         self.token, self.allow = token, frozenset({'127.0.0.1', *allow})
         self.slots = frozenset(slots)   # the slots a joiner may name (the session's open slots); empty: any 2..8
         self.offered, self.nonces, self.lock = {}, set(), threading.Lock()
         self.served, self.refused, self.active = [], [], 0
+        self.server, self.thread, self.port = None, None, 0
+        if not listen:
+            return
         service = self
 
         class Handler(socketserver.BaseRequestHandler):
@@ -88,7 +95,6 @@ class FileService:
             daemon_threads = True
         self.server = Server((bind, port), Handler)
         self.port = self.server.server_address[1]
-        self.thread = None
 
     def offer(self, name, path, sha=None):
         """Offer a file under name (checked against sha when given); returns (size, sha)."""
@@ -104,13 +110,31 @@ class FileService:
         return size, digest
 
     def start(self):
+        if self.server is None:
+            return self
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.2}, daemon=True)
         self.thread.start()
         return self
 
     def close(self):
+        if self.server is None:
+            return
         self.server.shutdown()
         self.server.server_close()
+
+    def serve_connection(self, conn, address):
+        """One connection another server accepted (listen=False): served on a thread of its own, closed after."""
+        def run():
+            try:
+                self.handle(conn, address)
+            finally:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+        thread = threading.Thread(target=run, name='join-files', daemon=True)
+        thread.start()
+        return thread
 
     def refuse(self, conn, address, reason):
         with self.lock:

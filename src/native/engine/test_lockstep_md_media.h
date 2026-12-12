@@ -16,6 +16,7 @@ static void *test_mdv_find(int id) {
 static int test_mdv_target_hidden;   /* the last start's render target: 1 the hidden texture, 0 the target monitor's */
 static void *test_mdv_target(uint64_t *out,const void *name,int zero) {
     const struct {const char *text;size_t length;} *n=name;
+    assert(((uintptr_t)name&15u)==0);   /* X4 reads the name with MOVAPS (0x317b83): 16-aligned or the image faults */
     const int monitor=n->length==strlen(mdv_target_name) && !memcmp(n->text,mdv_target_name,n->length);
     const int hidden=n->length==strlen(mdv_hidden_name) && !memcmp(n->text,mdv_hidden_name,n->length);
     assert(!zero && (monitor || hidden));
@@ -71,7 +72,15 @@ static unsigned char *test_mdv_ask;
 static int test_mdv_ask_id,test_mdv_raised_id;
 static unsigned test_mdv_raised;
 static void *test_mdv_interaction(int id) {return test_mdv_ask && id==test_mdv_ask_id?(void*)test_mdv_ask:NULL;}
-static void *test_mdv_raise(void *notes,void *text,int id) {assert(notes==(void*)test_mdv_notes && text);++test_mdv_raised;test_mdv_raised_id=id;return text;}
+static unsigned test_mdv_raised_scope;   /* the slot scope open when the event was raised */
+static void *test_mdv_raise(void *notes,void *text,int id) {
+    assert(notes==(void*)test_mdv_notes && text);++test_mdv_raised;test_mdv_raised_id=id;test_mdv_raised_scope=pstk_scope_slot;return text;
+}
+/* slot k's scope around an answer (mpp_call_enter / mpp_call_leave): the open scope only, or refused */
+static int test_mdv_scope_refuse;
+static unsigned test_mdv_scope_calls;
+static int test_mdv_scope_enter(unsigned k) {++test_mdv_scope_calls;if(test_mdv_scope_refuse || pstk_scope_slot) return 0;pstk_scope_slot=k;return 1;}
+static int test_mdv_scope_leave(unsigned k) {++test_mdv_scope_calls;assert(pstk_scope_slot==k);pstk_scope_slot=0;return 1;}
 /* The action: the target monitor branch makes the notification test_mdv_make_next-1 (0: another branch, none). */
 static void test_mdv_original(void *node,void *exec,void *frame) {
     (void)node;(void)exec;(void)frame;++test_mdv_original_ran;
@@ -165,7 +174,7 @@ static void test_md_media(void) {
     assert(mdv_started==2 && mdv_replaced==1 && test_mdv_stops==1 && test_mdv_scene[0][0x200]==1 && test_mdv_int(test_mdv_scene[0]+0x204)==3);
     assert(test_mdv_target_hidden && test_mdv_start_args.target==0x500005678ull && mdv_hidden_starts==1);
     {unsigned char *running=NULL;memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[1] && test_mdv_int(test_mdv_desc[1]+0xa0)==0x701);}
-    assert(mdv[1].used && mdv[1].owner==2 && mdv_ui_note(0x42,0)==3 && mdv_ui_hidden==1 && mdv_ui_note(0x41,0)==1);
+    assert(mdv[1].used && mdv[1].owner==2 && mdv[1].scope==2 && mdv_ui_note(0x42,0)==3 && mdv_ui_hidden==1 && mdv_ui_note(0x41,0)==1);
     {   double (*const number_was)(lua_State *,int)=p_lua_tonumber;const unsigned asked=test_mdv_lua_originals[0];
         p_lua_tonumber=test_mdv_lua_tonumber;test_mdv_lua_number=0x42;
         assert(mdv_lua_priority(NULL)==0 && test_mdv_lua_originals[0]==asked && mdv_ui_hidden==2);            /* slot 2's on client 1: no answer */
@@ -178,7 +187,7 @@ static void test_md_media(void) {
      * client's monitor shows its own player's call (two players' story calls at once, showcase probe take of 26 Nov:
      * one ended the other, whose owner saw its caption over noise). Client 1's monitor: slot 1's, at the monitor's target. */
     mpp_depth1=1;test_mdv_plant(2,0x43,0.0f,0);test_mdv_make_next=3;mdv_action(NULL,NULL,NULL);mpp_depth1=0;
-    assert(mdv[2].used && mdv[2].owner==1 && mdv_replaced==1 && mdv_ui_note(0x43,0)==1 && !test_mdv_target_hidden && mdv_hidden_starts==1);
+    assert(mdv[2].used && mdv[2].owner==1 && !mdv[2].scope && mdv_replaced==1 && mdv_ui_note(0x43,0)==1 && !test_mdv_target_hidden && mdv_hidden_starts==1);
     assert(!test_mdv_scene[1][0x200] && mdv_ui_cutscene(test_mdv_desc[2])==0x702);
     {unsigned char *running=NULL;memcpy(&running,test_mdv_manager+0xa8,8);assert(running==test_mdv_scene[2]);}
     stats.slot=2;assert(mdv_ui_note(0x43,0)==3 && mdv_ui_note(0x42,0)==1 && mdv_ui_cutscene(test_mdv_desc[1])==0x701);stats.slot=1;
@@ -214,13 +223,48 @@ static void test_md_media(void) {
       stats.slot=3;assert(mdv_question_of(1,&o)==0 && mdv_question_of(1,NULL)==0);stats.slot=1;
       q->owner=0;q->show=0;
       stats.active=0;assert(mdv_question_of(1,&o)==0 && o==0);stats.active=1;}
-     assert(mdv_answer(4)==1 && test_mdv_raised==1 && test_mdv_raised_id==0x5001 && mdv_answers==1);
+     assert(mdv_answer_as(4,1u)==1 && test_mdv_raised==1 && test_mdv_raised_id==0x5001 && mdv_answers==1);
      /* One press answered twice (X4's key and the chat's): the second answer of the question raises nothing, everywhere. */
-     assert(!mdv_answer(4) && test_mdv_raised==1 && mdv_answers==1 && mdv_answers_gone==1 && mdv_question()==0x5001);
-     assert(!mdv_answer(3) && !mdv_answer(9) && !mdv_answer(0) && test_mdv_raised==1 && mdv_answers_gone==3);   /* no question; no such one */
-     stats.active=0;assert(!mdv_interaction_seq(0x5001) && !mdv_answer(4) && !mdv_question());stats.active=1;}
+     assert(!mdv_answer_as(4,1u) && test_mdv_raised==1 && mdv_answers==1 && mdv_answers_gone==1 && mdv_question()==0x5001);
+     assert(!mdv_answer_as(3,1u) && !mdv_answer_as(9,1u) && !mdv_answer_as(0,1u) && test_mdv_raised==1 && mdv_answers_gone==3);   /* no question; no such one */
+     /* Where the answer is raised (live H1, 11 Dec: player 2's F at the Hyperion sighting call applied five times, the
+      * story never heard it): X4 posts the event on the universe's player and MD takes it only from that source, so it is
+      * raised in the scope its question was asked in (a call of slot k's own cue: slot k's scope, its listeners on P_k);
+      * slots 2, 3 and 8. A question asked outside every scope (a fleet ship's, player.interaction: the pilot's AI frame)
+      * is raised outside every scope whoever answers. A scope that cannot open raises nothing (-1, the same everywhere)
+      * and the question stays open. */
+     {mdv_t *q=NULL;const unsigned slots[3]={2u,3u,8u};
+      for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].seq==4) q=&mdv[i];
+      assert(q && q->answered && !q->scope && test_mdv_raised_scope==0);   /* asked in nobody's frame: raised outside every scope */
+      /* The person the question is about (the interaction's first parameter, a component's script value): what the Lua
+       * core looks up among the offers after the answer; a text or no question: 0. */
+      {static unsigned char value[16];const uint32_t component=MDV_VALUE_COMPONENT,text=0x54u;const uint64_t actor=0x123456789ull;
+       unsigned char *v=value;memset(value,0,sizeof(value));
+       assert(!mdv_question_actor(4));                                    /* no value yet */
+       memcpy(ask+0x10,&v,8);memcpy(value,&component,4);memcpy(value+8,&actor,8);
+       assert(mdv_question_actor(4)==actor && !mdv_question_actor(3) && !mdv_question_actor(0));
+       memcpy(value,&text,4);assert(!mdv_question_actor(4));memcpy(value,&component,4);
+       stats.active=0;assert(!mdv_question_actor(4));stats.active=1;}
+      mdv_scope_enter_test=test_mdv_scope_enter;mdv_scope_leave_test=test_mdv_scope_leave;
+      for(unsigned s=0;s<3;s++) {
+          const unsigned raised=test_mdv_raised,calls=test_mdv_scope_calls;q->answered=0;q->scope=(unsigned char)slots[s];
+          assert(mdv_answer_as(4,slots[s])==1 && test_mdv_raised==raised+1 && test_mdv_raised_scope==slots[s] && test_mdv_raised_id==0x5001);
+          assert(!pstk_scope_slot && test_mdv_scope_calls==calls+2 && q->answered);
+          assert(!mdv_answer_as(4,slots[s]) && test_mdv_raised==raised+1);   /* answered once */
+      }
+      assert(mdv_answers_scoped==3 && mdv_answers==4 && !mdv_answers_foreign);
+      q->answered=0;q->scope=3;test_mdv_scope_refuse=1;
+      {const unsigned raised=test_mdv_raised;assert(mdv_answer_as(4,3)==-1 && test_mdv_raised==raised && !q->answered && mdv_answers_refused==1 && !pstk_scope_slot);}
+      test_mdv_scope_refuse=0;
+      {const unsigned raised=test_mdv_raised,calls=test_mdv_scope_calls;   /* asked outside every scope: slot 1's and slot 2's answer alike */
+       q->answered=0;q->scope=0;assert(mdv_answer_as(4,1)==1 && test_mdv_raised==raised+1 && test_mdv_raised_scope==0 && test_mdv_scope_calls==calls);
+       q->answered=0;assert(mdv_answer_as(4,2)==1 && test_mdv_raised==raised+2 && test_mdv_raised_scope==0 && test_mdv_scope_calls==calls && mdv_answers_scoped==3);}
+      q->answered=0;q->scope=3;assert(mdv_answer_as(4,2)==1 && test_mdv_raised_scope==3 && mdv_answers_foreign==1);   /* the asker's scope */
+      {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," answers=7/"));}
+      q->scope=0;mdv_scope_enter_test=NULL;mdv_scope_leave_test=NULL;}
+     stats.active=0;assert(!mdv_interaction_seq(0x5001) && !mdv_answer_as(4,1u) && !mdv_question());stats.active=1;}
     {int id=0x44;test_mdv_remove(test_mdv_notes,&id);}
-    assert(!mdv_answer(4) && !mdv_question());                           /* the notification is gone: so is its question */
+    assert(!mdv_answer_as(4,1u) && !mdv_question());                           /* the notification is gone: so is its question */
     assert(mdv_frame()==2 && mdv_gone==2 && !mdv_ui_note(0x44,0) && mdv_ui_cutscene(test_mdv_desc[3])==-1);
     /* A key the manager does not know starts nothing and is not noted. */
     test_mdv_plant(3,0x45,0.0f,0);test_mdv_next_scene=-1;mdv_action(NULL,NULL,NULL);test_mdv_next_scene=3;
@@ -298,10 +342,27 @@ static void test_md_media(void) {
         {unsigned at=MDV_MAX;for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==0x4e) at=i;assert(at<MDV_MAX && !mdv[at].owner && mdv[at].show==2);}
         stats.slot=2;assert(mdv_ui_note(0x4e,0)==1);stats.slot=1;
         {int id=0x4e;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
-        /* an AI frame (a pilot's call) of a ship nobody commands: everybody's, as before */
-        frame.id.kind=SCRIPT_RNG_AI;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);
-        assert(!test_mdv_target_hidden && mdv_ui_note(0x4f,0)==1);stats.slot=2;assert(mdv_ui_note(0x4f,0)==1);stats.slot=1;
-        {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+        /* an AI frame (a pilot's call: aiscripts/player.interaction.xml, an NPC that hails "the player") of a ship nobody
+         * commands, outside every scope: player 1's, X4's player of that frame, the one whose answer the script hears
+         * (live L1, 11 Dec: two NPC hails on all three screens). Client 2 and client 8: the hidden texture, no answer. */
+        {const LONG64 ai0=mdv_present_ai;
+         frame.id.kind=SCRIPT_RNG_AI;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);
+         assert(!test_mdv_target_hidden && mdv_ui_note(0x4f,0)==1 && mdv_present_ai==ai0+1);
+         {unsigned at=MDV_MAX;for(unsigned i=0;i<MDV_MAX;i++) if(mdv[i].used && mdv[i].id==0x4f) at=i;
+          assert(at<MDV_MAX && !mdv[at].owner && mdv[at].show==1 && !mdv[at].scope);}
+         stats.slot=2;assert(mdv_ui_note(0x4f,0)==3);stats.slot=8;assert(mdv_ui_note(0x4f,0)==3);stats.slot=1;
+         {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+         stats.slot=2;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);   /* drawn on client 2 */
+         assert(test_mdv_target_hidden && mdv_present_ai==ai0+2);stats.slot=1;
+         {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+         /* in slot 3's scope (an AI frame of slot 3's deed): slot 3's, as an MD frame there */
+         pstk_scope_slot=3;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);pstk_scope_slot=0;
+         assert(mdv_present_ai==ai0+2 && mdv_present_scope==scope0+2 && mdv_ui_note(0x4f,0)==3);stats.slot=3;assert(mdv_ui_note(0x4f,0)==1);stats.slot=1;
+         {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
+         /* no script frame at all (a conversation's picture without an owner): everybody's, as before */
+         script_rng_current=NULL;test_mdv_next_scene=4;test_mdv_plant(4,0x4f,0.0f,0);mdv_action(NULL,NULL,NULL);script_rng_current=&frame;
+         assert(mdv_present_ai==ai0+2 && mdv_ui_note(0x4f,0)==1);stats.slot=2;assert(mdv_ui_note(0x4f,0)==1);stats.slot=1;
+         {int id=0x4f;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();}
         /* ...of a ship slot 2 commands (mpp_cmd_note): slot 2's to see */
         mpp_cmd_show_depth[2]=1;test_mdv_next_scene=4;test_mdv_plant(4,0x50,0.0f,0);mdv_action(NULL,NULL,NULL);mpp_cmd_show_depth[2]=0;
         assert(test_mdv_target_hidden && mdv_present_cmd==cmd0+1 && mdv_ui_note(0x50,0)==3);
@@ -310,7 +371,7 @@ static void test_md_media(void) {
         frame.id.kind=SCRIPT_RNG_MD;mpp_depth1=1;test_mdv_next_scene=4;test_mdv_plant(4,0x51,0.0f,0);mdv_action(NULL,NULL,NULL);mpp_depth1=0;
         assert(mdv_present_world==world0+2 && mdv_ui_note(0x51,0)==1);
         {int id=0x51;test_mdv_remove(test_mdv_notes,&id);}(void)mdv_frame();
-        {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," present=1/2/1"));}
+        {char status[400];assert(mdv_status(status,sizeof(status))>0 && strstr(status," present=2/2/1/2"));}
         test_mdv_make_next=0;script_rng_current=current_was;
     }
     /* The end: the table is empty and nothing is answered. */

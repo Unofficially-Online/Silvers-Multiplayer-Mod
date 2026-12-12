@@ -372,6 +372,8 @@ class DesyncBackend(Backend):
 
 
 SYNC_OUT = '[=ERROR=] [X4LAN] SYNCVIEW_OUT first=5000 compared=5002 mismatches=3 diverged=true digests=1:3fa9c1d2,2:77aa0011'
+SPLIT_APART = '[=ERROR=] [X4LAN] SYNCVIEW_SPLIT kind=apart start=5000 last=5061 steps=62 why=stays'
+SPLIT_HEALED = '[=ERROR=] [X4LAN] SYNCVIEW_SPLIT kind=healed start=5000 last=5000 steps=1'
 
 
 class DesyncReports(FlowCase):
@@ -412,7 +414,9 @@ class DesyncReports(FlowCase):
         flow.client_line(2, SYNC_OUT.replace('5000', '5100'))
         backend.census(5400, 2, motion='7')                                            # the captures after the desync
         backend.census(7200, 3, motion='7')
+        flow.client_line(2, SPLIT_APART)                                               # the split rule: a real desync
         self.assertTrue(wait_for(lambda: len(self.master.sent) == 2))
+        self.assertEqual(self.fields(flow)['trouble']['verdict'], 'apart')
         second = self.master.more[1]
         self.assertEqual(second['extra'], {'part': 2, 'tick': 5000})
         self.assertEqual(second['report']['follows'], ['R-AB01'])
@@ -471,6 +475,29 @@ class DesyncReports(FlowCase):
         self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000})
         self.assertIsNone(flow.desync_job)
 
+    def test_a_split_that_matched_again_keeps_part_one_only_and_is_told_in_sync(self):
+        """11 Dec, the owner's games: one step differed and the next was equal again; every PC still sent the whole X4 log
+        and the census after it (and the host's a 54 MB desync save, the probe's side). Now part 1 only (the log window
+        with the parts that differed, about 1 MB); the page and the chat read the verdict; a later real desync sends part 2."""
+        flow, backend = self.player(2)
+        flow.client_line(2, SYNC_OUT)
+        flow.client_line(2, SPLIT_HEALED)
+        self.assertTrue(wait_for(lambda: self.fields(flow)['trouble'].get('report') == 'sent'))
+        self.assertEqual(self.fields(flow)['trouble'], {'kind': 'desync', 'tick': 5000, 'report': 'sent', 'code': 'R-AB01',
+                                                        'verdict': 'healed', 'split': {'start': 5000, 'steps': 1}})
+        backend.census(5400, 2, motion='7')
+        backend.census(7200, 3, motion='7')
+        time.sleep(1.5)                                                                # past DESYNC_AFTER_WAIT_S here
+        self.assertEqual(len(self.master.sent), 1)                                     # no part 2
+        flow.client_line(2, '[=ERROR=] [X4LAN] SYNCVIEW_SPLIT kind=checking start=9000 last=9000 steps=-')
+        self.assertEqual(self.fields(flow)['trouble']['verdict'], 'healed')
+        flow.client_line(2, SPLIT_APART.replace('5000', '9000'))                       # a later split stays apart
+        self.assertTrue(wait_for(lambda: len(self.master.sent) == 2))
+        self.assertEqual(self.master.more[1]['extra'], {'part': 2, 'tick': 5000})
+        self.assertEqual(self.fields(flow)['trouble']['verdict'], 'apart')
+        self.assertEqual(self.fields(flow)['trouble']['split'], {'start': 9000, 'steps': 62, 'why': 'stays'})
+        self.assertTrue(any("matched again: the game is in sync" in line for line in self.logs), self.logs[-5:])
+
     def test_the_game_ends_before_part_one_the_game_end_report_has_it(self):
         mock.patch.object(netplay.Flow, 'DESYNC_SETTLE_S', 5.0).start()
         flow, backend = self.player(2)
@@ -503,6 +530,7 @@ class DesyncReports(FlowCase):
     def test_the_whole_x4_log_part_two_has_it_so_far_the_game_end_report_the_rest(self):
         flow, backend = self.player(2)
         flow.client_line(2, SYNC_OUT)
+        flow.client_line(2, SPLIT_APART)
         self.assertTrue(wait_for(lambda: len(self.master.sent) == 1))
         backend.census(5400, 2, motion='7')
         backend.census(7200, 3, motion='7')

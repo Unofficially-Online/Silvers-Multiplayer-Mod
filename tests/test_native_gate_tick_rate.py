@@ -560,11 +560,14 @@ class SessionTests(unittest.TestCase):
 
     def test_the_players_panel_names_the_rate_and_who_sets_it(self):
         b = relay.Barrier(TOKEN, ticks=200, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=1, tick_hz=30)
-        self.assertEqual(len(b.sync_text(1).split(b'|')), 12)
+        # (11 Dec) held and the rate ('' without them), then the split, the network round trips and the step times
+        self.assertEqual(b.sync_text(1).split(b'|')[12:], [b'', b'', b'-', b'', b''])
         b.enable_tick_dynamic(20, 60)
-        self.assertTrue(b.sync_text(1).endswith(b'||30:0:d'))
+        self.assertEqual(b.sync_text(1).split(b'|')[12:14], [b'', b'30:0:d'])
         b.rate_policy.last = {'slot': 2, 'limit': 'a'}
-        self.assertTrue(b.sync_text(1).endswith(b'||30:2:a'))
+        self.assertEqual(b.sync_text(1).split(b'|')[12:14], [b'', b'30:2:a'])
+        b.rate_policy.load(2, 0.0, 10, 54300, 10, 60000, 30)
+        self.assertEqual(b.sync_text(1).split(b'|')[16], b'2:54')                 # player 2's PC: 54 ms a step
 
     def test_refusals(self):
         with self.assertRaises(ValueError):

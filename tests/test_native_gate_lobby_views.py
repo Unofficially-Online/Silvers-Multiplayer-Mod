@@ -102,7 +102,9 @@ class Views(unittest.TestCase):
     def test_every_phase_draws_its_view_as_x4_draws_its_menus(self):
         expected = {   # texts each view must have
             'idle': ['Games', 'Public', 'On your network', 'Join with a code', 'Host a game', 'Steam', "Steam's Play starts X4 Online"],
-            'browsing-games': ['Friday coop', '1 / 2', 'Other version', 'Full', '2 / 4 · running', 'Living room', '41 ms'],
+            # who is here and the slots left (11 Dec, flexible player count), the cap in the tip
+            'browsing-games': ['Friday coop', '1 here · 1 left', 'Other version', 'Full', '2 here · running · 1 left',
+                               'Living room', '41 ms'],
             'idle-host-starts': ['Start', 'Visibility', 'Players', 'Drop-in slots'],
             'idle-saved-games': ['Continue a game', 'X4 game', 'Today 12:08', 'Friday coop', 'Yesterday 22:40', '1 Dec 19:33'],
             'preparing-host': ['Getting ready', 'Make the game', 'Put it online for the others', '35 %'],
@@ -111,6 +113,7 @@ class Views(unittest.TestCase):
                                'Connection', 'Direct connection', '38 ms'],
             'hosting-lan': ['Invite code', 'On your local network'],
             'hosting-firewall-ready': ['Through the X4 Online server', 'Windows Firewall blocks direct connections.'],
+            'hosting-relay-only': ['Through the X4 Online server (relay only)', '38 ms'],
             'joining': ['Find the game'],
             'waiting': ['Slot 2', 'You'],
             'loading': ['Every player is ready', 'Load the game'],
@@ -458,6 +461,16 @@ class Views(unittest.TestCase):
         native = g.X4LAN_LOBBY.native
         self.assertEqual(native.slot_owner_text(lua.table_from({'last': 'PlayerOne', 'new': False, 'when': '1 Dec 10:00', 'yours': False})),
                          "PlayerOne's player · last played 1 Dec 10:00")
+        # 11 Dec: a returning player's drop-in place says it joins while the game runs
+        self.assertEqual(native.slot_owner_text(lua.table_from({'last': 'PlayerOne', 'new': False, 'open': True})),
+                         "PlayerOne's player · joins while the game runs")
+        self.assertEqual(native.slot_owner_text(lua.table_from({'last': 'PlayerTwo', 'new': False, 'yours': True, 'open': True})),
+                         'Your player last time (PlayerTwo) · joins while the game runs')
+        facts = native.game_facts(lua.table_from({'id': 'g1', 'name': 'F', 'players': 2, 'max': 5, 'state': 'lobby'}), 'public', 1)
+        self.assertEqual((facts.players, facts.tip), ('2 here · 3 left', 'Up to 5 players: 2 here, 3 slots left.'))
+        facts = native.game_facts(lua.table_from({'id': 'g1', 'name': 'F', 'players': 3, 'max': 4, 'state': 'started',
+                                                  'open': 0}), 'public', 1)
+        self.assertEqual((facts.players, facts.why), ('3 here · running · 0 left', 'No free slot'))
         self.assertIsNone(native.was_line(lua.table_from({'last': 'PlayerOne', 'new': False, 'yours': True}), 'PlayerTwo'))
 
     def test_factions_another_players_company_asks_first_and_the_host_allows(self):
@@ -1328,6 +1341,21 @@ class ReportViews(unittest.TestCase):
         self.assertEqual(self.requests(g), ['REPORTNOTICE', 'AUTOREPORT|0', 'AUTOREPORT|0',
                                             'REPORT|1|manual|it froze   at the gate'])
 
+    def test_problem_data_to_the_host_and_what_arrived(self):
+        lua, g = self.start()
+        state = ("{stamp = 1, phase = 'idle', lines = {}, report_host = {on = true, text = 'Your logs go to the host.'}, "
+                 "host_reports = {count = 2, folder = 'C:/runs/game/reports', rows = {"
+                 "'From Brightwater: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'}}}")
+        drawn = self.show(lua, g, state)
+        self.clean(g)
+        texts = drawn.texts()
+        for text in ('Send problem data to the host', 'Your logs go to the host.', "Players' logs: 2 arrived",
+                     'From Brightwater: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'):
+            self.assertIn(text, texts)
+        drawn.press('On')
+        drawn.press('Open folder')
+        self.assertEqual(self.requests(g), ['HOSTREPORT|0', 'OPENHOSTREPORTS'])
+
     def test_the_report_states_and_copy(self):
         lua, g = self.start()
         drawn = self.show(lua, g, "{stamp = 1, phase = 'idle', lines = {}, report = {state = 'sending'}}")
@@ -1373,6 +1401,18 @@ class ReportViews(unittest.TestCase):
                                       **({'code': code} if code else {})})
             out = notices(lua.table_from({'trouble': trouble}))
             self.assertEqual(out[1][1], text)
+        # (11 Dec) a split that matched again: in sync, a quiet line; a real one names its own step
+        for split, text in (({'start': 577, 'steps': 1}, 'One step differed at step 577 and matched again: the game is in '
+                                                         'sync. A small record went to the developers (code R-7KQ2).'),
+                            ({'start': 130953, 'steps': 12}, '12 steps differed from step 130953 and matched again: the game '
+                                                             'is in sync. A small record went to the developers (code R-7KQ2).')):
+            trouble = lua.table_from({'kind': 'desync', 'tick': 577, 'report': 'sent', 'code': 'R-7KQ2', 'verdict': 'healed',
+                                      'split': lua.table_from(split)})
+            out = notices(lua.table_from({'trouble': trouble}))
+            self.assertEqual((out[1][1], out[1][2]), (text, 'text_normal'))
+        trouble = lua.table_from({'kind': 'desync', 'tick': 577, 'report': 'sent', 'code': 'R-7KQ2', 'verdict': 'apart',
+                                  'split': lua.table_from({'start': 41400})})
+        self.assertTrue(notices(lua.table_from({'trouble': trouble}))[1][1].startswith('Out of sync at step 41400 (a desync).'))
 
     def test_the_session_page_and_its_ended_view_send_a_report(self):
         lua = LuaRuntime()

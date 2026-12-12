@@ -399,7 +399,8 @@ def paint_large(c, snap, anim, shown_fraction, width=WIDTH):
     y += 20
     c.fill(PAD, y, inner, 1, BORDER)
     y += 16
-    left_w = inner * 0.52 if snap.get('players') else inner
+    loads = snap.get('loads') if not failure else None
+    left_w = inner * 0.52 if snap.get('players') and not loads else inner
     c.text(PAD, y, left_w, 'STEPS', 12, FAINT, bold=True, wrap=False)
     top = y + 24
     row = top
@@ -409,8 +410,12 @@ def paint_large(c, snap, anim, shown_fraction, width=WIDTH):
         colour = TEXT if state in ('now', 'failed') else (DIM if state == 'done' else FAINT)
         c.text(PAD + 32, row, left_w - 36, step.get('label') or '', 17, colour, bold=state == 'now', wrap=False, h=24)
         row += 32
-    players = snap.get('players') or ()
+    players = snap.get('players') if not loads else ()
     prow = top
+    if loads:
+        row += 6
+        c.text(PAD, row, inner, 'EVERY PLAYER\'S LOAD', 12, FAINT, bold=True, wrap=False)
+        row = paint_loads(c, loads, PAD, row + 24, inner, 16)
     if players:
         px = PAD + left_w + 18
         pw = inner - left_w - 18
@@ -537,6 +542,46 @@ def measure(c, w, text, size, bold=False):
     return (rect.bottom - rect.top) / c.scale
 
 
+LOAD_STATES = {'ready': GOOD, 'loading': ACCENT_LIGHT, 'silent': BAD, 'unknown': FAINT}
+
+
+def load_who(row):
+    """'You (slot 2)', 'Anna (slot 1, host)'."""
+    extra = f"slot {row.get('slot')}" + (', host' if row.get('host') else '')
+    return f"{row.get('name') or 'Player'} ({extra})"
+
+
+def paint_loads(c, loads, x, y, w, size=15):
+    """Every player's load (loadview.view): the line naming whom everyone waits for, then one row per player: a tick per
+    finished phase of the load, who, the phase, the time. Returns the y below it."""
+    head = loads.get('head') or ''
+    if head:
+        warn = any(row.get('state') == 'silent' for row in loads.get('rows') or ())
+        y += c.text(x, y, w, head, size + 1, WARN if warn else TEXT, bold=True)
+        y += 6
+    name_w, time_w = w * 0.30, w * 0.27
+    ticks_w = 16 * 5 + 10
+    for row in loads.get('rows') or ():
+        state = row.get('state') or 'unknown'
+        colour = LOAD_STATES.get(state, DIM)
+        total, done = int(row.get('ticks') or 5), int(row.get('done') or 0)
+        for i in range(total):
+            cx = x + 7 + i * 16
+            if i < done:
+                c.circle(cx, y + 11, 5, GOOD if state != 'silent' else DIM)
+            elif i == done and state == 'loading':
+                c.circle(cx, y + 11, 5, None, colour, 2)
+            else:
+                c.circle(cx, y + 11, 5, None, FAINT, 1)
+        tx = x + ticks_w
+        c.text(tx, y, name_w, load_who(row), size, TEXT, bold=bool(row.get('you')), wrap=False, h=22)
+        c.text(tx + name_w + 8, y, w - ticks_w - name_w - time_w - 16, row.get('label') or '', size, colour, wrap=False, h=22)
+        c.text(x + w - time_w, y, time_w, row.get('time') or '', size - 1, WARN if state == 'silent' else DIM, wrap=False,
+               align=DT_RIGHT, h=22)
+        y += 26
+    return y
+
+
 def paint_compact(c, snap, anim, shown_fraction, width=COMPACT_WIDTH):
     """The banner at the top of X4's screen; returns its height."""
     failed = bad(snap)
@@ -546,6 +591,13 @@ def paint_compact(c, snap, anim, shown_fraction, width=COMPACT_WIDTH):
     y = 14
     y += c.text(24, y, inner - 50, short_title(snap), 20, TEXT, bold=True, wrap=False, h=30)
     y += 8
+    loads = snap.get('loads') if not snap.get('failure') else None
+    if loads:   # every player's load: no bar (X4 says nothing inside a pass), a tick per finished phase per player
+        y = paint_loads(c, loads, 24, y, inner)
+        if snap.get('note'):
+            y += 4
+            y += c.text(24, y, inner, snap['note'], 15, WARN, bold=True)
+        return y + 12
     bar_w = inner - 64
     draw_bar(c, 24, y, bar_w, 14, shown_fraction, anim, failed)
     c.text(24 + bar_w + 8, y - 5, 56, percent(shown_fraction), 15, TEXT, bold=True, wrap=False, align=DT_RIGHT, h=24)

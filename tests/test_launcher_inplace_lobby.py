@@ -31,7 +31,25 @@ class DefaultOff(unittest.TestCase):
         self.assertFalse(netlobby.inplace_on({}))
         self.assertFalse(netlobby.inplace_on({'X4MP_INPLACE': '0'}))
         self.assertTrue(netlobby.inplace_on({'X4MP_INPLACE': '1'}))
-        self.assertIn('native_gate_again = 8', netlobby.inplace_lines(0))   # the same config lines either way
+        for env in ({}, {'X4MP_INPLACE': '0'}, {'X4MP_INPLACE': 'yes'}):   # off: none of the in-place config lines
+            self.assertEqual(netlobby.inplace_lines(3, env), '')
+            self.assertEqual(netlobby.inplace_lines(0, env), '')
+        self.assertIn('native_gate_again_evict = true', netlobby.inplace_lines(0, {'X4MP_INPLACE': '1'}))
+
+    def test_off_makes_no_copies_and_hands_nothing_over(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict('os.environ', {}, clear=True):
+            game = Game(root)
+            with mock.patch.object(netlobby.profile, 'profile_dir', lambda pid: game.profile):
+                self.assertEqual(netlobby.inplace_prepare(game, mock.Mock(arm_at=1800000000), False, print), 0)
+            self.assertEqual(list((game.target / 'native').glob('x4lan_gate_64_*.dll')), [])
+            flow = mock.Mock()
+            with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                    mock.patch.object(netlobby, 'to_start_menu') as menu:
+                result = {'outcome': 'restart after a desync', 'rejoin': {'role': 'join', 'where': {'code': 'ABCD'}},
+                          'rejoin_info': {'mode': 'master', 'code': 'ABCD'}}
+                self.assertFalse(netlobby.hand_over(mock.Mock(), flow, game, result, print))
+            menu.assert_not_called()
+            flow.state.stick.assert_not_called()
 
 
 class Proc:

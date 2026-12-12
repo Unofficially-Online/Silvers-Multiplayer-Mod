@@ -135,8 +135,9 @@ class HostAndJoinThroughTheRealMaster(MasterCase):
             running = self.master.games[game['game_id']].relay
             stand_in = running.run_dir / 'stand-in-relay.log'
             running.dropin.relay_log = serve.RelayLog(stand_in)
-            stand_in.write_text(f'NATIVE_GATE JOIN slot=2 saved slot=1 tick=900 bytes=13 '
-                                f'package={hashlib.sha256(package.read_bytes()).hexdigest()} portable={"f" * 32}\n')
+            sha = hashlib.sha256(package.read_bytes()).hexdigest()
+            stand_in.write_text(f'NATIVE_GATE JOIN slot=2 saved slot=1 tick=900 bytes=13 package={sha} portable={"f" * 32}\n'
+                                f'NATIVE_GATE JOIN slot=2 ready saver=1 package={sha}\n')
             watch = netplay.LobbyWatch(client, game['game_id'], game['host_ticket'], (masterclient.MasterError, OSError), wait=2)
             logs = []
             sender = netdropin.JoinSender(client, game['game_id'], game['secret'], tmp / 'profile', watch,
@@ -158,6 +159,82 @@ class HostAndJoinThroughTheRealMaster(MasterCase):
                 sender.stop()
                 watch.stop()
             self.assertTrue(any('compressed to' in line for line in logs), logs)
+            client.delete(game['game_id'], game['secret'])
+
+    def test_a_drop_in_join_with_two_savers_gets_the_package_the_relay_chose(self):
+        """v0.26.5 (10 Dec, live): players 1 and 2 play, player 3 drops in. Every present slot saves at T and the relay
+        writes one SAVED row per saver, each naming that saver's own package (the bytes differ by saver), then the ready
+        row of the one the joiner is told of (saver 1's, NGJOINSTATE). The master took the last SAVED row (saver 2's, the
+        slower PC): the host's upload of package 1 was refused ('bad_sha256: the unpacked package is not the one the relay
+        announced'), saver 2's launcher was asked and its package served, and the joiner refused it ('the unpacked
+        package does not match the announced SHA-256'). The whole route: both savers' JoinSenders with the real client,
+        the master's unpack and check, the joiner's fetch_package; packages of several MB (the 1 MiB chunks)."""
+        import os
+        from lockstep.launcher import hotjoin, joinfiles, netdropin, netplay, serve
+        from test_master_relay import FakeJoin
+        original = hotjoin.join_tools
+        hotjoin.join_tools = lambda: FakeJoin
+        self.addCleanup(setattr, hotjoin, 'join_tools', original)
+        client = masterclient.MasterClient(f'http://127.0.0.1:{self.port}', timeout=30)
+        errors = (masterclient.MasterError, OSError)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            recipe_json = tmp / 'play-recipe.json'
+            recipe_json.write_bytes(recipe(players=3, open_slots=(3,)))
+            game = client.create_game('Drop-in 3', True, RELEASE, 3, 'a' * 64, open_slots=(3,), want='relay')
+            client.upload(game['game_id'], game['secret'], recipe_json.name, recipe_json)
+            second = client.join(game['game_id'], RELEASE, code=game['code'])   # player 2: present from the start
+            self.assertEqual(second['slot'], 2)
+            client.heartbeat(game['game_id'], second['ticket'], tick=0, state='lobby')
+            client.ready(game['game_id'], second['ticket'])
+            client.start(game['game_id'], game['secret'])
+            third = client.join(game['game_id'], RELEASE, code=game['code'])    # player 3: drops in while it runs
+            self.assertEqual(third['slot'], 3)
+            start = client.lobby(game['game_id'], third['ticket'], wait=0)['start']
+            shas = {}
+            for saver in (1, 2):   # each saver's own join save and package of tick 900 (a package is mostly zeros)
+                folder = tmp / f'profile{saver}' / 'mpjoin'
+                folder.mkdir(parents=True)
+                save = folder / 'j900.xml.gz'
+                save.write_bytes(f'the join save of saver {saver}'.encode() * 1000)
+                package = folder / 'j900.x4join'
+                package.write_bytes(f'save={hashlib.sha256(save.read_bytes()).hexdigest()}=900'.encode()
+                                    + bytes(3 << 20) + os.urandom(1 << 20) + bytes(3 << 20))
+                shas[saver] = hashlib.sha256(package.read_bytes()).hexdigest()
+            running = self.master.games[game['game_id']].relay
+            stand_in = running.run_dir / 'stand-in-relay.log'
+            running.dropin.relay_log = serve.RelayLog(stand_in)
+            logs = {1: [], 2: []}
+            watches = {1: netplay.LobbyWatch(client, game['game_id'], game['host_ticket'], errors, wait=2),
+                       2: netplay.LobbyWatch(client, game['game_id'], second['ticket'], errors, wait=2)}
+            senders = {1: netdropin.JoinSender(client, game['game_id'], game['secret'], tmp / 'profile1', watches[1], errors,
+                                               log=logs[1].append),
+                       2: netdropin.JoinSender(client, game['game_id'], second['ticket'], tmp / 'profile2', watches[2], errors,
+                                               log=logs[2].append)}
+            for sender in senders.values():
+                sender.start()
+            try:
+                # the relay's rows in the live order: saver 1 first, saver 2 (the slower PC) later, then ready; live, saver 2's
+                # row came while the host still uploaded (its 32 MB took seconds), here all three are read in one poll
+                with stand_in.open('a') as f:
+                    f.write(f'NATIVE_GATE JOIN slot=3 saved slot=1 tick=900 bytes=13 package={shas[1]} portable={"f" * 32} at=905\n'
+                            f'NATIVE_GATE JOIN slot=3 saved slot=2 tick=900 bytes=13 package={shas[2]} portable={"f" * 32} at=930\n'
+                            f'NATIVE_GATE JOIN slot=3 ready saver=1 package={shas[1]}\n')
+                target = tmp / 'joiner' / 'j900.x4join'
+                target.parent.mkdir()
+                joiner_logs = []
+                how = joinfiles.fetch_package('127.0.0.1', start['relay']['port'], start['relay']['token'], 3, target.name,
+                                              target, shas[1], offer_wait_s=60, log=joiner_logs.append)   # NGJOINSTATE's
+                self.assertEqual(how, 'gz')
+                self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), shas[1])
+                self.assertTrue(fakes_wait(lambda: 900 in senders[1].sent, 30), logs)
+            finally:
+                for sender in senders.values():
+                    sender.stop()
+                for watch in watches.values():
+                    watch.stop()
+            self.assertFalse([line for line in logs[1] if 'not sent' in line], logs[1])
+            self.assertEqual((senders[2].tries, logs[2]), ({}, []))   # the other saver is never asked for its files
             client.delete(game['game_id'], game['secret'])
 
 

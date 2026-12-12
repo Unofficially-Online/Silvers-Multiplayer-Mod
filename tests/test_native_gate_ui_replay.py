@@ -1267,6 +1267,197 @@ class OrderTests(unittest.TestCase):
         self.assertEqual([c.split(':')[0] for c in values(g.calls)], ['s1', 'big', 's2'])
         self.assertEqual((g.SCOPE, g.MARK), (False, 1))
 
+    # A whole selection's order in one click (playtest of 11 Dec: seven ships assigned to a commander said "too many
+    # orders", six got it, the seventh a half-made one). The client's queue of calls to send as the native half has it:
+    # 64 places, a push that finds it full is refused (lockstep_ui_replay.h uirep_push), some calls leave every step.
+    # X4's shapes (menu_interactmenu.lua buttonAssignCommander: the ship's loop reset, then orderAssignCommander:
+    # CreateOrder, seven SetOrderParam, EnableOrder; buttonFollow / orderFollow; menu_map.lua's right click: orderFollow
+    # per selected ship). What leaves the queue is the stream every client replays.
+    BATCH = r'''
+      QUEUE={};SENT={};REFUSED={};told={}
+      local function push(op,what,ship)
+        if #QUEUE>=64 then REFUSED[#REFUSED+1]={op=op,what=what,ship=ship};return 0 end
+        QUEUE[#QUEUE+1]={op=op,what=what,ship=ship};return 1
+      end
+      gate.ui_replay_status=function() return 'ui_replay=live waits=0 queued='..#QUEUE..' staged=0' end
+      C.ResetOrderLoop=function(ship) push('queue','Reset',ship) end
+      C.GetNumOrders=function() return 0 end
+      IM={name='InteractMenu',selectedplayerships={}}
+      function IM.cleanup() IM.clearOtherOrders=nil;IM.priorityOrderMode=nil;IM.componentSlot=nil end
+      function IM.open(target) IM.componentSlot={component=target};IM.clearOtherOrders=true;IM.priorityOrderMode=false
+        push('lua_global','event:'..target,target) end
+      function IM.orderAssignCommander(ship,commander,assignment,group)
+        push('queue','Create:'..tostring(commander)..':'..tostring(assignment),ship)
+        for i=1,7 do push('queue_param','Param'..i,ship) end
+        push('queue','Enable',ship)
+      end
+      function IM.buttonAssignCommander(assignment,group)
+        for _,ship in ipairs(IM.selectedplayerships) do
+          if ship~=IM.componentSlot.component then C.ResetOrderLoop(ship);IM.orderAssignCommander(ship,IM.componentSlot.component,assignment,group) end
+        end
+        IM.cleanup()
+      end
+      function IM.orderFollow(ship,target,clear)
+        if clear or IM.clearOtherOrders then push('queue','RemoveAll:'..tostring(IM.priorityOrderMode),ship) end
+        push('lua_call','Follow:'..tostring(target),ship)
+      end
+      function IM.buttonFollow(clear)
+        for _,ship in ipairs(IM.selectedplayerships) do IM.orderFollow(ship,IM.componentSlot.component,clear) end
+        IM.cleanup()
+      end
+      function IM.orderRemove(ship) for i=1,3 do push('queue','Remove'..i,ship) end end
+      function IM.buttonRemoveAllOrders() for _,ship in ipairs(IM.selectedplayerships) do IM.orderRemove(ship) end IM.cleanup() end
+      C.RemoveCommander2=function(ship) push('faction_part','Uncommand',ship) end
+      C.CreateOrder=function(ship,id,default) push('queue','Default:'..id,ship);return 1 end
+      C.EnablePlannedDefaultOrder=function(ship) push('queue','EnableDefault',ship) end
+      C.SetAllTurretsArmed=function(ship,armed) push('queue','Arm:'..tostring(armed),ship) end
+      function IM.buttonRemoveAssignment(removeall)
+        C.RemoveCommander2(IM.componentSlot.component);C.CreateOrder(IM.componentSlot.component,'Wait',true);C.EnablePlannedDefaultOrder(IM.componentSlot.component,false)
+        if removeall then for _,ship in ipairs(IM.selectedplayerships) do C.RemoveCommander2(ship);C.CreateOrder(ship,'Wait',true);C.EnablePlannedDefaultOrder(ship,false) end end
+        IM.cleanup();IM.selectedplayerships={}
+      end
+      function IM.buttonArmTurrets(armed)
+        C.SetAllTurretsArmed(IM.componentSlot.component,armed)
+        for _,ship in ipairs(IM.selectedplayerships) do C.SetAllTurretsArmed(ship,armed) end
+        IM.cleanup();IM.selectedplayerships={}
+      end
+      MAP={name='MapMenu'}
+      function MAP.orderFollow(ship,target,clear,modified) push('queue','RemoveAll:map',ship);push('lua_call','Follow:'..tostring(target),ship) end
+      function MAP.rightclick(target,ships) push('lua_global','map:'..target,target);for _,ship in ipairs(ships) do MAP.orderFollow(ship,target,true,nil) end end
+      function make(own_slot)
+        return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=4+128,slot_ships=function() return {} end,own_slot=own_slot,
+          present=function(on) return true end,local_mark=function(on) end,menus=function() return {IM,MAP} end,
+          notify=function(text) told[#told+1]=text end})
+      end
+      -- the steps after the click: the native half sends some calls a step; refusals reach the frame as S.frame reads them
+      function steps(n,per)
+        for t=1,n do
+          for i=1,per do if #QUEUE>0 then SENT[#SENT+1]=table.remove(QUEUE,1) end end
+          S.tick=t;S.spread_orders(t)
+          for _,r in ipairs(REFUSED) do if not r.seen then r.seen=true;if not S.spread_quiet(r.op,'queue_full') then S.tell_order('queue_full') end end end
+          S.spread_settle()
+          if #QUEUE==0 and S.spread_waiting()==0 then return t end
+        end
+      end
+      function ships(n) local out={};for i=1,n do out[i]='s'..i end;return out end
+    '''
+
+    def batch(self, own_slot):
+        lua, g = client()
+        lua.execute(self.BATCH)
+        lua.execute('S=make(%d);S.unblocked["InteractMenu.orderAssignCommander"]=true;S.unblocked["InteractMenu.buttonAssignCommander"]=true;'
+                    'S.unblocked["InteractMenu.orderRemove"]=true;S.wrap_spread();S.wrap_spread()' % own_slot)
+        return lua, g
+
+    @staticmethod
+    def stream(g):
+        return [(e.ship, e.op, e.what) for e in values(g.SENT)]
+
+    @staticmethod
+    def replay(stream):
+        """A receiver's world from the stream alone: every ship's orders, each with its parameters and whether enabled."""
+        world = {}
+        for ship, _, what in stream:
+            orders = world.setdefault(ship, [])
+            if what.startswith(('Create', 'Follow')):
+                orders.append({'what': what, 'params': 0, 'enabled': what.startswith('Follow')})
+            elif what.startswith('Param'):
+                orders[-1]['params'] += 1
+            elif what == 'Enable':
+                orders[-1]['enabled'] = True
+        return world
+
+    def test_a_whole_selection_assigned_in_one_click_arrives_whole_and_in_order(self):
+        for n in (7, 60, 200):
+            for slot in (1, 2, 8):
+                lua, g = self.batch(slot)
+                lua.execute("IM.selectedplayerships=ships(%d);IM.open('T');IM.buttonAssignCommander('defence',1);AT=S.spread_waiting();done=steps(5000,5)" % n)
+                self.assertIsNotNone(g.done, (n, slot))
+                stream = self.stream(g)
+                creates = [s for s, _, w in stream if w.startswith('Create')]
+                self.assertEqual(creates, ['s%d' % i for i in range(1, n + 1)])      # every ship, once, in the order given
+                for i, (ship, _, what) in enumerate(stream):
+                    if what.startswith('Create'):                                  # one order's calls go together
+                        self.assertEqual(stream[i + 1:i + 9], [(ship, 'queue_param', 'Param%d' % k) for k in range(1, 8)] + [(ship, 'queue', 'Enable')])
+                        self.assertEqual(stream[i - 1], (ship, 'queue', 'Reset'))     # its loop reset right before it
+                        self.assertEqual(what, 'Create:T:defence')
+                # what was refused is only the click's own loop resets of ships whose waiting order repeats them
+                self.assertTrue(all(r.what == 'Reset' and r.op == 'queue' for r in values(g.REFUSED)))
+                if n == 7:
+                    self.assertEqual(values(g.REFUSED), [])
+                world_a, world_b = self.replay(stream), self.replay(list(stream))
+                self.assertEqual(world_a, world_b)
+                self.assertEqual(sorted(world_a), sorted(['T'] + ['s%d' % i for i in range(1, n + 1)]))
+                for i in range(1, n + 1):
+                    self.assertEqual(world_a['s%d' % i], [{'what': 'Create:T:defence', 'params': 7, 'enabled': True}])
+                told = values(g.told)
+                self.assertNotIn('Multiplayer: too many orders at once, some were not sent - give them again for the rest.', told)
+                self.assertEqual(told, ['Multiplayer: giving %d orders ...' % g.AT] if g.AT >= 20 else [])
+                self.assertLessEqual(max(int(l.split('ships=')[1]) for l in values(g.logs) if 'UI_REPLAY_SPREAD' in l and 'ships=' in l), n)
+
+    def test_a_whole_selection_follows_in_one_click_from_the_menu_and_from_the_map(self):
+        for n in (7, 60, 200):
+            for slot in (1, 2, 8):
+                for how in ("IM.open('T');IM.buttonFollow(false)", "MAP.rightclick('T',IM.selectedplayerships)"):
+                    lua, g = self.batch(slot)
+                    lua.execute("IM.selectedplayerships=ships(%d);%s;AT=S.spread_waiting();done=steps(5000,5)" % (n, how))
+                    self.assertIsNotNone(g.done)
+                    stream = self.stream(g)
+                    self.assertEqual([s for s, _, w in stream if w.startswith('Follow')], ['s%d' % i for i in range(1, n + 1)])
+                    for i, (ship, _, what) in enumerate(stream):
+                        if what.startswith('Follow'):
+                            self.assertEqual(what, 'Follow:T')
+                            self.assertEqual(stream[i - 1][0], ship)               # its queue's clear right before it
+                    # a waiting order keeps the menu's switches of its click (the menu forgot them at its close)
+                    self.assertTrue(all(w in ('RemoveAll:false', 'RemoveAll:map') for _, _, w in stream if w.startswith('RemoveAll')))
+                    self.assertEqual(len([1 for _, _, w in stream if w.startswith('RemoveAll')]), n)
+                    self.assertEqual(values(g.REFUSED), [])
+                    self.assertEqual(values(g.told), ['Multiplayer: giving %d orders ...' % g.AT] if g.AT >= 20 else [], (n, how))
+                    self.assertEqual((g.IM.clearOtherOrders, g.IM.priorityOrderMode, g.IM.componentSlot), (None, None, None))
+
+    def test_follow_then_attack_then_remove_all_keep_their_order_per_ship(self):
+        lua, g = self.batch(2)
+        lua.execute('''IM.selectedplayerships=ships(60);IM.open('T');IM.buttonFollow(false)
+          IM.selectedplayerships=ships(60);MAP.rightclick('E',IM.selectedplayerships)
+          IM.selectedplayerships=ships(60);IM.open('T');IM.buttonRemoveAllOrders();done=steps(5000,5)''')
+        stream = self.stream(g)
+        for i in range(1, 61):
+            mine = [w for s, _, w in stream if s == 's%d' % i]
+            self.assertEqual(mine, ['RemoveAll:false', 'Follow:T', 'RemoveAll:map', 'Follow:E', 'Remove1', 'Remove2', 'Remove3'])
+        self.assertEqual(values(g.REFUSED), [])
+
+    def test_remove_assignment_and_arm_turrets_of_a_whole_selection(self):
+        for n in (7, 60, 200):
+            lua, g = self.batch(2)
+            lua.execute("S.unblocked['InteractMenu.buttonRemoveAssignment']=true;S.wrap_spread()"
+                        "IM.selectedplayerships=ships(%d);IM.open('T');IM.buttonRemoveAssignment(true)"
+                        "IM.selectedplayerships=ships(%d);IM.open('T');IM.buttonArmTurrets(false);done=steps(5000,5)" % (n, n))
+            stream = self.stream(g)
+            self.assertEqual(values(g.REFUSED), [])
+            for ship in ['T'] + ['s%d' % i for i in range(1, n + 1)]:
+                mine = [w for s, _, w in stream if s == ship and not w.startswith('event')]
+                self.assertEqual(mine, ['Uncommand', 'Default:Wait', 'EnableDefault', 'Arm:false'], ship)
+            self.assertEqual(len(values(g.IM.selectedplayerships)), 0)   # the closed menu keeps its own empty list
+            self.assertNotIn('Multiplayer: too many orders at once, some were not sent - give them again for the rest.', values(g.told))
+
+    def test_more_than_the_waiting_list_holds_says_so_once(self):
+
+        lua, g = self.batch(1)
+        lua.execute("X4LAN_UI_REPLAY_CORE.SPREAD_MAX=50;IM.selectedplayerships=ships(80);IM.open('T');IM.buttonFollow(false);done=steps(5000,5)")
+        follows = [s for s, _, w in self.stream(g) if w.startswith('Follow')]
+        self.assertEqual(len(follows), 68)                # 18 at the click, then 50 waiting
+        self.assertEqual(values(g.told).count('Multiplayer: too many orders at once, some were not sent - give them again for the rest.'), 1)
+        lua.execute('X4LAN_UI_REPLAY_CORE.SPREAD_MAX=4096')
+
+    def test_an_entry_the_guard_blocks_is_not_wrapped(self):
+        lua, g = self.batch(2)
+        lua.execute("blocked=function() return 0 end;IM2={name='InteractMenu',orderSalvageDeliver=blocked,orderFollow=function() end};"
+                    "S.unblocked['InteractMenu.orderSalvageDeliver']=nil;S.spread_wrapped[IM2]=nil;"
+                    "make2=X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=4+128,slot_ships=function() return {} end,own_slot=2,"
+                    "menus=function() return {IM2} end});make2.wrap_spread()")
+        self.assertEqual(lua.eval('IM2.orderSalvageDeliver==blocked'), True)
+        self.assertEqual(lua.eval('IM2.x4lan_spread_stock.orderFollow~=nil'), True)
+
     def test_an_order_that_did_nothing_says_so(self):
         for slot in (1, 2, 3, 8):
             lua, g = self.session(slot)

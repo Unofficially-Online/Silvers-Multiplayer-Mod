@@ -373,13 +373,15 @@ class SteamHost(Case):
         self.assertEqual(helper.flow.take_handover_with(), (None, None))   # X4 does not close
         self.assertEqual(self.restarts(self.helper_logs), 0)
 
-    def test_drop_in_slots_without_a_master_are_refused_on_this_page(self):
+    def test_drop_in_slots_without_a_master_are_hosted_on_this_pcs_relay(self):
+        # 11 Dec: no refusal any more (it said 'Drop-in slots need the master server'): the session with its open slot
+        # is made and handed over like any other; the game runs on this PC's own relay (nethost.serve_drop_ins)
         kit = netkit.Kit(fakes.release_kit(self.root / 'kit'))
         helper = self.helper(kit)
         helper.flow.request('HOST|0|1+1|Friday')
-        self.assertTrue(fakes.wait_for(lambda: helper.flow.state.phase == 'error'))
-        self.assertIn('Drop-in slots need the master server', helper.flow.state.lines[0])
-        self.assertEqual((self.made, helper.flow.take_handover()), ([], None))
+        self.assertTrue(fakes.wait_for(lambda: self.made or helper.flow.state.phase == 'error', 20))
+        self.assertNotIn('need the master server', ' '.join(helper.flow.state.lines))
+        self.assertEqual([(entry['players'], entry['open']) for entry in self.made], [(2, (2,))])
 
 
 class SteamJoin(Case):

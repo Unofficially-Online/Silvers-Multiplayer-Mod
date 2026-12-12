@@ -251,11 +251,11 @@ class MasterDropIn(serve.DropIn):
             elif state == 'failed':
                 self.taken.pop(slot, None)
             self.log(f'relay: {line.strip()[:200]}')
-            saved = hotjoin.SAVED.match(line)
-            if saved:
-                saver = int(saved.group(2))
-                tick = int(saved.group(3))
-                package_sha = saved.group(5)
+            # The relay's ready row, not every saver's SAVED row: each present slot saves at T and writes its own package
+            # (hotjoin.ReadyJoins; v0.26.5: the last SAVED row, the slower saver's, was taken, and the joiner refused it).
+            chosen = self.ready.line(line)
+            if chosen:
+                _slot, saver, tick, package_sha = chosen
                 with self.lock:
                     self.asked[tick] = (slot, saver, package_sha)
                 asked = True

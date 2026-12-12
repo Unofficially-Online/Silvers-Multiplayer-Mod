@@ -196,6 +196,21 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn('include-hidden-files: true', kit)
         self.assertNotIn('gh release', kit)
 
+    def test_every_release_has_the_mac_package_of_its_own_installer(self):
+        """The owner, 11 Dec: every release publishes the Mac (CrossOver) zip beside the MSI, made from that same MSI."""
+        kit = self.jobs['kit']
+        make = kit.index('python -B tools/make_mac_package.py --msi $msi --out dist')
+        self.assertLess(kit.index('tools/make_playtest_msi.py --kit'), make)
+        self.assertLess(make, kit.index('SHA256SUMS.txt'))   # its sum in the list
+        self.assertIn('$macZip = "dist\\X4-Online-$env:X4MP_VERSION-mac-crossover.zip"', kit)
+        self.assertIn('Mac package SHA-256', kit)
+        self.assertIn("'test_mac_package.py'", kit)
+        draft = self.jobs['draft']
+        self.assertIn('mac="dist/X4-Online-$X4MP_VERSION-mac-crossover.zip"', draft)
+        (create,) = re.findall(r'gh release create [^\n]*', draft.replace('\\\n', ' '))
+        self.assertIn('"$msi" "$mac"', create)
+        self.assertLess(draft.index('[ -f "$msi" ] && [ -f "$mac" ]'), draft.index('gh release create'))
+
     def test_the_dll_is_checked_against_the_tested_one_before_packaging(self):
         kit = self.jobs['kit']
         check = kit.index('python -B tools/dev/dll_code_digest.py --expect $env:X4MP_EXPECTED_CODE_DIGEST $dll')

@@ -480,10 +480,11 @@ def milestone_session(kit, milestone, players, open_slots=(), progress=None, log
     more = players > wanted
     if new_start and not more:
         raise KitError('a start for new players needs more players than the save has')
-    # Drop-in slots of a continued game: only new players' (add-player 3, 9 Dec); the save's own players load together.
+    # Drop-in slots of a continued game: new players' (add-player 3, 9 Dec) and, since 11 Dec, returning players' who may
+    # come later (they hot-join and get their ship and things back at the handover); never slot 1 (X4's own player).
     open_slots = tuple(sorted(int(k) for k in open_slots or ()))
-    if open_slots and not set(open_slots) <= set(range(wanted + 1, players + 1)):
-        raise KitError('a continued game has drop-in places only for new players (its saved players load together)')
+    if open_slots and not set(open_slots) <= set(range(2, players + 1)):
+        raise KitError(f'a continued game of {players} players has drop-in places 2..{players} only (player 1 loads with it)')
     key = milestone_key(kit, milestone, keep_flight, players if more else None, new_start if more else None, open_slots)
     final = kit.sessions / key
     if (final / 'overlay' / RECIPE).is_file() and (final / SESSION_SAVE).is_file():
@@ -1038,6 +1039,9 @@ def validate_recipe(data):
         ('set', isinstance(data.get('set'), list) and all(safe_set_item(item) for item in data['set'])),
         ('open', isinstance(data.get('open'), list)
          and all(type(slot) is int and 2 <= slot <= data.get('players', 0) for slot in data['open'])),
+        ('rejoin', isinstance(data.get('rejoin', []), list)
+         and all(type(slot) is int and 2 <= slot <= data.get('players', 0) and slot not in (data.get('open') or [])
+                 for slot in data.get('rejoin', []))),
         ('join_mode', data.get('join_mode') in ('report', 'strict')),
         ('lua_block', isinstance(data.get('lua_block'), str)
          and all(LUA_NAME.fullmatch(name.strip()) for name in data['lua_block'].split(',') if name.strip())),
@@ -1088,6 +1092,8 @@ def overlay_arguments(recipe, save, gate_dll, out, session_json=None):
                  '--save-every', repr(recipe.get('save_every', 0))]
     if recipe['open']:
         arguments += ['--open', ','.join(str(slot) for slot in recipe['open'])]
+    if recipe.get('rejoin'):   # a slot is a slot: every client's config names the same rejoin slots
+        arguments += ['--rejoin', ','.join(str(slot) for slot in recipe['rejoin'])]
     if recipe['full_logs']:
         arguments.append('--full-logs')
     if recipe.get('mixed_platform'):
@@ -1134,6 +1140,25 @@ def session_unlimited(kit, files, log=print, run=None):
     except (KitError, OSError) as error:
         log(f'netplay: the session keeps its 40-minute limit ({error})')
         return files
+
+
+def rejoin_slots_of(players, open_slots=()):
+    """The rejoin slots of a join game (a slot is a slot): every slot 2..players that is not a drop-in slot. Slot 1 is
+    X4's own player and loads with the game (the host's)."""
+    return tuple(k for k in range(2, int(players) + 1) if k not in set(open_slots or ()))
+
+
+def session_with_rejoin(kit, files, on, log=print, run=None):
+    """The session to host as a join game (on: every slot 2..N a rejoin slot, build_play_overlay --rejoin; the relay
+    drops a slot that is gone and a player joins it while the game runs) or as an ordinary one (on False): unchanged when
+    its recipe already is so; else its overlay built again from its recipe (session_changed: the save, its capture and
+    its cache key stay; the rejoin slots are the overlay's config only), so that X4MP_SLOTS can be switched both ways."""
+    want = list(rejoin_slots_of(files.players, files.recipe.get('open') or ())) if on else []
+    if list(files.recipe.get('rejoin') or []) == want:
+        return files
+    log('netplay: the session\'s overlay is built again ' + (f'with every slot joinable while it runs ({want})' if want
+                                                              else 'as an ordinary game (no rejoin slots)'))
+    return session_changed(kit, files, {'rejoin': want}, log, run)
 
 
 def session_changed(kit, files, changes, log=print, run=None):

@@ -818,6 +818,26 @@ class ChainTests(unittest.TestCase):
         self.assertNotRegex('armed=1 why=- owner=0 since=3 left_idle=1 manager=4.1 taken=1', action_tests.ConvMenu.TALKING)
         self.assertFalse(hasattr(action_tests.ConvMenu, 'during'))
 
+    def test_lrsfull_holds_one_charge_past_full_and_releases_the_lost_charge(self):
+        s = argparse.ArgumentParser()
+        action_tests.LrsFull.options(s)
+        chain = action_tests.LrsFull.chain(2, s.parse_args([]))
+        names = [step[0] for step in chain]
+        for a, b in (('sent_h', 'charge_l'), ('charge_l', 'lost'), ('lost', 'send_l'), ('send_l', 'sent_l'), ('sent_l', 'lrs_key2')):
+            self.assertLess(names.index(a), names.index(b))
+        steps = dict((step[0], step) for step in chain)
+        self.assertEqual(steps['charge_l'], ('charge_l', 'op', 'missile', 1))
+        self.assertEqual(steps['send_l'], ('send_l', 'op', 'missile', 0))
+        lua, g = self.client()
+        g.pattern = steps['lost'][2]
+        lua.execute('''
+          hit=string.find('lrs charging=1 shown=0.0000 decided=0.0000 t=-1.000 duration=2.000 window=0.367',pattern)~=nil
+          early=string.find('lrs charging=1 shown=0.0000 decided=0.0000 t=0.040 duration=2.000 window=0.367',pattern)~=nil
+          full=string.find('lrs charging=1 shown=1.0000 decided=1.0000 t=2.100 duration=2.000 window=0.367',pattern)~=nil''')
+        self.assertTrue(g.hit)
+        self.assertFalse(g.early)
+        self.assertFalse(g.full)
+
     def test_the_menu_ops_press_the_stock_handlers_and_meet_the_block(self):
         lua, g = self.client()
         lua.execute('''

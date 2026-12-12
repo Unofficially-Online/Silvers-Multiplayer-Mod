@@ -436,6 +436,11 @@ static void adapt_resend(uint64_t completed,ULONGLONG now) {
         if(r->used && r->tick==t && now-r->sent>=LOOKAHEAD_RESEND_MS) {lookahead_send(r,now);++adapt_resends;if(!t) adapt_fwd_hello();}
     }
 }
+/* How long a wait for permit `want` may take: the first permit (the common load) gate.first_wait's when longer,
+ * every other timeout_ms (native_gate_arm_timeout_ms). */
+static ULONGLONG adapt_wait_limit(uint64_t want) {
+    return want<=1 && first_wait_ms>timeout_ms?first_wait_ms:timeout_ms;
+}
 /* 0: the permit for completed+1 is taken; otherwise the stop reason. */
 static unsigned adapt_wait(char *reply,size_t capacity) {
     uint64_t want=stats.completed+1;ULONGLONG start=GetTickCount64();int blocked=0;
@@ -450,7 +455,7 @@ static unsigned adapt_wait(char *reply,size_t capacity) {
         reason=adapt_take(want);
         if(reason==1) {if(!blocked) ++adapt_ready;return 0;}
         if(reason) return reason-1;
-        if(now-start>timeout_ms) return 7;
+        if(now-start>adapt_wait_limit(want)) return 7;
         adapt_resend(stats.completed,now);
         blocked=1;
         /* The queue was just found empty: what this receive returns arrived while it blocked (held 0). */

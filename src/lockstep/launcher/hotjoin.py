@@ -44,7 +44,69 @@ DEV = ROOT / 'tools/dev'
 SAVED = re.compile(r'NATIVE_GATE JOIN slot=(\d+) saved slot=(\d+) tick=(\d+) bytes=(\d+) package=([0-9a-f]{64}) '
                    r'portable=([0-9a-f]{32})')
 JOIN_NOTICE = re.compile(r'NATIVE_GATE JOIN slot=\d+ ')
+# The relay's choice among the savers (native_gate_join.JoinCoordinator.saver_record): the package the joiner is told of in
+# NGJOINSTATE. Every present slot saves at T and each writes a SAVED row of its own package (the bytes differ by saver: the
+# packages agree in their client-independent content only), so a SAVED row is not the join's package; this row is.
+READY_ROW = re.compile(r'NATIVE_GATE JOIN slot=(\d+) ready saver=(\d+) package=([0-9a-f]{64})')
 STATES = ('requested', 'queued', 'saved', 'catching_up', 'handover', 'joined', 'failed')
+
+
+class ReadyJoins:
+    """Follows the relay's join rows and names a join once the relay chose its package: line() returns (slot, saver, tick,
+    package sha) at the 'ready' row, else None. The tick comes from that saver's SAVED row of the same package (it always
+    comes first: the relay writes the ready row right after the last SAVED one it waited for).
+
+    v0.26.5 (10 Dec, live, the master's relay with two present players): the master took every SAVED row as the join's
+    package and kept the last one, the slower saver's (slot 2's); the host's upload of slot 1's package was refused
+    (bad_sha256), slot 2's launcher was asked instead and its package served, and the joiner, told slot 1's package by the
+    relay, refused it (FetchError). The relay's file savers all save; only its ready row names the joiner's package."""
+    def __init__(self):
+        self.saved = {}   # (slot, saver) -> (tick, package sha) of the latest SAVED row
+
+    def line(self, line):
+        saved = SAVED.match(line)
+        if saved:
+            self.saved[(int(saved.group(1)), int(saved.group(2)))] = (int(saved.group(3)), saved.group(5))
+            return None
+        ready = READY_ROW.match(line)
+        if not ready:
+            return None
+        slot, saver, sha = int(ready.group(1)), int(ready.group(2)), ready.group(3)
+        tick, saved_sha = self.saved.get((slot, saver), (None, None))
+        if saved_sha != sha:
+            return None   # no SAVED row of this package (a relay log read from its middle): nothing to ask for
+        return slot, saver, tick, sha
+
+
+def cancel(host, port, token, slot, nonce, sock=None, copies=3):
+    """Tell the relay this joiner gave up on its join (NGJOINCANCEL; the files could not be fetched or were refused, the
+    overlay could not be built): the relay fails the join at once (joiner_lost:cancelled) and its ABORT, which every
+    session client applies at the same tick, ends the join's holds there (the ID recycling rounds: lockstep_runtime_ids.h
+    rrc_join_close; the traffic quiet window). Without it the relay waits its joiner timeout (900 s) for a first report,
+    and the rounds stay held until then or RRC_JOIN_HOLD steps after T (live 10 Dec: from step 7151 to 25,151). UDP, a
+    few copies; a relay that does not know the message ignores it. Never raises."""
+    join = join_tools()
+    own = sock is None
+    try:
+        sock = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for _ in range(copies):
+            sock.sendto(join.message('NGJOINCANCEL', token, slot, nonce), (host, port))
+    except OSError:
+        pass
+    finally:
+        if own and sock is not None:
+            sock.close()
+
+
+def give_up(host, port, token, slot, state, state_file, log=print):
+    """A joiner that cannot go on after the relay saved its join: cancel() it at the relay and mark its state.json so
+    that the next try asks for a new join instead of resuming this failed one (previous_nonce)."""
+    cancel(host, port, token, slot, state['nonce'])
+    log(f"join: the join of nonce {state['nonce']} is cancelled at the relay (it ends the join's holds in the session)")
+    try:
+        Path(state_file).write_text(json.dumps({**state, 'cancelled': True}, indent=1) + '\n')
+    except OSError:
+        pass
 
 
 def recipe_tools():
@@ -65,11 +127,20 @@ def join_tools():
 JOIN_TIMING = (('--join-catchup-limit', '20'), ('--join-max-pause', '180'))
 
 
-def relay_join_args(open_slots, savers, given=(), observe=False):
+LOAD_DROP_MS = 240000   # a rejoin slot whose X4 never reaches tick 0 (as native_gate_adaptive.LOAD_DROP_S)
+
+
+def relay_join_args(open_slots, savers, given=(), observe=False, rejoin=(), gone=()):
     """The relay arguments of a session with hot-joinable slots. observe (x4ls play: the session's desyncs are logged, not
     fatal): a joiner whose digest differs during its catch-up is handed over all the same, the mismatches counted and logged
-    (relay --join-observe; hj8..hj13, 8-9 Nov: the joiner equal for 1 to 9 ticks, then one step apart)."""
+    (relay --join-observe; hj8..hj13, 8-9 Nov: the joiner equal for 1 to 9 ticks, then one step apart). rejoin (a slot is a
+    slot, hotjoin-1): slots played from the start that are dropped when gone and joined again; gone: the ones nobody
+    plays at the start (dropped from tick 0); a rejoin slot that never loads is dropped after LOAD_DROP_MS."""
     args = ['--join', '--absent', ','.join(map(str, open_slots)), '--join-savers', ','.join(map(str, savers))]
+    if rejoin:
+        args += ['--rejoin', ','.join(map(str, rejoin)), '--load-drop-ms', str(LOAD_DROP_MS)]
+        if gone:
+            args += ['--gone-at-start', ','.join(map(str, gone))]
     for key, value in JOIN_TIMING:
         if key not in given:
             args += [key, value]
@@ -83,15 +154,16 @@ class HostJoins:
     def __init__(self, service, save_dirs, log=print, wait_s=60):
         self.service, self.save_dirs, self.log, self.wait_s = service, dict(save_dirs), log, wait_s
         self.offered, self.failed, self.threads = {}, {}, []
+        self.ready = ReadyJoins()
 
     def line(self, line):
         if not JOIN_NOTICE.match(line):
             return
         self.log(f'relay: {line}')
-        m = SAVED.match(line)
-        if not m:
+        chosen = self.ready.line(line)   # the relay's ready row: every saver's SAVED row is not the joiner's package
+        if not chosen:
             return
-        slot, saver, tick, package_sha = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(5)
+        slot, saver, tick, package_sha = chosen
         thread = threading.Thread(target=self.offer, args=(slot, saver, tick, package_sha), daemon=True)
         self.threads.append(thread)
         thread.start()
@@ -144,6 +216,12 @@ def remove_join_files(save_dirs):
 
 
 # ---- the joiner ----
+def joinable_slots(recipe):
+    """The slots of a play overlay a player may join while the session runs: its open (drop-in) slots and its rejoin slots
+    (a join game: a slot is a slot; the relay hands a rejoin slot out only when nobody plays it), sorted."""
+    return sorted({*(recipe.get('open') or ()), *(recipe.get('rejoin') or ())})
+
+
 def open_starts(recipe):
     """The open slots of a play overlay and the start each one plays: [(slot, gamestart, sector or None, own)], in slot
     order. A session made by x4ls new-session names a start per slot (--start K=GAMESTART: that start's hull at its place,
@@ -151,7 +229,7 @@ def open_starts(recipe):
     session = recipe.get('session') or {}
     slots = session.get('slots') or {}
     rows = []
-    for k in sorted(recipe['open']):
+    for k in joinable_slots(recipe):
         own = slots.get(str(k))
         rows.append((k, own['gamestart'], own.get('sector'), True) if own else
                     (k, session.get('base_start') or 'the session start', session.get('player_sector'), False))
@@ -214,6 +292,19 @@ class HotJoinOptions:
     running: object = None    # an X4 that already runs plays the slot (session.join_running; netlobby.InPlaceJoin): an
                               # early join only, and session.NotInPlace before anything changed when it cannot take it
     client_hook: object = None   # every line of the joiner's X4 log (session.Options.client_hook: the desync report)
+    files: str | None = None     # HOST:PORT of the join file service when it is not at the relay's port number (a LAN or
+                                 # direct game's own relay: the host's TCP lobby, 11 Dec); None: the relay's HOST:PORT
+
+
+def files_address(o, host, port):
+    """(host, port) of the join file service: o.files when given (a dotted IPv4 HOST:PORT), else the relay's."""
+    from . import session
+    if not o.files:
+        return host, port
+    fhost, _, fport = str(o.files).rpartition(':')
+    if not session.IPV4.fullmatch(fhost) or not fport.isdigit() or not 0 < int(fport) < 65536:
+        raise SystemExit('the join files\' address must be HOST:PORT with a dotted IPv4 host')
+    return fhost, int(fport)
 
 
 def request(host, port, token, slot, wait_s=600, log=print, sock=None, interval=1.0, nonce=None):
@@ -263,6 +354,8 @@ def previous_nonce(runs, slot, relay, max_age_s=900):
             data = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
+        if data.get('cancelled'):   # give_up: the relay failed that join; ask for a new one
+            return None
         if data.get('relay') == relay and time.time() - path.stat().st_mtime < max_age_s and re.fullmatch(r'[0-9a-f]{16}', str(data.get('nonce'))):
             return data['nonce']
         return None
@@ -301,8 +394,9 @@ def build_joiner_overlay(host_overlay, save, package, package_sha, out, log=prin
     an early joiner's overlay (save is a stand-in file, see EarlyJoin)."""
     tools = recipe_tools()
     recipe = tools.read_recipe(host_overlay)
-    if recipe is None or not recipe['open']:
-        raise SystemExit(f'{host_overlay}: not a hot-joinable play overlay (build it with tools/build_play_overlay.py --open K)')
+    if recipe is None or not joinable_slots(recipe):
+        raise SystemExit(f'{host_overlay}: not a hot-joinable play overlay (build it with tools/build_play_overlay.py --open K '
+                         'or --rejoin K)')
     host_overlay = Path(host_overlay).resolve()   # build_play_overlay.py runs from the checkout: a relative --overlay is the caller's
     save, out = Path(save).resolve(), Path(out).resolve()
     package = Path(package).resolve() if package is not None else None
@@ -422,21 +516,27 @@ class EarlyJoin:
         t1 = time.monotonic()
         state = request(host, port, o.token, slot, o.wait, log, nonce=nonce)
         state['relay'] = o.relay
-        (self.folder / 'join/state.json').write_text(json.dumps(state, indent=1) + '\n')
+        state_file = self.folder / 'join/state.json'
+        state_file.write_text(json.dumps(state, indent=1) + '\n')
         t2 = time.monotonic()
-        save, package, loaded = fetch_files(host, port, o.token, slot, state, self.folder / 'join', log, o.offer_wait)
-        if o.fetch_delay:
-            log(f'join: DIAGNOSTIC fetch delay {o.fetch_delay:.0f} s')
-            time.sleep(o.fetch_delay)
-        t3 = time.monotonic()
-        recipe_tools().check_joiner(self.overlay, package, state['package_sha'], save, self.recipe['players'],
-                                    self.recipe['join_mode'])
-        if idle:
-            set_priority(proc.pid, NORMAL_PRIORITY)
-        dwell = time.monotonic() - watch['at'] if 'at' in watch else 0.0
-        if 'error' in watch:
-            raise SystemExit(watch['error'])
-        self.stage(view, profile_id, save, package, loaded['header']['save_sha'], state['package_sha'])
+        try:
+            save, package, loaded = fetch_files(*files_address(o, host, port), o.token, slot, state, self.folder / 'join',
+                                                log, o.offer_wait)
+            if o.fetch_delay:
+                log(f'join: DIAGNOSTIC fetch delay {o.fetch_delay:.0f} s')
+                time.sleep(o.fetch_delay)
+            t3 = time.monotonic()
+            recipe_tools().check_joiner(self.overlay, package, state['package_sha'], save, self.recipe['players'],
+                                        self.recipe['join_mode'])
+            if idle:
+                set_priority(proc.pid, NORMAL_PRIORITY)
+            dwell = time.monotonic() - watch['at'] if 'at' in watch else 0.0
+            if 'error' in watch:
+                raise SystemExit(watch['error'])
+            self.stage(view, profile_id, save, package, loaded['header']['save_sha'], state['package_sha'])
+        except BaseException:   # the files, their check or the staging failed: X4 never loads this join
+            give_up(host, port, o.token, slot, state, state_file, log)
+            raise
         t4 = time.monotonic()
         self.times = {'menu_s': round(menu, 1), 'save_s': round(t2 - t1, 1), 'fetch_s': round(t3 - t2, 1),
                       'stage_s': round(t4 - t3, 1), 'before_load_s': round(t4 - t0, 1), 'menu_wait_s': round(dwell, 1),
@@ -508,8 +608,9 @@ def hot_join(o, log=print):
         raise SystemExit(f'{o.overlay}: not a play overlay with a recipe (tools/build_play_overlay.py)')
     if o.slot is None:   # --start: the slots that play it, the first one the relay still holds open
         candidates = slots_for_start(recipe, o.start)
-    elif o.slot not in recipe['open']:
-        raise SystemExit(f'{o.overlay}: slot {o.slot} is not an open slot of this overlay (build_play_overlay.py --open)')
+    elif o.slot not in joinable_slots(recipe):
+        raise SystemExit(f'{o.overlay}: slot {o.slot} is not a joinable slot of this overlay (build_play_overlay.py --open '
+                         'or --rejoin)')
     else:
         candidates = [o.slot]
     if (o.state / 'session.json').exists():
@@ -517,7 +618,7 @@ def hot_join(o, log=print):
     if session.x4_running() and not o.same_pc and o.running is None:
         raise SystemExit('X4 is running; close it first')
     port = int(port)
-    o.window = session_window(host, port, o.token, candidates[0], o.window, o.runs, log)
+    o.window = session_window(*files_address(o, host, port), o.token, candidates[0], o.window, o.runs, log)
     session_data = recipe.get('session') or {}
     if o.early and len(candidates) == 1 and str(session_data.get('seed', '')).isdigit():
         return early_join(o, candidates[0], recipe, log)
@@ -543,11 +644,17 @@ def hot_join(o, log=print):
     folder = o.runs / (time.strftime('%Y%m%d-%H%M%S') + f'-hotjoin{o.slot}')
     (folder / 'join').mkdir(parents=True)
     state['relay'] = o.relay
-    (folder / 'join/state.json').write_text(json.dumps(state, indent=1) + '\n')
-    save, package, loaded = fetch_files(host, port, o.token, o.slot, state, folder / 'join', log, o.offer_wait)
-    log(f"join: T={state['tick']} saver={state['saver']} save {save.stat().st_size >> 20} MB, package "
-        f"{package.stat().st_size >> 20} MB, verified")
-    overlay, recipe = build_joiner_overlay(o.overlay, save, package, state['package_sha'], folder / 'overlay', log)
+    state_file = folder / 'join/state.json'
+    state_file.write_text(json.dumps(state, indent=1) + '\n')
+    try:
+        save, package, loaded = fetch_files(*files_address(o, host, port), o.token, o.slot, state, folder / 'join', log,
+                                            o.offer_wait)
+        log(f"join: T={state['tick']} saver={state['saver']} save {save.stat().st_size >> 20} MB, package "
+            f"{package.stat().st_size >> 20} MB, verified")
+        overlay, recipe = build_joiner_overlay(o.overlay, save, package, state['package_sha'], folder / 'overlay', log)
+    except BaseException:   # X4 never loads this join: the relay hears it at once (give_up)
+        give_up(host, port, o.token, o.slot, state, state_file, log)
+        raise
     return session.join(session.JoinOptions(relay=o.relay, token=o.token, slot=o.slot, clients=recipe['players'],
                                             arm_at=None, overlay=overlay, snapshot=save, width=o.width, height=o.height,
                                             game=o.game, lanes=o.lanes, runs=o.runs, state=o.state, startup=o.startup,

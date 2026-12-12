@@ -114,6 +114,9 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # world (the DLC preludes' gate scenes, begun at the game's start on player 1's object) count every player, the scene
 # then player k's (native_gate_approach_players.xml, with the player groups' naming and md/x4lan_approach_p<k>.xml).
 # And md/rml_barterwares.xml's transfer check reads the ship's speed, not this PC's throttle input (native_gate_barter_throttle.xml).
+# And md/story_hyperion.xml's sighting call (the Hyperion Pack's only way into its story) waits 300 s after the ENTERING
+# player's own mentors spoke, not after any player's (native_gate_hyperion_quiet.xml, with native_gate_player_groups.xml's
+# time per slot in md/setup.xml); a patch of another extension's file, under extensions/<that extension>/ of ours.
 MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml',
               'md/notifications.xml': 'native_gate_quiet_notifications.xml',
               'md/tutorial_global.xml': 'native_gate_hint_timeout.xml',
@@ -134,7 +137,8 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'md/signal_leaks.xml': 'native_gate_leak_spaces.xml',
               'md/encounters.xml': 'native_gate_encounter_players.xml',
               'md/lib_generic.xml': 'native_gate_approach_players.xml',
-              'md/rml_barterwares.xml': 'native_gate_barter_throttle.xml'}
+              'md/rml_barterwares.xml': 'native_gate_barter_throttle.xml',
+              'extensions/ego_dlc_mini_01/md/story_hyperion.xml': 'native_gate_hyperion_quiet.xml'}
 
 # Per-slot MD scripts of the cover (lockstep_cover_slots.h, native_gate_cover_slots): X4LAN_CoverP<k> for slots 2..8, each
 # slot k's own by its name (the probe names it with gate.mpp_first(name, k) before the first tick), so its frames run in

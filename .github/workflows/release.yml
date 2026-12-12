@@ -1,8 +1,9 @@
 name: Release
 
 # The release installer (docs/NETPLAY.md, "Release kit and installer"), run by hand (workflow_dispatch) on the commit
-# to release: the gate DLL, the release kit and X4-Online-<version>.msi, left as artifacts; with draft_release also a
-# DRAFT GitHub release v<version> holding the installer. A person reviews the draft and publishes it: this workflow never
+# to release: the gate DLL, the release kit, X4-Online-<version>.msi and the Mac (CrossOver) package made from that same
+# installer, X4-Online-<version>-mac-crossover.zip (tools/make_mac_package.py; every release has both since 0.26.5.5),
+# left as artifacts; with draft_release also a DRAFT GitHub release v<version> holding the two. A person reviews the draft and publishes it: this workflow never
 # publishes a release and never pushes a tag (a draft's tag is made when it is published). A release kit ships no
 # ready-made session since 0.24, so a runner's kit has the layout of a PC's.
 #
@@ -98,7 +99,7 @@ jobs:
       - name: Kit and installer tests
         shell: pwsh
         run: |
-          foreach ($pattern in 'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py') {
+          foreach ($pattern in 'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py', 'test_mac_package.py') {
             python -B -m unittest discover -s tests -p $pattern -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
@@ -146,12 +147,18 @@ jobs:
           $msi = "dist\X4-Online-$env:X4MP_VERSION.msi"
           python -B tools/make_playtest_msi.py --kit $env:X4MP_KIT --out $msi --version $env:X4MP_MSI_VERSION
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # the Mac (CrossOver) package: this same installer, byte for byte, beside the two Mac scripts and the guide
+          $macZip = "dist\X4-Online-$env:X4MP_VERSION-mac-crossover.zip"
+          python -B tools/make_mac_package.py --msi $msi --out dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path $macZip)) { throw "no $macZip" }
           # for a player whose install or removal broke: X4's own Steam Play back, no X4 Online leftovers
           Copy-Item tools\X4-Online-repair.cmd dist\X4-Online-repair.cmd
           $sums = Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
           $sums | Out-File dist\SHA256SUMS.txt -Encoding ascii
           $sums
           $msiHash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          $macHash = (Get-FileHash $macZip -Algorithm SHA256).Hash.ToLower()
           $gate = python -B tools/dev/dll_code_digest.py --full "$env:X4MP_KIT\native\x4lan_gate_64.dll"
           $commit = git rev-parse HEAD
           @(
@@ -161,6 +168,8 @@ jobs:
             "|---|---|",
             "| Installer | ``X4-Online-$env:X4MP_VERSION.msi``, $((Get-Item $msi).Length) bytes, Windows version $env:X4MP_MSI_VERSION |",
             "| Installer SHA-256 | ``$msiHash`` |",
+            "| Mac (CrossOver) package | ``X4-Online-$env:X4MP_VERSION-mac-crossover.zip``, $((Get-Item $macZip).Length) bytes, the same installer inside |",
+            "| Mac package SHA-256 | ``$macHash`` |",
             "| Release id | ``$env:X4MP_RELEASE`` |",
             "| Commit | ``$commit`` |",
             "| Gate DLL | ``$gate`` (SHA-256 with this run's build stamp, and the digest without it) |",
@@ -209,6 +218,8 @@ jobs:
           set -euo pipefail
           tag="v$X4MP_VERSION"
           msi="dist/X4-Online-$X4MP_VERSION.msi"
+          mac="dist/X4-Online-$X4MP_VERSION-mac-crossover.zip"
+          [ -f "$msi" ] && [ -f "$mac" ] || { echo "::error::the installer or the Mac package is missing"; exit 1; }
           # never over an existing release or tag: a person decides what happens to those
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::a release $tag exists already"; exit 1
@@ -226,6 +237,10 @@ jobs:
               echo
               echo "SHA-256: \`$(sha256sum "$msi" | cut -d' ' -f1)\`"
               echo
+              echo "Mac with CrossOver: **X4-Online-$X4MP_VERSION-mac-crossover.zip** (the same installer inside)."
+              echo
+              echo "SHA-256: \`$(sha256sum "$mac" | cut -d' ' -f1)\`"
+              echo
               echo "_Draft: write the release notes here before publishing._"
             } > "$notes"
           fi
@@ -234,6 +249,6 @@ jobs:
           case "$X4MP_VERSION" in
             *-pre*) prerelease=(--prerelease); title="X4 Online ${X4MP_VERSION%-pre*} pre-release ${X4MP_VERSION##*-pre}" ;;
           esac
-          gh release create "$tag" "$msi" --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" \
+          gh release create "$tag" "$msi" "$mac" --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" \
             --target "$X4MP_COMMIT" --title "$title" --notes-file "$notes"
           echo "Draft release $tag (not published) for $X4MP_COMMIT: review it and publish it on GitHub." >> "$GITHUB_STEP_SUMMARY"

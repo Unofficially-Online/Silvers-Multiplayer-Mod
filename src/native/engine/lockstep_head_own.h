@@ -61,8 +61,9 @@
  * scene of player 1 (P_1's Move outside the scopes), and for any external, target or map view of one player while another
  * player is in another sector.
  * Here: the two instructions before that call (mov r8b,1; movzx edx,r8b: seven bytes in one 16-byte block, 0x713085) become
- * a call of a stub on this module's page, which does them and then, when the Move's player (r15) is not this client's own
- * player, returns past the call (the reset is skipped: kept as X4 leaves it otherwise). This client's own player is a cell
+ * a call of a stub on this module's page (and a 2-byte nop), which does them and then, when the Move's player (r15) is not
+ * this client's own player, returns past the reset's call to 0x713091, where X4's own "no reset" branches go (the reset is
+ * skipped: kept as X4 leaves it otherwise). This client's own player is a cell
  * the frame thread keeps every gate tick outside the scopes (hown_judge_refresh: client 1 X4's own player, client k P_k);
  * while it is empty (no player yet, observe, the module off) every Move judges as before. The stub uses rax and r11 (free
  * there: rax is not read again, r11 is volatile across the call) and the flags (not read before the call). The camera is
@@ -122,6 +123,9 @@
 #define HOWN_JUDGE_SITE_SIZE 7u
 #define HOWN_JUDGE_CALL 0x71308cu
 #define HOWN_JUDGE_RESET 0x9f9fe0u      /* the cockpit view's setter */
+#define HOWN_JUDGE_AFTER 0x713091u      /* mov rcx,r15: past the reset's call, X4's own no-reset target (jne at 0x713075, 0x713083) */
+/* The skip's return: from the site's call (its return address SITE+5, the site's 2-byte nop) to X4's no-reset target. */
+#define HOWN_JUDGE_RESUME_SKIP (HOWN_JUDGE_AFTER-(HOWN_JUDGE_SITE+5u))
 #define HOWN_JUDGE_STUB 0x60u
 #define HOWN_JUDGE_STUB_SIZE 47u
 #define HOWN_BLUR_SITE 0x71148au        /* Player::Move: mov rbx,[r15+0x70]; test rbx,rbx; je 0x7114b5 (the blur's block) */
@@ -227,8 +231,17 @@ static void hown_sweep(void) {
         link=next;
     }
 }
-/* The judge's stub (header, the judge) at p for the cell: X4's two instructions, then past the reset's call (the return
- * address + 5) when the cell names a player and the Move's (r15) is another. */
+/* The judge's site as written (header, the judge): the call of the stub at `rel`, then a 2-byte nop over the rest of the
+ * seven bytes; X4's call of the reset follows. */
+static void hown_judge_site(unsigned char out[HOWN_JUDGE_SITE_SIZE],int32_t rel) {
+    out[0]=0xe8;memcpy(out+1,&rel,4);out[5]=0x66;out[6]=0x90;
+}
+/* The judge's stub (header, the judge) at p for the cell: X4's two instructions, then, when the cell names a player and the
+ * Move's (r15) is another, back at X4's own no-reset target 0x713091 (the return address 0x71308a + HOWN_JUDGE_RESUME_SKIP:
+ * over the site's nop and the reset's call). There X4's other ways in (two jne, the reset's return) leave only callee-saved
+ * registers and the stack live: mov rcx,r15; call 0x70bc10, which reads no other argument (dl spilled, overwritten unread);
+ * the stub changes rax, r11, r8b, edx and the flags only. 11 Dec: a skip of +5 (the return address taken as the reset's
+ * own) returned 3 bytes into the call's rel32 and X4 faulted there at the first skip (live-27 L10a, F2 on client 1). */
 static unsigned hown_judge_write(unsigned char *p,volatile void *cell) {
     static const unsigned char tail[]={
         0x49,0x8b,0x03,                 /* mov rax,[r11]: this client's own player */
@@ -237,7 +250,7 @@ static unsigned hown_judge_write(unsigned char *p,volatile void *cell) {
         0x4c,0x39,0xf8,                 /* cmp rax,r15: the Move's player */
         0x74,0x0b,                      /* je keep */
         0xf0,0x49,0xff,0x43,0x08,       /* lock inc qword [r11+8]: skipped */
-        0x48,0x83,0x04,0x24,0x05,       /* add qword [rsp],5: back after the call of the reset */
+        0x48,0x83,0x04,0x24,HOWN_JUDGE_RESUME_SKIP,   /* add qword [rsp],7: X4's no-reset target, after the reset's call */
         0xc3,                           /* ret */
         0xf0,0x49,0xff,0x43,0x10,       /* keep: lock inc qword [r11+16] */
         0xc3};                          /* ret: on to the call */
@@ -287,6 +300,12 @@ static void hown_judge_refresh(void) {
     hown_judge.own=hown_judge_installed?own:NULL;
     hown_blur.own=hown_blur_installed?own:NULL;
 }
+/* The cell's refresh, called from the frame thread's pass (lockstep_pilot_native.h pnat_pass, stock mode, before any scope of
+ * the tick opens). The gate tick's own call (lockstep_gate.c gate_tick_body) runs on X4's main thread, which is not the
+ * frame thread once a booted session has adopted it (accept_ui), so the cell stayed empty there: live L1d (11 Dec, three
+ * clients) counted judge=1/0/N and blur=1/0/<every Move> on every client, and F2 on client 1 and 2 left the camera on slot
+ * 3's player (the first Move after the switch whose sector differed reset it to its own cockpit view). */
+static void hown_frame(void) {if(hown_installed) hown_judge_refresh();}
 /* A pin of d895a0 or 0xd89840 by another module (lockstep_pilot_walk_camera.h pins 0xd89840; armed earlier, asked again at a
  * UI reload) sees X4's own bytes through these hooks. 1: answered into *ok. */
 static int hown_pin_view(const unsigned char *base,unsigned rva,unsigned size,const char *sha,int *ok) {
@@ -377,7 +396,7 @@ static int hown_judge_arm(void) {
     const intptr_t d=(intptr_t)(hown_page+HOWN_JUDGE_STUB)-(intptr_t)(X4B(pnat_base,HOWN_JUDGE_SITE)+5);
     if(d<=INT32_MIN || d>=INT32_MAX) {hown_judge_why="reach";return 0;}
     const int32_t rel=(int32_t)d;
-    hown_judge_patched[0]=0xe8;memcpy(hown_judge_patched+1,&rel,4);hown_judge_patched[5]=0x66;hown_judge_patched[6]=0x90;   /* call stub; nop */
+    hown_judge_site(hown_judge_patched,rel);   /* call stub; nop */
     hown_judge.own=NULL;hown_judge.skipped=hown_judge.kept=0;
     if(!pview_cas(HOWN_JUDGE_SITE,hown_judge_head,hown_judge_patched,HOWN_JUDGE_SITE_SIZE)) {hown_judge_why="site";return 0;}
     hown_judge_installed=1;hown_judge_why="-";return 1;

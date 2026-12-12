@@ -113,7 +113,7 @@ static uint64_t lkey_saved_of(const unsigned char *component) {
 /* The X4 return address as an image RVA (0: none or outside the image). */
 static uint32_t lkey_caller_rva(const void *ret) {
     const unsigned char *p=ret;
-    if(!p || !image || p<image || p>=image+0x6fa9000u) return 0;
+    if(!p || !image || p<image || p>=X4P(0x6fa9000u)) return 0;
     return (uint32_t)X4R(p);
 }
 static void lkey_note(unsigned kind,uint64_t key,uint32_t level,uint32_t ordinal,uint64_t word,uint64_t exit,double time,double gt,unsigned depth,int other,

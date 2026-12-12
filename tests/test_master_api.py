@@ -329,6 +329,29 @@ class HostStartsAndSteps(MasterCase):
         self.assertEqual([row['slot'] for row in away], [3])
 
 
+    def test_the_hosts_load_step_after_the_start(self):
+        """loadui-1: once the game has started the host's step (its load) is taken and every player's answer has it."""
+        game = self.host_game(host_starts=True)
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        second = self.join(game).json
+        step = f'/api/v1/games/{game["game_id"]}/step'
+        load = {'what': 'load', 'done': 0.25, 'why': 'lv1 read 12 30'}
+        self.assertError(self.call('POST', step, {'ticket': game['host_ticket'], 'step': load}, ip=HOST_IP), 403, 'forbidden')
+        self.ready(game, game['host_ticket'], ip=HOST_IP)
+        self.ready(game, second['ticket'])
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret']},
+                                   ip=HOST_IP).status, 200)
+        self.assertEqual(self.call('POST', step, {'ticket': game['host_ticket'], 'step': load}, ip=HOST_IP).status, 200)
+        self.assertEqual(self.call('POST', step, {'ticket': second['ticket'], 'step': dict(load, why='lv1 build 3 30')},
+                                   ip=PLAYER_IP).status, 200)
+        answer = self.lobby(game, second['ticket']).json
+        rows = {row['slot']: row for row in answer['players']}
+        self.assertTrue(answer['load_steps'])
+        self.assertEqual(rows[1]['step'], dict(load, age_s=0))
+        self.assertEqual(rows[2]['step']['why'], 'lv1 build 3 30')
+
+
 class LobbyTests(MasterCase):
     def test_the_lobby_answer_and_wrong_tickets(self):
         game = self.host_game()

@@ -144,7 +144,8 @@ class Server(unittest.TestCase):
         with (run_dir / 'relay.log').open('a') as f:
             f.write('NATIVE_GATE tick=99 failure=none done=False\n'
                     'NATIVE_GATE JOIN slot=2 queued tick=100\n'
-                    f'NATIVE_GATE JOIN slot=2 saved slot=1 tick=100 bytes=300000 package={sha} portable={"0" * 32}\n')
+                    f'NATIVE_GATE JOIN slot=2 saved slot=1 tick=100 bytes=300000 package={sha} portable={"0" * 32}\n'
+                    f'NATIVE_GATE JOIN slot=2 ready saver=1 package={sha}\n')
         self.wait(lambda: any('serving j100 from saver 1' in t for t in self.logs))
         self.assertEqual(self.joins.taken, {2: 'saved'})
         # the joiner fetches them from the server as it would from a host's PC

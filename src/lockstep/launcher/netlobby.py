@@ -44,7 +44,7 @@ import threading
 import time
 
 from . import ownsettings
-from . import extension, game, hoststarts, instance, lobby, netkit, netplay, netprep, priority, profile, progress, rejoin, session, steam, timelines
+from . import extension, game, hoststarts, instance, loadview, lobby, netkit, netplay, netprep, priority, profile, progress, rejoin, session, steam, timelines
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -82,13 +82,17 @@ INPLACE_PAGE_STATE = ("return {phase = 'starting', lines = {'Resync: the continu
 def inplace_on(environ=None):
     # 0.26.5.4: OFF unless X4MP_INPLACE=1 (in a three-player game of 0.26.5.3 both joiners' kept X4 crashed while
     # writing a save a minute after a resync in place; until that is fixed a resync closes X4 and brings it back, as
-    # 0.26.5.1 did). The session's config lines stay the same on every PC either way (inplace_lines).
+    # 0.26.5.1 did). Off, a session's config holds none of the in-place lines either (inplace_lines): 0.26.5.1's session.
     return str((os.environ if environ is None else environ).get(INPLACE_SWITCH, '0')).strip() == '1'
 
 
-def inplace_lines(left):
+def inplace_lines(left, environ=None):
     """The session config's in-place lines: the kit's three switches (every session of the release, the same on every
-    PC) and the words' count of continued games left in this X4 (native_gate_inplace_left: words only)."""
+    PC) and the words' count of continued games left in this X4 (native_gate_inplace_left: words only). None at all
+    while in place is off (inplace_on): the gate then takes no image copy, does not watch for the menu word and keeps
+    its ID table as 0.26.5.1 did."""
+    if not inplace_on(environ):
+        return ''
     return (f'X4LAN_CONFIG.native_gate_again = {INPLACE_COPIES}\n'
             'X4LAN_CONFIG.native_gate_again_evict = true\n'
             'X4LAN_CONFIG.native_gate_again_release_players = true\n'
@@ -1259,7 +1263,9 @@ def run_once(o, log=print, kept=None):
                                 load_wait=o.load_wait, mode=o.mode or netkit.HOST_SESSION_MODE,
                                 base_start=o.base_start or netkit.HOST_SESSION_START,
                                 auto_start=bool(getattr(o, 'auto', '') or getattr(o, 'auto_start', False)),
-                                start_after=int(getattr(o, 'start_after', 0) or 0), rejoin=getattr(o, 'rejoin', None))
+                                start_after=int(getattr(o, 'start_after', 0) or 0), rejoin=getattr(o, 'rejoin', None),
+                                relay_only=bool(getattr(o, 'relay_only', False)),
+                                dropin_direct=bool(getattr(o, 'dropin_direct', False)))
     flow = netplay.Flow(config, backend, log=log)
     backend.flow = flow
     restarted = str(getattr(o, 'restarted', '') or '').strip()
@@ -1424,7 +1430,14 @@ def start_relay(o, start, run_dir, record, save_record, log):
     plan = start.relay
     play = play_options(o, start)
     # every slot but this PC's (1, or in a continued game the player who continued it here: hostslot, 7 Dec)
-    play.remote_slots = tuple(k for k in range(1, start.clients + 1) if k != start.slot)
+    # and the drop-in slots: those join while the game runs (11 Dec: the join path on this PC's relay, --join --absent,
+    # this PC the saver; nethost.serve_drop_ins serves the join files)
+    play.open_slots = tuple(sorted(getattr(start, 'open_slots', ()) or ()))
+    # a slot is a slot (hotjoin-1): a session built with rejoin slots (build_play_overlay --rejoin) runs them as such on
+    # this PC's relay; the ones nobody took at the Start are dropped from tick 0 and joined while the game runs
+    play.rejoin_slots = tuple(sorted(recipe_rejoin(start.overlay)))
+    play.gone_at_start = tuple(sorted(k for k in (getattr(start, 'gone_at_start', ()) or ()) if k in play.rejoin_slots))
+    play.remote_slots = tuple(k for k in range(1, start.clients + 1) if k != start.slot and k not in play.open_slots)
     play.host_slot = start.slot
     play.bind = '0.0.0.0'
     play.allow_from = tuple(dict.fromkeys(('127.0.0.1', *plan.allow_from)))
@@ -1434,6 +1447,8 @@ def start_relay(o, start, run_dir, record, save_record, log):
     play.control_file = run_dir / session.RELAY_CONTROL   # the host's kick (nethost.kick writes 'kick K')
     play.control_file.write_text('', encoding='ascii')
     command = session.relay_command(play, plan.port, plan.token, run_dir) + ['--allow-file', str(plan.allow_file)]
+    if '--stall-drop-ms' in command and '--adaptive' in command:   # this release's DLLs wait 900 s for the first permit
+        command += ['--load-alive-drop-ms', str(session.OWN_RELAY_LOAD_ALIVE_MS)]
     relay_log = (run_dir / 'relay.log').open('w')
     priority.raise_own(log=log)   # the host's launcher and relay ahead of other programs on its PC (priority.py)
     relay = subprocess.Popen(command, cwd=session.ROOT, stdout=relay_log, stderr=subprocess.STDOUT,
@@ -1442,6 +1457,17 @@ def start_relay(o, start, run_dir, record, save_record, log):
     save_record()
     log(f'lobby: relay pid {relay.pid} on UDP {plan.port} (every interface), allowed {", ".join(play.allow_from)}')
     return relay, relay_log
+
+
+def recipe_rejoin(overlay):
+    """The rejoin slots of a play overlay's recipe (build_play_overlay --rejoin; a slot is a slot), () for none or an older
+    overlay."""
+    try:
+        recipe = json.loads((Path(overlay) / 'play-recipe.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return ()
+    slots = recipe.get('rejoin') if isinstance(recipe, dict) else None
+    return tuple(k for k in slots if type(k) is int and 2 <= k <= 8) if isinstance(slots, list) else ()
 
 
 def play_options(o, start):
@@ -1584,6 +1610,10 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
         flow.session_info['rejoin_watch'] = watch
     play.client_hook = both(play.client_hook, progress.client_line)   # the load's passes, the first steps (progress.py)
     play.relay_hook = both(play.relay_hook, progress.relay_line)
+    if not getattr(start, 'late', False):   # every player's load, shown to every player (loadview: until the first steps)
+        loadview.begin(start.slot, start.clients, start.arm_at)
+        play.client_hook = both(play.client_hook, loadview.client_line)
+        play.relay_hook = both(play.relay_hook, loadview.relay_line)
     if getattr(o, 'rejoin', None):   # this round restarted the game after a desync: back in sync
         flow.state.stick(resync={'phase': 'back', 'text': rejoin.TEXT['back'], 'running': False,
                                  'news': 'Back in sync: the game was restarted after the desync, everyone where they were.'})
@@ -1591,7 +1621,10 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     # long step (a cold disk after the load, a save) instead of dropping this player after 15 s
     play.alive_to = (start.relay_host, start.port, start.token, {o.lane: start.slot})
     kept = {} if log_from is None else {'log_from': {o.lane: log_from}}
-    result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log, **kept)
+    try:
+        result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log, **kept)
+    finally:
+        loadview.end()
     result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
     if isinstance(result.get('rejoin'), dict) and isinstance(info, dict):   # what the next round needs (run)
         result['rejoin_info'] = {k: v for k, v in info.items() if not callable(v)}
@@ -1736,6 +1769,19 @@ def control_teller(control, log):
     return tell
 
 
+def also_tell(first, second, log):
+    """The restart's word to this PC's relay (first: its answer is the restart's) and to the master (second: the game's
+    code kept for the continued game; a master that does not take it changes nothing here)."""
+    def tell(word):
+        told = first(word)
+        try:
+            second(word)
+        except Exception as error:   # noqa: BLE001 - the master's copy of the word is never worth the restart
+            log(f'rejoin: the master was not told {word[:1]}: {type(error).__name__}: {error}')
+        return told
+    return tell
+
+
 def rejoin_watch(flow, start, relay, run_dir, log, info):
     """The session's restart after a desync (rejoin.Watch): this PC hosts (its slot is the host's) or joins. The host
     tells its own relay through the control file (direct, LAN), the master's relay through the master (info's tell, when
@@ -1746,6 +1792,8 @@ def rejoin_watch(flow, start, relay, run_dir, log, info):
     tell = info.get('tell')
     if role == 'host' and relay is not None and not info.get('off'):
         tell = control_teller(run_dir / session.RELAY_CONTROL, log)
+        if callable(info.get('master_tell')):   # a master game in direct mode: the master keeps the game's code too
+            tell = also_tell(tell, info['master_tell'], log)
     def show(value):
         flow.state.stick(resync=value)
         progress.rejoin(role, value, info)   # the progress window: the restart's steps on this PC
@@ -1755,6 +1803,7 @@ def rejoin_watch(flow, start, relay, run_dir, log, info):
     origin = rejoin.origin_entry(getattr(start, 'snapshot', None), log) if role == 'host' else None
     return rejoin.Watch(role, run_dir, start.arm_at, log, tell=tell, where=info.get('where'),
                         show=show, own_relay=relay is not None, off=info.get('off'), share=share, origin=origin,
+                        echo=role == 'host' and bool(info.get('echo')),
                         origin_walk=role == 'host' and rejoin.by_restart(getattr(start, 'snapshot', None)))
 
 
@@ -1799,8 +1848,10 @@ def late_join(o, flow, lobby_game, start, log):
 
     def options(in_place):
         same_pc = others_running(lobby_game) if in_place else session.x4_running()   # another player's X4 on this PC
+        files_port = int(getattr(start, 'files_port', 0) or 0)   # a host's own relay: its join files from its lobby port
         return hotjoin.HotJoinOptions(relay=f'{start.relay_host}:{start.port}', token=start.token, slot=start.slot,
                                       window=start.window,
+                                      files=f'{start.relay_host}:{files_port}' if files_port else None,
                                       overlay=Path(start.overlay).resolve(), offer_wait=LATE_OFFER_WAIT_S, width=o.width,
                                       height=o.height, game=o.game, lanes=o.lanes, runs=o.runs,
                                       state=session.ROOT / '.local/x4ls-join' if same_pc else o.state,

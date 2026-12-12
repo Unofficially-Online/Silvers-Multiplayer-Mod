@@ -806,6 +806,10 @@ class Feed:
         out = t.snapshot()
         out.update(v=VERSION, owner=os.getpid(), lane=self.lane, x4_pid=self.x4_pid, screen=self.screen,
                    updated=round(self.clock(), 1), wait=self.wait_id)
+        loads = self.loads(t)
+        if loads:   # every player's load (loadview): the window stays up as the banner over X4 until the first steps
+            out['loads'] = loads
+            out['hide_when_x4'] = False
         if self.log_path:
             out['log'] = self.log_path
         if self.again:
@@ -816,6 +820,16 @@ class Feed:
             else:   # X4 Online's own start ended short of X4: nothing else says it, so it stays until read
                 out['keep_s'] = KEEP_UNTIL_CLOSED if t.spec.get('until_menu') else FAILED_KEEP_S
         return out
+
+    def loads(self, t):
+        """Every player's load while this wait is at its load (loadview.view: two players or more, until the first steps)."""
+        if t.state != 'active' or t.step != 'loading':
+            return None
+        try:
+            from . import loadview
+            return loadview.view()
+        except Exception:   # noqa: BLE001 - the display never ends a session
+            return None
 
     def write_now(self):
         if self.paused:

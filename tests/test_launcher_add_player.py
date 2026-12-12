@@ -316,11 +316,34 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue(result['run'].endswith(' --open 4'), result['run'])
         _, calls, _ = self.continued('plain3', players=3, catalog=self.catalog)
         self.assertNotIn('--open', calls[0])
-        for options, text in (({'players': 3, 'open': (2,)}, "the save's own players load together"),
-                              ({'open': (3,)}, 'only new players'), ({'players': 3, 'open': (4,)}, 'slots 3 can join')):
+        # (11 Dec: a returning player's slot may be open too: test_a_missing_returning_player_is_a_drop_in_place)
+        for options, text in (({'players': 3, 'open': (1,)}, 'player 1 loads with the session'),
+                              ({'open': (3,)}, 'slots 2..2 can join'), ({'players': 3, 'open': (4,)}, 'slots 2..3 can join')):
             with self.subTest(options=options), self.assertRaisesRegex(milestone.ContinueError, text):
                 self.continued('no', catalog=self.catalog, **options)
             self.assertFalse((self.root / 'no').exists())
+
+    def test_a_missing_returning_player_is_a_drop_in_place(self):
+        """11 Dec (flexible player count): a two-player save continued with player 2 as a drop-in place (CONTINUE open=2,
+        x4ls continue --open 2): the session is the save's own (no new hull, no 'late', no 'fresh'), slot 2's ship is its
+        saved ship and its saved state (inventory, active mission) goes into the continue block, which the probe gives
+        back at its handover; the recipe and the run name slot 2 open. A plan only: the overlay build is not run."""
+        _, _, plain = self.continued('plain')
+        result, calls, back = self.continued('back', open=(2,))
+        self.assertEqual(result['outcome'], 'ready')
+        self.assertEqual((back['players'], back['hulls'], back['slots']['2']), (2, plain['hulls'], plain['slots']['2']))
+        self.assertEqual(back['continue']['slots'], plain['continue']['slots'])   # its things, as for a slot that loads
+        self.assertNotIn('late', back['continue'])
+        self.assertNotIn('fresh', back['continue'])
+        cmd = calls[0]
+        self.assertEqual(cmd[cmd.index('--open') + 1], '2')
+        self.assertTrue(result['run'].endswith(' --open 2'), result['run'])
+        session_start.session_of(self.root / 'back' / 'session.json')
+        # with a new player too: both open (the returning one and the new one), the new one's hull made at tick 12
+        result, calls, three = self.continued('back3', players=3, open=(2, 3), catalog=self.catalog)
+        self.assertEqual((three['continue']['late'], three['hulls']['2']), ([3], plain['hulls']['2']))
+        cmd = calls[0]
+        self.assertEqual(cmd[cmd.index('--open') + 1], '2,3')
 
     def test_a_slot_never_joined_keeps_its_ship_and_its_story_begins_when_it_joins(self):
         """A save of a game whose new player 3 was open (hot join) and never came: its row names the hull made at tick 12,
@@ -758,6 +781,14 @@ class ContinuePlanTests(unittest.TestCase):
         self.assertEqual((plan['open'], plan['note']), ((3, 4), ''))
         one = nethost.continue_plan(saved, netplay.parse_request('CONTINUE|0|0123456789abcdef|x|players=3'))
         self.assertEqual((one['new_start'], one['starts'], one['open']), (None, {3: None}, ()))
+        # 11 Dec: returning players may be drop-in places too, with or without new players; never player 1
+        back = nethost.continue_plan(saved, netplay.parse_request('CONTINUE|0|0123456789abcdef|x|open=2'), returning=True)
+        self.assertEqual((back['players'], back['open'], back['starts']), (2, (2,), {}))
+        both = nethost.continue_plan(saved, netplay.parse_request('CONTINUE|0|0123456789abcdef|x|players=3|open=2,3'),
+                                     returning=True)
+        self.assertEqual(both['open'], (2, 3))
+        # the round after a restart (returning False): the game's shape only, a returning player loads with everyone
+        self.assertEqual(nethost.continue_plan(saved, netplay.parse_request('CONTINUE|0|0123456789abcdef|x|open=2'))['open'], ())
         for why in ('host', 'lan'):   # asked to join while it runs, but this game cannot: with everyone, and the line says why
             plan = nethost.continue_plan(saved, r, False, why)
             self.assertEqual(plan['open'], ())
@@ -795,8 +826,12 @@ class ContinuePlanTests(unittest.TestCase):
                     netkit.milestone_session(kit, save, 4, (4,), prepare=prepare, log=lambda *_: None,
                                              new_start={3: 'x4ep1_gamestart_fight'})
                 self.assertEqual(asked, [(4, {3: 'x4ep1_gamestart_fight'}, (4,))])
-                with self.assertRaisesRegex(netkit.KitError, 'drop-in places only for new players'):
-                    netkit.milestone_session(kit, save, 4, (2,), prepare=prepare, log=lambda *_: None)
+                with self.assertRaisesRegex(netkit.KitError, 'drop-in places 2..4 only'):   # player 1: never
+                    netkit.milestone_session(kit, save, 4, (1,), prepare=prepare, log=lambda *_: None)
+                # 11 Dec: a returning player's slot (2) may be a drop-in place, with or without new players
+                with self.assertRaisesRegex(netkit.KitError, 'stop here'):
+                    netkit.milestone_session(kit, save, 2, (2,), prepare=prepare, log=lambda *_: None)
+                self.assertEqual(asked[-1], (None, None, (2,)))
             keys = {netkit.milestone_key(kit, save, players=4), netkit.milestone_key(kit, save, players=4, open_slots=(4,)),
                     netkit.milestone_key(kit, save, players=4, new_start={3: 'x4ep1_gamestart_fight'}),
                     netkit.milestone_key(kit, save, players=4, new_start={4: 'x4ep1_gamestart_fight'})}
@@ -862,6 +897,38 @@ class ContinueOpenHostTests(tn.FlowCase):
         self.assertEqual(asked, [()])
         self.assertIn('need player 1 of this game as the host', self.fields(host)['notice']['text'])
         self.assertIn('new player 3 before the start: anyone new, with the code.', ' '.join(host.state.lines))
+
+
+class ReturningDropInTests(tn.FlowCase):
+    """11 Dec (flexible player count): a returning player who is not there can be a drop-in place of the continued game:
+    absent at the start, it hot-joins later (here on the host's own relay: no server)."""
+    continuing = tn.ContinuedByAnyPlayer.continuing
+
+    def test_player_1_continues_without_player_2_who_joins_later(self):
+        host, save_id = self.continuing('ana', tn.fakes.network(tn.fakes.FakeMaster(reachable=False)), 'Ana', 1)
+        files = tn.fakes.make_session(self.root / 'back', 2, open_slots=(2,))
+        asked = []
+
+        def made(saved, progress, cancelled, players=None, new_start=None, open_slots=()):
+            asked.append((players, open_slots))
+            return files
+        host.backend.continue_session = made
+        host.request(f'CONTINUE|0|{save_id}||open=2')
+        self.wait_phase(host, 'hosting')
+        self.assertEqual(asked, [(2, (2,))])   # the save's own count, slot 2 a drop-in place
+        self.assertIn('1 drop-in slot', ' '.join(host.state.lines))
+        self.assertTrue(self.fields(host).get('can_start'), host.state.lines)   # the host alone is the common load
+        host.request('START')
+        start = host.take_start(timeout=10)
+        self.assertIsNotNone(start, host.state.lines)
+        self.assertEqual((start.mode, start.open_slots, start.stand_in), ('lan', (2,), ()))   # not parked: open
+
+    def test_x4ls_host_continue_opens_a_returning_players_slot(self):
+        from lockstep.launcher import netcli
+        import argparse
+        args = argparse.Namespace(continue_save='0123456789abcdef', public=False, name='Fri', continue_slot=0, players=0,
+                                  continue_new_start='', continue_open='2')
+        self.assertEqual(netcli.host_request(args), 'CONTINUE|0|0123456789abcdef|Fri|open=2')
 
 
 class JoinerSideTests(unittest.TestCase):

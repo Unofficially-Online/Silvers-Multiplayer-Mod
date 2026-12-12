@@ -55,7 +55,9 @@ SAVE_FALLBACK_S = 60   # no desync save by then (a call or cutscene that never p
                        # game restarts it instead (fallback_save), if it has one; else the wait goes on to SAVE_WAIT_S
 END_WAIT_S = 40        # after '2': the host's client ends at once; its relay ends when every client left (30 s at most)
 JOIN_SAVE_WAIT_S = 30  # a joiner's own desync save still being collected when its session ends
-START_AFTER_S = 90     # the continued game starts without a missing player this long after its lobby opened
+START_AFTER_S = 90     # the continued game starts without a missing player this long after its lobby opened, unless
+START_HOLD_MAX_S = 300 # that player's launcher said it is on its way back (X4 restarting: nethost.start_after_due): then
+                       # at most this long (a slow PC's X4 restart; the joiner itself looks for REJOIN_WAIT_S)
 REJOIN_WAIT_S = 480    # a joiner looks for the continued game this long (the host prepares it, its X4 restarts: 9 Dec
                        # about 3 minutes from the joiner's round to the host's registration; a busy save takes longer).
                        # Its upload is waited for after that, on its own clock (netjoin.UPLOAD_WAIT_S)
@@ -73,15 +75,27 @@ END_SEEN = re.compile(r'RESYNC_END_SEEN slot=(\d+) where=(\S+)')
 ENDED = re.compile(r'SESSION_ENDED slot=\S+ cause=resync ')
 RELAY_END = re.compile(r'NATIVE_GATE RESYNC_END ')
 RELAY_RESYNC = re.compile(r'NATIVE_GATE RESYNC tick=(\d+) ')   # the relay: the digests equal again after a split
+MISMATCHES = re.compile(r' mismatches=(\d+)')
+# The split rule's verdict in a client's log (native_gate_syncview.lua M.note_split): the host's page in a game whose relay
+# is not this PC's (the master's) reads it there.
+SPLIT_ROW = re.compile(r'SYNCVIEW_SPLIT kind=(checking|healed|apart) start=(\d+) last=(\d+) steps=(\S+)(?: why=(\w+))?')
 # A split that comes back together (10 Dec: a conversation ended 11 steps apart on two clients, the digests differed for
 # 12 steps and were equal again; the page had already said "will not come back together" and the host restarted the game
 # for it). The host's page says what the in-game notice says (native_gate_probe.lua mp_menu.oos_check), by the relay's
 # rows: "checking" first; apart (the Resync advice) when the relay still has the games apart CHECK_S after the split, or
 # CHECK_MAX_S after it at the latest (equal at single steps only); "equal again" once the relay's RESYNC row has held HEAL_S
-# without a new DESYNC row. A new split after that is told apart at once. Apart stays apart until a resync.
+# without a new DESYNC row. Apart stays apart until a resync.
+# 11 Dec (the owner's games: ONE step differed, 23392 and 30561, the next equal again; the second was told "will not come
+# back together" for good): the split rule of native_gate_syncview.lua (X4LAN_SPLIT_JUDGE), by the relay's rows: each split
+# is judged on its own (a new one after a heal is checked again, not apart at once); a healed one is in sync, a quiet line;
+# apart: still apart CHECK_S on, not healed CHECK_MAX_S on, a split at a census step (CENSUS_STRIDE: the census joins the
+# digest at that one step only, so its difference is one step: real at once), or FLAP_SPLITS healed ones within FLAP_STEPS.
 CHECK_S = 2.0          # about 60 steps
 HEAL_S = 2.0
 CHECK_MAX_S = 20.0     # about 600 steps
+CENSUS_STRIDE = 1800   # native_gate_world_hash_stride's default
+FLAP_SPLITS = 3
+FLAP_STEPS = 1800
 DESYNC_SAVE = re.compile(r'desync-t(\d+)\.json$')
 
 HISTORY = []   # time.time() of each restart this launcher made, across its rounds (allowed())
@@ -130,7 +144,9 @@ def inplace_words(text, inplace):
 WHY = {'manual': 'it restarts only when the host presses Resync', 'recent': 'it split again soon after the last restart',
        'often': 'the game was restarted twice in 30 minutes already', 'master': "the server's relay cannot restart games yet",
        'save': 'the game was not saved in time', 'relay': 'the relay was not told',
-       'dropin': 'a game with drop-in slots is not restarted yet', 'cancel': 'the host cancelled it'}
+       'dropin': 'a game with drop-in slots is not restarted yet', 'cancel': 'the host cancelled it',
+       'server': "the server's relay cannot restart a game with drop-in slots yet (the server needs an update)"}
+ECHO_S = 15   # a game with drop-in slots on the master's relay: the host's own client hears the end word back this soon
 
 
 def auto_mode(environ=None):
@@ -457,7 +473,7 @@ class Watch:
     state's resync). monitor_play feeds it every client and relay line, polls it, and ends the session when over()."""
 
     def __init__(self, role, run_dir, session_start, log=print, tell=None, where=None, show=None, own_relay=False,
-                 clock=time.time, off=None, origin=None, share=None, origin_walk=False):
+                 clock=time.time, off=None, origin=None, share=None, origin_walk=False, echo=False):
         self.role = role
         self.run_dir = Path(run_dir)
         self.session_start = session_start
@@ -466,7 +482,9 @@ class Watch:
         self.where = where   # host: a function -> where_word's text (the continued game's code and addresses)
         self.show_cb = show
         self.own_relay = own_relay   # direct, LAN: this PC's relay ends the old session (its RESYNC_END row)
-        self.off = off               # never restarted (WHY's key): a game with drop-in slots
+        self.off = off               # never restarted (WHY's key)
+        self.echo = bool(echo)       # host: the relay's end word must come back to this PC's client (ECHO_S): a game with
+                                     # drop-in slots on the master's relay, which a master before 11 Dec does not pass on
         self.clock = clock
         self.phase = 'play'
         self.inplace = False     # the next game loads in these X4s (session.run): the words say X4 stays open
@@ -500,10 +518,22 @@ class Watch:
         self.healed_at = None
         self.verdict = None      # 'checking', 'healed' or 'apart' (heal_verdict), as the page was last told
         self.splits = 0          # the relay's DESYNC rows (one at a split, then one every 600 steps while apart)
-        self.splits_healed = 0   # ...when the page was told 'healed'
+        self.open = None         # the split being judged: {start, at, base (the relay's mismatches before it)}
+        self.healed = []         # the first steps of the healed splits (FLAP_SPLITS)
+        self.healed_split = None # the newest healed split {start, steps}
+        self.apart = None        # the real desync {start, why}
+        self.healed_count = None # the relay's mismatches at its newest RESYNC row
+        self.client_split = None # the split rule's newest verdict in this PC's client log (SPLIT_ROW): no relay rows here
 
     # ---- input ----
     def client_line(self, k, line):
+        if 'SYNCVIEW_SPLIT' in line:
+            found = SPLIT_ROW.search(line)
+            if found:
+                steps = found.group(4)
+                self.client_split = {'kind': found.group(1), 'start': int(found.group(2)),
+                                     'steps': int(steps) if steps.isdigit() else 1, 'why': found.group(5) or ''}
+            return
         if 'SYNCVIEW_OUT' in line:
             found = SYNCVIEW_OUT.search(line)
             if found and self.desync is None:
@@ -541,12 +571,19 @@ class Watch:
             self.splits += 1
             if self.split_at is None:
                 self.split_at = self.clock()
+            if self.open is None and self.verdict != 'apart':   # a new split (an unsettled one goes on: CHECK_MAX_S)
+                count = MISMATCHES.search(line)
+                first = int(found.group(2))   # the session's first differing step: the first split's own
+                self.open = {'start': first if not self.healed and self.healed_split is None else self.split_tick, 'at': self.clock(),
+                             'base': int(count.group(1)) - 1 if count else None}
         if found and self.desync is None:
             self.desync = int(found.group(2))
             self.mark('desync')
         found = RELAY_RESYNC.match(line)
         if found:
             self.healed_tick, self.healed_at = int(found.group(1)), self.clock()
+            count = MISMATCHES.search(line)
+            self.healed_count = int(count.group(1)) if count else None
         if RELAY_END.match(line):
             self.relay_over = True
             self.mark('relay_end')
@@ -656,8 +693,9 @@ class Watch:
         self.times.setdefault(what, self.clock())
 
     def text(self, key):
-        """TEXT[key], or its in-sync form when no split is known (the host's resync of a game in sync)."""
-        return TEXT.get(f'{key}_in_sync', TEXT[key]) if self.desync is None else TEXT[key]
+        """TEXT[key], or its in-sync form when no split is known or it matched again (the host's resync of a game in sync)."""
+        insync = self.desync is None or self.verdict in ('healed', 'checking')
+        return TEXT.get(f'{key}_in_sync', TEXT[key]) if insync else TEXT[key]
 
     def show(self, phase, text, running=False, **extra):
         text = inplace_words(text, self.inplace)
@@ -679,25 +717,65 @@ class Watch:
             return False
 
     def heal_verdict(self, now=None):
-        """Where a split stands by the relay's rows (CHECK_S): 'checking', 'healed' or 'apart' (sticky)."""
+        """Where the newest split stands (the module's split rule): 'checking', 'healed' or 'apart' (sticky)."""
         now = self.clock() if now is None else now
-        if self.verdict == 'apart' or self.desync is None:
+        if self.verdict == 'apart' or self.apart is not None or self.desync is None:
             return 'apart'
-        since = now - (self.split_at if self.split_at is not None else now)
+        if self.splits == 0 and self.client_split is not None:   # no relay rows on this PC: its client's verdict
+            c = self.client_split
+            if c['kind'] == 'apart':
+                self.apart = self.apart or {'start': c['start'], 'why': c['why'] or 'apart'}
+                return 'apart'
+            if c['kind'] == 'healed':
+                self.healed_split = {'start': c['start'], 'steps': c['steps']}
+                return 'healed'
+            return 'apart' if self.split_at is not None and now - self.split_at >= CHECK_MAX_S else 'checking'
+        o = self.open
+        if o is None:
+            if self.healed_split is not None:
+                return 'healed'
+            if self.splits == 0 and self.split_at is not None:   # only this client's word (SYNCVIEW_OUT), no verdict
+                o = self.open = {'start': self.desync, 'at': self.split_at, 'base': None}
+            else:
+                return self.verdict or 'checking'
+        if o['start'] and o['start'] % CENSUS_STRIDE == 0:
+            self.apart = {'start': o['start'], 'why': 'census'}
+            return 'apart'
         healed = self.healed_tick is not None and (self.split_tick is None or self.healed_tick > self.split_tick)
-        if self.verdict == 'healed' and self.splits > self.splits_healed:
-            return 'apart'           # a new split after the heal
         if healed and now - self.healed_at >= HEAL_S:
+            self.healed.append(o['start'])
+            steps = self.healed_count - o['base'] if self.healed_count is not None and o['base'] is not None else 1
+            self.healed_split = {'start': o['start'], 'steps': max(1, steps)}
+            self.open = None
+            if sum(1 for start in self.healed if o['start'] - start < FLAP_STEPS) >= FLAP_SPLITS:
+                self.apart = {'start': o['start'], 'why': 'often'}
+                return 'apart'
             return 'healed'
+        since = now - o['at']
         if since >= CHECK_MAX_S or (since >= CHECK_S and not healed):
+            self.apart = {'start': o['start'], 'why': 'flicker' if since >= CHECK_MAX_S and healed else 'stays'}
             return 'apart'
         return 'checking'
+
+    def split_words(self):
+        """'One step differed at step 577 and matched again' (the newest healed split)."""
+        s = self.healed_split or {'start': self.desync, 'steps': 1}
+        if s['steps'] <= 1:
+            return f"One step differed at step {s['start']} and matched again"
+        return f"{s['steps']} steps differed from step {s['start']} and matched again"
 
     def advice(self, why):
         """The host's page line while the game goes on out of sync without a restart: what happened and what to do. A
         split refused for coming soon after a restart or the third in 30 minutes is a game that splits again from its desync
         save: the newest save of the game from before a split (savedgames.in_sync_save) is the one to continue."""
         step = f' since step {self.desync}' if self.desync is not None else ''
+        if why == 'server':   # said once: pressing again would do the same (never "press Resync" here)
+            saved = desync_save(self.run_dir)
+            name = (f"{saved['save'].name.split('.')[0]} (step {saved['tick']})" if saved is not None
+                    else "this game's newest save")
+            state = f'Out of sync{step}: the' if self.desync is not None else 'The'
+            return (f"{state} restart did not happen: {WHY['server']}. The game goes on. To restart it: stop the game and "
+                    f"host it again with Continue from {name}; the other players join it with the code.")
         if self.restart_failed:   # the host's /restart that could not end the session
             return f"The restart did not happen ({WHY.get(why, why)}): the game goes on. Try /restart again."
         if self.desync is None and self.manual:   # the host's resync of a game in sync: it goes on as it was
@@ -708,10 +786,12 @@ class Watch:
         saved = desync_save(self.run_dir)
         verdict = self.heal_verdict() if why == 'manual' else 'apart'
         if verdict == 'checking':
-            return f"The players' games differ at step {self.desync}: checking whether they come back together."
+            start = (self.open or {}).get('start', self.desync)
+            return f"In sync so far: checking a difference at step {start}."
         if verdict == 'healed':
-            return (f"The players' games differed from step {self.desync} and are equal again (step {self.healed_tick}): the "
-                    f"game goes on. If something still looks wrong, press Resync.")
+            return f"{self.split_words()}: the game is in sync."
+        if self.apart and self.apart.get('start'):
+            step = f" since step {self.apart['start']}"
         if why == 'manual':
             text = (f"Out of sync{step}: the players' games differ and will not come back together. Nothing restarts by "
                     f"itself: press Resync when you are ready. The game is then saved and restarted for everyone, about "
@@ -745,9 +825,10 @@ class Watch:
     def advise(self, phase, why):
         if why == 'manual':
             self.verdict = self.heal_verdict()
-            if self.verdict == 'healed':
-                self.splits_healed = self.splits
+            if self.verdict in ('checking', 'healed'):
+                phase = self.verdict   # not 'flagged': the page offers no Resync for it (native_gate_lobby.lua)
         text = self.advice(why)
+        self.told_split = self.healed_split
         self.log(f'rejoin: told the page: {text}')
         self.show(phase, text)
 
@@ -796,7 +877,8 @@ class Watch:
             ok, why = (False, self.off) if self.off else allowed(now, self.session_start, manual=self.manual)
             if not ok:
                 self.phase, self.why = 'off', why
-                self.log(f'rejoin: out of sync at step {self.desync}: no automatic restart ({WHY[why]}); the host can press Resync')
+                self.log(f'rejoin: a step differed at {self.desync}: no automatic restart ({WHY[why]}); the split rule judges '
+                         'it, the host can press Resync')
                 self.advise('flagged', why)
                 self.advised = desync_save(self.run_dir) is not None
                 return
@@ -814,8 +896,9 @@ class Watch:
             self.log(f'rejoin: out of sync at step {self.desync}: the game is saved and restarted for everyone' if self.desync is not None
                      else 'rejoin: in sync, the host asked a resync: the game is saved and restarted for everyone')
             self.show('saving', TEXT['saving_restart' if self.restart_now else 'saving'], True)
-        if self.phase == 'off' and self.why == 'manual' and self.desync is not None and self.heal_verdict(now) != self.verdict:
-            self.advise('flagged', 'manual')   # the split came back together, or is told apart now (heal_verdict)
+        if self.phase == 'off' and self.why == 'manual' and self.desync is not None and \
+                (self.heal_verdict(now) != self.verdict or self.healed_split is not getattr(self, 'told_split', None)):
+            self.advise('flagged', 'manual')   # the split matched again, a new one is checked, or it is apart now
         if self.phase in ('off', 'failed', 'cancelled') and not self.advised and desync_save(self.run_dir) is not None:
             self.advised = True   # the desync save came after the line: the line again, with the saves named
             self.advise({'off': 'flagged'}.get(self.phase, self.phase), self.why)
@@ -864,6 +947,17 @@ class Watch:
         if self.phase == 'ending':
             # a session that had ended already (a stop): no client ends for the word, its relay may be gone
             gone = self.stopped is not None and self.restarting and now - self.since >= RESTART_TELL_S
+            if self.echo and not (self.ended or gone or self.stopped is not None):
+                # the master's relay of a drop-in game: the word reaches every client through it, this PC's too; a
+                # master before 11 Dec drops it: nobody ends, so this PC does not end alone either (the others would
+                # be left in a game without their host)
+                if now - self.since <= ECHO_S:
+                    return
+                self.log(f"rejoin: the server's relay did not pass the end word on within {ECHO_S} s (a game with drop-in "
+                         f"slots on a server before 11 Dec): nothing is restarted")
+                self.restarting, self.saved = False, None
+                self.give_up('server')
+                return
             client_done = self.ended or gone or now - self.since > 20
             relay_done = self.relay_over or not self.own_relay or gone or now - self.since > END_WAIT_S
             if client_done and relay_done:
@@ -904,7 +998,13 @@ def next_round(result, info):
         from . import netplay
         name = netplay.clean_name(info.get('name') or '')
         slot = int(info.get('slot') or 1)
-        return f"CONTINUE|{1 if info.get('public') else 0}|{r['save_id']}|{name}|slot={slot}"
+        # A game with drop-in slots continues in its own shape (10 Dec): its slot count and its open slots. A slot nobody
+        # joined is no player of the save (savedgames: left out) and is open again; one a player dropped into is an
+        # ordinary slot of the save, its player a returning one (nethost.continue_plan opens new players' slots only).
+        opened = [int(k) for k in info.get('open') or () if str(k).isdigit()]
+        shape = f"|players={int(info['players'])}|open={','.join(map(str, sorted(opened)))}" \
+            if opened and int(info.get('players') or 0) > 1 else ''
+        return f"CONTINUE|{1 if info.get('public') else 0}|{r['save_id']}|{name}|slot={slot}{shape}"
     where = r.get('where') or {}
     return join_text(info, where)
 

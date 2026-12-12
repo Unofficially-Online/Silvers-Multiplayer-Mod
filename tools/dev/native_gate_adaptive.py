@@ -44,6 +44,17 @@ DELAY_PACE_LOSS = 0.04   # one step less than the p90 path needs, when the media
 # wait for its first step does (the launcher's native_gate_arm_timeout_ms, 300 s): at 240 s against 240 s the host's
 # gate stopped with "relay timeout" one second after this drop (live, 9 Dec); a test holds the two 60 s apart.
 LOAD_DROP_S = 200.0
+# A slot still loading whose launcher says its X4 lives (NGALIVE within ALIVE_QUIET_S: a slow PC, not a gone one) is
+# waited for longer (11 Dec, a live game: a slow PC reached its first step 153 s after the host, 47 s short of
+# the drop). The bound must end a minute before a waiting client gives up on its first permit (a test holds it):
+# released DLLs before gate.first_wait give up after native_gate_arm_timeout_ms (300 s); a DLL with gate.first_wait
+# after native_gate_first_wait_ms (900 s). THE DEFAULT IS 240 s, safe against EVERY released DLL: the lobby server's
+# relay runs this file for games of every release, and a relay that waited longer than a client's own wait would end
+# the game for everyone instead of dropping the slow one. A host's OWN relay (direct / LAN: every player of its game
+# has its release, so its DLL) passes --load-alive-drop-ms (session.OWN_RELAY_LOAD_ALIVE_MS, 840 s). The slow PC itself
+# stops at its gate's boot limit (600 s from its gate start). During the load a slot's reports have not named its
+# address yet, so its launcher's word is taken by the token alone then.
+LOAD_ALIVE_DROP_S = 240.0
 # Busy is not gone (9 Dec jb1: the host's X4 held its main loop 22.7 s at step 2 reading 3.1 GB of a cold game folder, the
 # 15 s stall drop dropped the HOST and the game ended). A client's pongs come from its main thread (lockstep_adaptive.h
 # adapt_datagram), so a hung step and a crashed game are the same silence here. Its launcher knows the difference (its X4
@@ -199,7 +210,8 @@ class AdaptiveBarrier(Barrier):
                  measure_seconds=5.0, measure_ping_ms=20.0, session_ping_ms=200.0, changes=False, decrease=False,
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
                  pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False,
-                 stand_in=(), delay_pace_loss=None, busy_drop_ms=0.0, grace_ms=0.0):
+                 stand_in=(), delay_pace_loss=None, busy_drop_ms=0.0, grace_ms=0.0,
+                 load_alive_drop_ms=LOAD_ALIVE_DROP_S*1000.0):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -214,7 +226,7 @@ class AdaptiveBarrier(Barrier):
             raise ValueError('adaptive decreases need adaptive changes')
         for name, value in (('margin', margin_ms), ('measure', measure_seconds), ('ping', measure_ping_ms), ('ping', session_ping_ms),
                             ('interval', interval_seconds), ('stall report', stall_report_ms), ('stall drop', stall_drop_ms),
-                            ('stall busy', busy_drop_ms), ('stall grace', grace_ms)):
+                            ('stall busy', busy_drop_ms), ('stall grace', grace_ms), ('load alive drop', load_alive_drop_ms)):
             if not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
                 raise ValueError(f'adaptive {name} must be a finite non-negative number')
         if min(measure_ping_ms, session_ping_ms) < 1 or interval_seconds <= 0 or measure_seconds <= 0:
@@ -266,6 +278,7 @@ class AdaptiveBarrier(Barrier):
         self.stall_report, self.stall_drop = stall_report_ms/1000.0, stall_drop_ms/1000.0
         # Busy is not gone (ALIVE_QUIET_S): the long bound for a slot whose launcher says its X4 lives, and the first steps' grace.
         self.busy_drop, self.grace = busy_drop_ms/1000.0, grace_ms/1000.0
+        self.load_alive_drop = max(LOAD_DROP_S, load_alive_drop_ms/1000.0)   # a live loader at the common load (load_bound)
         self.alive_at = {}                    # slot -> when its launcher last said NGALIVE
         self.busy, self.busy_seen = [], set()  # the waits kept past the stall drop's bound (BUSY notices)
         self.schedule = Schedule()
@@ -451,7 +464,8 @@ class AdaptiveBarrier(Barrier):
             return []
         slot = int(f[3])
         peer = self.peers.get(slot)
-        if slot in self.slots and slot not in self.dropped and peer is not None and peer[0] == address[0]:
+        loading = peer is None and self.released < 0 and not self.schedule.entries   # its X4 still loads: no reports yet
+        if slot in self.slots and slot not in self.dropped and (loading or peer is not None and peer[0] == address[0]):
             self.alive_at[slot] = now
         return []
 
@@ -801,9 +815,14 @@ class AdaptiveBarrier(Barrier):
         gone, why = [], {}
         for s in (missing if self.stall_drop else ()):
             if loading:
-                if waited >= max(self.stall_drop, LOAD_DROP_S):
+                bound, alive = self.load_bound(s, now)
+                if waited >= bound:
                     gone.append(s)
                     why[s] = 'load'
+                elif alive and waited >= max(self.stall_drop, LOAD_DROP_S) and (s, -1) not in self.busy_seen:
+                    self.busy_seen.add((s, -1))   # past the silent bound, its launcher says it still loads: said once
+                    self.notices.append(f'NATIVE_GATE BUSY slot={s} tick=0 waited_ms={1000*waited:.0f} why=loading '
+                                        f'drop_after_s={bound:g} at={self.wall_at()}')
             elif s in self.left:   # NGLEAVE: no wait
                 gone.append(s)
             elif waited >= self.stall_drop:
@@ -830,6 +849,12 @@ class AdaptiveBarrier(Barrier):
                 return []
             out += self.advance(now)
         return out
+
+    def load_bound(self, slot, now):
+        """(seconds the others wait at the common load for slot, its launcher said lately that its X4 lives)."""
+        heard = self.alive_at.get(slot)
+        alive = heard is not None and now-heard < ALIVE_QUIET_S
+        return max(self.stall_drop, self.load_alive_drop if alive else LOAD_DROP_S), alive
 
     def drop_bound(self, slot, since, now):
         """(seconds the others wait for slot, why) at a stall that began at `since`, after the stall drop's bound:
@@ -943,13 +968,33 @@ class AdaptiveBarrier(Barrier):
         rtt = {s: self.rtt.summary(s).get('p90') for s in self.active()}
         return rtt, (entry[1]-1 if entry else None), (entry[2] if entry else None)
 
+    NET_WINDOW_S = 30.0
+
+    def sync_network(self):
+        """{slot: ms} the network round trip alone: the median of the pongs' lower ends (the measured round trip less the
+        time the ping may have waited for the client's frame: RoundTrips) over the newest NET_WINDOW_S. The p90 of the
+        middle (sync_extra's rtt) holds half the PC's step and every hitch: a PC needing 54 ms a step read as a high ping."""
+        out = {}
+        for s in self.active():
+            rows = self.rtt.samples.get(s) or ()
+            if rows:
+                newest = rows[-1][0]
+                lows = [low for at, low, _high in rows if at >= newest-self.NET_WINDOW_S]
+                out[s] = percentile(lows, .5) if lows else None
+        return out
+
     def status(self, now):
         status = super().status(now)
         entry = self.schedule.entries[-1] if self.schedule.entries else None
+        net = self.sync_network()
+        loads = getattr(getattr(self, 'rate_policy', None), 'loads', None) or {} if self.rate else {}
         status.update({'adaptive': True, 'epoch': len(self.schedule), 'k': entry[1]-1 if entry else None,
                        'pilot_delay': entry[2] if entry else None, 'permitted': self.permitted(),
                        'dropped': dict(self.dropped), 'stalls': len(self.stalls),
-                       'rtt_p90_ms': {s: self.rtt.summary(s).get('p90') for s in self.slots}})
+                       'rtt_p90_ms': {s: self.rtt.summary(s).get('p90') for s in self.slots},
+                       'net_ms': {s: round(ms, 1) for s, ms in net.items() if ms is not None},
+                       'step_ms': {s: round(row['step_us']/1000.0, 1) for s, row in sorted(loads.items())
+                                   if s in self.slots and row.get('step_us') is not None}})
         return status
 
     def summary(self, light=False):

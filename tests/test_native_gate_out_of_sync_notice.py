@@ -15,6 +15,7 @@ try:
 except ImportError:   # pragma: no cover - the suite's other Lua tests need it as well
     LuaRuntime = None
 
+SYNCVIEW = (Path(__file__).resolve().parents[1] / 'tools/dev/native_gate_syncview.lua').read_text(encoding='utf-8')
 SETUP = r"""
 notices, chat = {}, {}
 X4LAN_NATIVE_GATE_DEFAULTS = {notice = function(text) notices[#notices + 1] = text end}
@@ -32,9 +33,10 @@ class OutOfSyncNotice(unittest.TestCase):
         lua = self.lua = LuaRuntime(unpack_returned_tuples=True)
         lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
         lua.execute(SETUP)
+        lua.execute(SYNCVIEW)   # the split rule (X4LAN_SPLIT_JUDGE)
         self.g = lua.globals()
         self.g.mp_menu = lua.execute(MP_BLOCK + '\nreturn mp_menu')   # (a local of the probe's chunk)
-        self.g.mp_menu.OOS_CHECK_STEPS = 0   # these tests: a split that stays apart, told at once (the check: its own test)
+        # these tests' default view: a split from 120 still apart at 1300: told at once (the check: its own tests)
         self.watch = self.g.mp_menu.oos_watch
 
     def chat(self):
@@ -65,57 +67,84 @@ class OutOfSyncNotice(unittest.TestCase):
         self.assertEqual(rows, ['OOS_NOTICE first=120 count=1 save=- at=121', 'OOS_NOTICE first=120 count=2 save=- at=1500',
                                 'OOS_NOTICE first=120 count=3 save=- at=2500'])
 
-    def test_a_split_is_checked_first_and_one_that_heals_is_told_so_not_out_of_sync(self):
-        """10 Dec, the owner's hand test: a conversation ended 11 steps apart, the digests differed for 12 steps and were
-        equal again, and the notice had already said "will not come back together" (a 4-minute Resync for a 0.6 s
-        difference). The first 60 steps of a split say "checking"; a split still apart then is told as before; one whose
-        digests are equal again for 60 compared steps is told that, once, and the host may still resync."""
+    def view(self, text):
+        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=%s'" % text)
+
+    def test_a_split_is_checked_quietly_and_one_that_heals_is_told_in_sync(self):
+        """10 Dec, the owner's hand test: the digests differed for 12 steps and were equal again; the notice had already
+        said "will not come back together". While a split is checked nothing is shown; one equal again for 60 compared
+        steps is told once, quietly, as in sync; the page says so; no Resync is flagged."""
         m = self.g.mp_menu
-        m.OOS_CHECK_STEPS = 60
-        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 130953}; sync_text = 'age_ms=10 count=1 refused=0 view=130958|6|130953|1|1:aa,2:bb||-|-'")
-        self.assertTrue(self.watch(10, 130959))
-        self.assertIn('checking whether they come back together', self.chat()[-1])
-        self.assertNotIn('OUT OF SYNC', self.chat()[-1])
-        self.assertEqual(m.page_line(5), 'The games differ at step 130953: checking whether they come back together')
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=130970|12|130953|0|1:cc,2:cc||-|-'")
-        self.assertFalse(self.watch(11, 130971))                   # equal again: still checking, nothing more said
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=131012|12|130953|0|1:dd,2:dd||-|-'")
-        self.assertFalse(self.watch(12, 131013))                   # past the 60 steps, equal for 42 only: waits
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=131031|12|130953|0|1:ee,2:ee||-|-'")
-        self.assertTrue(self.watch(13, 131032))                    # equal for 61 compared steps: healed, told once
-        text = self.chat()[-1]
-        self.assertIn('differed for 12 steps from step 130953 and are equal again', text)
-        self.assertIn('the host can still resync', text)
-        self.assertNotIn('will not come back together', text)
+        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 130953}")
+        self.view('130958|6|130953|1|1:aa,2:bb||-|-|||130953:130958||')
+        self.assertFalse(self.watch(10, 130959))                   # checking: nothing on the screen
+        self.assertEqual(len(self.chat()), 0)
+        self.assertEqual(m.page_line(5), 'In sync with the other players (checking a difference at step 130953)')
+        self.view('130970|12|130953|0|1:cc,2:cc||-|-|||130953:130964||')
+        self.assertFalse(self.watch(11, 130971))
+        self.view('131031|12|130953|0|1:ee,2:ee||-|-|||130953:130964||')
+        self.assertTrue(self.watch(13, 131032))                    # equal for 67 compared steps: healed, told once
+        self.assertEqual(self.chat()[-1], '12 steps differed from step 130953 and matched again: the game is in sync.')
+        self.assertEqual(self.g.chat[1].color, 'text_normal')
         self.assertFalse(self.watch(200, 135000))                  # nothing again while it stays equal
-        self.assertEqual(m.page_line(5), 'The games differed from step 130953 and are equal again; the host can still resync')
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=135010|13|130953|1|1:aa,2:bb||-|-'")
-        self.assertTrue(self.watch(201, 135011))                   # it differs again: out of sync, as before
-        self.assertIn('OUT OF SYNC since step 130953', self.chat()[-1])
+        self.assertEqual(m.page_line(5), '12 steps differed from step 130953 and matched again: the game is in sync')
+        self.assertFalse(self.g.X4LAN_RESYNC_UI.state().flagged)
+        self.view('135010|13|130953|1|1:aa,2:bb||-|-|||135008:135010||')
+        self.assertFalse(self.watch(201, 135011))                  # a new split: checked on its own
+        self.view('135070|73|130953|1|1:aa,2:bb||-|-|||135008:135070||')
+        self.assertTrue(self.watch(202, 135071))                   # still apart 60 steps on: out of sync
+        self.assertIn('OUT OF SYNC since step 135008', self.chat()[-1])
+        self.assertIn('OUT OF SYNC since step 135008', m.page_line(5))
+        self.assertTrue(self.g.X4LAN_RESYNC_UI.state().flagged)
         rows = [r for r in self.g.logs.values() if r.startswith('OOS_')]
-        self.assertEqual([r.split(' ')[0] for r in rows], ['OOS_CHECKING', 'OOS_HEALED', 'OOS_NOTICE'])
+        self.assertEqual([r.split(' ')[0] for r in rows], ['OOS_CHECKING', 'OOS_HEALED', 'OOS_CHECKING', 'OOS_NOTICE'])
+
+    def test_one_step_splits_that_match_again_are_in_sync_and_save_nothing(self):
+        """11 Dec, the owner's games: one step differed (23392, then 30561; 577 in another game), the next was equal again;
+        the second was told as out of sync for good and the host's PC saved a 54 MB desync save. Now: a quiet line for
+        each, no out-of-sync notice, no Resync flagged, no desync save asked by the host."""
+        self.slot(1)
+        self.lua.execute("""saves = {}
+          ticklog.desync_save = function(step, tick) saves[#saves + 1] = step .. '@' .. tick return true end
+          X4LAN_SYNCVIEW = {out_first = 23392}""")
+        m = self.g.mp_menu
+        for compared, n, split in ((23400, 1, '23392:23392'), (23460, 1, '23392:23392'), (30570, 2, '30561:30561'),
+                                   (30630, 2, '30561:30561'), (40000, 2, '30561:30561')):
+            self.view(f'{compared}|{n}|23392|0|1:aa,2:aa||-|-|||{split}||')
+            self.lua.execute(f'poll = {{issued = {compared + 8}, active = true}}')
+            m.oos_watch(compared / 25, compared + 8)
+            m.session_watch()
+        self.assertEqual(self.chat(), ['One step differed at step 23392 and matched again: the game is in sync.',
+                                       'One step differed at step 30561 and matched again: the game is in sync.'])
+        self.assertEqual(len(self.g.saves), 0)
+        self.assertFalse(self.g.X4LAN_RESYNC_UI.state().flagged)
+        self.assertFalse(any(str(r).startswith('OOS_NOTICE') for r in self.g.logs.values()))
+        # a census step differs (the census joins the digest at that one step only): a real desync at once, the save asked
+        self.view('41410|3|23392|0|1:aa,2:aa||-|-|||41400:41400||')
+        m.session_watch()
+        self.assertEqual(list(self.g.saves.values())[:1], ['41400@1830'])
+        self.assertIn('OUT OF SYNC since step 41400', self.chat()[-1])
+        self.assertTrue(self.g.X4LAN_RESYNC_UI.state().flagged)
 
     def test_a_split_that_stays_apart_is_told_after_the_check(self):
-        """The owner's second case (10 Dec, step 3528): every step apart from the split on: "checking" at once, the
-        out-of-sync notice when the 60 steps are over. Digests equal at single steps only (9 Dec) are no heal: told at
-        the check's end at the latest."""
-        m = self.g.mp_menu
-        m.OOS_CHECK_STEPS = 60
-        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 3528}; sync_text = 'age_ms=10 count=1 refused=0 view=3534|7|3528|1|1:aa,2:bb||-|-'")
-        self.assertTrue(self.watch(10, 3535))
-        self.assertFalse(self.watch(11, 3587))
-        self.assertTrue(self.watch(12, 3588))
+        """The owner's second case (10 Dec, step 3528): every step apart from the split on: told when 60 steps of it are
+        compared. Digests equal at single steps only (9 Dec) are no heal: told 600 steps after the split at the latest."""
+        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 3528}")
+        self.view('3534|7|3528|1|1:aa,2:bb||-|-|||3528:3534||')
+        self.assertFalse(self.watch(10, 3535))
+        self.view('3587|60|3528|1|1:aa,2:bb||-|-|||3528:3587||')
+        self.assertFalse(self.watch(11, 3588))
+        self.view('3588|61|3528|1|1:aa,2:bb||-|-|||3528:3588||')
+        self.assertTrue(self.watch(12, 3589))
         self.assertIn('OUT OF SYNC since step 3528', self.chat()[-1])
         self.setUp()
-        m = self.g.mp_menu
-        m.OOS_CHECK_STEPS = 60
-        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 120}; sync_text = 'age_ms=10 count=1 refused=0 view=200|30|120|0|1:aa,2:aa||-|-'")
-        self.assertTrue(self.watch(10, 121))
-        self.assertFalse(self.watch(11, 300))                      # equal at this step, a mismatch 0 steps ago
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=700|31|120|0|1:aa,2:aa||-|-'")
+        self.lua.execute("X4LAN_SYNCVIEW = {out_first = 120}")
+        self.view('200|30|120|0|1:aa,2:aa||-|-|||120:199||')
+        self.assertFalse(self.watch(11, 300))                      # equal at this step, a mismatch 1 step ago
+        self.view('700|31|120|0|1:aa,2:aa||-|-|||120:690||')
         self.assertFalse(self.watch(12, 701))
-        self.lua.execute("sync_text = 'age_ms=10 count=1 refused=0 view=719|32|120|0|1:aa,2:aa||-|-'")
-        self.assertTrue(self.watch(13, 720))                       # 600 steps on, still flickering: out of sync
+        self.view('720|32|120|0|1:aa,2:aa||-|-|||120:715||')
+        self.assertTrue(self.watch(13, 721))                       # 600 steps on, still flickering: out of sync
         self.assertIn('OUT OF SYNC since step 120', self.chat()[-1])
 
     def test_slots_1_2_3_and_8_each_told_at_once_the_host_how_to_resync(self):

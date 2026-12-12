@@ -1037,6 +1037,7 @@ static void mpp_switch_back(unsigned code) {
     if(j && !pstk_scope_slot && pslot_switch_enter(j)) return;
     InterlockedIncrement64(&mpp_switch_back_fails);
 }
+static unsigned mdp_signal_count;static unsigned mdp_signal_take(const unsigned char *cue);   /* lockstep_md_presentation.h */
 static unsigned mpp_frame_enter_owner(void *cue) {
     if(!mpp_armed) return 0;
     const unsigned scope=pstk_scope_slot;
@@ -1062,9 +1063,11 @@ static unsigned mpp_frame_enter_owner(void *cue) {
     if(mpp_tree_slot && (!k || (tree && !mpp_place_slot)) && mpp_tree_enter_watch(cue)) extra|=MPP_FRAME_WATCH;
     unsigned gen1=0;
     if(!k && mpp_gen1_frame(scope)) {k=1;gen1=MPP_FRAME_GEN1;++mpp_gen1_depth;InterlockedIncrement64(&mpp_gen1_frames);}   /* player 1's offers */
-    if(!k) {   /* nobody's: a frame of a script shown to a slot presents for it */
+    if(!k) {   /* nobody's: a frame of a script shown to a slot presents for it, and so does one an owned frame signalled */
         unsigned shown=0;
-        if(mpp_shown_count && !scope && (shown=mpp_shown_of(cue))!=0 && (!mpp_shown_depth || mpp_shown_slot==shown)) {
+        if(!scope && mdp_signal_count) shown=mdp_signal_take(cue);   /* lockstep_md_presentation.h: taken here or never */
+        if(!shown && mpp_shown_count && !scope) shown=mpp_shown_of(cue);
+        if(shown && (!mpp_shown_depth || mpp_shown_slot==shown)) {
             if(!mpp_shown_depth++) mpp_shown_slot=shown;
             spl_owner_enter(shown);InterlockedIncrement64(&mpp_shown_frames);
             return extra|MPP_FRAME_SHOWN;

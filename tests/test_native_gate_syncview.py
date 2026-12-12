@@ -70,7 +70,9 @@ class SyncView(unittest.TestCase):
         self.assertTrue(any(t.startswith('2 Player 2') and t.endswith('41 ms') for t in texts), texts)
         self.assertIn('X4 Online 0.24.0', texts[-1])
         self.g.sync_text = TOKEN_FREE + '1300|7|1251|1|1:3fa9c1d2,2:77aa0011||-|-'
-        self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7)')
+        self.assertEqual(self.texts()[0], 'IN SYNC  (checking a difference at step 1 251)')   # (11 Dec) checked first
+        self.g.sync_text = TOKEN_FREE + '1320|7|1251|1|1:3fa9c1d2,2:77aa0011||-|-'
+        self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7)')     # still apart 60 steps on
         self.g.sync_text = TOKEN_FREE + '1400|7|1251|0|1:3fa9c1d2,2:3fa9c1d2||-|-'
         # equal digests after a split: still out of sync (9 Dec: 'IN SYNC again' over two games that stayed apart)
         self.assertEqual(self.texts()[0], 'OUT OF SYNC  since step 1 251  (mismatches 7; digests equal at this step)')
@@ -78,6 +80,92 @@ class SyncView(unittest.TestCase):
         self.g.sync_text = 'age_ms=9000 count=12 refused=0 view=1400|0|-|0|||-|-'
         self.assertEqual(self.texts()[0], 'SYNC: no word from the relay for 9 s')
         self.assertIsNone(self.M.parse('nonsense'))
+
+    def judge(self, views, stride=1800):
+        """The verdicts of X4LAN_SPLIT_JUDGE over a list of NGSYNC views (fields after the slot)."""
+        st = self.lua.table()
+        return [self.g.X4LAN_SPLIT_JUDGE(st, self.M.parse(TOKEN_FREE + v), stride) for v in views], st
+
+    def test_a_one_step_split_that_matched_again_is_in_sync(self):
+        """11 Dec, the owner's games: one step differed (577; 23392 and 30561 in another game) and the next was equal again;
+        the page said OUT OF SYNC for good. Each split is judged on its own: equal again for 60 compared steps = healed,
+        a quiet note; a second one later is healed too; the relay's split field names it exactly."""
+        kinds, st = self.judge(['570|0|-|0|1:aa,2:aa||-|-|||-||',
+                                '585|1|577|0|1:aa,2:aa||-|-|||577:577||',          # one step differed, equal again
+                                '640|1|577|0|1:aa,2:aa||-|-|||577:577||',          # 63 equal steps after it
+                                '30570|2|577|0|1:aa,2:aa||-|-|||30561:30561||',    # a second one, much later
+                                '30625|2|577|0|1:aa,2:aa||-|-|||30561:30561||'])
+        self.assertEqual(kinds, ['in_sync', 'checking', 'healed', 'checking', 'healed'])
+        self.assertEqual((st.healed_split.start, st.healed_split.steps), (30561, 1))
+        self.g.sync_text = TOKEN_FREE + '585|1|577|0|1:aa,2:aa||-|-|||577:577||'
+        self.assertEqual(self.texts()[0], 'IN SYNC  (checking a difference at step 577)')
+        self.g.sync_text = TOKEN_FREE + '640|1|577|0|1:aa,2:aa||-|-|||577:577||'
+        self.assertEqual(self.texts()[0], 'IN SYNC  (One step differed at step 577 and matched again)')
+        self.assertEqual(self.M.verdict(self.M.view)[1], 'text_positive')
+
+    def test_what_stays_a_real_desync(self):
+        # still differing 60 steps after its first step
+        self.assertEqual(self.judge(['1300|7|1251|1|1:aa,2:bb||-|-|||1251:1300||',
+                                     '1311|17|1251|1|1:aa,2:bb||-|-|||1251:1311||'])[0], ['checking', 'apart'])
+        # a census step (the census joins the digest at that one step only): real at once, though equal again after
+        kinds, st = self.judge(['16210|1|16200|0|1:aa,2:aa||-|-|||16200:16200||'])
+        self.assertEqual((kinds, st.apart.why), (['apart'], 'census'))
+        self.assertEqual(self.judge(['16210|1|16200|0|1:aa,2:aa||-|-|||16200:16200||'], stride=900)[0], ['apart'])
+        self.assertEqual(self.judge(['16210|1|16200|0|1:aa,2:aa||-|-|||16200:16200||'], stride=7000)[0], ['checking'])
+        # equal at single steps only (9 Dec): not healed 600 steps after the split
+        kinds, st = self.judge(['130|5|120|0|1:aa,2:aa||-|-|||120:128||', '400|30|120|0|1:aa,2:aa||-|-|||120:390||',
+                                '721|31|120|0|1:aa,2:aa||-|-|||120:700||'])
+        self.assertEqual((kinds, st.apart.why), (['checking', 'checking', 'apart'], 'flicker'))
+        # a game that keeps parting: the third healed split within 1800 steps
+        views = []
+        for n, start in enumerate((5000, 5600, 6200), 1):
+            views += ['%d|%d|5000|0|1:aa,2:aa||-|-|||%d:%d||' % (start + 5, n, start, start),
+                      '%d|%d|5000|0|1:aa,2:aa||-|-|||%d:%d||' % (start + 70, n, start, start)]
+        kinds, st = self.judge(views)
+        self.assertEqual((kinds, st.apart.why), (['checking', 'healed', 'checking', 'healed', 'checking', 'apart'], 'often'))
+        # apart stays apart
+        self.assertEqual(self.g.X4LAN_SPLIT_JUDGE(st, self.M.parse(TOKEN_FREE + '9000|3|5000|0|1:aa,2:aa||-|-|||6200:6200||')),
+                         'apart')
+
+    def test_an_older_relay_without_the_split_field(self):
+        """No field 11: the first split's step is the view's first; a later one's the compared step when the count rose."""
+        kinds, st = self.judge(['585|1|577|0|1:aa,2:aa||-|-', '650|1|577|0|1:aa,2:aa||-|-',
+                                '9010|2|577|0|1:aa,2:aa||-|-', '9080|2|577|0|1:aa,2:aa||-|-'])
+        self.assertEqual(kinds, ['checking', 'healed', 'checking', 'healed'])
+        self.assertEqual(st.healed_split.start, 9010)
+        self.assertEqual(self.judge(['1810|1|1800|0|1:aa,2:aa||-|-'])[0], ['apart'])   # the first split's step is exact
+
+    def test_each_verdict_is_logged_once_for_the_launcher(self):
+        self.g.logged = self.lua.table()
+        self.lua.execute("DebugError = function(text) logged[#logged + 1] = text end")
+        for view in ('585|1|577|0|1:aa,2:aa||-|-|||577:577||', '590|1|577|0|1:aa,2:aa||-|-|||577:577||',
+                     '640|1|577|0|1:aa,2:aa||-|-|||577:577||', '700|1|577|0|1:aa,2:aa||-|-|||577:577||',
+                     '900|2|577|1|1:aa,2:bb||-|-|||890:900||', '960|60|577|1|1:aa,2:bb||-|-|||890:960||'):
+            self.g.sync_text = TOKEN_FREE + view
+            self.M.read()
+        rows = [row for row in lua_list(self.g.logged) if 'SYNCVIEW_SPLIT' in row]
+        self.assertEqual(rows, ['[X4LAN] SYNCVIEW_SPLIT kind=checking start=577 last=577 steps=-',
+                                '[X4LAN] SYNCVIEW_SPLIT kind=healed start=577 last=577 steps=1',
+                                '[X4LAN] SYNCVIEW_SPLIT kind=checking start=890 last=900 steps=-',
+                                '[X4LAN] SYNCVIEW_SPLIT kind=apart start=890 last=960 steps=59 why=stays'])
+
+    def test_each_players_network_and_pc_and_who_slows_the_game(self):
+        """11 Dec, the owner: "<player 3>'s ping is ridiculously high": that PC needs 54 ms a step. Two numbers per player:
+        the network round trip alone (the relay's field 12) and the PC's step time (field 13), and plain words for a PC
+        that slows the game."""
+        self.lua.execute("X4LAN_SYNCVIEW.start{cfg = {native_gate_tick_hz = 20}, gate = gate, slot = 1, clients = 3}")
+        self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:aa,2:aa,3:aa|1:20,2:190,3:913|2|4|||-|1:1,2:180,3:41|1:12,2:20,3:54'
+        texts = self.texts()
+        self.assertIn('1 Player 1         network 1 ms   PC 12 ms a step', texts)
+        self.assertIn('2 Player 2         network 180 ms   PC 20 ms a step', texts)
+        self.assertIn('3 Player 3         network 41 ms   PC 54 ms a step', texts)
+        self.assertIn('  slows the game: 54 ms per step; 50 ms needed for full speed at 20 steps a second', texts)
+        self.assertEqual(sum('slows the game' in t for t in texts), 1)
+        self.assertFalse([t for t in texts if '913' in t], texts)
+        # the automatic rate lowered for player 2's PC (rate field '25:2:a'): it sets the speed
+        self.lua.execute("X4LAN_SYNCVIEW.start{cfg = {native_gate_tick_hz = 25}, gate = gate, slot = 1, clients = 2}")
+        self.g.sync_text = TOKEN_FREE + '1195|0|-|0|1:aa,2:aa|1:20,2:90|2|4||25:2:a|-|1:5,2:60|1:12,2:38'
+        self.assertIn('  sets the speed: 38 ms per step, so the game runs at 25 steps a second', self.texts())
 
     def test_the_first_differing_step_is_logged_once_for_the_launcher(self):
         self.g.logged = self.lua.table()
@@ -307,8 +395,8 @@ class Performance(unittest.TestCase):
         self.assertEqual(rows[1], 'Speed    22.2 of 30 steps/s   0.74x real time   44 fps')
         self.assertIn('this PC is the slowest: the others wait for it', rows[2])   # player 2 is this PC
         self.assertRegex(rows[3], r'^Last min \.+  worst step 45 ms, \d s ago$')
-        self.assertEqual(rows[4], 'Players  1 Player 1         ping 38 ms   game waited for it 2%')
-        self.assertEqual(rows[5], '         2 Player 2         ping 41 ms   game waited for it 41%')
+        self.assertEqual(rows[4], 'Players  1 Player 1     round trip 38 ms   waited for it 2%')    # an older relay
+        self.assertEqual(rows[5], '         2 Player 2     round trip 41 ms   waited for it 41%')
         self.assertEqual(rows[6], 'Input    180 ms from key to ship (4 steps)')
         self.assertEqual(rows[7], 'This PC  45.0 ms a step   X4 uses 10.0 GB')
         # the step's slot is 33.3 ms: 3.3 of the 15 ms waited are this PC's own spare time, the rest is for the others

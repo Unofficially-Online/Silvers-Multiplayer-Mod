@@ -208,6 +208,8 @@ class Sources:
     log_from: tuple = ()               # (client folder, byte): where the whole X4 log goes on (a desync report sent the rest)
     ips: tuple = ()                    # (kind, address, pseudonym): the names an earlier report of the game gave
     machine: dict | None = None        # machine.report_files' context: profile (the session profile), log (its X4 log)
+    attach: tuple = ()                 # (arcname, path): the players' records this host received (hostreports.py),
+                                       # zips scrubbed on their own PCs: stored as they are, newest problem first
 
 
 @dataclass
@@ -360,6 +362,13 @@ class ZipWriter:
         if self.size() + len(buffer.getvalue()) + reserve > self.cap:
             return False
         self.zip.writestr(name, data)
+        return True
+
+    def add_stored(self, name, path, reserve=0):
+        """A file as it is (a zip already compressed), when it fits under the cap."""
+        if self.size() + Path(path).stat().st_size + 1024 + reserve > self.cap:
+            return False
+        self.zip.write(path, name, compress_type=zipfile.ZIP_STORED)
         return True
 
     def close(self):
@@ -618,6 +627,14 @@ def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEP
     for prefix, folder, since in sources.census:   # a running X4's census records (x4ls copies them only at the end)
         for record_tick, path, _complete in ordered_census(census_files(folder, since), tick):
             bundle.add_census(census_name(f'live/{prefix}', record_tick), path)
+    for name, path in sources.attach:   # the other players' records (hostreports.py): what fits under the cap
+        try:
+            if bundle.writer.add_stored(name, path, bundle.reserve):
+                manifest.files.append({'name': name, 'size': Path(path).stat().st_size, 'cut': False})
+            else:
+                manifest.left_out.append({'name': name, 'why': f'the report is full ({cap >> 20} MB)'})
+        except OSError as error:
+            manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
     if not manifest.runs:
         manifest.runs = []
     return bundle.finish(meta)
@@ -820,15 +837,18 @@ def load_settings(folder):
     if not isinstance(data, dict):
         data = {}
     return {'auto': data.get('send') is True, 'notice_release': str(data.get('notice_release') or ''),
-            'last': data.get('last') if isinstance(data.get('last'), dict) else None}
+            'last': data.get('last') if isinstance(data.get('last'), dict) else None,
+            'host': data.get('host') is not False}   # "Send problem data to the host" (hostreports.py): on unless turned off
 
 
 def save_settings(folder, settings):
-    """The settings as load_settings gives them, written as {'send', 'notice_release', 'last'} (no 'auto' key)."""
+    """The settings as load_settings gives them, written as {'send', 'notice_release', 'last', 'host'} (no 'auto'
+    key)."""
     if folder is None:
         return
     data = {'send': settings.get('auto') is True, 'notice_release': str(settings.get('notice_release') or ''),
-            'last': settings.get('last') if isinstance(settings.get('last'), dict) else None}
+            'last': settings.get('last') if isinstance(settings.get('last'), dict) else None,
+            'host': settings.get('host') is not False}
     try:
         Path(folder).mkdir(parents=True, exist_ok=True)
         path = Path(folder) / SETTINGS

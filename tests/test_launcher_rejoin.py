@@ -372,37 +372,89 @@ class ManualWatchTests(HostWatchTests):
         self.assertFalse(w.take_offer())
 
 
-    def test_a_split_that_comes_back_together_is_checked_then_told_equal_again(self):
+    def test_a_split_that_comes_back_together_is_checked_then_told_in_sync(self):
         """10 Dec: a conversation ended 11 steps apart on two clients; the relay's digests differed for 12 steps and were
-        equal again, yet the page said "will not come back together". Now the page checks first, by the relay's rows."""
+        equal again, yet the page said "will not come back together". Now the page checks first, by the relay's rows; a
+        split that matched again is in sync (no Resync flagged), and a later one is checked on its own (11 Dec)."""
         w = self.watch()
         w.relay_line('NATIVE_GATE DESYNC tick=3528 slots=2 first=3528 mismatches=1')
         w.poll()
         self.assertEqual((w.phase, w.why, self.words), ('off', 'manual', []))
-        self.assertIn('differ at step 3528: checking whether they come back together', self.shown[-1]['text'])
+        self.assertEqual((self.shown[-1]['phase'], self.shown[-1]['text']),
+                         ('checking', 'In sync so far: checking a difference at step 3528.'))
         self.clock.now += 0.5
         w.relay_line('NATIVE_GATE RESYNC tick=3540 mismatches=12')
         w.poll()
         self.assertIn('checking', self.shown[-1]['text'])                  # equal, but not for long enough yet
         self.clock.now += rejoin.HEAL_S
         w.poll()
-        text = self.shown[-1]['text']
-        self.assertIn('differed from step 3528 and are equal again (step 3540): the game goes on', text)
-        self.assertIn('press Resync', text)
-        self.assertNotIn('will not come back together', text)
+        self.assertEqual((self.shown[-1]['phase'], self.shown[-1]['text']),
+                         ('healed', '12 steps differed from step 3528 and matched again: the game is in sync.'))
         self.clock.now += 60
         w.poll()
-        self.assertEqual(len([x for x in self.shown if 'equal again' in x['text']]), 1)   # told once
-        # a new split after the heal: apart at once
-        w.relay_line('NATIVE_GATE DESYNC tick=9000 slots=2 first=3528 mismatches=13')
+        self.assertEqual(len([x for x in self.shown if 'matched again' in x['text']]), 1)   # told once
+        # a new split after the heal: checked on its own; it matches again too
+        w.relay_line('NATIVE_GATE DESYNC tick=9010 slots=2 first=3528 mismatches=13')
         w.poll()
-        self.assertIn('Out of sync since step 3528', self.shown[-1]['text'])
+        self.assertEqual(self.shown[-1]['text'], 'In sync so far: checking a difference at step 9010.')
+        w.relay_line('NATIVE_GATE RESYNC tick=9011 mismatches=13')
+        self.clock.now += rejoin.HEAL_S
+        w.poll()
+        self.assertEqual(self.shown[-1]['text'], 'One step differed at step 9010 and matched again: the game is in sync.')
+        # a third one stays apart: out of sync, the Resync advice
+        w.relay_line('NATIVE_GATE DESYNC tick=20000 slots=2 first=3528 mismatches=14')
+        w.poll()
+        self.clock.now += rejoin.CHECK_S
+        w.poll()
+        self.assertEqual(self.shown[-1]['phase'], 'flagged')
+        self.assertIn('Out of sync since step 20000', self.shown[-1]['text'])
         self.assertIn('press Resync when you are ready', self.shown[-1]['text'])
-        w.relay_line('NATIVE_GATE RESYNC tick=9001 mismatches=14')
+        w.relay_line('NATIVE_GATE RESYNC tick=20100 mismatches=114')
         self.clock.now += 60
         w.poll()
         self.assertIn('Out of sync', self.shown[-1]['text'])               # apart stays apart
         self.assertEqual(self.words, [])
+
+    def test_the_owners_one_step_splits_of_11_dec(self):
+        """Rows of the owner's games: one step differed at 23392 (equal at 23393), again at 30561 (equal at 30562): in sync
+        both times. A census step that differs (the census joins the digest at that one step only) is a real desync at
+        once; three healed splits within 1800 steps too."""
+        w = self.watch()
+        for tick, count in ((23392, 1), (30561, 2)):
+            w.relay_line(f'NATIVE_GATE DESYNC tick={tick} slots=2 first=23392 mismatches={count}')
+            w.relay_line(f'NATIVE_GATE RESYNC tick={tick + 1} mismatches={count}')
+            w.poll()
+            self.clock.now += rejoin.HEAL_S
+            w.poll()
+            self.assertEqual(self.shown[-1]['text'], f'One step differed at step {tick} and matched again: the game is in sync.')
+        self.assertFalse([x for x in self.shown if 'Out of sync' in x['text'] or x['phase'] == 'flagged'], self.shown)
+        w.relay_line('NATIVE_GATE DESYNC tick=41400 slots=2 first=23392 mismatches=3')
+        w.relay_line('NATIVE_GATE RESYNC tick=41401 mismatches=3')
+        w.poll()
+        self.assertEqual(self.shown[-1]['phase'], 'flagged')
+        self.assertIn('Out of sync since step 41400', self.shown[-1]['text'])
+        w = self.watch()
+        for n, tick in enumerate((5000, 5600, 6200), 1):
+            w.relay_line(f'NATIVE_GATE DESYNC tick={tick} slots=2 first=5000 mismatches={n}')
+            w.relay_line(f'NATIVE_GATE RESYNC tick={tick + 1} mismatches={n}')
+            w.poll()
+            self.clock.now += rejoin.HEAL_S
+            w.poll()
+        self.assertIn('Out of sync since step 6200', self.shown[-1]['text'])
+
+    def test_without_relay_rows_the_clients_verdict_tells_the_page(self):
+        """A game on the master's relay: the host's launcher sees no relay rows, only its client's (SYNCVIEW_OUT, then the
+        split rule's SYNCVIEW_SPLIT)."""
+        w = self.watch()
+        w.client_line(1, '[X4LAN] SYNCVIEW_OUT first=577 compared=585 mismatches=1 diverged=false digests=1:aa,2:aa')
+        w.poll()
+        self.assertEqual(self.shown[-1]['phase'], 'checking')
+        w.client_line(1, '[X4LAN] SYNCVIEW_SPLIT kind=healed start=577 last=577 steps=1')
+        w.poll()
+        self.assertEqual(self.shown[-1]['text'], 'One step differed at step 577 and matched again: the game is in sync.')
+        w.client_line(1, '[X4LAN] SYNCVIEW_SPLIT kind=apart start=9000 last=9060 steps=61 why=stays')
+        w.poll()
+        self.assertIn('Out of sync since step 9000', self.shown[-1]['text'])
 
     def test_a_split_still_apart_or_flickering_is_told_out_of_sync(self):
         w = self.watch()
@@ -1361,6 +1413,22 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(got, [True, False, 'offer', 'restart'])
         self.assertEqual(netplay.request_text(netplay.parse_request('RESYNC|restart')), 'RESYNC|restart')
 
+
+
+class ProgressLineTests(unittest.TestCase):
+    def test_the_launchers_minute_line_says_whether_the_steps_differ_now(self):
+        """11 Dec: 'desync since tick 577 (1 ticks)' every minute of a game that was in sync again from step 578."""
+        from lockstep.launcher import session
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / 'relay.log').write_text('NATIVE_GATE tick=4000 failure=none done=False first_mismatch=577 mismatches=1\n')
+            (run / 'desync-status.json').write_text(json.dumps({'diverged_now': False}))
+            line = session.progress(run, 30, time.time() - 200)
+            self.assertTrue(line.endswith(', 1 tick(s) differed since tick 577; equal now'), line)
+            (run / 'desync-status.json').write_text(json.dumps({'diverged_now': True}))
+            self.assertTrue(session.progress(run, 30, time.time() - 200).endswith('; they differ now'))
+            (run / 'relay.log').write_text('NATIVE_GATE tick=4000 failure=none done=False\n')
+            self.assertTrue(session.progress(run, 30, time.time() - 200).endswith(', in sync'))
 
 if __name__ == '__main__':
     unittest.main()

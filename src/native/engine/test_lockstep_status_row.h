@@ -12,6 +12,7 @@
  * reads an object the probe only asks for once its module is armed) is named and counted: test_srow_fault (none now). */
 #define SROW_METHODS(X) \
     X(hybrid_status) X(pilot_death_status) X(hit_claims_status) X(pilot_predict_status) X(own_predict_status) \
+    X(highway_players_status) \
     X(own_throttle_status) X(own_solver_status) X(pilot_inputs_status) X(pilot_fire_status) X(pilot_aim_status) \
     X(pilot_aim_present_status) X(hud_weapons_status) X(pilot_bomb_status) X(anim_clock_status) X(anim_load_status) X(present_rng_status) \
     X(sample_profile_status) X(nav_local_hold_status) X(nav_stores_status) X(seta_status) X(attention_all_status) \

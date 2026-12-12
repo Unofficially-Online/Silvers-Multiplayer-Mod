@@ -847,10 +847,19 @@ whose last M slots are open (`x4ls new-session --open N+1,...`; the session is k
 `host-<start>-<N+M>p-open<slots>-<mode>-<dll>`). Every open slot starts with the session's own start, at the host's
 place (no far starts). The common load is slots 1..N; the master starts the game once they are ready (a host alone:
 at once), and the open slots are joined while it runs.
-- **Relay mode only.** The host registers `want: "relay"` and opens no ports (no mapping, no probe): the master's relay
-  runs the session with the drop-in arguments, keeps the join files and serves them to the joiner on its port (TCP, the
-  pool's ports are open for it). A direct or LAN game with drop-in slots is refused with a line: the host's own relay
-  would have to serve the join files on a further mapped TCP port (open).
+- **Where it runs.** With the master, by default its relay: the host registers `want: "relay"` and opens no ports (no
+  mapping, no probe); the master's relay runs the session with the drop-in arguments, keeps the join files and serves
+  them to the joiner on its port (TCP, the pool's ports are open for it). Without the master (LAN, invite code), and with
+  it in direct mode when asked, the host's own relay: see "Drop-in games without the server" below (11 Dec).
+- **Which package:** every present slot saves at T and the relay writes a `saved slot=S ... package=<sha>` row per saver
+  (the packages differ in their bytes, they agree in their client-independent content), then `ready saver=S
+  package=<sha>`: the package the joiner is told of (NGJOINSTATE). The master, serve and a LAN host act on the ready
+  row only (`hotjoin.ReadyJoins`); 0.26.5's master took the last `saved` row, the slower saver's, and the joiner
+  refused that package.
+- **A joiner that gives up** after the save (its files refused or not fetched, its overlay not built) sends
+  `NGJOINCANCEL|1|<token>|<slot>|<nonce>` (`hotjoin.give_up`): the relay fails the join (`joiner_lost:cancelled`) at
+  once and its ABORT ends the join's holds on every client at the same tick (the ID recycling rounds); without it
+  the relay waits its joiner timeout (900 s) and the rounds stay held until then or 18,000 steps after T.
 - **The saver** (netdropin.JoinSender, in the host's job and in every common-load joiner's): the relay asks a player of
   the common load to save; the master lists the join in that player's lobby answers (`send_join`); the launcher waits
   for `save/mpjoin/j<T>.x4join` and `j<T>.xml.gz` in its X4's profile, gzips the package (`joinfiles.gzip_file`, level
@@ -877,10 +886,64 @@ Command lines (all `x4ls lobby` with the first request made): `x4ls host --playe
 join --code CODE | --address HOST[:PORT][,...] | --game-id ID`, `x4ls games [--lan] [--json]` (no X4), and `x4ls lobby
 [--kit DIR] [--master URL | --no-master] [--request TEXT] [--state-mirror FILE] [--base-start S] [--mode M]`.
 
-Open: drop-in slots in direct and LAN games (the host's relay and a mapped TCP port for the join files); the
-in-session page for a drop-in joiner (its X4 is hot_join's, without the netplay page's state); a Ready button
+Open: the in-session page for a drop-in joiner (its X4 is hot_join's, without the netplay page's state); a Ready button
 (`can_ready`); the in-session page's requests from a Steam-started X4 while the game runs (ignored); the host's LEAVE
 keeps its relay running for the others until the session ends.
+
+### Drop-in games without the server (11 Dec, dropin-3)
+
+A LAN or invite-code game with drop-in slots runs on the host's own relay; a master game does too in direct mode when
+the host asks (`x4ls lobby/host --drop-in-direct`, `X4MP_DROPIN_DIRECT=1`; off by default until proven live: with the
+master a drop-in game stays on its relay). Nothing new is needed of the master.
+- **The host's relay** (`netlobby.start_relay`) runs the join path for the open slots: `--join --absent K --join-savers
+  <host slot>` (the host's PC saves every join), `--control-file` as every relay. The common load is the other slots;
+  remote players of the common load are not savers (their files would not be on this PC).
+- **Join files** (`nethost.serve_drop_ins`): `hotjoin.HostJoins` offers a join's package (compressed first) and save once
+  the relay's ready row names them, and they are served through the host's TCP lobby port (relay port + 1): the port a
+  host on the internet maps beside the relay's UDP port. `netlan.GameHost` hands a connection whose first bytes are
+  `X4JF` (`joinfiles.py`, looked at with MSG_PEEK) to a `joinfiles.FileService` without a listener of its own; a lobby
+  message is read as before. Same allow list as the relay (admitted and checked-in addresses), the session token's MAC,
+  the session record (`session.json`: window, clients, tick rate) for the joiner's window.
+- **Slots** (`netlan.GameHost`): before the start the common load's slots are given first, then the drop-in slots; Start
+  needs the common load only. Once the game runs only drop-in slots are given; a ready drop-in player gets a late start
+  `{'start': {host, port, arm_at, slot, token, late: true, files_port}}`. A drop-in slot is held from its late start (for
+  960 s, the relay's joiner timeout, unless the relay takes it) and for good once the relay's rows say it took it; a
+  `failed` row frees it. A full running game answers `the game runs and has no drop-in slot free`.
+- **The joiner**: a LAN joiner of a drop-in slot builds the overlay but starts no X4 with the session; its late start
+  goes to `hotjoin.hot_join` against the host's relay (the address it reached the lobby at), its join files from
+  `files_port` (`HotJoinOptions.files`). A direct game's late joiner checks in at the host's lobby (its address is then
+  allowed) and fetches from the same lobby port.
+- **Resync, restart, saves**: as for the master's drop-in games (below), through the host's own relay's control file;
+  the next round is hosted on the LAN again with the same invite token and the game's shape.
+- **The window**: protocol 4, the overlay's fixed window (k=1 by default), as every drop-in game (NOTES: protocol 5).
+
+### Resync, restart and saves in drop-in games (10 Dec, dropin-2)
+
+A game with drop-in slots saves (periodic, person, milestone and the desync save) and is resynced and restarted like any
+other: the host's `/resync` reaches its relay (the master's: `resync W` in the relay folder's control file, taken by the
+drop-in relay since master fb427cb48; the host's own: its control file), the relay ends a resync once the playing clients
+left (`RESYNC_END ... why=left`), and the next round continues the save in the game's own shape (`CONTINUE ...|players=N|
+open=K`): a drop-in slot nobody joined is open again (`fresh`: its ship kept, its kit and story at its handover), one a
+player dropped into is that player's ordinary slot. A master before 11 Dec does not pass the word on to a drop-in game's
+players: the host's launcher waits for its own client to echo it (15 s) and then says once that the server is older.
+Released 0.26.5 clients refuse a resync in a drop-in game before it reaches the master.
+
+### Relay only (10 Dec, dropin-2)
+
+`x4ls lobby/host --relay-only` or `X4MP_RELAY_ONLY=1` (`netplay.relay_only`): a master game maps no port on the router
+(no NAT-PMP, PCP or UPnP), runs no reachability probe and asks for `want: "relay"`; the host's page says "Through the
+master server's relay (relay only: no port mapping on the router)". It wins over `--drop-in-direct`.
+
+### Continued by fewer players (11 Dec, dropin-3)
+
+Any slot 2..N of a continued game may be a drop-in place, a returning player's too: `CONTINUE ...|open=K` (`x4ls host
+--continue ID --open K`, `x4ls continue --open K`), with or without new players. That player is absent at the start and
+hot-joins later; its ship is the save's and its saved state (inventory, blueprints, research, active missions: the
+continue block's slots) is given back at its handover, as for every open slot. Slot 1 never (X4's own player). Only the
+host's own CONTINUE opens returning slots (`nethost.continue_plan(returning=True)`); the round after a restart keeps the
+game's shape. Start waits for the returning players of the start only. The slot list says "Ben's player · joins while
+the game runs"; the game list says who is here and the slots left ("2 here · 1 left", "3 here · running · 1 left") with
+the cap in the tip.
 
 ### Headless server (`x4ls server`, 5 Dec)
 
@@ -1254,11 +1317,12 @@ Everyone joins before the start, as for any continued game; no hot join.
   own start; a new slot not named: `start=`, else the game's own) and `|open=3,4` (those new players join while the game
   runs; the others load with everyone). `nethost.continue_plan` turns the request into the session's `new_start` and
   drop-in slots; `x4ls host --continue ID --players 4 --new-start 3=A,4=B --open 4` does the same. A drop-in place needs
-  the master's relay (as a new game's drop-in slots) and, with the master as deployed (`games.parse_new_game`: drop-in
-  games are hosted as slot 1), player 1 of the save as the host: otherwise the new players load with everyone and the
-  host's page says why in a notice (`nethost.OPEN_NOTES`). Such a game is never stood in for on its drop-in places
-  (`missing_slots`), is not started alone on this PC, and is not restarted after a desync (as every drop-in game). It
-  starts only with every returning player: the relay cannot stand in for a missing player beside drop-in places
+  the master's relay or (11 Dec) the host's own relay on the LAN, as a new game's drop-in slots, and, with the master as
+  deployed (`games.parse_new_game`: drop-in games are hosted as slot 1), player 1 of the save as the host: otherwise the
+  new players load with everyone and the host's page says why in a notice (`nethost.OPEN_NOTES`). Such a game is never
+  stood in for on its drop-in places (`missing_slots`) and is not started alone on this PC (its resync and restart: "Resync,
+  restart and saves in drop-in games"). It starts only with every returning player of the start (a returning player may
+  be a drop-in place itself: "Continued by fewer players"): the relay cannot stand in for a missing player beside drop-in places
   (`native_gate_relay.py`: `--stand-in` and `--join` exclude each other; the master answers 409 `stand_in`), so the host's
   Start waits for them and the page says so (`OPEN_NEEDS_ALL`). The relay's `--host-slot` other than 1 needs the adaptive
   window, which drop-in games do not run: hence player 1 as the host.
@@ -1358,6 +1422,30 @@ in-session page (Escape, Multiplayer session). The first press asks ("Sure?"), t
   page says "The host removed you from the game." A drop-in game (protocols 3 and 4) has no in-game Remove yet.
 - **Deploy:** the master's kick needs the master redeployed with this commit (an older master answers `not_found`: the
   host's relay still drops the player in a direct game).
+
+## A split that matches again, and each player's network and PC (11 Dec, 0.26.5.5)
+
+The owner's games of 11 Dec: three times ONE step differed (only the pilot part of the check) and the next step was equal
+again, yet the page said OUT OF SYNC for good ("will not come back together"), the chat repeated it every 2 minutes, the
+host's PC wrote a 54 MB desync save and every PC sent its whole X4 log. Now each split is judged on its own by one rule
+(`native_gate_syncview.lua` `X4LAN_SPLIT_JUDGE`; the launcher's `rejoin.py` mirrors it on the relay's rows):
+
+- *healed*: no differing step for 60 compared steps after its last one: the game is in sync. One quiet line ("One step
+  differed at step N and matched again: the game is in sync."), no red, no Resync advice, no desync save; the desync
+  report keeps its part 1 only (about 1 MB: the log window with the parts that differed, the census before it).
+- *apart* (a real desync, as before: the out-of-sync notice, the host's Resync, the desync save, report part 2): still
+  differing 60 steps after its first step; not healed 600 steps after it (equal at single steps only); a split at a census
+  step (`native_gate_world_hash_stride`, 1800: the census joins the digest at that one step, so its difference is one
+  step); or three healed splits within 1800 steps. Apart stays apart until a resync.
+- *checking* until then (a second or two): nothing on the screen.
+
+The relay's NGSYNC carries three more fields for it (`SYNC_SPLIT_PLAYERS` in `native_gate_relay.py`): the newest split
+(first and last differing step), each player's network round trip alone (the median of the pongs' lower ends over 30 s:
+the pong waits for the client's frame, so the old p90 'ping' held half a slow PC's step and every hitch) and each PC's
+step time (its NGLOAD). The session page and the Ctrl+Shift+S box show per player "network N ms   PC N ms a step", and
+for a PC whose step does not fit the rate: "slows the game: 54 ms per step; 50 ms needed for full speed at 20 steps a
+second". A relay of an older release sends none of it: the old round trip, said as "round trip", and the first split's
+step only.
 
 ## Restart after a desync (7 Dec, 0.26.4; manual by default since 9 Dec)
 
@@ -1488,7 +1576,15 @@ player, or a pause inside the running session) is "Full resync" on the resync br
   (at most 30 s), it closes X4 and joins again (`rejoin.join_text`): a LAN game by its invite (this PC's reached
   address, the old token), a direct master game by the host's address (its lobby answers with the game's code), a relay
   game by the code. For 5 minutes a lookup that finds no game, or still the old one, and a refusal of the host's lobby
-  are asked again ("Restarting after the desync: waiting for the host to open the continued game").
+  are asked again ("Restarting after the desync: waiting for the host to open the continued game"). The ended game's
+  lobby stays open on the host's port for the players' records (hostreports) until the next round opens its own: it
+  answers a join `{ok: false, why: "the game is over", over: true}` WITHOUT the ended game's code (11 Dec, resync-1:
+  live-27 L3a, 0.26.5.5 candidate: it named the old code, both joiners looked up a code the continued direct game no
+  longer had and the host started alone), so the joiner asks again until the next lobby answers with the continued
+  game's code; the joiner's name key is kept as a knock (`hostreports.Inbox.knock`): the next round's host waits for
+  that player as for one whose launcher said it is on its way back (`nethost.start_after_due`: at most
+  `rejoin.START_HOLD_MAX_S`, named in "the continued game waits for player(s) ..."). A direct master game's host tells
+  the master the restart's word as well as its own relay, so the master keeps the code (below).
 - **After it:** the chat says "Back in sync: the game was restarted after the desync, everyone where they were." (the
   state's `resync.news`); the session's summary has `restarts` (this launcher's rounds after a restart) and the round
   before's `rejoin` (`parts_s`: seconds from the desync to the save, the word and the relay's end).
@@ -1521,6 +1617,53 @@ on by default, and `X4MP_PROGRESS=0` turns it off.
 - **Tests:** `tests/test_launcher_progress.py`, `tests/test_launcher_status_window.py`; the simulation
   `tools/dev/restart_progress_sim.py --out DIR [--live]` (every flow below, a picture of each stage; `--live` also runs
   the real window off screen, for a restart and for X4 Online's own start with its hand-over).
+
+### Every player's load (loadui-1, 11 Dec)
+
+In a live game one slow PC was the last to load every time; nobody could see where it was.
+From the host's Start (a new game, a continue, every resync round, in place or with X4 started again) until the game's
+first steps, every player's progress window shows every player's load (`loadview.py`; not for a join into a running game:
+the others play on).
+
+- **The phases** (real events only, no percentage: X4's log has no mark inside a pass): X4 at its menu, the load begins
+  (the common load second) -> "Loading the saved game: reading (1 of 2)" (X4's `first pass`) -> "Loading: building the
+  world (2 of 2)" (`second pass`) -> "Preparing multiplayer" (this X4's first gate step row after the second pass: the
+  mod's own load work) -> "Ready" (the relay's `STALL slot=K tick=0` rows: every slot but K has its first step in; seen
+  on the PC that runs the relay and passed on from there). Per player: a tick per finished phase, the phase, the time in
+  it, "loaded in m:ss" once ready. A headline names the slowest ("Waiting for <name>: loading the saved game (building
+  the world, 2 of 2), 2:11 so far": the time since the common load, the same second on every PC).
+- **Silent launchers:** every launcher tells its phase again every 5 s (`REFRESH_S`); no word for 20 s (`SILENT_S`)
+  marks that row "silent since HH:MM:SS (m:ss)" and the headline says so, instead of "loading" for ever.
+- **Where:** the progress window. During the load it no longer steps aside for X4's window: it stays the banner at the
+  top of X4's screen (topmost, never activated, no focus taken) with the table, and closes at the game's first steps as
+  before (nothing in the game: no chat line, no banner). Over X4 in borderless or windowed mode it shows; over exclusive
+  full screen a topmost window may not be drawn (not checked live yet).
+- **How it travels** (once a second at most per channel, never on X4's thread):
+  - games of the lobby server: a joiner's existing step (`POST .../step`) carries the phase as
+    `{what: load|ready, done: phases/5, why: "lv1 <phase> <s in it> <s since the load>"}`; every launcher's lobby long
+    poll (alive until the session ends) brings every row's step with its age. The deployed server takes this from every
+    joiner. The host's own step needs a server with `load_steps` in its lobby answer (it takes the host's step once the
+    game has started); an older server answers 403 and the host's sender turns itself off: the others then see "The
+    lobby server does not pass on the host's progress" for the host in a relay-mode game.
+  - a LAN game and a direct game of the lobby server: each joiner asks the host's lobby TCP every 2 s
+    (`{"loads": <LAN token or game id>, "slot": K, "step": ...}`, a connection of its own); the host answers every
+    player's phase from its board (`netlan.GameHost.load_query`), its own and its relay's `ready` marks included.
+- **Tests:** `tests/test_launcher_loadview.py` (three players at different phases, a silent one, the list cleared at
+  the first steps, the host's TCP answer, the window's file and its drawing); `tests/test_master_api.py`
+  (`test_the_hosts_load_step_after_the_start`).
+
+**A slow loader is waited for longer** (11 Dec: a slow PC reached its first step 153 s after the host, 47 s
+before the relay's load drop): the relay (`native_gate_adaptive.LOAD_ALIVE_DROP_S`, 240 s) keeps waiting at the common
+load for a slot whose launcher says its X4 lives (`NGALIVE`; before the slot's first report, taken by the token alone),
+`BUSY slot=K tick=0 ... why=loading` once past the silent bound; a slot whose launcher is quiet is dropped after
+`LOAD_DROP_S` (200 s) as before. 240 s is the most the released gate allows: the waiting clients give up on their first
+permit after `native_gate_arm_timeout_ms` (300 s, the probe's and gate's upper bound), and the drop keeps a minute below
+it. Direct and LAN games get this with the launcher; relay-mode games with the lobby server's relay redeployed.
+
+**The resync round waits for a player on its way back**: the round still starts 90 s after its lobby opened without a
+missing player (`rejoin.START_AFTER_S`), but not while that player's launcher said it left for X4's restart (the lobby's
+`away` rows other than an error): then at most `rejoin.START_HOLD_MAX_S` (300 s) after hosting. A joined player is waited
+for until ready as before; a launcher nobody heard from is left out after 90 s.
 
 ### From the X4 Online icon on (status window, 9 Dec)
 
@@ -1585,7 +1728,8 @@ After a desync the game is saved, restarted for everyone and every player rejoin
 - `POST /games/{id}/resync {secret, info}`: only the host's secret (403 otherwise; 404 `not_found` for a game that is
   gone). In a relay-mode game the master appends the line `resync <info>` to the relay's `control.txt` (the file of
   the kick's `kick K` lines); `info` is at most 120 of `0-9 a-f : , -` (ticks and slots, never free text). A direct
-  game's relay is the host's own: its launcher tells it itself, and the master only answers `{}`.
+  game's relay is the host's own: its launcher tells it itself, and the master only answers `{}` (since 11 Dec the
+  host's launcher sends the word to the master in direct mode too, for the code below).
 - The restarted game is registered with `continues: {game_id, secret}` of the game it continues. When the master
   still has that game (live, or ended at most `limits.ended_keep_s`, 60 s, ago) and the secret is its own, the new game
   gets the old game's code unless another live game holds it now (then a new code, as when the old game is no longer
@@ -2050,6 +2194,50 @@ whole X4 logs are unpacked into `whole/<name>` (`whole/runs/<game>/client<k>/eng
 log that goes on from a desync part's is joined with it (that report is fetched too), so `whole/` holds the log from its
 first byte; the summary names each log, its size, lines and mode, and a log whose parts did not all arrive. `list` shows
 `+ whole log N MiB` beside a report that has one.
+
+### Players' logs on the host's PC (11 Dec)
+
+Asked for after a live game: every player's problem data, and its logs in general, sent to the host by itself. A
+friend's PC is not reachable, and its half of a desync (its census record) or of its own stop (the failed check's site)
+is only in its own logs. So every player's launcher sends its record of a game's problems, and of the game's end, to
+the game's host by itself (`hostreports.py`); the host keeps everyone's side of one event in one folder:
+
+    <the host's game folder>/reports/<time>-desync-step<T>/slot<K>-<name>.zip    (every player's, the host's too)
+    <the host's game folder>/reports/<time>-stop-player<K>/...                   (that player's own stop, crash, failed start)
+    <the host's game folder>/reports/<time>-end/slot<K>-<name>.zip                (each player's game-end record)
+
+**What a record is:** the zip a problem report holds, made and scrubbed on the player's PC (the same Scrubber: user
+name, PC name, public addresses, Steam ids, e-mail addresses, tokens and the chat are taken out before it leaves): at a
+desync part 1 of the desync report (`collect_desync`: the census records around the step, the X4 log's rows around it,
+the relay's and the launcher's small files; 1-3.5 MB, at most 8 MB), sent at once at 128 KB/s while the game runs; at
+a player's own stop or crash, a failed start and the game's end the game-end report's zip (`collect`, at most 20 MB)
+plus the X4 log's gate rows (`*.rows.log.xz`: the status, desync, stop and timing rows, xz, at most 16 MB), sent once
+that player plays no more, at 512 KB/s. Every record has `machine.json` (CPU, cores, memory, GPU, X4 build, DLCs, the
+mod's release). Never a save. Nothing goes while a game loads.
+
+**How it travels:** the host's TCP lobby (the relay's port + 1, `netlan.GameHost`), which every player of a direct or
+LAN game reached already: one upload per connection, a hello `{"hostreport": {v, game, slot, round, kind, tick, name,
+size, sha256, nonce, mac}}` signed with HMAC-SHA256 keyed by the session's relay token (every player of the game has
+it; it never crosses this link), then the bytes. The host names the folder and the file itself, takes only a whole zip
+with plain relative member names (at most 64 MB, 256 MB of one player in one game), refuses a replayed nonce, and keeps
+the games it hosted in the last day in `.local/reports/host-games.json` (a launcher started again still takes their
+records). After the game the host's lobby takes records only, for an hour or until the host's next game opens its
+lobby. A record the host does not take now waits in `.local/reports/to-host/` and is tried again (30 s .. 10 min) for
+a day. **A game on the master's relay** (the host's PC not reachable from outside) sends none: the master stores no
+files for a host yet (a later server change: a per-game mailbox a player's ticket writes and the game's secret reads).
+
+**The player's switch:** "Send problem data to the host" in the Problem report section (`HOSTREPORT|0/1`, kept in
+`report-settings.json` as `host`), on unless the player turns it off; its line says what goes where. Off: no record is
+made. No start-up line. Sending to the developers stays its own switch (off by default).
+
+**The host's page:** the Problem report section lists what arrived ("From Brightwater: desync at step 16,200, 1.2 MB")
+with Open folder (`OPENHOSTREPORTS`). Send report on the host takes the players' records of the game along
+(`players/<event>/slot<K>-<name>.zip`, problems first, as far as the 20 MB cap allows): the developers get every side.
+
+**Reading them:** `python tools/dev/host_reports.py <the event folder>` (or the game's `reports` folder): each record's
+player, machine and what it holds; at a desync the census records of two players compared at the same step (the object,
+the field, the values); a stopped player's stop rows (`SESSION_STOPPED reason=... why=...`, `PILOT_STOP_WHY`); and a
+speed table per player (step time, frame time, stalls).
 
 ## Hitches (3 Dec)
 

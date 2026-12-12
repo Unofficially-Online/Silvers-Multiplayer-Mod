@@ -7,6 +7,7 @@ import json
 import socket
 import sys
 import time
+import os
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -252,6 +253,39 @@ class HostWithMaster(FlowCase):
         self.assertTrue(nat.mappings[0].released)                  # and the port mapping too
         self.assertTrue(nat.kept[0][1].is_set())
         self.assertTrue(announcer.stopped)
+
+    def test_relay_only_asks_nothing_of_the_router(self):
+        """10 Dec: a host who wanted no router change took a drop-in slot only to get the server's relay. The host's
+        switch (x4ls lobby/host --relay-only, FlowConfig.relay_only, or X4MP_RELAY_ONLY=1): no port mapping, no
+        reachability probe, the game asked for the relay, and the host's page says so."""
+        from lockstep.launcher import nethost
+        files = self.session_files(2)
+        for how in ('config', 'env'):
+            with self.subTest(how=how):
+                master = fakes.FakeMaster()
+                nat = fakes.FakeNat(reachable=True)
+                probes = []
+                nat.reachable = lambda *a, **k: probes.append(a) or {'tcp': True, 'udp': True}
+                host = self.flow('host-' + how, fakes.network(master, nat), host_files=files)
+                env = mock.patch.dict(os.environ, {netplay.RELAY_ONLY_ENV: '1'} if how == 'env' else {})
+                env.start()
+                self.addCleanup(env.stop)
+                if how == 'config':
+                    os.environ.pop(netplay.RELAY_ONLY_ENV, None)
+                    host.config.relay_only = True
+                host.request('HOST|0|2|')
+                self.wait_phase(host, 'hosting')
+                network = self.fields(host)['network']
+                self.assertEqual((network['mode'], network['mapping'], network.get('relay_only')), ('relay', 'none', True))
+                self.assertEqual((nat.mappings, probes), ([], []))
+                game = next(iter(master.games.values()))
+                self.assertEqual((game['want'], game['direct']), ('relay', None))
+                self.assertIn('relay only: no port mapping', nethost.network_line(network))
+                self.assertTrue(any('relay only' in line for line in host.logs), host.logs[-5:])
+                host.request('CANCEL')
+                env.stop()
+        self.assertFalse(netplay.relay_only(netplay.FlowConfig(kit=None, release=''), environ={}))
+        self.assertFalse(netplay.relay_only(None, environ={netplay.RELAY_ONLY_ENV: '0'}))
 
     def test_not_reachable_means_the_masters_relay(self):
         master = fakes.FakeMaster()
@@ -1350,11 +1384,15 @@ class DropIn(FlowCase):
         command = self.builds[0]
         self.assertEqual(command[command.index('--open') + 1], '2')   # the joiner's overlay keeps the open slot
 
-    def test_drop_in_slots_need_the_master(self):
+    def test_without_the_master_drop_in_slots_play_on_the_hosts_own_relay(self):
+        # 11 Dec: no refusal any more (it said 'need the master server'): the LAN game's own relay takes them
+        # (tests/test_launcher_dropin_own_relay.py: the late joiner, the join files through the lobby port)
         master = fakes.FakeMaster(reachable=False)
         host, _ = self.drop_in_host(master)
-        self.wait_phase(host, 'error')
-        self.assertIn('need the master server', host.state.lines[0])
+        start = host.take_start(timeout=10)
+        self.assertIsNotNone(start, host.state.lines)
+        self.assertEqual((start.mode, start.open_slots), ('lan', (2,)))
+        self.assertIsNotNone(start.relay)
 
 
 class HostStart(FlowCase):

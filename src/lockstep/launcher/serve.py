@@ -118,6 +118,8 @@ class DropIn:
         (self.run_dir / 'join').mkdir()
         self.taken, self.asked, self.lock = {}, {}, threading.Lock()   # slot -> state; tick -> (slot, saver, package sha)
         self.relay_log = RelayLog(self.run_dir / 'relay.log')
+        from .hotjoin import ReadyJoins
+        self.ready = ReadyJoins()   # the relay's ready row names the joiner's package (not every saver's SAVED row)
         self.service = joinfiles.FileService(token, bind, port, slots=open_slots)
         self.service.allow = self.allowed   # a live set: a late joiner's address is added when the server admits it
         self.service.start()
@@ -131,8 +133,7 @@ class DropIn:
                     f.write(address + '\n')
 
     def poll(self):
-        """Follow the relay: a saved join's files are asked from its saver's launcher."""
-        from . import hotjoin
+        """Follow the relay: a ready join's files are asked from the saver the relay chose (hotjoin.ReadyJoins)."""
         for line in self.relay_log.lines():
             row = JOIN_ROW.match(line)
             if not row:
@@ -143,9 +144,9 @@ class DropIn:
             elif state == 'failed':
                 self.taken.pop(slot, None)
             self.log(f'serve: relay: {line.strip()[:200]}')
-            saved = hotjoin.SAVED.match(line)
-            if saved:
-                saver, tick, sha = int(saved.group(2)), int(saved.group(3)), saved.group(5)
+            chosen = self.ready.line(line)
+            if chosen:
+                _slot, saver, tick, sha = chosen
                 self.asked[tick] = (slot, saver, sha)
                 player = self.admissions.players.get(saver)
                 if not player:

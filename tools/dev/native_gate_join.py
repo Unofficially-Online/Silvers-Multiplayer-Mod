@@ -1864,12 +1864,18 @@ def _barrier_base():
     return Barrier
 
 
+def _relay():
+    import native_gate_relay
+    return native_gate_relay
+
+
 class JoinBarrier(_barrier_base()):
     """The relay's Barrier with absent slots (native_gate_relay.py --join). Absent slots are stand-ins: once every
     present slot reported tick t, each absent slot gets the reference slot's game, real and digest and the blob the
     relay scheduled for it (a JOIN record) or ''. Protocols 3 and 4 only; no live inputs, peer links or crypto.
     stall_drop_ms > 0: drops (module docstring, part 3); rejoin: the slots present from the start that may be dropped."""
-    def __init__(self, token, absent=(), join_options=None, rejoin=(), stall_report_ms=1000.0, stall_drop_ms=0.0, **kw):
+    def __init__(self, token, absent=(), join_options=None, rejoin=(), stall_report_ms=1000.0, stall_drop_ms=0.0,
+                 gone_at_start=(), load_drop_ms=0.0, **kw):
         super().__init__(token, **kw)
         if kw.get('live_inputs') or kw.get('peer_window') is not None:
             raise ValueError('--join covers protocols 3 and 4 without live inputs or peer links')
@@ -1896,6 +1902,22 @@ class JoinBarrier(_barrier_base()):
             raise ValueError('savers must be present slots')
         self.filled = -1           # highest tick whose stand-ins are filled
         self._scanned = -1         # highest released tick scanned for JOIN records
+        # A slot is a slot (hotjoin-1, 11 Dec): every slot 2..N of a game is a --rejoin slot, so the clients' configs are
+        # the same whoever came. The players nobody plays at the start are dropped from tick 0 (stand-in rows and an
+        # ABORT in row 0, as a stall drop's: the gate undoes an enrollment before the slot's build), so the game never
+        # waits for them and each is an absent slot a later join takes. load_drop_ms: a rejoin slot that never reaches
+        # tick 0 while another slot has is dropped from tick 0 after that long (a player whose X4 never loads).
+        self.kicked = set()
+        self.load_drop = load_drop_ms/1000.0
+        gone = sorted(set(gone_at_start))
+        if not set(gone) <= self.rejoin:
+            raise ValueError('slots gone at the start must be rejoin slots')
+        if gone and len(gone) >= len([s for s in self.slots if s not in self.absent]):
+            raise ValueError('slots gone at the start must leave at least one present slot')
+        if load_drop_ms and not self.rejoin:
+            raise ValueError('a load drop needs rejoin slots')
+        for slot in gone:
+            self.drop(slot, 0, 0.0, 0.0)
 
     # -- stand-ins --
     def next_standin_tick(self):
@@ -1947,6 +1969,8 @@ class JoinBarrier(_barrier_base()):
     def receive(self, data, address, now):
         if data.startswith(b'NGJOIN|'):
             return self.join_request(data, address, now)
+        if data.startswith(b'NGJOINCANCEL|'):
+            return self.join_cancel(data, address, now)
         if data.startswith(b'NGSTATE|'):
             fields = _state_fields(data, self.token)
             if fields and (fields[0] in self.absent or fields[0] in self.handovers):
@@ -2023,8 +2047,15 @@ class JoinBarrier(_barrier_base()):
             self.join.poll(now)
             self.notices += self.join.notices
             self.join.notices = []
+        self.resync_due(now)   # the host's resync (--control-file 'resync 2:...'): every playing client left, or its time is over
         out = self.advance(now) if self.join and self.join.pace is not None else []   # ticks the pace held
         return out+(self.poll_stall(now) if self.stall_drop else [])
+
+    def resync_slots(self):
+        """The host's resync of a game with drop-in slots (10 Dec): the clients that end their session at '2' are the
+        slots played now; a slot nobody joined (a stand-in, an absent slot, a joiner before its handover) has none."""
+        stand = set(self.standing(self.released+1)) if self.released >= 0 else set(self.absent)
+        return [s for s in self.slots if s not in stand]
 
     # -- drops (roadmap 15) --
     def droppable(self, slot):
@@ -2037,8 +2068,10 @@ class JoinBarrier(_barrier_base()):
 
     def poll_stall(self, now):
         """The present clients the others wait for at the first unreleased tick are reported, then dropped."""
-        if self.failed or self.done or self.released < 0:
+        if self.failed or self.done:
             return []
+        if self.released < 0:
+            return self.poll_load(now)
         tick = self.released+1
         if tick > self.limit:
             return []
@@ -2064,6 +2097,39 @@ class JoinBarrier(_barrier_base()):
                 out += self.drop(s, tick, now, waited)
                 dropped = True
         return out+self.advance(now) if dropped else []
+
+    def poll_load(self, now):
+        """Before the first release (the common load): a droppable slot that has not reported tick 0 load_drop seconds
+        after the first slot did is dropped from tick 0, or at once when it left (NGLEAVE); the others start."""
+        rows = self.states.get(0, {})
+        if not self.load_drop or not rows:
+            return []
+        since = self.arrivals.get(0, now)
+        missing = [s for s in self.slots if s not in self.standing(0) and s not in rows]
+        if not missing or len(missing) == len([s for s in self.slots if s not in self.standing(0)]):
+            return []
+        out = []
+        for s in missing:
+            if self.droppable(s) and (s in self.left or now-since >= self.load_drop):
+                out += self.drop(s, 0, now, now-since)
+        dropped = any(s in self.dropped for s in missing)
+        return out+self.advance(now) if dropped else []
+
+    def kick(self, slot, now):
+        """The host removes a player (relay --control-file 'kick K', as protocol 5's): a droppable slot is dropped from the
+        first tick it has not reported, hears SYNC_KICKED with its NGDROP, and its slot is free for a later join. Never
+        slot 1 (the host), never a slot dropped already or absent."""
+        if not self.droppable(slot) or slot in self.dropped or slot in self.absent or self.failed or self.done:
+            return []
+        reported = [t for t, rows in self.states.items() if slot in rows]
+        tick = max(self.released+1, max(reported)+1 if reported else 0)
+        address = self.peers.get(slot)
+        self.kicked.add(slot)
+        self.notices.append(f'NATIVE_GATE KICK slot={slot} tick={tick} at={self.wall_at()}')
+        out = self.drop(slot, tick, now, 0.0)
+        if address is not None and hasattr(self, 'sync_text'):
+            out = [(address, self.sync_text(slot)+_relay().SYNC_KICKED)] + out
+        return out+self.advance(now)
 
     def handover_waits(self, slot, now, waited):
         """The joiner in its handover is the slot everyone pauses for: it is waited for up to --join-max-pause (the pause the
@@ -2128,6 +2194,23 @@ class JoinBarrier(_barrier_base()):
             self.join = JoinCoordinator(self, slot, nonce, **self.join_options)
             self.joins.append(self.join)
             self.join.start(now)
+        return [(address, message('NGJOINSTATE', self.token, *self.join.answer()))]
+
+    def join_cancel(self, data, address, now):
+        """NGJOINCANCEL|1|<token>|<slot>|<nonce>: the joiner's launcher gave up before its X4 loaded the join (its files
+        could not be fetched or were refused: hotjoin.give_up). The join fails at once (joiner_lost:cancelled) and its
+        ABORT ends the join's holds on every session client at the same tick (the ID recycling rounds held from T:
+        lockstep_runtime_ids.h rrc_join_close; live 10 Dec, v0.26.5: a refused package left them held until RRC_JOIN_HOLD,
+        18,000 steps, the relay waiting its joiner timeout of 900 s for a first report). Only the join's own nonce, and only
+        before the joiner reports (queued, saved): a joiner that replays is followed by its reports."""
+        f = parse(data, self.token, 'NGJOINCANCEL', 2)
+        if not f or not f[0].isdigit() or len(f[1]) != 16 or set(f[1])-HEX:
+            return []
+        slot, nonce = int(f[0]), f[1]
+        if not self.join or self.join.slot != slot or self.join.nonce != nonce:
+            return []
+        if self.join.state in ('queued', 'saved'):
+            self.join.fail('joiner_lost:cancelled', now)
         return [(address, message('NGJOINSTATE', self.token, *self.join.answer()))]
 
     def summary(self, light=False):

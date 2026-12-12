@@ -84,6 +84,11 @@ DESYNC_REPEAT = 600
 # diverged: 1 while the digests differ now; digests: 'slot:first 8 hex' of every compared client at that tick; rtt:
 # 'slot:ms' (protocol 5's round trips, '' otherwise); k, pilot: protocol 5's window and pilot delay ('-' otherwise);
 # held (6 Dec): 'slot:permille', how much of the last seconds the game waited for that slot (PaceWatch.shares).
+# SYNC_SPLIT_PLAYERS (11 Dec, the owner: a one-step mismatch that matched again at the next step was told as a game out of
+# sync for good; a slow PC's 'ping' held its own step time): after held and the rate (both '' when unknown) three more
+# fields: |<split>|<net>|<step>: split '<first step>:<last differing step>' of the newest split ('-' none), net 'slot:ms'
+# the network round trip alone (the pong's wait for the client's frame taken out), step 'slot:ms' each PC's own work per
+# step (its NGLOAD). Left out while the restart's word rides along. Old pages ignore fields they do not read.
 # Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
 SYNC_VERSION = 1
 # The host removed this player (kick, --control-file): a last field of the NGSYNC the removed client hears with its NGDROP,
@@ -701,6 +706,8 @@ class Barrier:
             if self.observe:
                 if tick not in self.mismatches:
                     self.mismatches.append(tick)
+                    if not self.diverged:
+                        self.split_start = tick   # the newest split's first step (NGSYNC's split field)
                     if not self.diverged or tick-self.last_notice >= DESYNC_REPEAT:
                         self.notices.append(f'NATIVE_GATE DESYNC tick={tick} slots={",".join(map(str, differing))} '
                                             f'first={self.mismatches[0]} mismatches={len(self.mismatches)}')
@@ -781,12 +788,37 @@ class Barrier:
                   '-' if k is None else str(k), '-' if pilot is None else str(pilot)]
         held = getattr(self, 'sync_held', None)
         rate = getattr(self, 'rate', None)
-        if held is not None or rate:
-            fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
-        if rate:
-            fields.append(self.rate_note())
         resync = getattr(self, 'resync', None)   # the restart after a desync: the host's word, last (SYNC_RESYNC)
+        # (11 Dec) the newest split and each player's network round trip and step time (SYNC_SPLIT_PLAYERS); left out
+        # while a restart's word rides along (the gate takes at most 400 characters)
+        more = not resync
+        if held is not None or rate or more:
+            fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
+        if rate or more:
+            fields.append(self.rate_note() if rate else '')
+        if more:
+            fields += self.sync_split_players()
         return '|'.join(fields).encode('ascii')+(SYNC_RESYNC+b':'+resync['word'].encode('ascii') if resync else b'')
+
+    def sync_split_players(self):
+        """NGSYNC's fields 11..13 (SYNC_SPLIT_PLAYERS): the newest split '<first step>:<last differing step>' ('-': none),
+        each player's network round trip 'slot:ms' (sync_network: without the time its PC takes to answer) and its PC's
+        step time 'slot:ms' (the load the client sends for the dynamic step rate: its own work per step)."""
+        split = '-'
+        if self.mismatches:
+            split = f'{getattr(self, "split_start", None) or self.mismatches[0]}:{self.mismatches[-1]}'
+        net = self.sync_network()
+        steps = {}
+        policy = getattr(self, 'rate_policy', None) if getattr(self, 'rate', None) else None
+        for s, row in sorted((getattr(policy, 'loads', None) or {}).items()):
+            if s in self.slots and row.get('step_us') is not None:
+                steps[s] = row['step_us']/1000.0
+        return [split, ','.join(f'{s}:{int(round(ms))}' for s, ms in sorted(net.items()) if ms is not None),
+                ','.join(f'{s}:{int(round(ms))}' for s, ms in sorted(steps.items()))]
+
+    def sync_network(self):
+        """{slot: ms}: the network round trip alone (protocol 5 overrides); {} without pings."""
+        return {}
 
     def sync_packets(self, now, every=SYNC_EVERY_S):
         """The NGSYNC datagrams due now (one per client with an address, once every `every` seconds), or []."""
@@ -868,6 +900,11 @@ class Barrier:
         gone = getattr(self, 'dropped', {}) or {}
         return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone and s not in self.left]
 
+    def resync_slots(self):
+        """The slots whose clients end their session at '2' (resync_due waits for them): every slot here; the drop-in
+        relay leaves out the slots nobody plays (native_gate_join.JoinBarrier)."""
+        return list(self.slots)
+
     def resync_due(self, now):
         """After '2': True once every client still in the session left (NGLEAVE: its page ended its session for the
         restart) or RESYNC_END_S went by; the session fails 'resync_tick_T' and the caller stops whoever is still there."""
@@ -875,7 +912,7 @@ class Barrier:
             return False
         waited = now-self.resync['at']
         gone = getattr(self, 'dropped', {}) or {}
-        still = [s for s in self.slots if s not in gone and s not in self.left]
+        still = [s for s in self.resync_slots() if s not in gone and s not in self.left]
         if still and waited < RESYNC_END_S:
             return False
         self.failed = f'resync_tick_{self.released}'
@@ -1547,6 +1584,11 @@ def main():
                                'it is stopped (0, the default: never); protocol 5, and protocol 4 (--lookahead K) without '
                                '--peer-window (DropBarrier); its ship goes neutral (roadmap D15). With --join: --rejoin slots and '
                                'joined slots, a later join takes the slot again (roadmap 15)')
+    adaptive.add_argument('--load-alive-drop-ms', type=float, default=None, metavar='MS',
+                          help='protocol 5 with --stall-drop-ms: at the common load, a slot whose launcher says its X4 lives '
+                               'is dropped after this long (default native_gate_adaptive.LOAD_ALIVE_DROP_S, 240 s: safe '
+                               'against every released gate DLL; a host\'s own relay of a release whose DLL waits 900 s for '
+                               'its first permit passes 840000)')
     adaptive.add_argument('--stall-busy-ms', type=float, default=120000, metavar='MS',
                           help='protocol 5 with --stall-drop-ms: busy is not gone. A client whose launcher says its X4 lives '
                                '(NGALIVE, every 2 s: a long step, a save, a cold disk) is dropped only after this wait (default '
@@ -1555,8 +1597,9 @@ def main():
                           help='protocol 5 with --stall-busy-ms: a stall that begins within this time after the plan (the first '
                                'steps after a load) waits --stall-busy-ms for a client that never said NGALIVE (default 60000; 0: none)')
     p.add_argument('--control-file', type=Path, metavar='FILE',
-                   help="protocol 5 (--adaptive): the host's word to the relay, a line each, read when the file changes: 'kick K' "
-                        "removes player K (slot 2..N) at once (the host's Remove on its page; playtest 7 Dec)")
+                   help="the host's word to the relay, a line each, read when the file changes: 'kick K' (protocol 5) removes "
+                        "player K (slot 2..N) at once (the host's Remove on its page; playtest 7 Dec); 'resync W' the restart "
+                        "after a desync (protocol 5 and the drop-in relay, --join)")
     p.add_argument('--end-with-host', type=float, default=0, metavar='S',
                    help='protocol 5 (--adaptive) with --stall-drop-ms: once the host (--host-slot) is dropped, the others play on at '
                         'most S seconds (their clients save the game and leave), then every client still there is stopped '
@@ -1589,6 +1632,12 @@ def main():
     join.add_argument('--rejoin', default='', metavar='K[,K...]',
                       help='with --join and --stall-drop-ms: slots played from the start that may be dropped and joined again '
                            '(the clients\' native_gate_join.rejoin; never slot 1; roadmap 15)')
+    join.add_argument('--gone-at-start', default='', metavar='K[,K...]',
+                      help='with --rejoin: rejoin slots nobody plays at the start (a slot is a slot, 11 Dec): dropped from tick 0, '
+                           'each joined later like a dropped slot')
+    join.add_argument('--load-drop-ms', type=float, default=0.0, metavar='MS',
+                      help='with --rejoin: a rejoin slot that has not reached tick 0 this long after another slot did is dropped '
+                           'from tick 0 (0: waited for)')
     join.add_argument('--join-savers', default='', metavar='S[,S...]', help='slots that save (default: every present slot)')
     join.add_argument('--join-lead', type=int, default=30, metavar='TICKS',
                       help='ticks between the save request reaching the clients and the save tick (default 30)')
@@ -1671,6 +1720,7 @@ def main():
     if (args.absent or args.join_savers or args.rejoin or args.join_observe) and not args.join:
         p.error('--absent, --join-savers, --rejoin and --join-observe need --join')
     if args.rejoin and not args.stall_drop_ms: p.error('--rejoin needs --stall-drop-ms')
+    if (args.gone_at_start or args.load_drop_ms) and not args.rejoin: p.error('--gone-at-start and --load-drop-ms need --rejoin')
     # Protocol 4 drops (DropBarrier; with --wire-crypto the stand-in record carries a zero signature); the join path has its own
     # stand-ins: a drop there is an ABORT record in the slot's stand-in row (JoinBarrier, protocols 3 and 4).
     if args.stall_drop_ms and not args.adaptive and not args.join and (args.live_inputs or args.peer_window is not None or not args.lookahead):
@@ -1741,6 +1791,8 @@ def main():
                                       delay_pace_loss=None if args.adaptive_delay_pace_loss < 0 else args.adaptive_delay_pace_loss,
                                       busy_drop_ms=args.stall_busy_ms if args.stall_drop_ms else 0.0,
                                       grace_ms=args.stall_grace_ms if args.stall_drop_ms else 0.0,
+                                      **({'load_alive_drop_ms': args.load_alive_drop_ms}
+                                         if args.load_alive_drop_ms is not None else {}),
                                       **({'stand_in': stand_in} if stand_in else {}))
         except ValueError as error: p.error(f'--adaptive: {error}')
         if stand_in:
@@ -1753,7 +1805,9 @@ def main():
             absent = [int(v) for v in args.absent.split(',') if v.strip()]
             savers = [int(v) for v in args.join_savers.split(',') if v.strip()]
             rejoin = [int(v) for v in args.rejoin.split(',') if v.strip()]
-            barrier = JoinBarrier(args.token, absent=absent, rejoin=rejoin, stall_report_ms=args.stall_report_ms,
+            gone = [int(v) for v in args.gone_at_start.split(',') if v.strip()]
+            barrier = JoinBarrier(args.token, absent=absent, rejoin=rejoin, gone_at_start=gone, load_drop_ms=args.load_drop_ms,
+                                  stall_report_ms=args.stall_report_ms,
                                   stall_drop_ms=args.stall_drop_ms, ticks=args.ticks, hold_tick=args.hold_tick, hold_seconds=args.hold_seconds,
                                   relative_real=args.relative_real, observe=args.observe, clients=args.clients, remote=bool(allowed),
                                   lookahead=args.lookahead, tick_hz=args.tick_hz,
@@ -1917,7 +1971,9 @@ def main():
             if len(words) == 2 and words[0] == 'kick' and words[1].isdigit() and hasattr(barrier, 'kick'):
                 print(f'NATIVE_GATE RELAY CONTROL kick slot={words[1]}', flush=True)
                 out += barrier.kick(int(words[1]), now)
-            elif len(words) == 2 and words[0] == 'resync' and RESYNC_WORD.fullmatch(words[1]) and hasattr(barrier, 'kick'):
+            elif len(words) == 2 and words[0] == 'resync' and RESYNC_WORD.fullmatch(words[1]) and hasattr(barrier, 'resync_word'):
+                # (every barrier with the word: protocol 5's and the drop-in relay's JoinBarrier, 10 Dec: a game with
+                # drop-in slots refused the host's resync here)
                 print(f'NATIVE_GATE RELAY CONTROL resync word={words[1]}', flush=True)
                 out += barrier.resync_word(words[1], now)
             elif words:

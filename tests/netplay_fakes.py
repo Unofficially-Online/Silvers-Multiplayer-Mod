@@ -528,6 +528,8 @@ def fake_build(calls):
         opened = [int(slot) for slot in command[command.index('--open') + 1].split(',')] if '--open' in command else []
         out.mkdir(parents=True)
         recipe = recipe_for(players, netkit.sha256_file(save), netkit.sha256_file(dll), open_slots=opened)
+        if '--rejoin' in command and command[command.index('--rejoin') + 1]:   # a join game (a slot is a slot)
+            recipe['rejoin'] = [int(slot) for slot in command[command.index('--rejoin') + 1].split(',')]
         (out / 'play-recipe.json').write_text(json.dumps(recipe))
         return types.SimpleNamespace(returncode=0, stdout='play overlay: ' + str(out), stderr='')
     return run

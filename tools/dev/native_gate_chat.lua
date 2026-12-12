@@ -880,6 +880,15 @@ M.reported={}
 M.DESYNC_WAIT_S=90    -- a report still 'sending' this long after the desync: the line is written without its code
 function M.desync_line(trouble,now)
  local step=tostring(trouble.tick)
+ -- (11 Dec) a split that matched again (the split rule's verdict 'healed'): in sync; its small record, quietly
+ if trouble.verdict=='healed' then
+  if trouble.report=='sending' then return nil end
+  return 'A small record of the step that differed went to the developers'..
+   ((trouble.report=='sent' and type(trouble.code)=='string' and trouble.code~='') and (' (code '..trouble.code..').') or '.')
+ end
+ if trouble.verdict=='apart' and type(trouble.split)=='table' and tonumber(trouble.split.start) then
+  step=tostring(trouble.split.start)
+ end
  if trouble.report=='sent' and type(trouble.code)=='string' and trouble.code~='' then
   return 'Out of sync at step '..step..' - a report was sent (code '..trouble.code..'). Tell us this code.'
  elseif trouble.report=='later' then
@@ -897,9 +906,12 @@ function M.report_news(state)
   local now=type(getElapsedTime)=='function' and getElapsedTime() or nil
   local line=M.desync_line(trouble,now)
   if line then
-   M.desync_told=true
-   M.notice(line,'text_warning','report')
+   M.desync_told=trouble.verdict=='healed' and 'healed' or true   -- a healed one's line: a real desync later is told too
+   M.notice(line,trouble.verdict=='healed' and 'text_lowlight' or 'text_warning','report')
   end
+ elseif type(trouble)=='table' and trouble.kind=='desync' and M.desync_told=='healed' and trouble.verdict=='apart' then
+  M.desync_told=nil
+  return M.report_news(state)
  end
  if type(state.reports_others)=='table' then
   for _,row in ipairs(state.reports_others) do

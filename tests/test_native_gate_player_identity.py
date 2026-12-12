@@ -567,7 +567,8 @@ class MdScriptTests(unittest.TestCase):
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',
                                                        'aiscripts/lib.target.selection.xml', 'aiscripts/masstraffic.generic.xml',
                                                        'aiscripts/masstraffic.police.xml', 'aiscripts/masstraffic.watchdog.xml',
-                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
+                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml',
+                                                       'extensions/ego_dlc_mini_01/md/story_hyperion.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
                                                        'md/lib_generic.xml', 'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/rml_barterwares.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
         cues = {'md/playerreputation.xml': "/mdscript/cues/cue[@name='TrackPlayerReputation']/cues/cue[@name='Base']/conditions",
                 'md/notifications.xml': "/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions"}
@@ -593,7 +594,10 @@ class MdScriptTests(unittest.TestCase):
                           ('add', keeper % ('PlayerControlledChanged', 'actions'), None),
                           ('replace', achievement % ('DestroyShips_ExternalViewAchievement_ShipDestroyed', 'player.camera.external'), None),
                           ('replace', achievement % ('ZoomedIn_EnemyDestroyedAchievement', 'player.camera.zoom gt 1.0'), None),
-                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None)])
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None),
+                          # hyperion-2: each player's own mentor time beside the shared one (story_hyperion's quiet rule)
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues/cue[@name='LastSpeak_Manager']/cues/cue[@name='AddStoryMentor']"
+                                  "/cues/cue[@name='LastSpeak_Update']/actions", None)])
         self.assertEqual([(e.tag, e.get('name')) for e in groups[0]], [('library', 'X4LAN_PlayerGroups'), ('cue', 'X4LAN_PlayerGroupsPlayers')])
         for e in groups[3:6]:
             self.assertEqual([(a.tag, a.get('ref')) for a in e], [('include_actions', 'X4LAN_PlayerGroups')])
@@ -720,10 +724,11 @@ class MdScriptTests(unittest.TestCase):
         for name, source in defaults.MD_PATCHES.items():
             if name in ('md/tutorial_global.xml', 'md/setup.xml', 'aiscripts/build.shiptrader.xml', 'md/guidance.xml',
                         'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/genericmissions.xml', 'md/npc_instantiation.xml', 'md/signal_leaks.xml',
-                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml') or name in COMBAT_AI_PATCHES:
+                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml',
+                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml') or name in COMBAT_AI_PATCHES:
                 # the combat AI's: test_native_gate_player_combat_ai.py; md/cover.xml's: test_native_gate_cover_slots.py (npc_instantiation: _npc_spaces;
                 # encounters: _encounter_players; lib_generic: _approach_players; conversations: _player_askway;
-                # rml_barterwares: test_native_gate_barter_throttle.py)
+                # rml_barterwares: test_native_gate_barter_throttle.py; story_hyperion: test_native_gate_hyperion_quiet.py)
                 continue
             diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
             self.assertEqual(diff.tag, 'diff')
@@ -784,7 +789,11 @@ class MdScriptTests(unittest.TestCase):
     def test_every_stock_patch_selects_one_node(self):
         import native_gate_defaults as defaults
         for name, source in defaults.MD_PATCHES.items():
-            stock = etree.parse(str(RE / 'gamescripts/resolved/base' / name))
+            # an extension's script (extensions/<ext>/...): x4-re keeps it resolved under resolved/<ext>/...
+            parts = name.split('/')
+            where = (RE / 'gamescripts/resolved' / parts[1] / '/'.join(parts[2:]) if parts[0] == 'extensions'
+                     else RE / 'gamescripts/resolved/base' / name)
+            stock = etree.parse(str(where))
             for op in etree.parse(str(DEV / source)).getroot():
                 if isinstance(op.tag, str):
                     self.assertEqual(len(stock.xpath(op.get('sel'))), 1, '%s: %s' % (name, op.get('sel')))

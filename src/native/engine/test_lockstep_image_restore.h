@@ -88,6 +88,53 @@ static void test_players_drop(void) {
     memcpy(pslots,saved,sizeof(pslots));
     puts("players drop: a seated P_k's own parent/vector back, X4's last release with this=+0x38, a kept one let go, once PASS");
 }
+/* lockstep_again_values.h agv_take (norestart-11): on stand-in lists in the test image, every listed group is taken out
+ * (head and tail none, its own previous/next the dummy, so its destructor's unlink writes only there), the other kinds
+ * are counted (listed:held), the row says both, once per copy. */
+static void test_again_values(void) {
+    static __attribute__((aligned(16))) unsigned char g[3][0x80],str[2][0x20];static void *member[2]={(void*)0x1000,(void*)0x2000};
+    memset(g,0,sizeof(g));memset(str,0,sizeof(str));
+    for(unsigned i=0;i<3;i++) {
+        agv_write_pointer(g[i],X4P(AGV_GROUP_VTABLE));agv_write_pointer(g[i]+AGV_GROUP_PREV,i?g[i-1]:NULL);agv_write_pointer(g[i]+AGV_GROUP_NEXT,i<2?g[i+1]:NULL);
+        *(int32_t*)(g[i]+AGV_GROUP_REFS)=i==2?1:2;*(int32_t*)(g[i]+AGV_GROUP_REFS+4)=1;   /* the last one without a reference */
+    }
+    agv_write_pointer(g[1]+AGV_GROUP_MEMBERS,&member[0]);agv_write_pointer(g[1]+AGV_GROUP_MEMBERS+8u,&member[2]);
+    *(int32_t*)str[0]=1;agv_write_pointer(str[0]+0x10,str[1]);   /* a string with a reference, then one without */
+    agv_write_pointer(X4P(AGV_GROUP_HEAD),g[0]);agv_write_pointer(X4P(AGV_GROUP_TAIL),g[2]);agv_write_pointer(X4P(0x6cf2878u),str[0]);
+    char row[1200];
+    {   /* the checks before any write: a broken back link, a foreign virtual table, a tail elsewhere: nothing changed */
+        agv_write_pointer(g[2]+AGV_GROUP_PREV,g[0]);agv_refused=NULL;assert(!agv_groups_check() && !strcmp(agv_refused,"link"));
+        agv_write_pointer(g[2]+AGV_GROUP_PREV,g[1]);agv_write_pointer(g[1],X4P(0x2c00000u));agv_refused=NULL;
+        assert(!agv_groups_check() && !strcmp(agv_refused,"vtable"));agv_write_pointer(g[1],X4P(AGV_GROUP_VTABLE));
+        agv_write_pointer(X4P(AGV_GROUP_TAIL),g[1]);agv_refused=NULL;assert(!agv_groups_check() && !strcmp(agv_refused,"tail"));
+        agv_write_pointer(X4P(AGV_GROUP_TAIL),g[2]);agv_refused=NULL;
+        assert(agv_groups_check() && !agv_refused && agv_read_pointer(X4P(AGV_GROUP_HEAD))==g[0]);
+        assert(agv_take(row,sizeof(row))>0 && agv_runs==1);agv_runs=0;agv_groups_detached=agv_group_members=0;   /* undo below */
+        for(unsigned i=0;i<3;i++) {agv_write_pointer(g[i]+AGV_GROUP_PREV,i?g[i-1]:NULL);agv_write_pointer(g[i]+AGV_GROUP_NEXT,i<2?g[i+1]:NULL);}
+        agv_write_pointer(X4P(AGV_GROUP_HEAD),g[0]);agv_write_pointer(X4P(AGV_GROUP_TAIL),g[2]);
+    }
+    assert(agv_take(row,sizeof(row))>0);
+    assert(strstr(row,"again_values=1 detached=3 members=2 ") && strstr(row," group=3:2") && strstr(row," string=2:1") && strstr(row," cue=0:0"));
+    assert(!agv_read_pointer(X4P(AGV_GROUP_HEAD)) && !agv_read_pointer(X4P(AGV_GROUP_TAIL)));
+    for(unsigned i=0;i<3;i++) assert(agv_read_pointer(g[i]+AGV_GROUP_PREV)==agv_dummy && agv_read_pointer(g[i]+AGV_GROUP_NEXT)==agv_dummy);
+    assert((void*)agv_read_pointer(g[1]+AGV_GROUP_MEMBERS)==(void*)&member[0] && agv_read_pointer(str[0]+0x10)==str[1]);   /* groups and values kept */
+    {   /* a detached group's destructor later (0xc9b120's unlink): the dummy only */
+        unsigned char *prev=agv_read_pointer(g[1]+AGV_GROUP_PREV),*next=agv_read_pointer(g[1]+AGV_GROUP_NEXT);
+        agv_write_pointer(prev?prev+AGV_GROUP_NEXT:X4P(AGV_GROUP_HEAD),next);agv_write_pointer(next?next+AGV_GROUP_PREV:X4P(AGV_GROUP_TAIL),prev);
+        assert(!agv_read_pointer(X4P(AGV_GROUP_HEAD)) && !agv_read_pointer(X4P(AGV_GROUP_TAIL)));
+    }
+    assert(agv_take(row,sizeof(row))>0 && !strcmp(row,"again_values=done detached=3"));   /* once per copy */
+    agv_write_pointer(X4P(0x6cf2878u),NULL);agv_runs=0;agv_groups_detached=agv_group_members=0;agv_refused=NULL;
+    {   /* a list that does not have the shape (a group without its virtual table): refused, nothing written */
+        agv_write_pointer(g[0],NULL);agv_write_pointer(g[0]+AGV_GROUP_PREV,NULL);agv_write_pointer(g[0]+AGV_GROUP_NEXT,NULL);
+        agv_write_pointer(X4P(AGV_GROUP_HEAD),g[0]);agv_write_pointer(X4P(AGV_GROUP_TAIL),g[0]);
+        assert(agv_take(row,sizeof(row))>0 && strstr(row,"again_values=refused why=vtable detached=0"));
+        assert(agv_read_pointer(X4P(AGV_GROUP_HEAD))==g[0] && agv_read_pointer(X4P(AGV_GROUP_TAIL))==g[0]);
+        agv_write_pointer(X4P(AGV_GROUP_HEAD),NULL);agv_write_pointer(X4P(AGV_GROUP_TAIL),NULL);
+        agv_runs=0;agv_groups_detached=agv_group_members=0;agv_refused=NULL;memset(agv_cut,0,sizeof(agv_cut));
+    }
+    puts("again values: every group of the first session out of the save's lists (dummy links) after the shape checks (links, vtable, tail), other kinds counted, a wrong shape refused unwritten, once PASS");
+}
 /* lockstep_gravidar.h gravidar_thread_prepare, a second session in the same X4 (norestart-4 e1r3): the Gravidar thread's
  * copy still holding the first session's later game time is a fresh thread's (0) at a later copy's first sync, once;
  * without the start menu's reset, or at any later sync, time going back still refuses. */

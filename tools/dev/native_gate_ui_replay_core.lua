@@ -420,6 +420,47 @@ function K.hud_look(w)
  return ship,table.concat(out,','),(w.flight and w.flight()) and true or false
 end
 K.SEND_ROOM=48   -- of the 64 calls a client can have waiting to be sent (S.spread_orders)
+-- The menus' order entries that run once per ship (S.wrap_spread): each call is one ship's order, a unit of the waiting list.
+K.SPREAD={
+ InteractMenu={'orderAssignCommander','orderAttack','orderAttackInRange','orderAttackSurfaceElements','orderCollect',
+  'orderCollectDeployable','orderCollectLockbox','orderCollectRadius','orderDeployAtPosition','orderDeployToStation',
+  'orderDepositInventoryAtHQ','orderDock','orderExplore','orderExploreUpdate','orderFollow','orderGetSupplies','orderMining',
+  'orderMoveWait','orderPlayerDockToTrade','orderProtect','orderRemove','orderRescueInRange','orderRescueShip',
+  'orderSalvageCollect','orderSalvageCrush','orderSalvageDeliver','orderSalvageDeliver_NoTrade','orderSalvageInRadius',
+  'orderStopAndHoldFire','orderTacticalAttack','orderWithdrawAndHold','orderWithdrawFromCombat'},
+ MapMenu={'orderMoveWait','orderAttack','orderAttackMultiple','orderFollow','orderWithdrawFromCombat','orderCollectDeployables',
+  'orderDeployToStation'},
+}
+-- The interact menu's switches its order entries read (menu_interactmenu.lua: clear the queue, priority order; Explore's
+-- gate reads the target), which its close resets: a waiting unit runs with those of its click.
+K.SPREAD_SWITCHES={'clearOtherOrders','priorityOrderMode','componentSlot'}
+K.SPREAD_COST=12      -- calls of one ship's order at most: Assign's reset, CreateOrder, 7 parameters, EnableOrder, AdjustOrder (+1)
+K.SPREAD_MAX=4096     -- ship orders one client may have waiting
+K.SPREAD_TELL=20      -- a batch this large takes a few seconds: one quiet line
+-- The calls one unit can make: a removal is one per order the ship has and up to six more; collecting deployables a parameter
+-- per deployable; every other order at most K.SPREAD_COST.
+function K.spread_cost(menu,name,C,ship,...)
+ if name=='orderRemove' then
+  local ok,n=pcall(function() return tonumber(C.GetNumOrders(ship)) end)
+  return (ok and n or 0)+6
+ end
+ if menu=='MapMenu' and name=='orderCollectDeployables' then
+  local deployables=...
+  return (type(deployables)=='table' and #deployables or 0)+4
+ end
+ return K.SPREAD_COST
+end
+function K.spread_text(n) return 'Multiplayer: giving '..n..' orders ...' end
+-- The interact menu's entries whose loop over the selected ships makes its calls itself (no order entry between): the
+-- target's part runs as the click (the entry with no selection), each selected ship's part is a unit, X4's own loop body
+-- (menu_interactmenu.lua). when(...): the entry's arguments that loop over the selection.
+K.SPREAD_LOOPS={InteractMenu={
+ -- "Remove assignment" of all selected ships: RemoveCommander2 (a faction claim), a default Wait, enabled
+ buttonRemoveAssignment={when=function(removeall) return removeall end,
+  body=function(C,ship) C.RemoveCommander2(ship);C.CreateOrder(ship,'Wait',true);C.EnablePlannedDefaultOrder(ship,false) end},
+ -- "Arm turrets" / "Disarm turrets" of the selection: no guard refuses it (its call is captured), so it is wrapped always
+ buttonArmTurrets={always=true,when=function() return true end,body=function(C,ship,armed) C.SetAllTurretsArmed(ship,armed) end},
+}}
 K.ORDER_OPS={[0x41]=true,[0x42]=true,[0x43]=true,[0x44]=true,[0x45]=true,[0x46]=true}
 function K.order_refusal(why)
  why=tostring(why)
@@ -1623,6 +1664,39 @@ function K.session(p)
    return owner==0 or owner==p.own_slot
   end
   S.own_offer=own_offer
+  -- A call's answer takes the caller's offer (live H1, 11 Dec): md.Story_Hyperion's sighting call asks "press F" while the
+  -- Huntress' offer (Ch1_CreateOffer: create_offer actor=$CryptidHuntressActor cue=$MissionCue) waits on the map; X4's
+  -- answer and the board's accept both end in Ch1_AcceptMission (create_mission offercue=$MissionCue). The board's accept
+  -- of slot k claims the offer's cue for slot k first (SignalObject(actor,'accept',offer) below), so the mission and the
+  -- story's next frames are player k's; the answer took nothing, and Ch1_AcceptMission ran as nobody's: the mission
+  -- and its course would have been player 1's. Now, after slot k's answer was raised (its own frames of the call heard it
+  -- in its scope; the story's signals to the accept are later frames), the offer whose person is the one the question is
+  -- about (GetMissionOfferDetails' 22nd answer; gate.md_media_actor) and that nobody owns is claimed for slot k, as the
+  -- board's accept claims it. Another player's offer stays theirs. X4's own lists, the same on every client (the probe's
+  -- M.offers). ' offer=<id>:<claimed|own|slotN>' on the apply's row, '' when the caller has no offer.
+  function S.answer_offer(slot,actor)
+   if not (C and env.GetMissionOfferDetails and env.ConvertStringToLuaID and gate.mpp_claim) then return '' end
+   local found
+   pcall(function()
+    for _,board in ipairs({true,false}) do
+     local n=tonumber(C.GetNumCurrentMissionOffers(board)) or 0
+     if n>0 and n<=4096 then
+      local list=ffi.new('uint64_t[?]',n)
+      for i=0,(tonumber(C.GetCurrentMissionOffers(list,n,board)) or 0)-1 do
+       local id=(tostring(list[i]):gsub('ULL$',''))
+       local d={env.GetMissionOfferDetails(env.ConvertStringToLuaID(id))}
+       local ok,who=pcall(decimal,d[22])
+       if ok and who==actor then found=id;return end
+      end
+     end
+    end
+   end)
+   if not found then return '' end
+   local owner=tonumber(gate.mpp_owner(found)) or 0
+   if owner==slot then return ' offer='..found..':own' end
+   if owner~=0 then return ' offer='..found..':slot'..owner end
+   return ' offer='..found..(gate.mpp_claim(slot,found)==1 and ':claimed' or ':refused')
+  end
   local H=env.Helper
   if type(H)=='table' and type(H.ffiVLA)=='function' and not stock.ffiVLA then
    stock.ffiVLA=H.ffiVLA
@@ -1974,8 +2048,13 @@ function K.session(p)
     if not args or type(args[1])~='number' then gate.ui_replay_fail('ui_lua_decode');return false,'decode' end
     -- an answer's hold is short (lockstep_conversation_owner.h 'answer'): many questions start no conversation
     if p.conv_slots and gate.conversation_owner_take(slot,1)~=1 then return conversation_busy(slot) end
-    local raised=gate.md_media_answer(args[1])==1
-    return raised,raised and 'answer('..args[1]..')' or 'gone'   -- gone: the question was over, the same on every client
+    -- slot k's answer is raised inside slot k's scope (lockstep_md_media.h mdv_answer_as): X4 posts it on the universe's
+    -- player, and a cue of slot k's listens on P_k (live H1, 11 Dec: player 2's Hyperion answer reached player 1's object)
+    local actor=p.mpp and gate.md_media_actor and gate.md_media_actor(args[1]) or ''   -- before: the answer may end the call
+    local r=gate.md_media_answer(args[1],slot)
+    local raised=r==1
+    local took=raised and actor~='' and S.answer_offer and S.answer_offer(slot,actor) or ''
+    return raised,raised and 'answer('..args[1]..')'..took or (r==-1 and 'mpp_scope' or 'gone')   -- gone: the question was over, the same on every client
    end
    local name=K.CONVERSATION[number] or (number==K.HIRE_MONEY and 'TransferPlayerMoneyTo' or nil)   -- the hire scope's fee
    if (slot~=1 and not p.conv_slots) or not name or not stock[name] then gate.ui_replay_fail('ui_lua_op');return false,'op' end
@@ -2496,44 +2575,137 @@ function K.session(p)
   end
  end
  S.hud_watch=hud_watch
- -- "Remove All Orders" for many ships at once (InteractMenu.orderRemove, once per ship): each ship is a call per queued order
- -- and up to six more, and a client's queue of calls to send holds 64 (lockstep_ui_replay.h UIREP_QUEUE), sent some ten a
- -- step; what finds it full is lost. So a ship whose calls would not fit waits its turn and goes at a later step, where
- -- a person's click runs. Every slot. Row UI_REPLAY_SPREAD when the last of them went.
- local spread,spread_sent={},0
- local function send_room(ship)
+ -- Orders for many ships at once (playtest of 11 Dec: seven selected ships assigned to a commander said "too many orders",
+ -- six got the order and the seventh a half-made one). Every order entry of the menus runs once per selected ship, and a
+ -- ship's order is several calls (Assign: the loop's reset, CreateOrder, seven parameters, EnableOrder, maybe AdjustOrder),
+ -- all captured in the click's frame into the client's queue of calls to send, which holds 64 (lockstep_ui_replay.h
+ -- UIREP_QUEUE) and empties some calls every step; what finds it full is lost. So each ship's order (one call of a
+ -- K.SPREAD entry) is one unit: it runs at once while the queue has room for all its calls (K.spread_cost), else it waits
+ -- in this client's waiting list and goes at a later step, where a person's click runs (a slot 2..N's in its presentation
+ -- scope, outside the probe's mark), in the order given. A unit's calls go in one run, so no other order of the same ship
+ -- comes between them; once one waits, every later one waits behind it. The list is the sender's alone: what every client
+ -- replays is the stream it sends. A unit keeps the interact menu's order switches of its click (the menu forgets them at
+ -- its close). Assign's own loop resets each ship's order loop before its order (buttonAssignCommander); a waiting Assign
+ -- unit repeats that reset, as the click's reset found the queue full for a large selection (its refusal says nothing).
+ -- At most K.SPREAD_MAX waiting units; a batch of K.SPREAD_TELL or more says one quiet line. Every slot. Row
+ -- UI_REPLAY_SPREAD when the last of a batch went.
+ local spread,spread_sent,spread_told,quiet_resets={},0,false,false
+ local function send_room(cost)
   local ok,queued=pcall(function() return tonumber(gate.ui_replay_status():match(' queued=(%d+)')) end)
-  local okn,orders=pcall(function() return tonumber(C.GetNumOrders(ship)) end)
   queued=ok and queued or 0
-  return queued==0 or queued+(okn and orders or 0)+6<=K.SEND_ROOM
+  return queued==0 or queued+cost<=K.SEND_ROOM
  end
- function S.wrap_order_remove()
-  if not S.unblocked['InteractMenu.orderRemove'] or not p.menus or S.order_remove then return end
-  for _,menu in ipairs(p.menus()) do
-   if type(menu)=='table' and menu.name=='InteractMenu' and type(menu.orderRemove)=='function' then
-    local orig=menu.x4lan_order_remove or menu.orderRemove
-    menu.x4lan_order_remove,S.order_remove=orig,orig
-    menu.orderRemove=function(ship,...)
-     if #spread==0 and send_room(ship) then return orig(ship,...) end
-     spread[#spread+1]={n=select('#',...),ship=ship,...}
-    end
+ S.spread_wrapped={}
+ local assign_scope=false
+ local function unit_run(unit)
+  local menu,saved=unit.menu,nil
+  if unit.switches then
+   saved={}
+   for _,name in ipairs(K.SPREAD_SWITCHES) do saved[name]=menu[name];menu[name]=unit.switches[name] end
+  end
+  local ok,why=pcall(function()
+   if unit.reset then C.ResetOrderLoop(unit.ship) end
+   return unit.fn(unit.ship,unpack(unit,1,unit.n))
+  end)
+  if saved then for _,name in ipairs(K.SPREAD_SWITCHES) do menu[name]=saved[name] end end
+  return ok,why
+ end
+ -- One ship's unit: at once when nothing waits and its calls fit, else into the waiting list.
+ local function spread_add(menu,name,fn,cost,ship,...)
+  if #spread==0 and send_room(cost) then return fn(ship,...) end
+  if #spread>=K.SPREAD_MAX then
+   log('UI_REPLAY_SPREAD tick='..tostring(S.tick)..' refused='..menu.name..'.'..name..' waiting='..#spread)
+   S.tell_order('queue_full')
+   return
+  end
+  local unit={n=select('#',...),ship=ship,fn=fn,menu=menu,cost=cost,...}
+  if menu.name=='InteractMenu' then
+   unit.switches={}
+   for _,field in ipairs(K.SPREAD_SWITCHES) do unit.switches[field]=menu[field] end
+  end
+  if assign_scope and name=='orderAssignCommander' then unit.reset=true;quiet_resets=true end
+  spread[#spread+1]=unit
+ end
+ local function spread_entry(menu,name,orig)
+  return function(ship,...) return spread_add(menu,name,orig,K.spread_cost(menu.name,name,C,ship,...),ship,...) end
+ end
+ -- K.SPREAD_LOOPS: the entry runs with no selection (the target's part, the menu's close), then a unit per selected ship.
+ local function spread_loop(menu,name,spec)
+  return function(orig)
+   return function(...)
+    local ships=menu.selectedplayerships
+    if not (spec.when(...) and type(ships)=='table' and #ships>0) then return orig(...) end
+    local n,args=select('#',...),{...}
+    local none={}
+    menu.selectedplayerships=none
+    local results={pcall(orig,...)}
+    if menu.selectedplayerships==none then menu.selectedplayerships=ships end   -- still open: the menu's own list again
+    local function body(ship,...) return spec.body(C,ship,...) end
+    for _,ship in ipairs(ships) do spread_add(menu,name,body,K.SPREAD_COST,ship,unpack(args,1,n)) end
+    if not results[1] then error(results[2],0) end
+    return unpack(results,2,table.maxn(results))
    end
   end
  end
+ -- Only entries the UI guard leaves open (S.unblocked; the build core adds its own later): a blocked one stays the probe's
+ -- refusal. A re-arm (a new session in the same Lua state) finds its wrappers in the menu: it wraps the stock ones again.
+ local function assign_wrapper(orig)
+  return function(...)
+   local was=assign_scope
+   assign_scope=true
+   local results={pcall(orig,...)}
+   assign_scope=was
+   if not results[1] then error(results[2],0) end
+   return unpack(results,2,table.maxn(results))
+  end
+ end
+ function S.wrap_spread()
+  if not (orders or queue) or not p.menus then return end
+  for _,menu in ipairs(p.menus()) do
+   local names=type(menu)=='table' and K.SPREAD[menu.name]
+   if names then
+    local done=S.spread_wrapped[menu] or {}
+    S.spread_wrapped[menu]=done
+    local stock=type(menu.x4lan_spread_stock)=='table' and menu.x4lan_spread_stock or {}
+    menu.x4lan_spread_stock=stock
+    local function wrap(name,make,always)
+     if done[name] or not (always or S.unblocked[menu.name..'.'..name]) then return end
+     local orig=stock[name] or menu[name]
+     if type(orig)~='function' then return end
+     done[name],stock[name]=true,orig
+     menu[name]=make(orig)
+    end
+    for _,name in ipairs(names) do wrap(name,function(orig) return spread_entry(menu,name,orig) end) end
+    if menu.name=='InteractMenu' then wrap('buttonAssignCommander',assign_wrapper) end
+    for name,spec in pairs(K.SPREAD_LOOPS[menu.name] or {}) do wrap(name,spread_loop(menu,name,spec),spec.always) end
+   end
+  end
+ end
+ S.wrap_order_remove=S.wrap_spread   -- its name before 11 Dec
+ function S.spread_waiting() return #spread end
  function S.spread_orders(tick)
   if #spread==0 then return end
-  while #spread>0 and send_room(spread[1].ship) do
+  if not spread_told and spread_sent+#spread>=K.SPREAD_TELL and p.notify then
+   spread_told=true
+   pcall(p.notify,K.spread_text(spread_sent+#spread))
+  end
+  while #spread>0 and send_room(spread[1].cost) do
    if p.present and (p.own_slot or 1)>=2 and not p.present(true) then return end
-   local call=table.remove(spread,1)
+   local unit=table.remove(spread,1)
    if p.local_mark then p.local_mark(0) end
-   local ok,why=pcall(S.order_remove,call.ship,unpack(call,1,call.n))
+   local ok,why=unit_run(unit)
    if p.local_mark then p.local_mark(1) end
    if p.present and (p.own_slot or 1)>=2 then p.present(false) end
    spread_sent=spread_sent+1
    if not ok then log('UI_REPLAY_SPREAD tick='..tick..' error='..tostring(why)) end
   end
-  if #spread==0 then log('UI_REPLAY_SPREAD tick='..tick..' ships='..spread_sent);spread_sent=0 end
+  if #spread==0 then log('UI_REPLAY_SPREAD tick='..tick..' ships='..spread_sent);spread_sent,spread_told=0,false end
  end
+ -- A refused call of the queue op while an Assign batch waits: the click's own loop reset of a ship whose unit repeats it.
+ function S.spread_quiet(what,why)
+  return quiet_resets and what=='queue' and why=='queue_full'
+ end
+ function S.spread_settle() if #spread==0 then quiet_resets=false end end
  -- A slot 2..N got up: the dock menu open on its client closes. X4's stand-up of its own player raises the UI event
  -- playerGetUp (0x716e20), which the open dock menu answers with its close (menu_docked.lua); a slot's stand-up does not
  -- run that. Until 6 Dec the probe closed it in its canonical frame, where the helper's close asked whether PLAYER 1's
@@ -2919,7 +3091,7 @@ function K.session(p)
    if S.preview_icon then log('UI_PREVIEW_ICON menu=EncyclopediaMenu') end
   end
   if S.other_ship then S.other_ship.wrap() end   -- another player's ship greyed out in the menus, once each menu exists
-  S.wrap_order_remove()
+  S.wrap_spread()
   if S.order_drag then S.order_drag.wrap() end
   if S.course_menus then S.course_menus.wrap() end   -- Plot course to a place: the menus' toggle as X4 has it
   if S.order_page then S.order_page.wrap() end   -- the map's orders page across the input delay
@@ -2941,8 +3113,11 @@ function K.session(p)
   local refusals=gate.ui_replay_refusals()
   if refusals then
    log('UI_REPLAY_REFUSED_NATIVE tick='..tick..' '..refusals)
-   for what,why in tostring(refusals):gmatch('%d+:([%w_]+):([%w_]+)') do if K.ORDER_CALLS[what] then S.tell_order(why) end end
+   for what,why in tostring(refusals):gmatch('%d+:([%w_]+):([%w_]+)') do
+    if K.ORDER_CALLS[what] and not S.spread_quiet(what,why) then S.tell_order(why) end
+   end
   end
+  S.spread_settle()
   if tick%120==0 then log('UI_REPLAY_STATUS tick='..tick..' '..tostring(gate.ui_replay_status())) end
   local receipt=assert(gate.ui_replay_frame(),'ui replay receipt unavailable')
   -- Every slot's activity and soft target as they change: what the receipt hashes, readable.

@@ -917,14 +917,15 @@ class Master:
                 self.log(f'master: game {game_id}: relay files not kept ({error.__class__.__name__})')
 
     def api_step(self, handler, route, query):
-        """POST .../step: a joiner's step (games.parse_step), shown on the host's page (the lobby answer's step)."""
+        """POST .../step: a joiner's step (games.parse_step), shown on the host's page (the lobby answer's step); once the
+        game has started the host's too (loadui-1: every player's load, shown to every player)."""
         body = handler.read_json()
         step = self.parse(games.parse_step, body.get('step'))
         with self.lock:
             game = self.game_or_404(route['game'])
             player = self.find_player(game, self.credentials(handler, body))
-            if player is None or player.host:
-                raise ApiError(403, 'forbidden', 'a step is said with a joiner\'s ticket of the game')
+            if player is None or (player.host and game.state != 'started'):
+                raise ApiError(403, 'forbidden', 'a step is said with a joiner\'s ticket of the game (the host\'s: after the start)')
             self.saw(game, player, handler.ip)
             if step != player.step:   # a step that moves on (or another one): its age starts again
                 player.step_at = time.monotonic()

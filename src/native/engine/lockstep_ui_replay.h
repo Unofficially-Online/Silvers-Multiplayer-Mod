@@ -89,7 +89,11 @@ static int mpp_armed;static void mpp_restore_hook(void);   /* lockstep_mission_o
 #define UIREP_EVENT_FIT 160u
 _Static_assert(UIREP_EVENT_FIT<=UIREP_EVENT_MAX && 2u+(2u+43u)+2u+UIREP_HEAD+2u+UIREP_EVENT_FIT<=240u,"an event of that length fits a tick's blob beside the stock section");
 #define UIREP_EVENTS_MAX 32u
-#define UIREP_QUEUE 64u
+/* The client's calls waiting to be sent (sender-local; some leave every step, UIREP_EVENTS_MAX / the section's bytes).
+ * 64 until 11 Dec 2026: a selection's orders in one click overflowed it (7 ships assigned: the seventh half-made).
+ * The Lua waiting list (native_gate_ui_replay_core.lua S.spread_orders) paces the order entries; this room is for what
+ * goes in directly: a large Assign's loop resets, a station plan's parts confirmed while an order batch drains. */
+#define UIREP_QUEUE 2048u
 #define UIREP_RING 64u
 #define UIREP_REF 12u
 #define UIREP_OFFSET 16u

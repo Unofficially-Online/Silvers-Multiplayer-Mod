@@ -1414,6 +1414,41 @@ class Relay(unittest.TestCase):
         aborts = [t for t, blobs in net.live[1].applied if blobs[2] and join.blob_record(blobs[2])['op'] == 'abort']
         self.assertEqual(len(aborts), 1)
 
+    def test_a_joiner_that_gives_up_is_aborted_at_once(self):
+        """v0.26.5 (10 Dec, live): the joiner's launcher refused the package and exited; the relay waited its joiner timeout
+        (900 s) for a first report, and the ID recycling rounds stayed held on every client (from the SAVE_AT's T until
+        the ABORT or RRC_JOIN_HOLD). NGJOINCANCEL (hotjoin.give_up) fails the join at once: every live client applies
+        the one ABORT record in slot 3's stand-in blob at the same tick, which ends the hold there (gate.pilot_abort)."""
+        net = Network()
+        for _ in range(40):
+            net.round()
+        nonce = '0123456789abcdef'
+        net.request(nonce=nonce)
+        while net.relay.join.state == 'queued':
+            net.round()
+        self.assertEqual(net.relay.join.state, 'saved')
+        # another nonce or slot, or a bad token, changes nothing
+        for bad in (f'NGJOINCANCEL|1|{TOKEN}|3|fedcba9876543210', f'NGJOINCANCEL|1|{TOKEN}|2|{nonce}',
+                    f'NGJOINCANCEL|1|{"0" * 32}|3|{nonce}', f'NGJOINCANCEL|1|{TOKEN}|3'):
+            net.deliver(net.relay.receive(bad.encode(), net.launcher, net.now))
+        self.assertEqual(net.relay.join.state, 'saved')
+        net.deliver(net.relay.receive(f'NGJOINCANCEL|1|{TOKEN}|3|{nonce}'.encode(), net.launcher, net.now))
+        j = net.relay.join
+        self.assertEqual((j.state, j.failure), ('failed', 'joiner_lost:cancelled'))
+        self.assertEqual(net.answers[-1].split('|')[5], 'failed')
+        self.assertIn(3, net.relay.absent)
+        for _ in range(30):
+            net.round()
+        ticks = {}
+        for s, client in net.live.items():
+            ticks[s] = [t for t, blobs in client.applied if blobs[2] and join.blob_record(blobs[2])['op'] == 'abort']
+            self.assertEqual(len(ticks[s]), 1, s)
+        self.assertEqual(len(set(map(tuple, ticks.values()))), 1, ticks)   # one ABORT, the same tick on every client
+        self.assertIsNone(net.relay.failed)
+        # a new join of the slot is taken again (the cancelled one no longer holds it busy)
+        answer = net.request(nonce='1111111111111111')
+        self.assertEqual(answer[5], 'queued', answer)
+
     def test_join_observe_counts_a_diverged_joiner_and_hands_over(self):
         # --join-observe (diagnostic): the digest is not held before H, the clocks are; the lines say so.
         net = Network(barrier={'observe': True}, observe=True)
@@ -1468,6 +1503,38 @@ class Relay(unittest.TestCase):
         j = net.relay.join
         self.assertEqual(j.state, 'failed')
         self.assertTrue(j.failure.startswith('pause_too_long'), j.failure)
+        self.assertIsNone(net.relay.failed)
+
+    def test_the_hosts_resync_ends_a_game_whose_drop_in_slot_nobody_joined(self):
+        # 10 Dec: the host's resync of a game with drop-in slots (--control-file 'resync W' on the join relay). '1' and
+        # '2:<where>' ride every playing client's NGSYNC; at '2' the session ends once the PLAYING clients left: the open
+        # slot (a stand-in, no client) is not waited for (without that the relay held everyone RESYNC_END_S).
+        import native_gate_relay as relay
+        net = Network(clients=3, absent=(3,), ticks=600)
+        for _ in range(5):
+            net.round()
+        out = net.relay.resync_word('1', net.now)
+        self.assertEqual(sorted(a for a, _ in out), [('127.0.0.1', 10001), ('127.0.0.1', 10002)])
+        self.assertTrue(all(p.startswith(b'NGSYNC|') and p.endswith(relay.SYNC_RESYNC+b':1') for _, p in out), out)
+        out = net.relay.resync_word('2:-:-:-', net.now)
+        self.assertTrue(all(p.endswith(relay.SYNC_RESYNC+b':2:-:-:-') for _, p in out), out)
+        self.assertEqual(net.relay.resync_slots(), [1, 2])
+        for s in (1, 2):
+            net.relay.receive(f'NGLEAVE|1|{TOKEN}|{s}|1'.encode(), ('127.0.0.1', 10000+s), net.now+1)
+        net.relay.poll(net.now+1.1)
+        self.assertTrue(str(net.relay.failed).startswith('resync_tick_'), net.relay.failed)
+        self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_END ') and ' why=left ' in n for n in net.relay.take_notices()))
+        # a player who dropped in is a playing client: its session ends too before the relay does
+        net = Network(clients=3, absent=(3,), ticks=600)
+        for _ in range(5):
+            net.round()
+        net.relay.absent.discard(3)
+        net.relay.handovers[3] = 2
+        self.assertEqual(net.relay.resync_slots(), [1, 2, 3])
+        net.relay.resync_word('2:-:-:-', net.now)
+        for s in (1, 2):
+            net.relay.receive(f'NGLEAVE|1|{TOKEN}|{s}|1'.encode(), ('127.0.0.1', 10000+s), net.now+1)
+        net.relay.poll(net.now+1.1)
         self.assertIsNone(net.relay.failed)
 
     def test_the_stall_drop_waits_for_a_joiner_in_its_handover(self):
@@ -1987,7 +2054,83 @@ class Rejoin(unittest.TestCase):
         self.assertIsNone(net.relay.failed)
         self.assertGreater(net.relay.released, first+40)
 
+    def join_into(self, net, slot):
+        r = net.relay
+        self.assertEqual(net.request(slot=slot)[5], 'queued')
+        while r.join.state == 'queued':
+            net.round()
+        for _ in range(10):
+            net.round()
+        net.boot_joiner(slot=slot)
+        for _ in range(400):
+            net.round(joiner_steps=3)
+            if r.join.state in ('joined', 'failed') and r.released > r.join.handover+40:
+                break
+        self.assertEqual(r.join.state, 'joined', (r.join.failure, net.notices[-5:]))
+        self.assertNotIn(slot, r.absent)
+
+    def test_a_slot_nobody_plays_at_the_start_is_dropped_from_tick_0_and_joined_later(self):
+        """A slot is a slot (hotjoin-1): every slot 2..N is a rejoin slot; slot 3, empty at the start, is dropped from tick
+        0 (ABORT in row 0), the game runs without waiting, and a later join takes it."""
+        net = Network(absent=(), k=1, ticks=600,
+                      barrier={'rejoin': (2, 3), 'stall_report_ms': 500, 'stall_drop_ms': 1000, 'gone_at_start': (3,)})
+        net.live.pop(3)
+        r = net.relay
+        for _ in range(30):
+            net.round()
+        self.assertEqual((r.dropped, sorted(r.absent)), ({3: 0}, [3]))
+        self.assertGreater(r.released, 20)
+        record = join.blob_record(r.states[0][3]['blob'])
+        self.assertEqual((record['op'], record['slot'], record['tick'], record['reason']), ('abort', 3, 0, 'dropped'))
+        self.assertIn('NATIVE_GATE DROP slot=3 tick=0 ', ' '.join(net.notices))
+        self.join_into(net, 3)
+        self.assertIsNone(r.failed)
+
+    def test_a_player_whose_game_never_loads_is_dropped_after_the_load_bound(self):
+        net = Network(absent=(), k=1, ticks=600,
+                      barrier={'rejoin': (2, 3), 'stall_report_ms': 500, 'stall_drop_ms': 1000, 'load_drop_ms': 2000})
+        net.live.pop(3)                                     # never reports tick 0
+        r = net.relay
+        for _ in range(45):                                 # 1.5 s: still waited for
+            net.round()
+        self.assertEqual((r.dropped, r.released), ({}, -1))
+        for _ in range(45):
+            net.round()
+        self.assertEqual(r.dropped, {3: 0})
+        self.assertGreater(r.released, 10)
+        self.assertIsNone(r.failed)
+        # without a load bound (0) it is waited for, as before
+        net = Network(absent=(), k=1, ticks=600, barrier={'rejoin': (2, 3), 'stall_report_ms': 500, 'stall_drop_ms': 1000})
+        net.live.pop(3)
+        for _ in range(120):
+            net.round()
+        self.assertEqual((net.relay.dropped, net.relay.released), ({}, -1))
+
+    def test_the_host_kicks_a_player_and_another_takes_the_slot(self):
+        net = Network(absent=(), k=1, ticks=600, barrier={'rejoin': (2, 3), 'stall_report_ms': 500, 'stall_drop_ms': 60000})
+        r = net.relay
+        for _ in range(30):
+            net.round()
+        self.assertEqual(r.kick(1, net.now), [])            # never the host
+        kicked = net.live.pop(3)
+        out = r.kick(3, net.now)
+        self.assertIn(3, r.dropped)
+        self.assertIn(3, r.kicked)
+        self.assertTrue(any(a == kicked.address and p.startswith(b'NGDROP|4|') for a, p in out), out)
+        self.assertTrue(any(a == kicked.address and p.endswith(b'|ee:dead') for a, p in out), out)
+        self.assertEqual(r.kick(3, net.now), [])            # once
+        self.assertIn('NATIVE_GATE KICK slot=3 ', ' '.join(r.notices + net.notices))
+        before = r.released
+        for _ in range(30):
+            net.round()
+        self.assertGreater(r.released, before+20)           # nobody waits for it
+        self.join_into(net, 3)
+
     def test_refusals(self):
+        for options in ({'rejoin': (2,), 'stall_drop_ms': 1000, 'gone_at_start': (3,)},
+                        {'rejoin': (2, 3), 'stall_drop_ms': 1000, 'gone_at_start': (1,)}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                join.JoinBarrier(TOKEN, absent=(), clients=3, lookahead=1, **options)
         for options in ({'rejoin': (1,), 'stall_drop_ms': 1000}, {'rejoin': (4,), 'stall_drop_ms': 1000},
                         {'rejoin': (3,)}, {'rejoin': (2,), 'stall_drop_ms': 500, 'stall_report_ms': 1000}):
             with self.subTest(options=options), self.assertRaises(ValueError):
@@ -2000,7 +2143,11 @@ class Rejoin(unittest.TestCase):
         base = [sys.executable, str(ROOT/'tools/dev/native_gate_relay.py'), '--port', '40998', '--token', TOKEN, '--clients', '3',
                 '--report', 'unused.json']
         for extra, text in ((['--rejoin', '3'], '--rejoin and --join-observe need --join'), (['--join', '--rejoin', '3'], '--rejoin needs --stall-drop-ms'),
-                            (['--join', '--rejoin', '1', '--stall-drop-ms', '3000'], 'rejoin slots must be 2..N')):
+                            (['--join', '--rejoin', '1', '--stall-drop-ms', '3000'], 'rejoin slots must be 2..N'),
+                            (['--join', '--gone-at-start', '3', '--stall-drop-ms', '3000'],
+                             '--gone-at-start and --load-drop-ms need --rejoin'),
+                            (['--join', '--rejoin', '2', '--gone-at-start', '3', '--stall-drop-ms', '3000'],
+                             'slots gone at the start must be rejoin slots')):
             with self.subTest(extra=extra):
                 proc = subprocess.run(base+extra, capture_output=True, text=True, timeout=60)
                 self.assertEqual(proc.returncode, 2, proc.stderr)

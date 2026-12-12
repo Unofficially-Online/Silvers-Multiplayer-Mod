@@ -21,6 +21,13 @@ def add_netplay_options(parser, with_port=True):
     parser.add_argument('--master', default='', metavar='URL',
                         help='the master server (default: X4MP_MASTER, else master.json beside the kit)')
     parser.add_argument('--no-master', action='store_true', help='LAN games only: invite codes, addresses, LAN discovery')
+    parser.add_argument('--relay-only', action='store_true',
+                        help=f'hosting with the master: the game runs through the server\'s relay, no port mapping is tried on '
+                             f'the router (NAT-PMP, PCP, UPnP) and no reachability probe; also {netplay.RELAY_ONLY_ENV}=1')
+    parser.add_argument('--drop-in-direct', action='store_true',
+                        help=f'hosting drop-in slots with the master: this PC\'s own relay in direct mode when the server '
+                             f'reaches it (the join files from this PC), else the server\'s relay; also '
+                             f'{netplay.DROPIN_DIRECT_ENV}=1 (without a master a drop-in game is always on this PC\'s relay)')
     parser.add_argument('--state-mirror', type=Path, metavar='FILE', help='write the page\'s state here too')
     parser.add_argument('--base-start', default='', metavar='GAMESTART',
                         help=f'hosting: the start of every player, the session made here (default {netkit.HOST_SESSION_START}; '
@@ -78,8 +85,9 @@ def add_parsers(sub):
                       help="with --continue and --players above the save's count: the new players' start, or each one's "
                            "(K=GAMESTART; default: the game's own start)")
     host.add_argument('--open', default='', metavar='K[,K...]', dest='continue_open',
-                      help="with --continue and --players above the save's count: these new players join while the game "
-                           "runs (it plays on the X4 Online server's relay); the others load with everyone")
+                      help="with --continue: these players join while the game runs (drop-in places): new players' "
+                           "slots (--players above the save's count) or returning players' who may come later (they get "
+                           "their ship and things back when they join); never 1; the others load with everyone")
     host.add_argument('--start-after', type=int, default=0, metavar='S',
                       help="with --continue: start the game S seconds after hosting with the players who are there and ready "
                            "(the host alone too: every missing player stays parked); default: when every player is there")
@@ -168,9 +176,9 @@ def host_request(args):
         if new_start and not (players and netplay.CONTINUE_KEYS['start'].fullmatch(f'start={new_start}')):
             raise SystemExit('--new-start: a gamestart id, with --players above the saved count')
         opened = opened.replace(' ', '')
-        if opened and not (players and netplay.CONTINUE_KEYS['open'].fullmatch(f'open={opened}')
+        if opened and not (netplay.CONTINUE_KEYS['open'].fullmatch(f'open={opened}')
                            and netplay.continue_open(opened) is not None):
-            raise SystemExit('--open K[,K]: new players 2..8, each once, with --players above the saved count')
+            raise SystemExit('--open K[,K]: players 2..8, each once (new players with --players, or returning ones)')
         return (f"CONTINUE|{'1' if args.public else '0'}|{args.continue_save}|{netplay.clean_name(args.name)}"
                 + (f'|slot={slot}' if slot else '') + (f'|players={players}' if players else '')
                 + (f'|start={new_start}' if new_start else '') + (f'|starts={starts}' if starts else '')
@@ -234,6 +242,8 @@ def lobby_options(args, width, height, request):
                               milestone_overlay=getattr(args, 'milestone_overlay', None),
                               milestone_keep_flight=getattr(args, 'milestone_keep_flight', False),
                               chat_name=getattr(args, 'chat_name', None), auto_start=True,
+                              relay_only=bool(getattr(args, 'relay_only', False)),
+                              dropin_direct=bool(getattr(args, 'drop_in_direct', False)),
                               start_after=getattr(args, 'start_after', 0) or 0)
 
 

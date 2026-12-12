@@ -222,6 +222,14 @@ static void test_adaptive_pilot(void) {
     pilot_armed=saved_armed;predict_armed=saved_predict;pilot_source=saved_source;pilot_slot_count=saved_count;pilot_delay=saved_delay;
     pilot_suppress=saved_suppress;pilot_start=saved_start;pilot_stop=saved_stop;adapt_reset();lookahead_reset();
 }
+static void test_adaptive_first_wait(void) {
+    /* loadui-1: the first permit waits gate.first_wait's time when longer; every later one timeout_ms; never shorter. */
+    unsigned saved_timeout=timeout_ms,saved_first=first_wait_ms;
+    timeout_ms=300000;first_wait_ms=0;assert(adapt_wait_limit(1)==300000 && adapt_wait_limit(2)==300000);
+    first_wait_ms=900000;assert(adapt_wait_limit(0)==900000 && adapt_wait_limit(1)==900000 && adapt_wait_limit(2)==300000);
+    first_wait_ms=1000;assert(adapt_wait_limit(1)==300000);
+    timeout_ms=saved_timeout;first_wait_ms=saved_first;
+}
 static void test_adaptive_socket(void) {
     WSADATA w;assert(!WSAStartup(MAKEWORD(2,2),&w));
     SOCKET saved_connection=connection;unsigned saved_timeout=timeout_ms;double saved_game=*(double*)(X4P(GAME_RVA));
@@ -457,7 +465,7 @@ static void test_adaptive_lua(void) {
 static void test_adaptive(void) {
     test_adaptive_forward();test_adaptive_forward_wide();
     gate_stats saved=stats;char saved_secret[sizeof(secret)];memcpy(saved_secret,secret,sizeof(secret));
-    test_adaptive_schedule();test_adaptive_permits();test_adaptive_walk();test_adaptive_pilot();test_adaptive_socket();
+    test_adaptive_schedule();test_adaptive_permits();test_adaptive_walk();test_adaptive_pilot();test_adaptive_first_wait();test_adaptive_socket();
     stats=saved;memcpy(secret,saved_secret,sizeof(secret));
     wire_version=2;wire_clients=2;wire_lookahead=0;wire_adaptive=0;adapt_kmax=0;blob_proposal[0]=0;
     for(unsigned i=0;i<GATE_CLIENTS_MAX;i++) blob_inputs[i][0]=0;

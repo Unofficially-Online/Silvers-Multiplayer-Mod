@@ -943,6 +943,15 @@ class HudTests(unittest.TestCase):
         self.assertEqual(lines_after([later]), ['Out of sync at step 5891 - a report was made; it is sent after the game.'])
         # a report that hangs: after DESYNC_WAIT_S the line comes without its code
         self.assertEqual(lines_after([sending, sending], clock=[10, 200]), ['Out of sync at step 5891 - a report is being sent.'])
+        # (11 Dec) a split that matched again: a quiet line about its small record, never 'out of sync'; a real desync
+        # later is told as before, with its own step
+        healed = ("return {stamp=3, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
+                  "code='R-7KQ2', verdict='healed', split={start=5891, steps=1}}}")
+        apart = ("return {stamp=4, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
+                 "code='R-7KQ2', verdict='apart', split={start=9000, steps=62}}}")
+        self.assertEqual(lines_after([healed, healed, apart, apart]), [
+            'A small record of the step that differed went to the developers (code R-7KQ2).',
+            'Out of sync at step 9000 - a report was sent (code R-7KQ2). Tell us this code.'])
         # automatic reports off (or an older launcher): the line asks for Send report as before
         off = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891}}"
         self.assertEqual(lines_after([off]), [

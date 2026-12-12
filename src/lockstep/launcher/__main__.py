@@ -157,6 +157,10 @@ def main(argv=None):
     pl.add_argument('--open', default='', metavar='K[,K...]',
                     help='hot join: these slots start absent and a player joins one while the session runs (x4ls join without '
                          '--arm-at); the overlay must be built with build_play_overlay.py --open K')
+    pl.add_argument('--gone', default='', metavar='K[,K...]',
+                    help='a join game (an overlay built with build_play_overlay.py --rejoin: its rejoin slots are run as such): '
+                         'these rejoin slots start without a player (no client here; the relay drops them from tick 0) and a '
+                         'player joins one while the session runs (x4ls join --slot K without --arm-at)')
     pl.add_argument('relay_args', nargs='*', help='extra relay arguments after --')
 
     j = sub.add_parser('join', help='play one slot of a session whose relay runs on another PC (the line x4ls play printed): '
@@ -543,6 +547,8 @@ def main(argv=None):
                                               lobby_timeout=args.lobby_timeout, auto=args.auto, show=args.show,
                                               server_file=args.server_file, kit=args.kit, master=args.master,
                                               no_master=args.no_master, request=args.request, restarted=args.restarted, state_mirror=args.state_mirror,
+                                              relay_only=bool(getattr(args, 'relay_only', False)),
+                                              dropin_direct=bool(getattr(args, 'drop_in_direct', False)),
                                               base_start=args.base_start, mode=args.mode, page_first=args.page_first,
                                               single_player_mark=args.single_player_mark, display=args.display,
                                               page_preview=args.page_preview, shots=args.shots,
@@ -621,6 +627,13 @@ def main(argv=None):
                                   port=args.port, join_wait=args.join_wait, public_host=args.public_host,
                                   open_slots=tuple(int(v) for v in args.open.split(',') if v.strip()), solo=args.solo)
         options.adaptive = session.adaptive_window(args.overlay, options.open_slots, args.solo)
+        # a join game (a slot is a slot): the overlay's rejoin slots run as such; --gone: those nobody plays at the start
+        from . import netlobby
+        options.rejoin_slots = tuple(netlobby.recipe_rejoin(args.overlay))
+        options.gone_at_start = tuple(sorted({int(v) for v in args.gone.split(',') if v.strip()}))
+        if not set(options.gone_at_start) <= set(options.rejoin_slots):
+            raise SystemExit(f'--gone: rejoin slots of the overlay only ({",".join(map(str, options.rejoin_slots)) or "none"}; '
+                             'build it with build_play_overlay.py --rejoin K)')
         options.net_delay_ms = args.net_delay
         # test rigs: a netplay game's end with its host (relay --end-with-host; docs/NETPLAY.md "When the host leaves")
         options.host_left_s = float(os.environ.get('X4LS_END_WITH_HOST') or 0)

@@ -138,6 +138,11 @@ class Options:
     # player joins one while the session runs (x4ls join without --arm-at; hotjoin.py). The host's own clients save the
     # join and its file service hands the join files out on the relay's port number (TCP).
     open_slots: tuple = ()
+    # A slot is a slot (hotjoin-1, 11 Dec; an overlay built with build_play_overlay.py --rejoin): these slots play from the
+    # start, are dropped when gone (never waited for) and joined again while the session runs; gone_at_start: the ones
+    # nobody plays at the start (the relay drops them from tick 0: --gone-at-start).
+    rejoin_slots: tuple = ()
+    gone_at_start: tuple = ()
     relay_hook: object = None  # monitor_play hands it every relay log line (hotjoin.HostJoins.line)
     # The restart after a desync (rejoin.Watch, netplay games): polled every round of monitor_play, which ends the session
     # once it is over (the result's 'rejoin': what the launcher's next round continues or joins)
@@ -367,8 +372,8 @@ def adaptive_window(overlay, open_slots=(), solo=None):
         text = (overlay / 'ui/config.lua.append').read_text()
     except (OSError, ValueError):
         return False
-    if not isinstance(recipe, dict) or recipe.get('open') or recipe.get('mixed_platform'):
-        return False
+    if not isinstance(recipe, dict) or recipe.get('open') or recipe.get('rejoin') or recipe.get('mixed_platform'):
+        return False   # (a join game, open or rejoin slots: protocol 4's join path, a fixed window)
     return fixed_window_reason(text) is None
 
 
@@ -532,7 +537,7 @@ def relay_command(o, port, token, run):
         cmd += ['--stall-drop-ms', f'{o.stall_drop_ms:g}']
     if o.host_left_s and o.adaptive and o.stall_drop_ms:
         cmd += ['--end-with-host', f'{o.host_left_s:g}']
-    if o.control_file and o.adaptive:
+    if o.control_file:   # every relay (10 Dec: the drop-in relay too, for the host's resync; 'kick' needs protocol 5)
         cmd += ['--control-file', str(o.control_file)]
     if o.host_slot != 1 and o.adaptive:
         cmd += ['--host-slot', str(o.host_slot)]
@@ -544,10 +549,12 @@ def relay_command(o, port, token, run):
     if o.remote_slots or (o.open_slots and o.bind != '127.0.0.1'):
         # the host's own clients send to the bound address, so it is one of the allowed sources too
         cmd += ['--bind', o.bind, '--allow-from', ','.join(dict.fromkeys((*o.allow_from, o.bind)))]
-    if o.open_slots:
+    if o.open_slots or o.rejoin_slots:
         from . import hotjoin
-        savers = [k for k in range(1, o.clients + 1) if k not in o.open_slots and k not in o.remote_slots]
-        cmd += hotjoin.relay_join_args(sorted(o.open_slots), savers, given=o.relay_args, observe=o.play)
+        savers = [k for k in range(1, o.clients + 1) if k not in o.open_slots and k not in o.remote_slots
+                  and k not in o.gone_at_start]
+        cmd += hotjoin.relay_join_args(sorted(o.open_slots), savers, given=o.relay_args, observe=o.play,
+                                       rejoin=sorted(o.rejoin_slots), gone=sorted(o.gone_at_start))
     if o.solo is not None:
         cmd += ['--stand-in', ','.join(map(str, solo_stand_ins(o)))]
     elif o.stand_in:
@@ -614,7 +621,17 @@ def play_resync(o, remote=(), opened=()):
     relay's control file there (an adaptive game), a save to start from, X4LS_PLAY_RESYNC not 0."""
     from . import rejoin
     return bool(o.play and o.resync and o.control_file is not None and o.snapshot and not remote and not opened
-                and o.solo is None and rejoin.play_resync_on())
+                and not o.rejoin_slots and o.solo is None and rejoin.play_resync_on())   # (a join game: not yet)
+
+
+# The first permit's wait (native_gate_first_wait_ms): the common load, where the others wait at step 0 for the slowest
+# PC. The relay drops a still-loading player whose launcher lives a minute before it (native_gate_adaptive.
+# LOAD_ALIVE_DROP_S); the slow PC itself is bounded by the gate's own boot limit (600 s from its gate start).
+FIRST_WAIT_MS = 900000
+# A host's OWN relay (direct / LAN games: every player has this release's DLL, whose first permit waits FIRST_WAIT_MS)
+# waits for a live loader a minute less (relay --load-alive-drop-ms; netlobby.start_relay). The lobby server's relay runs
+# games of every release and keeps native_gate_adaptive.LOAD_ALIVE_DROP_S (240 s), safe against a DLL's 300 s wait.
+OWN_RELAY_LOAD_ALIVE_MS = FIRST_WAIT_MS - 60000
 
 
 def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False, window=None):
@@ -624,6 +641,8 @@ def client_tail(arm_at=None, checkpoint_at=None, relay_host=None, adaptive=False
     # both at 240 s a host waiting for a joiner that had gone gave up one second after the relay dropped the joiner
     # (live, 9 Dec). 300000 is the probe's upper bound for this option.
     tail = 'X4LAN_CONFIG.native_gate_arm_timeout_ms = 300000\n'
+    # the first permit only (the common load: the slowest PC's load; loadui-1): gate.first_wait, a DLL without it ignores
+    tail += f'X4LAN_CONFIG.native_gate_first_wait_ms = {FIRST_WAIT_MS}\n'
     if arm_at:
         tail += f'X4LAN_CONFIG.native_gate_arm_at = {arm_at}\n'
     if checkpoint_at:
@@ -1168,7 +1187,7 @@ def run(o: Options, log=print):
     lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
     run_dir = o.runs / time.strftime('%Y%m%d-%H%M%S')
     run_dir.mkdir(parents=True)
-    absent = replay_absent(o.relay_args)
+    absent = replay_absent(o.relay_args) | set(o.gone_at_start)   # (a join game's slots nobody plays at the start)
     local = [o.solo] if o.solo is not None else [k for k in range(1, o.clients + 1)
                                                 if k not in remote and k not in opened and k not in absent]
     if not local:
@@ -1186,7 +1205,8 @@ def run(o: Options, log=print):
     try:
         relay_log = (run_dir / 'relay.log').open('w')
         o.net_delay_ms = net_delay_ms(o)
-        if o.play and o.open_slots and not o.adaptive and o.window is None and measured_window_ok(o.overlay):
+        if (o.play and (o.open_slots or o.rejoin_slots) and not o.adaptive and o.window is None
+                and measured_window_ok(o.overlay)):
             o.window = window_for_rtt(o.net_delay_ms, o.tick_hz or overlay_tick_hz(o.overlay))
         if o.window:
             o.lookahead = o.window
@@ -1194,7 +1214,8 @@ def run(o: Options, log=print):
                 f'{o.net_delay_ms:g} ms round trip')
         log(f'relay: emulated round trip {o.net_delay_ms:g} ms' + (' (--net-delay 0 or X4LS_NET_DELAY_MS=0: none)'
                                                                    if o.net_delay_ms else ''))
-        if o.play and o.adaptive and o.control_file is None:   # the host's word to its relay (a kick: 'kick K' lines)
+        # the host's word to its relay (a kick: 'kick K' lines); a join game's relay takes it too (6816b3ffa)
+        if o.play and (o.adaptive or o.rejoin_slots) and o.control_file is None:
             o.control_file = run_dir / RELAY_CONTROL
             o.control_file.write_text('', encoding='ascii')
         if play_resync(o, remote, opened):
@@ -1234,9 +1255,10 @@ def run(o: Options, log=print):
             join_file.write_text(json.dumps(remote_config(o.public_host or o.bind, port, token, k, o.clients, arm_at, o.adaptive, o.window), indent=2)
                                  + '\n')
             log(f'  the same for another launcher: {join_file}')
-        if opened:
+        if opened or o.rejoin_slots:   # (a join game: any rejoin slot may be joined while it runs, once nobody plays it)
             from . import hotjoin, joinfiles
-            files = joinfiles.FileService(token, o.bind, port, allow=o.allow_from, slots=opened).start()
+            served = sorted({*opened, *o.rejoin_slots})
+            files = joinfiles.FileService(token, o.bind, port, allow=o.allow_from, slots=served).start()
             files.offer(joinfiles.SESSION_NAME, joinfiles.write_session(run_dir / 'join-session.json', o.window, o.clients,
                                                                         o.tick_hz or overlay_tick_hz(o.overlay)))   # a joiner's window
             save_dirs = {k: profile.profile_dir(profile.PROFILES[k - 1]) / 'save' for k in local}
@@ -1244,6 +1266,10 @@ def run(o: Options, log=print):
             o.relay_hook = hosting.line
             for k in opened:
                 log(f'slot {k} is open: a player joins it while the session runs (on any PC the relay allows), with:\n  '
+                    + join_command(o, o.public_host or o.bind, port, token, k, None))
+            for k in sorted(o.rejoin_slots):
+                log(f'slot {k} is a rejoin slot' + (' nobody plays at the start' if k in o.gone_at_start else '')
+                    + ': once the relay dropped it, a player joins it while the session runs, with:\n  '
                     + join_command(o, o.public_host or o.bind, port, token, k, None))
         import threading
         placed = threading.Event()
@@ -1723,8 +1749,15 @@ def progress(run_dir, tick_hz, since):
     tick = int(re.match(r'NATIVE_GATE tick=(-?\d+)', ticks[-1]).group(1))
     game_s, real_s = tick / tick_hz, time.time() - since
     desync = re.search(r'first_mismatch=(\d+) mismatches=(\d+)', ticks[-1])
+    now = ''
+    if desync:   # (11 Dec) a step that differed and matched again is no lasting desync: say whether they differ now
+        try:
+            status = json.loads((run_dir / 'desync-status.json').read_text())
+            now = '; they differ now' if status.get('diverged_now') else '; equal now'
+        except (OSError, ValueError, AttributeError):
+            now = ''
     return (f'tick {tick} (game {game_s / 60:.1f} min, {game_s / max(real_s, 1):.2f}x real time)'
-            + (f', desync since tick {desync.group(1)} ({desync.group(2)} ticks)' if desync else ', in sync'))
+            + (f', {desync.group(2)} tick(s) differed since tick {desync.group(1)}{now}' if desync else ', in sync'))
 
 
 class LogTail:

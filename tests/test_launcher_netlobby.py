@@ -341,6 +341,33 @@ class SessionStart(unittest.TestCase):
                                         arm_at=1800000000, overlay=self.overlay, snapshot=self.snapshot, mode='relay')
         self.assertEqual(netlobby.start_relay(self.options, no_relay, self.run_dir, record, lambda: None, print), (None, None))
 
+    def test_the_hosts_own_relay_waits_for_a_live_loader_as_long_as_this_releases_dll_allows(self):
+        """A host's own relay (direct / LAN: every player has this release's DLL, first permit 900 s) waits 840 s for a
+        live loader; the relay command the lobby server's relay also uses (session.relay_command) keeps the default
+        (240 s), safe against a DLL that waits 300 s (a relay that waited longer would end the game for everyone)."""
+        plan = netplay.RelayPlan(port=47000, token='ab' * 16, allow_file=self.folder.path / 'allow.txt', allow_from=())
+        start = netplay.SessionStart(slot=1, clients=2, relay_host='127.0.0.1', port=47000, token='ab' * 16, arm_at=1800000000,
+                                     overlay=self.overlay, snapshot=self.snapshot, mode='direct', relay=plan, adaptive=True)
+        commands = []
+
+        class Proc:
+            pid = 4243
+
+            def __init__(self, command, **kwargs):
+                commands.append(command)
+        with mock.patch.object(netlobby.subprocess, 'Popen', Proc):
+            _relay, relay_log = netlobby.start_relay(self.options, start, self.run_dir, {'relay_pid': None}, lambda: None,
+                                                     lambda text: None)
+        relay_log.close()
+        command = commands[0]
+        self.assertIn('--adaptive', command)
+        self.assertIn('--stall-drop-ms', command)
+        self.assertEqual(command[command.index('--load-alive-drop-ms') + 1], str(session.OWN_RELAY_LOAD_ALIVE_MS))
+        self.assertEqual(session.OWN_RELAY_LOAD_ALIVE_MS, session.FIRST_WAIT_MS - 60000)
+        play = session.Options(clients=2, overlay=self.overlay, snapshot=self.snapshot)
+        play.adaptive, play.stall_drop_ms = True, 15000
+        self.assertNotIn('--load-alive-drop-ms', session.relay_command(play, 47000, 'ab' * 16, self.run_dir))
+
     def test_x4_starts_after_other_sessions_clients_gave_up_the_instance_mutex(self):
         """3 Dec: a lobby X4 (a page preview) started beside other sessions' launcher clients said "Game is already
         running" and quit: one of them held X4's instance mutex. The lobby frees it in them first, as a play client's
