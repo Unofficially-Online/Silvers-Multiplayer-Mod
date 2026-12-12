@@ -557,13 +557,16 @@ static unsigned char *pfslot_ship_of(unsigned char *c) {
     }
     return NULL;
 }
-/* The other ship slot k stands in (header): NULL for its seat's ship, a ship its seat's ship is under, or none. */
-static unsigned char *pfslot_ship_here(unsigned k) {
+/* Include the assigned ship only for the local chair pick. A carrier holding the
+ * assigned ship is still excluded, and a reseat must still change ships. */
+static unsigned char *pfslot_ship_at(unsigned k,int include_own) {
     pslot_slot *s=&pslots[k];
     unsigned char *here=pfslot_ship_of(pslot_at(s));
-    if(!here || here==s->ship || uics_under(s->ship,here)) return NULL;
+    if(!here || here==s->ship) return include_own?here:NULL;
+    if(uics_under(s->ship,here)) return NULL;
     return here;
 }
+static unsigned char *pfslot_ship_here(unsigned k) {return pfslot_ship_at(k,0);}
 /* Where player 1 is: what its Player is under. Inside this client's presentation scope (lockstep_pilot_present.h pres_enter)
  * that pointer is the room slot k stands in, for X4's UI, and player 1's own is kept aside. A click on client k runs in
  * that scope (the capture, lockstep_ui_compslot.h uics_seat_term): read from the Player, player 1 was in every ship slot k

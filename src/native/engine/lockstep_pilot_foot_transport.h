@@ -22,7 +22,8 @@
  *   apply    X4's own export in the slot's scope (its player is X4's player there): the floor under P_k, the effects,
  *            the event to the container, all X4's. The gate notes (slot, target ID) for the event.
  *   dispatch the event's dispatch entry points at a wrapper: an event whose target ID a slot noted is that slot's.
- *   carry    for a slot's event the handler's call of 0x445bf0 points at a wrapper that carries P_k instead of X4's
+ *   carry    before searching, 0x445bf0 ends both transporters' effects on the player. Keep that part on P_k (below).
+ *            For a slot's event the handler's call of 0x445bf0 points at a wrapper that carries P_k instead of X4's
  *            search (which would carry whoever else stands there, never P_k): the two transporters' transforms from
  *            X4's own two routines, P_k's own from GetTransformRelativeTo, the same re-expression (pftr_place), then
  *            the upward pointer to the target's room and X4's own handler 0x55d2a0 with (room, place, 1, 1), which
@@ -42,6 +43,15 @@
 #define PFTR_HANDLER_SHA "3bf443e958a6c029e54c42dc160a697a53e74843cd9f5173a0c992b557527cec"
 #define PFTR_CARRY_SITE 0x3f6822u             /* its call of 0x445bf0 */
 #define PFTR_CARRY 0x445bf0u
+#define PFTR_END_CALLS 0x445c79u             /* 0x445bf0: end both effects, then unlock both groups */
+#define PFTR_END_CALLS_SIZE 0x2fu
+#define PFTR_END_CALLS_SHA "c34f5db582a31beb798c7999ba8ecee6a08a422290e3eb86a7e40bb9fe844dd6"
+#define PFTR_DEACTIVATE 0x73b490u
+#define PFTR_DEACTIVATE_SIZE 0x83u
+#define PFTR_DEACTIVATE_SHA "0b24383a3186152b27a0748e5f5a7c5356a72b8eac56047a3c0da8ab52258099"
+#define PFTR_UNLOCK 0x73b3d0u
+#define PFTR_UNLOCK_SIZE 0x3fu
+#define PFTR_UNLOCK_SHA "187ff4d0b1a0bec4a03a4f9b2ca8eadf953673b68b5862a3cace2118e4eed60f"
 #define PFTR_CARRY_STUB 0xf40u                /* on the slots' near page, after the UI holds' (0xf00, 0xf20) */
 #define PFTR_EXECUTE 0xef3bf0u
 #define PFTR_EXECUTE_SIZE 0x442u
@@ -58,6 +68,9 @@ typedef void (*pftr_dispatch_fn)(void *event,void *listener,void *target,double 
 typedef void (*pftr_carry_fn)(void *container,void *out,void *from,void *from_connection,void *to,void *to_connection,void *entity,double time);
 typedef void (*pftr_connection_fn)(void *component,float *out,void *connection,double time,unsigned char a,unsigned char b,void *c);
 typedef void (*pftr_relative_fn)(void *component,float *inout,double time,void *space,unsigned char flag);
+typedef void (*pftr_effect_fn)(void *player,void *component,void *connection);
+static pftr_effect_fn pftr_deactivate,pftr_unlock;
+static void uics_transporter_rest(unsigned char *player,unsigned char *component,unsigned char *connection);
 static pftr_connection_fn pftr_connection;    /* the image's at the arming, a test's */
 static pftr_relative_fn pftr_relative;
 static pfbody_room_fn pftr_room_handler;
@@ -127,36 +140,53 @@ static unsigned char *pftr_room_of(unsigned char *transporter) {
     if(!read_local(container+PSLOT_ROOM,&room,8) || !room || !pftr_is(room,0x19)) return NULL;
     return room;
 }
+/* The first four calls of X4's carry. The menu started the effects for this slot on both ends. Replacing
+ * the search without ending them left the receiving terminal under the crosshair but its action unavailable
+ * (UMC-614, 12 Dec: the right room, floor and target, one action, zero displayed). Even stepping off the pad
+ * during the delay should end the effects. Let X4 update the player's own trigger states in the usual order. */
+static void pftr_end_effects(void *player,void *from,void *from_connection,void *to,void *to_connection) {
+    pftr_deactivate(player,from,from_connection);
+    pftr_deactivate(player,to,to_connection);
+    pftr_unlock(player,from,from_connection);
+    pftr_unlock(player,to,to_connection);
+}
 /* Slot k's carry (header). 1 carried, 2 the player does not stand on the source transporter (X4 carries nobody
  * then either: 0x445fc0 takes an entity only when the connection of the part under it (+0x170) is of the source
  * connection's group (+0x120) and carries the transporter tag, bit 59 of +0xf0), 0 it could not be made. */
 static int pftr_slot_carry(unsigned k,unsigned char *from,void *from_connection,unsigned char *to,void *to_connection,double time) {
-    pslot_slot *s=&pslots[k];unsigned char *parent=NULL,life=1,in=0;double now=0;int fault=0;
+    pslot_slot *s=&pslots[k];unsigned char *parent=NULL,life=1,in=0;double now=0;int fault=0,ride=0;
     {   unsigned char *fpc=pfslot_walking_fpc(k),*part=NULL,*under=NULL;int group=0,want=-1;uint64_t tags=0;
         if(!fpc || !from_connection || !read_local(fpc+0x398,&part,8) || !part || !read_local(part+0x170,&under,8) || !under ||
            !read_local(under+0x120,&group,4) || !read_local((unsigned char*)from_connection+0x120,&want,4) || !read_local(under+0xf0,&tags,8)) return 0;
-        if(group!=want || !(tags&0x800000000000000ULL)) return 2;
+        ride=group==want && (tags&0x800000000000000ULL);
     }
     __attribute__((aligned(16))) float pad_from[16],pad_to[16],entity[16],place[16];
     if(!pftr_connection || !pftr_relative || !pftr_room_handler || !pfslot_walking_fpc(k) || !s->walking || (pfbody_mask>>(k-1)&1u) ||
-       pilot_slots[k-1].dead || pslot_ship_dying(s) || !from || !to || !pnat_fn.time || !pnat_fn.time(&now)) return 0;
+       pilot_slots[k-1].dead || pslot_ship_dying(s) || !from || !to || !to_connection || !pftr_deactivate || !pftr_unlock ||
+       !pnat_fn.time || !pnat_fn.time(&now)) return 0;
     unsigned char *const room_from=pftr_room_of(from),*const room_to=pftr_room_of(to);
-    if(!room_from || !room_to || !read_local(s->player+0x70,&parent,8) || parent!=pslot_at(s) || parent!=room_from) return 0;
+    if(!room_from || !room_to || !read_local(s->player+0x70,&parent,8) || parent!=pslot_at(s) || (ride && parent!=room_from)) return 0;
     if(!read_local(room_to+PFBODY_LIFECYCLE,&life,1) || life || !read_local(room_to+PFBODY_PLACED,&in,1) || !in) return 0;
     const int own=pstk_scope_slot==k;
     if(!own && (pstk_scope_slot || !pslot_enter(k))) return 0;
     pftr_identity(pad_from);pftr_identity(pad_to);pftr_identity(entity);
     __try {
-        pftr_connection(from,pad_from,from_connection,now,1,1,NULL);pftr_relative(from,pad_from,time,room_from,0);
-        pftr_connection(to,pad_to,to_connection,now,1,1,NULL);pftr_relative(to,pad_to,time,room_to,0);
-        pftr_relative(s->player,entity,now,room_from,0);
-        pftr_place(entity,pad_from,pad_to,place);
-        *(unsigned char *volatile*)(s->player+0x70)=room_to;s->walk_room=room_to==s->room?NULL:room_to;
-        pftr_room_handler(s->player,s->player,time,room_to,place,1,1);   /* X4's own: it is in that room, so the place and the events */
+        pftr_end_effects(s->player,from,from_connection,to,to_connection);
+        uics_transporter_rest(s->player,from,from_connection);
+        uics_transporter_rest(s->player,to,to_connection);
+        if(ride) {
+            pftr_connection(from,pad_from,from_connection,now,1,1,NULL);pftr_relative(from,pad_from,time,room_from,0);
+            pftr_connection(to,pad_to,to_connection,now,1,1,NULL);pftr_relative(to,pad_to,time,room_to,0);
+            pftr_relative(s->player,entity,now,room_from,0);
+            pftr_place(entity,pad_from,pad_to,place);
+            *(unsigned char *volatile*)(s->player+0x70)=room_to;s->walk_room=room_to==s->room?NULL:room_to;
+            pftr_room_handler(s->player,s->player,time,room_to,place,1,1);   /* X4's own: it is in that room, so the place and the events */
+        }
     }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(!own && !pslot_leave(k)) pslot_async("travel_leave");
     if(fault) {pslot_async("travel_fault");return 0;}
+    if(!ride) return 2;
     pfbody_room_notice(k,parent,room_to);
     return 1;
 }
@@ -182,7 +212,11 @@ static void pftr_install(int on) {
         if(!pfbody_room_installed || !pnat_base || (!pslot_page && !(pslot_page=pslot_alloc_page()))) return;
         if(!hash_ok(X4P(PFTR_EVENT_DISPATCH),PFTR_EVENT_DISPATCH_SIZE,PFTR_EVENT_DISPATCH_SHA) || !hash_ok(X4P(PFTR_HANDLER),PFTR_HANDLER_SIZE,PFTR_HANDLER_SHA) ||
            !hash_ok(X4P(PFTR_EXECUTE),PFTR_EXECUTE_SIZE,PFTR_EXECUTE_SHA) || !hash_ok(X4P(PFTR_CONNECTION),PFTR_CONNECTION_SIZE,PFTR_CONNECTION_SHA) ||
-           !hash_ok(X4P(PFTR_RELATIVE),PFTR_RELATIVE_SIZE,PFTR_RELATIVE_SHA)) return;
+           !hash_ok(X4P(PFTR_RELATIVE),PFTR_RELATIVE_SIZE,PFTR_RELATIVE_SHA) ||
+           !hash_ok(X4P(PFTR_END_CALLS),PFTR_END_CALLS_SIZE,PFTR_END_CALLS_SHA) ||
+           !hash_ok(X4P(PFTR_DEACTIVATE),PFTR_DEACTIVATE_SIZE,PFTR_DEACTIVATE_SHA) ||
+           !hash_ok(X4P(PFTR_UNLOCK),PFTR_UNLOCK_SIZE,PFTR_UNLOCK_SHA)) return;
+        pftr_deactivate=(pftr_effect_fn)(X4P(PFTR_DEACTIVATE));pftr_unlock=(pftr_effect_fn)(X4P(PFTR_UNLOCK));
         pftr_connection=(pftr_connection_fn)(X4P(PFTR_CONNECTION));pftr_relative=(pftr_relative_fn)(X4P(PFTR_RELATIVE));
         pftr_room_handler=(pfbody_room_fn)(X4P(PFBODY_ROOM_HANDLER));
         memset(pftr_waits,0,sizeof(pftr_waits));pftr_current=0;pftr_notes=pftr_carried=pftr_skipped=pftr_idle=0;

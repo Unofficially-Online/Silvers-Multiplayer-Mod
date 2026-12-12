@@ -900,8 +900,24 @@ function M.desync_line(trouble,now)
  end
  return 'The game went out of step at step '..step..'. Please send a report: Escape, Multiplayer session, Send report.'
 end
+-- (12 Dec, the owner: after the first out-of-sync message, no more chat lines) a real desync is said ONCE in X4, by the
+-- probe's out-of-sync line (mp_menu.oos_notice, which calls M.desync_said); the report's line of the same desync and the
+-- other players' automatic reports of it then stay out of the chat (CHAT_QUIET rows in the log; the session page and the
+-- launcher's page show the report and its code). A split rule's 'apart' verdict means the probe said it.
+function M.desync_said(step)
+ if M.desync_told~=true then log('CHAT_DESYNC_SAID step='..tostring(step)) end
+ M.desync_told=true
+end
+local function quiet(kind,text)
+ log('CHAT_QUIET kind='..kind..' text='..K.pct(text))
+end
 function M.report_news(state)
  local trouble=state.trouble
+ if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told and trouble.verdict=='apart' then
+  M.desync_told=true
+  local line=M.desync_line(trouble,type(getElapsedTime)=='function' and getElapsedTime() or nil)
+  quiet('report',line or ('desync at step '..tostring(trouble.tick)))
+ end
  if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told then
   local now=type(getElapsedTime)=='function' and getElapsedTime() or nil
   local line=M.desync_line(trouble,now)
@@ -919,8 +935,9 @@ function M.report_news(state)
    if k and k~=M.slot and not M.reported[k] then
     M.reported[k]=true
     local own=type(trouble)=='table' and (trouble.report=='sent' or trouble.report=='later' or trouble.report=='sending')
-    M.notice(name_of(k)..(own and ' sent a problem report too.' or ' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.'),
-     own and 'text_lowlight' or 'text_warning','report')
+    local text=name_of(k)..(own and ' sent a problem report too.' or ' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.')
+    if own and M.desync_told==true then quiet('report',text)   -- (12 Dec) the same desync's automatic reports: quiet
+    else M.notice(text,own and 'text_lowlight' or 'text_warning','report') end
    end
   end
  end

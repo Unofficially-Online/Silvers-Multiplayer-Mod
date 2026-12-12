@@ -436,6 +436,21 @@ class DesyncReports(FlowCase):
         self.assertTrue(wait_for(lambda: report.queued(backend.local) == []))   # its whole log went after it
         self.assertEqual(len(self.master.sent), 3)
 
+    def test_the_verdict_while_part_1_is_made_keeps_the_report_sending(self):
+        """12 Dec, the owner's game: the split rule's 'apart' came while part 1 was being made, the trouble lost its
+        report='sending', and the page and the chat asked "Please send a report" for a report on its way already."""
+        mock.patch.object(netplay.Flow, 'DESYNC_SETTLE_S', 5.0).start()
+        flow, _backend = self.player(2)
+        flow.client_line(2, SYNC_OUT)
+        flow.client_line(2, SPLIT_APART)
+        trouble = self.fields(flow)['trouble']
+        self.assertEqual((trouble['report'], trouble['verdict']), ('sending', 'apart'))
+        flow.desync_job.state = 'later'                                                # the master did not take it now
+        self.assertEqual(flow.trouble_fields()['report'], 'later')
+        flow.desync_job.state = 'off'                                                  # no report made: the page asks
+        self.assertNotIn('report', flow.trouble_fields())
+        flow.desync_job.cancel.set()
+
     def test_both_players_send_theirs_linked_to_the_game(self):
         one, _b1 = self.player(1)
         two, _b2 = self.player(2)

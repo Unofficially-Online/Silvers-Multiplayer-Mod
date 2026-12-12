@@ -416,16 +416,18 @@ class StationMenuTests(unittest.TestCase):
             map.updatePlotData=function(id,_) map.plotData={component=id,placed=true,fullypaid=false,isinownedspace=true,affordable=false,price=52000} end
             map.refreshInfoFrame=function() end
             local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 40000 end}
-            return {menus=function() return {map} end,env=env,own_slot=own,log=function(r) rows[#rows+1]=r end},map
+            return {menus=function() return {map} end,env=env,own_slot=own,log=function(r) rows[#rows+1]=r end,
+                    gate={ui_replay_local=function() return 1 end},local_mark=function() end},map
           end
+          local function applied(p,slot,seen) local S={};K.applied(S,p,slot,seen);K.plot_select(S,p) end
           for _,own in ipairs({2,3,8}) do
             local p=client(own,'selectbuildlocation')
-            K.applied({},p,own,{'ReserveBuildPlot=1813990'})
-            K.applied({},p,1,{'ReserveBuildPlot=1813991'})          -- another player's plot: no row on this client
+            applied(p,own,{'ReserveBuildPlot=1813990'})
+            applied(p,1,{'ReserveBuildPlot=1813991'})               -- another player's plot: no row on this client
             p=client(own,nil)                                       -- the map left plot placement: said, nothing selected
-            K.applied({},p,own,{'ReserveBuildPlot=1813992'})
+            applied(p,own,{'ReserveBuildPlot=1813992'})
             p=client(own,'selectbuildlocation')                     -- X4 answered 0 at the apply
-            K.applied({},p,own,{'ReserveBuildPlot=0'})
+            applied(p,own,{'ReserveBuildPlot=0'})
           end
           return table.concat(rows,'\n')
         end)()''')
@@ -436,6 +438,54 @@ class StationMenuTests(unittest.TestCase):
                              'fullypaid=false owned_space=true affordable=false price=52000 money=40000')
             self.assertIn(f'slot={own} plot=1813992 how=mode_nil component=nil placed=false', rows[3*i+1])
             self.assertIn(f'slot={own} plot=0 how=no_plot ', rows[3*i+2])
+
+    def test_the_stock_plot_records_own_payment_is_this_players_captured_click(self):
+        # 12 Dec 2026, the owner's game: player 2 placed a station plot in space nobody owns and its game stopped (161):
+        # the stock Helper.getPlotData pays such a plot by itself (C.PayBuildPlotSize), and the plot's selection after
+        # the apply ran it from the probe's frame on the clicking client alone. In the real order: the batch applies
+        # (the apply's bypass: nothing captured), the families' frame selects the plot as the player's click: the
+        # payment is captured (one record, sent to every client), never X4's own call; the menus' re-read the same;
+        # not capturable: nothing runs. Slots 1, 2, 3 and 8.
+        lua, _ = lua_client()
+        out = lua.eval(r'''(function()
+          local K=X4LAN_UI_BUILD_CORE
+          local result={}
+          local function client(own,capturable)
+            local seen={}
+            local mark,bypass,presented=1,true,false
+            local gate={ui_replay_local=function() return (capturable and mark==0 and not bypass) and 1 or 0 end}
+            local function pay(id)   -- the guard's hook as the native half answers: captured in a local phase, else X4's own call
+              seen[#seen+1]=(gate.ui_replay_local()==1 and 'captured:' or 'native:')..tostring(id)..(presented and '/scope' or '')
+            end
+            local map={name='MapMenu',shown=true,mode='selectbuildlocation',infoTableMode='plots',plotData={placed=false},holomap=7}
+            map.updatePlotData=function(id,_)   -- the stock record: space nobody owns, more than bought: it pays
+              pay(id);map.plotData={component=id,placed=true,fullypaid=true,isinownedspace=false,affordable=true,price=0}
+            end
+            map.refreshInfoFrame=function() seen[#seen+1]='drawn' end
+            local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 1 end}
+            local p={menus=function() return {map} end,env=env,own_slot=own,log=function(r) seen[#seen+1]=r:match('how=(%S+)') end,gate=gate,
+                     local_mark=function(on) mark=on end,present=own>1 and function(on) presented=on;return true end or nil,
+                     C={UpdateMapBuildPlot=function() end}}
+            local S={}
+            K.applied(S,p,own,{'ReserveBuildPlot=4242'})          -- inside the apply: nothing of the menu runs
+            seen[#seen+1]='applied'
+            bypass=false                                           -- the apply is over: the families' part of the frame
+            K.plot_select(S,p)
+            K.plot_select(S,p)                                     -- once
+            S.plot_settle=nil;K.as_click(p,K.plot_settled,S,p,2)  -- the menus read the plot again after a pay landed
+            seen[#seen+1]='mark='..mark..(presented and '/open' or '')
+            return table.concat(seen,',')
+          end
+          for _,own in ipairs({1,2,3,8}) do result[#result+1]=client(own,true) end
+          result[#result+1]=client(2,false)
+          return table.concat(result,' | ')
+        end)()''')
+        rows = out.split(' | ')
+        self.assertEqual(rows[0], 'applied,captured:id4242,drawn,selected,captured:id4242,drawn,mark=1')
+        for row in rows[1:4]:
+            self.assertEqual(row, 'applied,captured:id4242/scope,drawn,selected,captured:id4242/scope,drawn,mark=1')
+        self.assertEqual(rows[4], 'applied,unselected_not_local,mark=1')
+        self.assertNotIn('native:', out)
 
     def test_a_station_call_is_named_by_what_it_changes(self):
         lua, _ = lua_client()

@@ -336,6 +336,7 @@ static int uics_is_bomb(uint32_t klass) {
 #define UICS_ENTRY_STATE 0x10u            /* an entry: state (2, 3, 4, 1), queued request, count of running animations */
 #define UICS_ENTRY_QUEUED 0x14u
 #define UICS_ENTRY_COUNT 0x18u
+#define UICS_ENTRY_LOCKED 0x1cu
 #define UICS_ENTRY_TIMES 0x58u            /* start time and length of the running animation (doubles; -1 none) */
 #define UICS_REQUIRE_DOCKED_TAG 0x395cdf4u   /* image: the tag require_docked (runtime value) */
 #define UICS_DOCK_CLASS 0x28              /* a docking bay */
@@ -429,7 +430,7 @@ static int uics_under(const unsigned char *component,const unsigned char *ship) 
  * pfslot_reseat). Until 6 Dec that pilot's seat was refused here, so the claim chain's reseat had no click to come from
  * (live hand test 6 Dec: player 2 could not sit down in the ship it had claimed). Another player's ship stays refused
  * (pfslot_may_sit: no other slot's ship, player 1 not in it). */
-static const char *uics_seat_term(unsigned k,uint32_t klass,const unsigned char *component) {   /* NULL: a seat click; else why not */
+static const char *uics_seat_term_at(unsigned k,uint32_t klass,const unsigned char *component,int position) {
     if(klass!=UICS_CLASS_CONTROL || k<2 || k>PILOT_SLOTS) return "class";
     if(!pfslot_own_walking()) return "not_walking";
     if(uics_under(component,pslots[k].ship)) return NULL;
@@ -437,8 +438,11 @@ static const char *uics_seat_term(unsigned k,uint32_t klass,const unsigned char 
     if(!here) return "no_ship_here";
     if(!uics_under(component,here)) return "elsewhere";
     if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4) || !pilot) return "pilot_position";
-    if(!uics_seen_position || uics_seen_position==pilot) return pdeath_armed?pfslot_sit_term(k,here):"death_off";
+    if(!position || position==pilot) return pdeath_armed?pfslot_sit_term(k,here):"death_off";
     return pfslot_may_post(k,here)?NULL:"post";
+}
+static const char *uics_seat_term(unsigned k,uint32_t klass,const unsigned char *component) {
+    return uics_seat_term_at(k,klass,component,uics_seen_position);
 }
 __attribute__((unused)) static int uics_slot_seat(unsigned k,uint32_t klass,const unsigned char *component) {return !uics_seat_term(k,klass,component);}   /* tests */
 /* A refused seat click names its term in the guard's row (UI_GUARD_REFUSED args=seat/<term>/pos<the action's control
@@ -565,6 +569,15 @@ static void uics_entry_rest(unsigned char *entry,int state) {
     uics_entry_set(entry,UICS_ENTRY_STATE,state);uics_entry_set(entry,UICS_ENTRY_QUEUED,0);uics_entry_set(entry,UICS_ENTRY_COUNT,0);
     memcpy(entry+UICS_ENTRY_TIMES,&none,8);memcpy(entry+UICS_ENTRY_TIMES+8,&none,8);
 }
+/* The end of a walking slot's own transporter event. X4's listener completes only the universe player's
+ * entry (as in uics_part_press). The slot's booth can stay at 1 with no animation running or request
+ * queued, even after X4 has ended both effects. A terminal requires its group's rest state 4. */
+static void uics_transporter_rest(unsigned char *player,unsigned char *component,unsigned char *connection) {
+    unsigned char *const e=uics_part_entry(player,component,connection);
+    if(!e || e[UICS_ENTRY_LOCKED] || uics_entry_int(e,UICS_ENTRY_COUNT)) return;
+    const int state=uics_entry_int(e,UICS_ENTRY_STATE),queued=uics_entry_int(e,UICS_ENTRY_QUEUED);
+    if((state==1 || state==3) && (!queued || queued==0x23)) uics_entry_rest(e,4);
+}
 /* The press of `presser` (X4's player of the event's slot) at the apply: NULL toggled, else why not (header, parts). */
 static const char *uics_part_press(unsigned char *presser,unsigned char *p1,unsigned char *component,unsigned char *record) {
     InterlockedIncrement64(&uics_part_pressed);
@@ -665,9 +678,20 @@ static int uics_refuse(unsigned index,uint64_t *ret) {
 /* Slot k's click on its own seat into its stock record (header, seat): GET_UP marked as the seat's, never the key; the
  * value carries the seat's control position (the action's +0x1c, plus one, above the low byte; 0: the pilot's seat as
  * before), so a secondary post's seat sits the slot at that post (lockstep_pilot_foot_slots.h pfslot_sit_down). */
-static int uics_seat_record(void) {
-    return pnat_is_live() && pstk_record_event(PSTK_ACTION,PFOOT_GET_UP,PFOOT_SEAT_CLICK|((uint32_t)(uics_seen_position?uics_seen_position+1:0)<<8));
+static int uics_seat_record_at(int position,int fallback) {
+    if(!pnat_is_live()) return 0;
+    const uint32_t value=PFOOT_SEAT_CLICK|((uint32_t)(position?position+1:0)<<8);
+    /* The target action and the pick can arrive in either order in this record.
+     * A real action takes priority over a fallback. A plain GET_UP is a key. */
+    for(unsigned i=0;i<pstk_build.count;i++) {
+        pstk_event *e=&pstk_build.events[i];
+        if(e->kind!=PSTK_ACTION || e->id!=PFOOT_GET_UP || (e->value&0xffu)!=PFOOT_SEAT_CLICK) continue;
+        if(fallback) return 0;
+        e->value=value;return 1;
+    }
+    return pstk_record_event(PSTK_ACTION,PFOOT_GET_UP,value);
 }
+static int uics_seat_record(void) {return uics_seat_record_at(uics_seen_position,0);}
 /* What a peeked action of this client's slot becomes: slot k's own seat its sit-down, an allowed class the event. `ok` is
  * the caller's answer for "done" (the export's true; the Lua function's no results). */
 static int uics_capture(unsigned index,uint64_t *ret,uint64_t ok,uint64_t component_id,const char *name,size_t length,unsigned action,uint32_t klass) {
@@ -698,6 +722,152 @@ static int uics_capture(unsigned index,uint64_t *ret,uint64_t ok,uint64_t compon
     data[n++]=(unsigned char)length;memcpy(data+n,name,length);n+=(unsigned)length;
     if(!uirep_push(UICS_OP,data,n)) return uics_refuse(index,ret);
     InterlockedIncrement64(&uics_captured);*ret=ok;return 1;
+}
+/* ---- the pilot's chair by the crosshair (12 Dec 2026) ----
+ * The owner's game of 12 Dec (0.26.5.6): player 2 left its own ship in its suit, boarded another ship of the player faction,
+ * stood on its bridge and could not take its pilot's chair. Client 2's own log holds no seat click at all on that bridge:
+ * the target system's PerformAction was never called (instant= unchanged), the interact menu captured nothing and the guard
+ * refused nothing, while its clicks in the world were picked (present clicks=, the foot scope open every frame). So X4's
+ * target system never offered the chair as an element with a possible action: U::ControlPositionAction's possible (35b400)
+ * answered no in client 2's scope. Its terms [F 9.00]: the crosshair pick (Player +0x6c80 hit, +0x6c88 component, +0x6c90
+ * element) on the action's component; the interactable above the element (8c2c00: the element's connection record +0x170
+ * with +0x128 set and bit 27 of +0xf0, else the record's +0x40) at the action's control position (the record's +0x120); the
+ * controllable's true owner (+0x1620) the player faction (0x38f4bd0); the seat's occupant (456160 a ship's own seat, 771600
+ * a class 0x54 room's) none or of the player faction; the player within 4 m. Which term said no is not measured yet.
+ *   own   after a suit return to the assigned ship (151831) the view had no soft target for 2273 records. Only try that
+ *         chair when the target is absent. Use the actual pilot position, as in the working click after reload (152441).
+ *   why   each click of this client's walking slot k while it stands in a ship (pfslot_ship_at): those terms read as
+ *         the possible reads them, in the scope the click's pick ran in; the first one that fails (or ok), then the sit term
+ *         (uics_seat_term). Status seat_why=<tick>/<term>/hit<raw>/pick<id>/pos<element's>.<pilot's>/occ<id>.<owned>/sit<term>/gap2=<m squared>.
+ *   pick  STOPGAP, not X4's own handler (uics_seat_pick_on, on since 12 Dec): a click whose element is the pilot's chair of that ship, every
+ *         read term passing and the sit term too (a ship of the slot's own faction, alive, no other slot's ship or seat,
+ *         player 1 not aboard: lockstep_pilot_foot_slots.h pfslot_sit_term), is the seat click the target system would have
+ *         sent: GET_UP marked as the seat's, the pilot's seat (uics_seat_record). Every client sits the slot there in the same
+ *         pass as for that click (pfslot_sit_down_at -> pfslot_reseat; an NPC in the chair is told to leave as X4's own click
+ *         does it, lockstep_pilot_helm.h). Status seat_pick=<on>:<clicks read>:<seat clicks made>. Once a live row names the
+ *         failing term, the right fix is to make X4's own possible answer for slot k as for its own player, and this goes. */
+#define UICS_PLAYER_FACTION 0x38f4bd0u   /* g_PlayerFaction (a pointer) */
+#define UICS_PICK_REACH 4.0f
+#define UICS_SEAT_NODE 0x74c2d0u       /* GetNodeTransform, the picked interactable's pose at the click */
+#define UICS_SEAT_NODE_SIZE 0x242u
+#define UICS_SEAT_NODE_SHA "0f7247795dc7a948cbc5595117b28914ea8ef3a33e090b93fddd55017f6ff6ed"
+typedef float *(*uics_seat_node_fn)(void *,float *,void *,double,unsigned char,unsigned char,void *);
+static uics_seat_node_fn uics_seat_node;
+static int uics_seat_pick_on=1;   /* the stopgap (header above): on until the failing term has its own fix */
+static volatile LONG64 uics_seat_whys,uics_seat_picks;
+static char uics_seat_why_text[160]="-";
+/* 8c2c00's walk from a picked element to the interactable one; NULL none (its record's control position into *position). */
+static unsigned char *uics_pick_interactable(unsigned char *element,int *position) {
+    for(unsigned depth=0;element && depth<16;depth++) {
+        unsigned char *record=NULL;uint64_t has=0;uint32_t flags=0;
+        if(!read_local(element+0x170,&record,8) || !record) return NULL;
+        if(read_local(record+0x128,&has,8) && has && read_local(record+0xf0,&flags,4) && (flags>>27&1u))
+            return read_local(record+0x120,position,4)?element:NULL;
+        if(!read_local(record+0x40,&element,8)) return NULL;
+    }
+    return NULL;
+}
+/* ControlPositionAction::possible (35b5c9..35b88d). The camera hit can read zero from across the cockpit.
+ * Measure from the walker to the closest point of the chair's box in the part's own frame. */
+static float uics_seat_gap2(const float walker[16],const float chair[16],const float box[8]) {
+    const float x=walker[0]-chair[0],y=walker[1]-chair[1],z=walker[2]-chair[2];
+    float d[3];
+    for(unsigned i=0;i<3;i++) {
+        const float *axis=chair+4*(i+1);
+        const float offset=x*axis[0]+y*axis[1]+z*axis[2]-box[4+i];
+        const float len2=axis[0]*axis[0]+axis[1]*axis[1]+axis[2]*axis[2];
+        if(!isfinite(offset) || !isfinite(len2) || len2<0.99f || len2>1.01f || !isfinite(box[i]) || box[i]<0.0f) return -1;
+        const float outside=fabsf(offset)-box[i];
+        d[i]=outside>0?outside:0;
+    }
+    return d[0]*d[0]+(d[1]*d[1]+d[2]*d[2]);
+}
+static float (*uics_seat_distance_test)(unsigned k,unsigned char *component,unsigned char *part);
+static float uics_seat_distance2(unsigned k,unsigned char *component,unsigned char *part) {
+    if(uics_seat_distance_test) return uics_seat_distance_test(k,component,part);
+    unsigned char *bounds=NULL,*model=NULL;float box[8];double now=0;
+    if(!uics_seat_node || !pftr_relative || !pnat_fn.time || k<2 || k>PILOT_SLOTS || !pslots[k].player ||
+       !read_local(part+0x20,&bounds,8)) return -1;
+    if(!bounds) {
+        if(!read_local(part+0x10,&model,8) || !model) return -1;
+        bounds=model+0x40;
+    }
+    if(!read_local(bounds,box,sizeof(box)) || !pnat_fn.time(&now) || !isfinite(now)) return -1;
+    __attribute__((aligned(16))) float walker[16],chair[16];
+    pftr_identity(walker);
+    float gap=-1;
+    __try {
+        pftr_relative(pslots[k].player,walker,now,component,0);
+        if(uics_seat_node(component,chair,part,now,1,1,NULL)==chair) gap=uics_seat_gap2(walker,chair,box);
+    } __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {gap=-1;}
+    return gap;
+}
+static void *(*uics_owner_test)(void *object);   /* tests: in place of X4's true owner */
+static void *uics_owner_of(void *object) {
+    void *owner=NULL;int fault=0;
+    if(!object) return NULL;
+    if(uics_owner_test) return uics_owner_test(object);
+    __try {owner=uitrade_owner(object);}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    return fault?NULL:owner;
+}
+static unsigned char *(*uics_occupant_test)(unsigned char *component,unsigned char *ship);   /* tests: in place of X4's lookups */
+/* Distinguish a known empty chair from an unavailable or faulting lookup. */
+static int uics_pilot_occupant(unsigned char *component,unsigned char *ship,unsigned char **occupant) {
+    void *out=NULL;int fault=0;
+    if(uics_occupant_test) {*occupant=uics_occupant_test(component,ship);return 1;}
+    if(!phelm_fn.occupant || !phelm_fn.room_occupant) return 0;
+    __try {
+        if(component==ship) phelm_fn.occupant(ship,&out,PHELM_PILOT_TYPE);
+        else if(phelm_is(component,PHELM_ROOM_CLASS)) phelm_fn.room_occupant(component,&out,PHELM_PILOT_TYPE);
+        else fault=1;
+    }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+    if(fault) return 0;
+    *occupant=(unsigned char*)out;return 1;
+}
+/* The terms, read for this client's walking slot k from the player the click's pick ran on (header above): NULL all pass,
+ * else the first failing one; *sit the sit term when they pass. */
+static const char *uics_seat_why(unsigned k,unsigned char *player,const char **sit,char *text,size_t capacity,int *picked) {
+    float hit=-1.0f;unsigned char *component=NULL,*element=NULL,*here=pfslot_ship_at(k,1),*occupant=NULL;
+    int position=0,pilot=0,owned=0;uint64_t pick_id=0,occupant_id=0,target=0;void *faction=NULL;const char *why=NULL;
+    *sit="-";*picked=0;
+    if(!here) why="no_ship";
+    else if(!player || !read_local(player+0x6c80,&hit,4) || !read_local(player+0x6c88,&component,8) || !read_local(player+0x6c90,&element,8) ||
+            !isfinite(hit) || hit<0.0f || !component) why="no_pick";
+    if(component) (void)read_local(component+8,&pick_id,8);
+    if(!why && here==pslots[k].ship && (!read_local(player+PRES_TARGET,&target,8) || target)) why="target";
+    if(!why && (!uics_under(component,here) || pfslot_ship_of(component)!=here)) why="pick_elsewhere";
+    unsigned char *const part=why?NULL:uics_pick_interactable(element,&position);
+    if(!why && !part) why="interactable";
+    if(pnat_base) (void)read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&pilot,4);
+    if(!why && (pilot<=0 || pilot>=0xffffff || position!=pilot)) why="position";
+    if(!why && (!pnat_base || !read_local(X4B(pnat_base,UICS_PLAYER_FACTION),&faction,8) || !faction || uics_owner_of(here)!=faction)) why="owner";
+    if(!why && !uics_pilot_occupant(component,here,&occupant)) why="occupant_unknown";
+    if(!why) {
+        if(occupant) {(void)read_local(occupant+8,&occupant_id,8);owned=uics_owner_of(occupant)==faction;}
+        if(occupant && !owned) why="occupant";
+    }
+    const float gap=why?-1:uics_seat_distance2(k,component,part);
+    if(!why && (!isfinite(gap) || gap<0)) why="reach_unknown";
+    if(!why && gap>UICS_PICK_REACH*UICS_PICK_REACH) why="reach";
+    if(!why) {
+        *sit=uics_seat_term_at(k,UICS_CLASS_CONTROL,component,pilot);
+        if(!*sit) {*sit="ok";if(here==pslots[k].ship) *picked=pilot;}
+    }
+    snprintf(text,capacity,"%llu/%s/hit%.1f/pick%llx/pos%d.%d/occ%llx.%d/sit%s/gap2=%.2f",(unsigned long long)stats.issued,why?why:"ok",(double)hit,
+        (unsigned long long)pick_id,position,pilot,(unsigned long long)occupant_id,owned,*sit,(double)gap);
+    return why;
+}
+/* A click of this client's walking slot (lockstep_pilot_present.h pres_click_take, in the scope, after
+ * X4's click pick): the row, and the stopgap's seat click (header above). */
+static void uics_seat_pick(unsigned char *player) {
+    const unsigned k=pstk_capture_slot;const char *sit="-";int picked=0;
+    if(!uics_armed || !pfslot_own_walking() || !pfslot_ship_at(k,1)) return;
+    InterlockedIncrement64(&uics_seat_whys);
+    const char *why=uics_seat_why(k,player,&sit,uics_seat_why_text,sizeof(uics_seat_why_text),&picked);
+    if(why || strcmp(sit,"ok") || !uics_seat_pick_on || !uirep_capture_now()) return;
+    if(uics_seat_record_at(picked,1)) {InterlockedIncrement64(&uics_seat_picks);InterlockedIncrement64(&uics_seat_clicks);}
 }
 /* A connection's name out of X4's memory: its length, 0 unreadable, empty or longer than an event carries. */
 static size_t uics_name(const char *from,char name[UICS_NAME_MAX+1]) {
@@ -1127,6 +1297,8 @@ static int uics_arm(void) {
     /* Slot 1's seat at the apply (header, crosshair). */
     uics_seat_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_CONTROL_POSSIBLE),UICS_CONTROL_POSSIBLE_SIZE,UICS_CONTROL_POSSIBLE_SHA) &&
         hash_ok(X4B(pnat_base,UICS_CONTROL_EXECUTE),UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
+    uics_seat_node=uics_seat_pinned && hash_ok(X4B(pnat_base,UICS_SEAT_NODE),UICS_SEAT_NODE_SIZE,UICS_SEAT_NODE_SHA)?
+        (uics_seat_node_fn)(void *)X4B(pnat_base,UICS_SEAT_NODE):NULL;
     uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;
     /* Parts (header, parts): with the switch and the execute, the toggle and both lookups pinned; else the class stays refused. */
     uics_parts_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_TRIGGER_EXECUTE),UICS_TRIGGER_EXECUTE_SIZE,UICS_TRIGGER_EXECUTE_SHA) &&
@@ -1139,7 +1311,7 @@ static int uics_arm(void) {
     }
     uics_parts_on=uics_parts_wanted && uics_parts_pinned;
     uics_part_pressed=uics_part_toggled=uics_part_moving=uics_part_ended=uics_part_undocked=uics_part_none=uics_part_p1=0;
-    uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;uics_talk=0;uics_talks=uics_talks_taken=0;
+    uics_captured=uics_refused=uics_applied=uics_stale=uics_passed=uics_peeks=uics_faults=0;uics_last=0;uics_seat_clicks=0;uics_instant=0;uics_seat_whys=uics_seat_picks=0;snprintf(uics_seat_why_text,sizeof(uics_seat_why_text),"-");uics_talk=0;uics_talks=uics_talks_taken=0;
     InterlockedExchange(&uics_mode,UICS_PASS);uics_on=1;uics_armed=1;return 1;
 }
 static int uics_status(char *out,size_t capacity) {
@@ -1159,5 +1331,6 @@ static int uics_status(char *out,size_t capacity) {
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," posts_aboard=%lld talk=%lld:%lld scans=%lld consoles=%lld crates=%lld:%lld",(long long)uics_posts_aboard,(long long)uics_talks,(long long)uics_talks_taken,(long long)uics_scans,(long long)uics_consoles,(long long)uics_crate_applied,(long long)uics_crate_stale);
     if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," parts=%d:%lld:%lld:%lld:%lld:%lld:%lld:%lld",uics_parts_on,(long long)uics_part_pressed,(long long)uics_part_toggled,
         (long long)uics_part_moving,(long long)uics_part_ended,(long long)uics_part_undocked,(long long)uics_part_none,(long long)uics_part_p1);
+    if(n>0 && (size_t)n<capacity) n+=snprintf(out+n,capacity-(size_t)n," seat_pick=%d:%lld:%lld seat_why=%s",uics_seat_pick_on,(long long)uics_seat_whys,(long long)uics_seat_picks,uics_seat_why_text);
     return n>0 && (size_t)n<capacity?n:0;
 }

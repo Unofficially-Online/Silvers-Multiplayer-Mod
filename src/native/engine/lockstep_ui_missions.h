@@ -82,6 +82,9 @@ static const char *const uimis_conv_names[UIMIS_CONV_KINDS]={"","StartConversati
 #define UIMIS_C_ANSWER 17u                    /* RaisePlayerInteractionEvent: a fleet ship's question answered; the notification's sequence */
 static unsigned mdv_interaction_seq(int id);  /* lockstep_md_media.h */
 #define UIMIS_C_HIRE_MONEY 16u
+/* The conversation owner's own INPUT_ACTION_DIALOG_SKIPLINE (lockstep_conversation_cancel.h cvc_dialog_key): no Lua global,
+ * the wire's number and an empty argument list; every client runs X4's dialog handler with the id at the apply. */
+#define UIMIS_C_SKIPLINE 18u
 typedef uint64_t (*uimis_call_fn)(uint64_t,uint64_t,uint64_t);
 typedef struct {uint64_t tick,id;unsigned char op,kind;} uimis_row;
 static uimis_call_fn uimis_fn[UIMIS_KINDS];          /* the exports: the image's, or a test's stand-ins */
@@ -246,7 +249,8 @@ static int uimis_event_ok(unsigned slot,unsigned op,const unsigned char *data,un
         return 1;
     }
     if(op==UIMIS_OP_CONVERSATION) {
-        if(!(uirep_families&UIREP_FAMILY_CONVERSATION) || (slot!=1 && !cvo_armed) || n<2 || !data[0] || (data[0]>UIMIS_CONV_GLOBALS && data[0]!=UIMIS_C_HIRE_MONEY && data[0]!=UIMIS_C_ANSWER) ||
+        if(!(uirep_families&UIREP_FAMILY_CONVERSATION) || (slot!=1 && !cvo_armed) || n<2 || !data[0] || (data[0]>UIMIS_CONV_GLOBALS && data[0]!=UIMIS_C_HIRE_MONEY && data[0]!=UIMIS_C_ANSWER && data[0]!=UIMIS_C_SKIPLINE) ||
+           (data[0]==UIMIS_C_SKIPLINE && (n!=2 || data[1])) ||
            (data[0]==UIMIS_C_ANSWER && ((slot!=1 && !cvo_armed) || n!=11 || data[1]!=1 || data[2]!=3))) {*why="ui_conversation";return 0;}
         return 1;
     }
@@ -341,7 +345,8 @@ static int uimis_rows_text(char *out,size_t capacity) {
     int n=0;out[0]=0;
     while(uimis_row_tail!=uimis_row_head) {
         const uimis_row *r=&uimis_rows[uimis_row_tail%UIMIS_RING];
-        const char *name=r->op==UIMIS_OP_MISSION?uimis_exports[r->kind].name:r->kind<UIMIS_CONV_KINDS?uimis_conv_names[r->kind]:"RaisePlayerInteractionEvent";
+        const char *name=r->op==UIMIS_OP_MISSION?uimis_exports[r->kind].name:r->kind<UIMIS_CONV_KINDS?uimis_conv_names[r->kind]:
+                         r->kind==UIMIS_C_SKIPLINE?"DialogSkipLine":"RaisePlayerInteractionEvent";
         int more=snprintf(out+n,capacity-(size_t)n,"%s%llu:%u:%s:%llu",n?",":"",(unsigned long long)r->tick,r->op,name,(unsigned long long)r->id);
         if(more<0 || (size_t)more>=capacity-(size_t)n) break;
         n+=more;++uimis_row_tail;

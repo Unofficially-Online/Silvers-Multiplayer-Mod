@@ -71,6 +71,110 @@ static void *test_ptele_claim_vt[1100];
 static int test_ptele_claimed;
 static int test_ptele_owner(unsigned char *ship,unsigned char *seat) {(void)seat;return ship!=test_ptele_claim || test_ptele_claimed;}
 static int test_ptele_claim_docked(const unsigned char *ship) {return ship==test_ptele_claim;}
+/* The chair by the crosshair (lockstep_ui_compslot.h uics_seat_why / uics_seat_pick): X4's player with its pick, the picked
+ * element's connection record, the faction X4 calls the player's, the chair's occupant and its owner. */
+static __attribute__((aligned(16))) unsigned char test_seatp_player[PRES_TARGET+8],test_seatp_element[0x180],test_seatp_parent[0x180],
+    test_seatp_record[0x130],test_seatp_npc[0x40],test_seatp_faction[8],test_seatp_other_faction[8];
+static unsigned char *test_seatp_occupant;static int test_seatp_npc_foreign;
+static float test_seatp_gap2;
+static float test_seatp_distance(unsigned k,unsigned char *component,unsigned char *part) {
+    assert(k>=2 && component && part==test_seatp_parent);
+    return test_seatp_gap2;
+}
+static void *test_seatp_owner(void *object) {
+    if(object==test_seatp_npc) return test_seatp_npc_foreign?test_seatp_other_faction:test_seatp_faction;
+    return object==test_ptele_claim && test_ptele_claimed?test_seatp_faction:test_seatp_other_faction;
+}
+static unsigned char *test_seatp_occupant_of(unsigned char *component,unsigned char *ship) {(void)component;(void)ship;return test_seatp_occupant;}
+/* The terms of slot k's click with the crosshair on the claimed ship's chair; the first failing term each, then the click. */
+static void test_seatp_terms(unsigned k,int pilot_fixture) {
+    int pilot=0;memcpy(&pilot,X4B(pnat_base,PSLOT_PILOT_POSITION),4);(void)pilot_fixture;   /* as the code reads it (X4B: this image's place) */
+    unsigned char *const room=test_ptele_claim_room,*element=test_seatp_element,*parent=test_seatp_parent,*record=test_seatp_record;
+    void **const faction_at=(void**)(X4B(pnat_base,UICS_PLAYER_FACTION));void *const faction_was=*faction_at;
+    const float seat_near=2.5f,zero_hit=0.0f;const uint32_t interactable=1u<<27;const uint64_t has=1;
+    {   float walker[16],chair[16],box[8]={1,1,0.5f,0,1,0,0,0};
+        pftr_identity(walker);pftr_identity(chair);
+        chair[0]=2;chair[4]=0;chair[6]=1;chair[12]=-1;chair[14]=0;
+        walker[0]=2;walker[2]=1;assert(uics_seat_gap2(walker,chair,box)==0);
+        walker[2]=6;assert(uics_seat_gap2(walker,chair,box)==16);
+        walker[0]=5.5f;assert(uics_seat_gap2(walker,chair,box)==25);
+        box[0]=-1;assert(uics_seat_gap2(walker,chair,box)<0);
+        box[0]=1;chair[6]=0;assert(uics_seat_gap2(walker,chair,box)<0);
+    }
+    test_seatp_gap2=16;uics_seat_distance_test=test_seatp_distance;
+    char text[160];const char *sit=NULL;int picked=0;
+    memset(test_seatp_player,0,sizeof(test_seatp_player));memset(element,0,sizeof(test_seatp_element));memset(parent,0,sizeof(test_seatp_parent));
+    memset(record,0,sizeof(test_seatp_record));memset(test_seatp_npc,0,sizeof(test_seatp_npc));*(uint64_t*)(test_seatp_npc+8)=0x9051u;
+    /* the element itself no interactable: its record's +0x40 is the one above it, which is */
+    {static __attribute__((aligned(16))) unsigned char plain[0x130];unsigned char *const plain_at=plain;memset(plain,0,sizeof(plain));memcpy(plain+0x40,&parent,8);memcpy(element+0x170,&plain_at,8);}
+    memcpy(parent+0x170,&record,8);memcpy(record+0x128,&has,8);memcpy(record+0xf0,&interactable,4);memcpy(record+0x120,&pilot,4);
+    memcpy(test_seatp_player+0x6c80,&seat_near,4);memcpy(test_seatp_player+0x6c88,&room,8);memcpy(test_seatp_player+0x6c90,&element,8);
+    *faction_at=test_seatp_faction;uics_owner_test=test_seatp_owner;uics_occupant_test=test_seatp_occupant_of;test_seatp_occupant=NULL;test_seatp_npc_foreign=0;
+    {const char *why=uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked);
+     if(why || strcmp(sit,"ok") || !strstr(text,"/ok/hit2.5/pick9011/")) printf("seat pick terms, slot %u: %s (sit %s)\n",k,text,sit);
+     assert(!why && !strcmp(sit,"ok") && strstr(text,"/ok/hit2.5/pick9011/"));}
+    /* an NPC of the player faction in the chair: X4 offers it (the click sends it away); another faction's: not */
+    test_seatp_occupant=test_seatp_npc;assert(!uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked) && strstr(text,"/occ9051.1/"));
+    test_seatp_npc_foreign=1;assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"occupant") && !strcmp(sit,"-"));
+    test_seatp_occupant=NULL;
+    memcpy(test_seatp_player+0x6c80,&zero_hit,4);test_seatp_gap2=16.01f;
+    assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"reach"));
+    test_seatp_gap2=-1;assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"reach_unknown"));
+    test_seatp_gap2=4;
+    memcpy(test_seatp_player+0x6c80,&seat_near,4);
+    {const int post=pilot+7;memcpy(record+0x120,&post,4);assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"position"));memcpy(record+0x120,&pilot,4);}
+    {const uint32_t none=0;memcpy(record+0xf0,&none,4);assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"interactable"));memcpy(record+0xf0,&interactable,4);}
+    {unsigned char *const home=test_ptele_home_room[0];memcpy(test_seatp_player+0x6c88,&home,8);
+     assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"pick_elsewhere"));memcpy(test_seatp_player+0x6c88,&room,8);}
+    {const float miss=-1.0f;memcpy(test_seatp_player+0x6c80,&miss,4);assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"no_pick"));
+     memcpy(test_seatp_player+0x6c80,&seat_near,4);}
+    test_ptele_claimed=0;assert(!strcmp(uics_seat_why(k,test_seatp_player,&sit,text,sizeof(text),&picked),"owner"));test_ptele_claimed=1;
+    /* the click: the seat click the target system would have sent (the pilot's seat), counted; refused terms make none */
+    {   const LONG live=pnat_live,replaying=uirep_replaying;const int stopped=uirep_stopped,armed=uics_armed,on=uics_seat_pick_on;const DWORD thread=ui_thread;
+        const pstk_record build=pstk_build;const LONG64 picks=uics_seat_picks,whys=uics_seat_whys;
+        memset(&pstk_build,0,sizeof(pstk_build));pnat_live=1;uirep_replaying=0;uirep_stopped=0;uics_armed=1;ui_thread=GetCurrentThreadId();
+        uics_seat_pick_on=1;uics_seat_pick(test_seatp_player);
+        assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_ACTION && pstk_build.events[0].id==PFOOT_GET_UP &&
+               pstk_build.events[0].value==PFOOT_SEAT_CLICK && uics_seat_picks==picks+1 && uics_seat_whys==whys+1);
+        {char out[640];assert(uics_status(out,sizeof(out))>0 && strstr(out," seat_pick=1:") && strstr(out," seat_why=") && strstr(out,"/ok/"));}
+        test_ptele_claimed=0;uics_seat_pick(test_seatp_player);test_ptele_claimed=1;
+        assert(pstk_build.count==1 && uics_seat_picks==picks+1 && uics_seat_whys==whys+2 && strstr(uics_seat_why_text,"/owner/"));
+        uics_seat_pick_on=0;uics_seat_pick(test_seatp_player);assert(pstk_build.count==1 && uics_seat_whys==whys+3);   /* the row only */
+        /* 151831: on foot in our assigned ship after the suit return. The
+         * crosshair sees its chair but the view has no soft target. */
+        {   unsigned char *const saved_ship=pslots[k].ship;const int saved_pos=uics_seen_position;
+            const uint32_t seat=PFOOT_SEAT_CLICK|((uint32_t)(pilot+1)<<8);
+            pslots[k].ship=test_ptele_claim;uics_seat_pick_on=1;pstk_build.count=0;
+            assert(!pfslot_ship_here(k) && pfslot_ship_at(k,1)==test_ptele_claim);
+            *(uint64_t*)(test_seatp_player+PRES_TARGET)=0x9001u;
+            uics_seat_pick(test_seatp_player);assert(!pstk_build.count && strstr(uics_seat_why_text,"/target/"));
+            *(uint64_t*)(test_seatp_player+PRES_TARGET)=0;
+            {const uint32_t nan_hit=0x7fc00000u;memcpy(test_seatp_player+0x6c80,&nan_hit,4);uics_seat_pick(test_seatp_player);
+             assert(!pstk_build.count && strstr(uics_seat_why_text,"/no_pick/"));}
+            memcpy(test_seatp_player+0x6c80,&zero_hit,4);test_seatp_gap2=36;uics_seat_pick(test_seatp_player);
+            assert(!pstk_build.count && strstr(uics_seat_why_text,"/reach/"));
+            test_seatp_gap2=4;
+            memcpy(test_seatp_player+0x6c80,&seat_near,4);
+            test_ptele_claimed=0;uics_seat_pick(test_seatp_player);test_ptele_claimed=1;
+            assert(!pstk_build.count && strstr(uics_seat_why_text,"/owner/"));
+            test_seatp_occupant=test_seatp_npc;test_seatp_npc_foreign=1;uics_seat_pick(test_seatp_player);
+            assert(!pstk_build.count && strstr(uics_seat_why_text,"/occupant/"));test_seatp_occupant=NULL;
+            {const phelm_fns saved=phelm_fn;uics_occupant_test=NULL;phelm_fn.occupant=NULL;uics_seat_pick(test_seatp_player);
+             assert(!pstk_build.count && strstr(uics_seat_why_text,"/occupant_unknown/"));
+             phelm_fn=saved;uics_occupant_test=test_seatp_occupant_of;}
+            uics_seen_position=pilot+7;uics_seat_pick(test_seatp_player);uics_seat_pick(test_seatp_player);
+            assert(uics_seen_position==pilot+7 && pstk_build.count==1 && uics_seat_picks==picks+2);
+            assert(pstk_build.events[0].kind==PSTK_ACTION && pstk_build.events[0].id==PFOOT_GET_UP && pstk_build.events[0].value==seat);
+            /* A native action arriving in either order wins, once. */
+            assert(uics_seat_record() && pstk_build.count==1 && (pstk_build.events[0].value>>8)==(uint32_t)(pilot+8));
+            pstk_build.count=0;uics_seen_position=pilot;assert(uics_seat_record());uics_seat_pick(test_seatp_player);
+            assert(pstk_build.count==1 && pstk_build.events[0].value==seat && uics_seat_picks==picks+2);
+            uics_seen_position=saved_pos;pslots[k].ship=saved_ship;
+        }
+        pnat_live=live;uirep_replaying=replaying;uirep_stopped=stopped;uics_armed=armed;uics_seat_pick_on=on;ui_thread=thread;pstk_build=build;
+    }
+    *faction_at=faction_was;uics_owner_test=NULL;uics_occupant_test=NULL;uics_seat_distance_test=NULL;
+}
 static unsigned test_ptele_kills;static void *test_ptele_killed[4];
 static void test_ptele_kill(void *component,unsigned reason,void *killer,double now) {
     assert(reason==PDEATH_KILL_REMOVED && !killer && now==100.0 && test_ptele_kills<4);test_ptele_killed[test_ptele_kills++]=component;
@@ -434,6 +538,7 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
                         assert(!pres_open);
                         pslot_p1=p1;*(void**)(p1+0x70)=test_ptele_claim_room;pres_parent_saved=test_ptele_home_room[0];InterlockedExchange(&pres_open,1);
                         assert(!uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room) && pfslot_may_sit(k,test_ptele_claim));
+                        test_seatp_terms(k,claim_pilot);   /* the chair by the crosshair (12 Dec) */
                         pres_parent_saved=test_ptele_claim_room;
                         assert(!strcmp(uics_seat_term(k,UICS_CLASS_CONTROL,test_ptele_claim_room),"p1_aboard") && !pfslot_may_sit(k,test_ptele_claim));
                         InterlockedExchange(&pres_open,0);pres_parent_saved=test_ptele_home_room[0];

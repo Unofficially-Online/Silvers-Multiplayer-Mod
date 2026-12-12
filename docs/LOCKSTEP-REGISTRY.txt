@@ -62,7 +62,9 @@ Lua-run (the probe's frame of capture tick + delay, slot order, call order).
   0x47        events                               Lua global (AddUITriggeredEvent, SignalObject)
   0x48        missions (lockstep_ui_missions.h)    mission export with a cue reference
   0x49        conversation                         conversation global (number + codec); number 16 = the hire scope's fee
-                                                   (TransferPlayerMoneyTo, UIMIS_C_HIRE_MONEY / K.HIRE_MONEY)
+                                                   (TransferPlayerMoneyTo, UIMIS_C_HIRE_MONEY / K.HIRE_MONEY); 17 = a
+                                                   question's answer (UIMIS_C_ANSWER / K.ANSWER); 18 = the owner's
+                                                   DIALOG_SKIPLINE key (UIMIS_C_SKIPLINE / K.SKIPLINE)
   0x50        build, assets (lockstep_ui_build.h)  one part of a frame's batch (a station plan travels whole in one
                                                    batch: lockstep_ui_construct.h, no op of its own)
   0x58        trade (lockstep_ui_trade.h)          trade Lua global (number + codec)

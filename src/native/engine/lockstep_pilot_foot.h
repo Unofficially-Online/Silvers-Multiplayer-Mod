@@ -595,6 +595,14 @@ static void pfoot_k1_undock(void) {
 }
 static volatile LONG64 pfoot_k1_ui_fixed,pfoot_k1_ui_faults;
 static int pfoot_own_walking(void);
+static int cvo_own_choices(unsigned slot);   /* lockstep_conversation_owner.h */
+/* Slot 2 on foot, 12 Dec: at the trader's choices (manager 5.1) the counter still held only player 1's seat.
+ * K1 removed that hold, the mouse kept steering the walk, and both clicks became TARGETMOUSE_SELECT followed
+ * by an interact-menu cancel. Let X4 withdraw the local first-person context and its soft-target manager for
+ * the choices. The body is still walking. The next pass after a choice restores the usual menu/seat checks. */
+static int pfoot_walk_controls(void) {
+    return pfoot_own_walking() && !cvo_own_choices(pstk_capture_slot);
+}
 static void pres_plan_canon(void);   /* lockstep_pilot_present.h: client 1's game plan */
 static void pfoot_k1_ui(void) {
     unsigned char *root=NULL,*holder=NULL,*controller=NULL,flag=0;
@@ -605,7 +613,7 @@ static void pfoot_k1_ui(void) {
      * too, in that slot's scope and on this process's one UI. Two clients, 14 Nov: player 2 left for its suit (scripted)
      * while player 1 walked to its transporter keypad; client 1's flag read 0 from then on, the keypad showed no "Use
      * Transporter Room" and the radar stood in the walking view. Its own walk is X4's player's (pfoot_walking). */
-    const int walks=pstk_capture_slot>=2?pfoot_own_walking()!=0:pfoot_walking();
+    const int walks=pstk_capture_slot>=2?pfoot_walk_controls():pfoot_walking();
     const int want=walks || pstk_local_active==1;int fault=0;
     if((flag!=0)==want) return;
     __try {pfoot_fp_ui[want]();}
@@ -661,7 +669,7 @@ static void pfoot_k1_reconcile(void) {
         return;
     }
     if(pfoot_fp_refresh) {
-        const char walks=(char)pfoot_own_walking();volatile uint32_t *count=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
+        const char walks=(char)pfoot_walk_controls();volatile uint32_t *count=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
         const uint32_t was=*count;const int seat=walks && was && pfslot_canon_seated();
         if(seat) {*count=was-1u;InterlockedIncrement64(&pfoot_k1_unseated);}
         pfoot_fp_refresh(walks);

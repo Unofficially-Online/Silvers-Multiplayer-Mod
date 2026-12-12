@@ -34,8 +34,8 @@ In every mode (the master's relay, direct, LAN).
 - Whenever the game goes on out of sync (no restart: refused by allowed(), failed or cancelled), the host's page says so
   for as long as the session runs and what to do (advice(): Resync, or stop and continue a save; after a split soon
   after a restart or a third in 30 minutes, the newest save of the game from before a split, savedgames.in_sync_save,
-  since a desync save of that line would split again), and every client's probe tells its player the same in its chat,
-  again every few minutes (mp_menu.oos_watch). 9 Dec: a game continued after a desync split 6 s in, the rule of the
+  since a desync save of that line would split again), and every client's probe tells its player once, in one short
+  chat line (mp_menu.oos_watch; 12 Dec: no repeats). 9 Dec: a game continued after a desync split 6 s in, the rule of the
   time (no automatic restart in a game's first 2 minutes, counted from its lobby's start) kept it from restarting, and
   both players played on in games that differed with nothing on their screens. The loop guard now counts restarts, not
   the game's age: a fresh game that splits at once is restarted, a restarted one that splits again soon is not.

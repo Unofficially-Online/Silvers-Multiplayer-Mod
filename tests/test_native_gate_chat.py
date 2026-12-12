@@ -35,6 +35,12 @@ def items(t):
     return [t[i] for i in range(1, len(t) + 1)] if t is not None else []
 
 
+def chat_texts(x):
+    """Every line of a FakeX4's chat history, its segments joined."""
+    return items(x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+      local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()'''))
+
+
 def core(encoding='UTF-8'):
     lua = LuaRuntime(unpack_returned_tuples=True, encoding=encoding)
     lua.execute(CORE)
@@ -935,27 +941,76 @@ class HudTests(unittest.TestCase):
         sending = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sending'}}"
         sent = ("return {stamp=2, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2'}, "
                 "reports_others={{slot=1, kind='desync'}}}")
-        # sending: no line yet; sent: the one line with the code (once), and the host's report without "send yours"
+        # sending: no line yet; sent: the one line with the code (once); the host's automatic report of the same desync
+        # then adds no line (12 Dec: one line per desync)
         self.assertEqual(lines_after([sending, sending, sent, sent], clock=[10, 11, 15, 16]), [
-            'Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.',
-            'Player 1 sent a problem report too.'])
+            'Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.'])
         later = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='later'}}"
         self.assertEqual(lines_after([later]), ['Out of sync at step 5891 - a report was made; it is sent after the game.'])
         # a report that hangs: after DESYNC_WAIT_S the line comes without its code
         self.assertEqual(lines_after([sending, sending], clock=[10, 200]), ['Out of sync at step 5891 - a report is being sent.'])
         # (11 Dec) a split that matched again: a quiet line about its small record, never 'out of sync'; a real desync
-        # later is told as before, with its own step
+        # later (the split rule's 'apart') is said by the probe's one out-of-sync line (12 Dec): no second line here
         healed = ("return {stamp=3, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
                   "code='R-7KQ2', verdict='healed', split={start=5891, steps=1}}}")
         apart = ("return {stamp=4, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
                  "code='R-7KQ2', verdict='apart', split={start=9000, steps=62}}}")
         self.assertEqual(lines_after([healed, healed, apart, apart]), [
-            'A small record of the step that differed went to the developers (code R-7KQ2).',
-            'Out of sync at step 9000 - a report was sent (code R-7KQ2). Tell us this code.'])
+            'A small record of the step that differed went to the developers (code R-7KQ2).'])
+        self.assertEqual(lines_after([apart]), [])
         # automatic reports off (or an older launcher): the line asks for Send report as before
         off = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891}}"
         self.assertEqual(lines_after([off]), [
             'The game went out of step at step 5891. Please send a report: Escape, Multiplayer session, Send report.'])
+
+    def test_after_the_out_of_sync_line_the_same_desync_adds_no_chat_line(self):
+        """12 Dec, the owner (several desyncs in a live game): after the first out-of-sync message no more chat lines.
+        The probe's one line (mp_menu.oos_notice) tells the chat (desync_said): the report's line of that desync and the
+        other players' automatic reports of it stay out of the chat, logged as CHAT_QUIET; host and joiner alike. A
+        player's report while this PC sent none still asks for one (an action), and a healed split's quiet line stays."""
+        for slot, other in ((1, 2), (2, 1)):
+            with self.subTest(slot=slot):
+                x = FakeX4(self, slot=slot, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True},
+                                                 'native_gate_chat': {'hint': False}})
+                state = './extensions/x4_lan_lab/lobby/state.lua'
+                x.run('X4LAN_CHAT.notice("OUT OF SYNC since step 5891: nothing restarts by itself.","text_error","resync",45)')
+                x.run('X4LAN_CHAT.desync_said(5891)')              # the probe's out-of-sync line
+                for stamp, fields in ((1, "trouble={kind='desync', tick=5891, report='sending'}"),
+                                      (2, "trouble={kind='desync', tick=5891, report='sending', verdict='apart', "
+                                          "split={start=5891, steps=61}}"),
+                                      (3, "trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2', verdict='apart', "
+                                          f"split={{start=5891, steps=61}}}}, reports_others={{{{slot={other}, kind='desync'}}}}")):
+                    x.run(f"function getElapsedTime() return {stamp * 100} end")
+                    x.g.files[state] = f"return {{stamp={stamp}, players={{{{slot=1}},{{slot=2}}}}, {fields}}}"
+                    x.run('X4LAN_CHAT.poll_lobby()')
+                said = [t for t in chat_texts(x) if 'step' in t or 'report' in t]
+                self.assertEqual(said, ['OUT OF SYNC since step 5891: nothing restarts by itself.'])
+                rows = [str(r) for r in x.logs()]
+                self.assertTrue(any('CHAT_DESYNC_SAID step=5891' in r for r in rows), rows[-6:])
+                self.assertEqual([r.split('text=')[1] for r in rows if 'CHAT_QUIET kind=report' in r],
+                                 [f'Player%20{other}%20sent%20a%20problem%20report%20too.'])   # the log keeps it
+        # the split rule's 'apart' before the probe's line reached the chat: quiet as well (the probe says it)
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2', "
+            "verdict='apart', split={start=5891, steps=61}}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertFalse([t for t in chat_texts(x) if 'step' in t or 'report' in t])
+        self.assertTrue(any('CHAT_QUIET kind=report text=Out%20of%20sync%20at%20step%205891' in str(r) for r in x.logs()))
+        # no out-of-sync line said (an older probe, or a split the probe never judged 'apart'): the report's line as before
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2'}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertIn('Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.', chat_texts(x))
+        # a manual report of another player while this PC sent none: still asked (a person's action), even after the line
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.run('X4LAN_CHAT.desync_said(5891)')
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, reports_others={{slot=1, kind='manual'}}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertIn('Player 1 sent a problem report. Send yours too? Escape, Multiplayer session, Send report.',
+                      chat_texts(x))
 
     def test_the_input_delay_line_waits_in_the_open_box_and_raises_no_frame(self):
         x = FakeX4(self, cfg={'native_gate_chat': {'hint': False}})

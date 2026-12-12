@@ -92,6 +92,56 @@ class ChainTests(unittest.TestCase):
         lua.execute(WORLD)
         return lua, g
 
+    def test_trader_basket_confirms_once_with_distinct_stocked_wares(self):
+        lua, g = self.client()
+        a = SimpleNamespace(station='01', type='trader', basket=3)
+        buy = next(s for s in action_tests.ItemTrader.chain(2, a) if s[0] == 'bought')
+        self.assertEqual(buy[2:], ('itemtrader_buy', 1, 3))
+        lua.execute('''
+          tools.ffi=ffi
+          tools.C.IsWillingToSellToPlayer=function(_,ware) return ware~='held' end
+          tools.menu=function() return {shown=true,tradewares={{ware='c',price=3},{ware='b',price=1},{ware='a',price=1},
+            {ware='empty',price=0},{ware='held',price=0}},
+            traderinventory={a={amount=1},b={amount=2},c={amount=3},held={amount=4}},
+            updateTradeData=function(w,n) calls[#calls+1]=w..n end,buttonConfirm=function() calls[#calls+1]='confirm' end} end
+          rows=run({{0,'itemtrader_buy',1,4},{1,'itemtrader_buy',1,3}},3)''')
+        self.assertIn('nothing_to_buy offers=3', values(g.rows)[0])
+        self.assertEqual(values(g.calls), ['a1', 'b1', 'c1', 'confirm'])
+
+    def test_second_transporter_checks_the_arrival_prompt_before_another_click(self):
+        a = SimpleNamespace(station='01', room='Security Office', next_room="Traders' Corner",
+                            direct=False, calibrate=False, look=False, pad=action_tests.Rooms.PAD)
+        chain = action_tests.Rooms.chain(2, a)
+        self.assertIn(('walk', 'until', '^there', 'walk_trail', 0.5, 7600), chain)
+        a.next_room = None
+        self.assertIn(('walk', 'until', '^there', 'walk_guided', 0.5, 5400), action_tests.Rooms.chain(2, a))
+        a.next_room = "Traders' Corner"
+        self.assertEqual(chain[-4:-2], [('prompt_room', 'op', 'crosshair_look'),
+                                         ('travel_again', 'until', '^there', 'transporter_use', a.next_room, 900)])
+        lua, g = self.client()
+        lua.execute('''
+          tools.env.GetActionInfo=function() return 'Use Transporter Room',false end
+          tools.C.GetCurrentCrosshairMessage=function() return {messageID=10,obstructed=false} end
+          tools.C.GetMessageDetails3=function() return {componentID=303ULL} end
+          rows=run({{0,'crosshair_look'}},1)''')
+        self.assertIn('name=Use Transporter Room comp=303 conn=? whose=- possible=false obstructed=false', values(g.rows)[0])
+
+    def test_second_transporter_rejects_a_stale_target_or_hidden_prompt(self):
+        a = SimpleNamespace(room='Security Office', next_room="Traders' Corner", direct=False)
+        results = {'dock': 'docked', 'out': 'docked=false', 'found': 'points=3', 'walk': 'there', 'aim': 'aimed',
+                   'targets': '1:302/room/connection/Security Office', 'targets_room': "1:303/room/connection/Traders' Corner",
+                   'travel': 'menu open', 'travel_again': 'menu open', 'at_pad': 'room=301', 'room': 'room=302', 'room_again': 'room=303'}
+        prompt = 'crosshair name=Use Transporter Room comp=302 conn=button possible=true obstructed=false targetable=true displayed=1'
+        for label, expect in ((prompt, True), (prompt.replace('302', '301'), False), (prompt.replace('displayed=1', 'displayed=0'), False)):
+            results['prompt_room'] = label
+            client = {'steps': {name: [{'text': text, 'ok': True, 'tick': 50}] for name, text in results.items()}}
+            with mock.patch.object(action_tests, 'PLAYERS', (2,)):
+                check = mock.Mock()
+                action_tests.Rooms.report(check, {2: client}, a)
+            checks = {call.args[0]: call.args[1] for call in check.call_args_list}
+            self.assertEqual(checks['prompt'], expect)
+            self.assertTrue(checks['menu2'] and checks['travel2'])
+
     def test_steps_run_one_after_the_other_each_when_the_last_has_ended(self):
         lua, g = self.client()
         lua.execute('''rows=run({{5,'chain',400,{

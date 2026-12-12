@@ -189,6 +189,31 @@ static void test_ui_construct(void) {
     uicons_ready=1;
     uirep_families=UIBUILD_FAMILIES;uiguard_groups=0;assert(uiguard_arm_using(1u<<UIGUARD_G_FLIGHT));
     assert(uibuild_arm_using(0) && uicons_cid_on);
+    /* 12 Dec after a resync: 18,586 imported IDs, a prefix 18 apart. At step
+     * 7251 the same station's first two planned entries were 2c4d,2c4e on
+     * one PC and 2c5f,2c60 on the other. Their fingerprints must agree at
+     * the source, including IDs. A real change to an entry still differs. */
+    {volatile uint64_t *ctr=uicons_cid_counter();const int mode=lkey_mode;const uint64_t issued=stats.issued,prior=*ctr;
+     const uint64_t before=lkey_cid_before,after=lkey_cid_after;
+     uint64_t saved[2],fingerprint[2][2];
+     for(unsigned k=0;k<2;k++) memcpy(saved+k,tco_planned_a.e[k],8);
+     for(unsigned enabled=0;enabled<2;enabled++) for(unsigned client=0;client<2;client++) {
+        const uint64_t prefix=client?7913:7895;*ctr=prefix;stats.issued=0;lkey_mode=enabled?LKEY_ON:LKEY_OBSERVE;
+        lkey_construction_start();assert(*ctr==(enabled?LKEY_CID_BASE:prefix));
+        for(unsigned k=0;k<2;k++) {
+            uint64_t id=*ctr+3446+k;assert(id>prefix);memcpy(tco_planned_a.e[k],&id,8);
+        }
+        fingerprint[enabled][client]=uicons_fingerprint(tco_planned_a.seq);
+        *ctr+=18586;char receipt[128];assert(uibuild_frame_text(1,receipt,sizeof(receipt)));
+        assert(strstr(receipt,enabled?":C1489a":client?":C6783":":C6771"));
+     }
+     assert(fingerprint[0][0]!=fingerprint[0][1] && fingerprint[1][0]==fingerprint[1][1]);
+     tco_planned_a.e[1][0x208]^=1;assert(uicons_fingerprint(tco_planned_a.seq)!=fingerprint[1][0]);tco_planned_a.e[1][0x208]^=1;
+     for(unsigned k=0;k<2;k++) memcpy(tco_planned_a.e[k],saved+k,8);
+     *ctr=LKEY_CID_BASE+2;lkey_construction_start();assert(*ctr==LKEY_CID_BASE+2);
+     *ctr=7895;uicons_cid_on=0;lkey_construction_start();assert(*ctr==7895);uicons_cid_on=1;
+     stats.issued=1;lkey_construction_start();assert(*ctr==7895);
+     *ctr=prior;lkey_mode=mode;stats.issued=issued;lkey_cid_before=before;lkey_cid_after=after;}
     uibuild_fn.entry=NULL;uibuild_fn.plot_size=tco_plot_size;uibuild_fn.plot_center=tco_plot_center;
     assert(uiguard_install() && uiguard_intact());uiguard_live=1;
     unsigned plan_claim=tub_claim(UIBUILD_PLAN_CLAIM),cancel_claim=tub_claim("CancelConstruction");

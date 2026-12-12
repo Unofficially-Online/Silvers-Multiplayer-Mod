@@ -308,6 +308,165 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(sum('UI_FACTION_VIEW_WRAPPED' in line for line in values(g.logs)), 2)
 
 
+class CreatedRuleTests(unittest.TestCase):
+    """A rule created in Global Orders on client k (the owner's game, 12 Dec: slot 2's trade rules kept their names only).
+    The stand-in menu does what the stock player information menu does with a rule's Confirm (the create's answer kept as
+    the rule's ID, the page set to it, the redraw selecting the matching row or else the "new rule" row, onRowChanged
+    switching the page to a differing row) and with its default box (the edited copy only)."""
+    PRELUDE = r'''
+      NOW=0;env.getElapsedTime=function() return NOW end;env.GetCurRealTime=function() return NOW end
+      RULES={}   -- the world's trade rules (id -> name), what the redraw lists
+      function new_info()
+        local m={name='PlayerInfoMenu',shown=true,mode='globalorders',empireData={mode={'empire_list','traderule',{}}},switched=0}
+        m.onUpdate=function() end
+        m.onRowChanged=function(row,rowdata,uitable)
+          local cur=m.empireData.mode
+          if type(rowdata)=='table' and (cur[2]~=rowdata[2] or (type(rowdata[3])=='table' and cur[3].id~=rowdata[3].id)) then
+            m.empireData.mode=rowdata;m.switched=m.switched+1
+          end
+        end
+        -- the redraw: the row whose rule is the page's, else the "new rule" row; X4 then reports the selected row
+        m.redraw=function()
+          local cur=m.empireData.mode
+          local row={'empire_list','traderule',{}}
+          for id,name in pairs(RULES) do if cur[3].id==id then row={'empire_list','traderule',{id=id,name=name}} end end
+          m.onRowChanged(1,row,'left')
+        end
+        m.buttonTradeRuleCheckChanges=function() return m.editedTradeRule.name~=m.traderule.name or m.editedTradeRule.defaults.trade~=m.traderule.defaults.trade end
+        m.confirm=function(create)   -- buttonTradeRuleConfirm: the create (claimed: the token) or the update, then the page
+          if not m.editedTradeRule.id then m.editedTradeRule.id=create() end
+          m.empireData.mode[3]=m.editedTradeRule;m.empireData.mode[4]=nil
+          m.redraw()
+        end
+        return m
+      end
+      function info_session(slot,menu,catchup)
+        return X4LAN_UI_REPLAY_CORE.session({gate=gate,env=env,log=log,mask=1+32768,slot_ships=function() return SLOT_SHIPS end,
+          own_slot=slot,slots=2,menus=function() return {menu} end,menu_catchup=catchup})
+      end
+      RUN_WHAT='CreateTradeRule=7'
+      gate.ui_faction_run=function(slot,faction,refused) runs[#runs+1]=slot..':'..faction..':'..tostring(refused);return 1,RUN_WHAT end
+    '''
+    TOKEN = 0x7f020001
+    HEX = '01' '00' '01' '0a' '0100027f' '00000000'   # seq, index 0 of 1, claim 10 (CreateTradeRule), the token little endian
+
+    def setUp(self):
+        self.lua, self.g = client(coop=True)
+        self.lua.execute(self.PRELUDE)
+        self.lua.execute(f"PARTS['{self.HEX}']={{1,'CreateTradeRule',''}}")
+
+    def logs(self, word):
+        return [line for line in values(self.g.logs) if word in line]
+
+    def test_the_token_helpers(self):
+        lua = self.lua
+        self.assertEqual(lua.eval(f"X4LAN_UI_FACTION.token_of('{self.HEX}')"), self.TOKEN)
+        self.assertIsNone(lua.eval("X4LAN_UI_FACTION.token_of('01010125000000')"))         # not a first part
+        self.assertIsNone(lua.eval("X4LAN_UI_FACTION.token_of('0100010b01000000')"))       # an update: an ID, no token
+        self.assertEqual(lua.eval(f"X4LAN_UI_FACTION.part_index('{self.HEX}')"), 0)
+        self.assertTrue(lua.eval(f'X4LAN_UI_FACTION.is_token({self.TOKEN},2)'))
+        self.assertFalse(lua.eval(f'X4LAN_UI_FACTION.is_token({self.TOKEN},1)'))
+        self.assertFalse(lua.eval('X4LAN_UI_FACTION.is_token(1)'))
+        self.assertFalse(lua.eval('X4LAN_UI_FACTION.is_token(0x7f020000)'))
+
+    def created_on(self, slot):
+        """Client `slot`'s menu, its slot 2 player confirming a new trade rule; the create runs at 50 (every client)."""
+        self.lua.execute(f'''
+          INFO=new_info();S=info_session({slot},INFO);S.frame(10)
+          INFO.traderule={{name='Trade Rule #1',iswhitelist=false,factions={{}},defaults={{trade=false}}}}
+          INFO.editedTradeRule={{name='ONLY ME',iswhitelist=true,factions={{'player'}},defaults={{trade=true}}}}
+          INFO.empireData.mode[4]=INFO.editedTradeRule
+          if {slot}==2 then INFO.confirm(function() return {self.TOKEN} end) end
+        ''')
+
+    def test_the_page_keeps_the_new_rule_and_takes_x4s_id(self):
+        self.created_on(2)
+        g = self.g
+        self.assertIn('UI_FACTION_ROWS_WRAPPED table=PlayerInfoMenu', values(g.logs))
+        # The redraw after the click selected the "new rule" row: the page stays on the rule just confirmed.
+        self.assertEqual(g.INFO.switched, 0)
+        self.assertEqual(g.INFO.empireData.mode[3].name, 'ONLY ME')
+        self.assertEqual(g.INFO.empireData.mode[3].id, self.TOKEN)
+        # The create runs (input delay): the token becomes X4's ID in the page, which is drawn again.
+        self.lua.execute(f"RULES[7]='ONLY ME';DUE={{[50]='2:90:{self.HEX}'}};S.apply(50)")
+        self.assertEqual(g.INFO.empireData.mode[3].id, 7)
+        self.assertEqual(g.INFO.editedTradeRule.id, 7)
+        self.assertIsNotNone(g.INFO.refresh)
+        self.assertEqual(self.logs('UI_FACTION_CREATED'), ['UI_FACTION_CREATED tick=50 kind=traderule token=7f020001 id=7 shown=1'])
+        self.lua.execute('INFO.redraw()')                    # the list now holds it: its own row, no switch
+        self.assertEqual(g.INFO.switched, 0)
+        self.assertEqual(g.INFO.empireData.mode[3].name, 'ONLY ME')
+        # A person's own click on the "new rule" row switches as X4 does.
+        self.lua.execute("INFO.onRowChanged(2,{'empire_list','traderule',{}},'left')")
+        self.assertEqual(g.INFO.switched, 1)
+        self.lua.execute('S.frame(120)')
+        self.assertTrue(any(line.endswith(' held=1') for line in self.logs('UI_FACTION_STATUS tick=120')))
+
+    def test_created_rule_resolves_the_page_and_its_separate_copies_before_redraw(self):
+        self.created_on(2)
+        # The stock redraw copies mode[3] twice. Between Confirm and the first list edit
+        # there is no mode[4]. A default box only changes the second copy.
+        self.lua.execute(f"""
+          INFO.traderule={{id={self.TOKEN},name='ONLY ME',defaults={{trade=true}}}}
+          INFO.editedTradeRule={{id={self.TOKEN},name='ONLY ME',defaults={{trade=false}}}}
+          RULES[7]='ONLY ME';DUE={{[50]='2:90:{self.HEX}'}};S.apply(50)
+        """)
+        self.assertEqual(self.g.INFO.empireData.mode[3].id, 7)
+        self.assertEqual(self.g.INFO.traderule.id, 7)
+        self.assertEqual(self.g.INFO.editedTradeRule.id, 7)
+        self.assertFalse(self.g.INFO.editedTradeRule.defaults.trade)
+        self.assertTrue(self.g.INFO.traderule.defaults.trade)
+
+    def test_without_the_hold_the_page_jumps_to_an_empty_rule(self):
+        # The defect as the stock menu has it in a session (the token matches no row): what the hold prevents.
+        self.lua.execute('X4LAN_UI_FACTION.TOKEN_KEEP=-1')
+        self.created_on(2)
+        self.assertEqual(self.g.INFO.switched, 1)
+        self.assertIsNone(self.g.INFO.empireData.mode[3].name)
+
+    def test_a_token_that_never_runs_stops_holding(self):
+        self.created_on(2)
+        self.lua.execute("NOW=11;INFO.onRowChanged(1,{'empire_list','traderule',{}},'left')")
+        self.assertEqual(self.g.INFO.switched, 1)
+
+    def test_the_other_client_and_a_failed_create(self):
+        self.created_on(1)   # slot 1's client: slot 2's create runs there too, its own menu is not touched
+        self.lua.execute(f"DUE={{[50]='2:90:{self.HEX}'}};S.apply(50)")
+        self.assertEqual(self.logs('UI_FACTION_CREATED'), [])
+        self.assertIsNone(self.g.INFO.editedTradeRule.id)
+        self.assertEqual(values(self.g.runs), ['2:player:nil'])
+        # slot 2's create that X4 answered 0: the page keeps the token as X4 keeps a failed create's 0; the row is logged
+        self.setUp()
+        self.created_on(2)
+        self.lua.execute(f"RUN_WHAT='CreateTradeRule skipped=depends';DUE={{[50]='2:90:{self.HEX}'}};S.apply(50)")
+        self.assertEqual(self.logs('UI_FACTION_CREATED'), ['UI_FACTION_CREATED tick=50 kind=traderule token=7f020001 id=0 shown=0'])
+        self.assertEqual(self.g.INFO.empireData.mode[3].id, self.TOKEN)
+
+    def test_the_catch_up_keeps_a_ticked_default_box(self):
+        # On rule 7's page, the default box ticked (the edited copy only), then a record of this client runs: the catch-up's
+        # redraw keeps the tick (stock: editedTradeRule = mode[4] or a copy of the rule).
+        self.lua.execute(f'''
+          INFO=new_info();S=info_session(2,INFO,true);S.frame(10)
+          local rule={{id=7,name='ONLY ME',iswhitelist=true,factions={{'player'}},defaults={{trade=false}}}}
+          INFO.empireData.mode={{'empire_list','traderule',rule}}
+          INFO.traderule={{id=7,name='ONLY ME',iswhitelist=true,factions={{'player'}},defaults={{trade=false}}}}
+          INFO.editedTradeRule={{id=7,name='ONLY ME',iswhitelist=true,factions={{'player'}},defaults={{trade=true}}}}
+          RUN_WHAT='SetPlayerShipsWaitForPlayer';PARTS['cc']={{1,'SetPlayerShipsWaitForPlayer',''}}
+          DUE={{[50]='2:90:cc'}};S.frame(50)
+        ''')
+        self.assertTrue(self.lua.eval('INFO.empireData.mode[4]==INFO.editedTradeRule'))
+        self.assertIsNotNone(self.g.INFO.refresh)
+        keep = self.lua.eval('X4LAN_UI_MENUS.keep_edits')
+        # nothing changed, the confirmed page (the edited copy is the page's rule), another page: left as they are
+        self.lua.execute("INFO.empireData.mode[4]=nil;INFO.editedTradeRule.defaults.trade=false")
+        self.assertFalse(keep(self.g.INFO))
+        self.lua.execute("INFO.editedTradeRule.defaults.trade=true;INFO.empireData.mode[3]=INFO.editedTradeRule")
+        self.assertFalse(keep(self.g.INFO))
+        self.lua.execute("INFO.empireData.mode={'empire_list','standingorders'}")
+        self.assertFalse(keep(self.g.INFO))
+        self.assertFalse(keep(None))
+
+
 @unittest.skipUnless(FFI_H.is_file(), 'x4-re data/x4_ffi.h not at hand')
 class ScriptTests(unittest.TestCase):
     """The scripted ops through stand-ins of the stock entries (ffi.C stand-in), the struct contents as a menu fills them."""

@@ -80,6 +80,22 @@ static void test_ui_compslot_parts(void) {
     uics_entry_test=test_uics_part_entry;uics_toggle_test=test_uics_part_toggle;uics_docked_test=test_uics_docked;uics_slot_player_test=test_uics_part_player;
     for(unsigned k=0;k<=PILOT_SLOTS;k++) test_uics_has_entry[k]=k==1 || k==3 || k==PILOT_SLOTS;
     assert(uics_slot_player(1)==p1 && uics_slot_player(3)==p3 && uics_slot_player(PILOT_SLOTS)==p8 && !uics_slot_player(2));
+    /* Only the completed, unlocked and idle booth of the travelling slot. */
+    test_uics_states(1,1,1);
+    uics_transporter_rest(p3,component,record);
+    assert(test_uics_state(3)==4 && test_uics_state(1)==1 && test_uics_state(PILOT_SLOTS)==1);
+    test_uics_states(1,3,1);
+    test_uics_entries[3][UICS_ENTRY_LOCKED]=1;
+    uics_transporter_rest(p3,component,record);assert(test_uics_state(3)==3);
+    test_uics_entries[3][UICS_ENTRY_LOCKED]=0;
+    uics_entry_set(test_uics_entries[3],UICS_ENTRY_COUNT,1);
+    uics_transporter_rest(p3,component,record);assert(test_uics_state(3)==3);
+    uics_entry_set(test_uics_entries[3],UICS_ENTRY_COUNT,0);
+    uics_entry_set(test_uics_entries[3],UICS_ENTRY_QUEUED,4);
+    uics_transporter_rest(p3,component,record);assert(test_uics_state(3)==3);
+    uics_entry_set(test_uics_entries[3],UICS_ENTRY_QUEUED,0x23);
+    uics_transporter_rest(p3,component,record);
+    assert(test_uics_state(3)==4 && !uics_entry_int(test_uics_entries[3],UICS_ENTRY_QUEUED));
     /* player 1 near the lift: its entry is the record (X4 ends it); slot 3 presses, then slot 8 while it moves */
     test_uics_states(2,4,4);test_uics_toggles=0;   /* slot 3's own entry out of step with the part */
     assert(!uics_part_press(p3,p1,component,record) && test_uics_toggles==1 && test_uics_toggled_by==p3);   /* its events: slot 3's */

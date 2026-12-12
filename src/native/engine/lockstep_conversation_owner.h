@@ -95,6 +95,12 @@ static int cvo_idle(void) {
     int state=-1,current=0;
     return cvo_state && cvo_state(&state,&current) && state==CVO_IDLE && !current;
 }
+/* The choice wheel of this client's own conversation. A start still waiting for the manager, a spoken line,
+ * another player's choices and a suspended conversation do not take the walker's mouse. */
+static int cvo_own_choices(unsigned slot) {
+    int state=-1,current=0;
+    return slot>=2 && cvo_armed && cvo_owner==slot && cvo_state && cvo_state(&state,&current) && state==5 && current;
+}
 /* Once per tick, the probe's frame: the owner of now (0 nobody). */
 static unsigned cvo_frame(uint64_t tick) {
     if(!cvo_armed || !cvo_owner) return 0;
@@ -372,6 +378,7 @@ static int cvo_status(char *out,size_t cap) {
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," ends=%d/%u/%llu/%lld grace=%u again=%lld md=%lld/",cvo_ends_on,cvo_ended,
                                          (unsigned long long)cvo_ended_tick,(long long)cvo_ended_dispatches,cvo_owner_grace,(long long)cvo_again,(long long)cvo_md_taken);
     if(n>0 && (size_t)n<cap) n+=cvo_start_installed?snprintf(out+n,cap-(size_t)n,"%lld",(long long)cvo_md_queued):snprintf(out+n,cap-(size_t)n,"-");
+    if(n>0 && (size_t)n<cap) {const int more=cvc_status_more(out+n,cap-(size_t)n);if(more>0) n+=more;else out[n]=0;}   /* which cancel site fired */
     return n>0 && (size_t)n<cap?n:0;
 }
 /* gate.conversation_ends(1): after gate.conversation_owner(1), before the first tick (native_gate_conversation_ends). */

@@ -134,6 +134,25 @@ function K.viewed(p,fn,...)
  if not results[1] then error(results[2],0) end
  return results[2]
 end
+-- A stock menu function that may PAY, called from the probe's own frame, runs as this player's click (the replay core's
+-- S.click form): outside the probe's frame, in this client's presentation scope, so what it allocates is this client's
+-- and a claimed call in it is captured: one batch, applied on every client at the same tick, in the slot's order.
+-- The stock Helper.getPlotData pays a plot in space nobody owns by itself (C.PayBuildPlotSize when the plot is bigger
+-- than what was bought); run from the probe's frame it paid on the clicking client alone, inside its presentation:
+-- the MD cue of the paid plot event was refused into the slot's scope and stopped that client with 161 (12 Dec, the
+-- owner's game: player 2 placed a plot in space nobody owns and its game froze); for player 1 it would be a desync.
+-- When the call would not be captured (no local mark, inside an apply) nothing runs: true and the results, or false, why.
+function K.as_click(p,fn,...)
+ local gate=p.gate
+ if not p.local_mark or not gate or not gate.ui_replay_local then return false,'no_local_mark' end
+ p.local_mark(0)
+ local opened=p.present and p.present(true) or false
+ local results
+ if gate.ui_replay_local()==1 then results=X4LAN_UI_REPLAY_CORE.held(p.env or {},fn,...) else results={n=2,false,'not_local'} end
+ if opened then p.present(false) end
+ p.local_mark(1)
+ return unpack(results,1,results.n)
+end
 -- A stock menu's table by name, when it is on screen.
 function K.shown_menu(p,name)
  for _,menu in ipairs(p.menus and p.menus() or {}) do
@@ -205,17 +224,32 @@ function K.applied(S,p,slot,seen)
  end
  local map=K.shown_menu(p,'MapMenu')
  if map and own and plot and plot~='0' and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function' then
-  K.viewed(p,function()
-   map.updatePlotData(p.env.ConvertStringTo64Bit(plot),true)
-   map.refreshInfoFrame()
-  end)
-  K.plot_row(p,slot,plot,map,'selected')
+  S.plot_select={slot=slot,plot=plot}   -- the apply captures nothing: selected as this player's click (K.plot_select)
  elseif map and map.infoTableMode=='plots' and (plot or other) and type(map.refreshInfoFrame)=='function' then
   map.over=true      -- the stock map's own "draw the info frame again" flag (updatePlotData sets it)
  end
  if own and plot and not (map and plot~='0' and map.mode=='selectbuildlocation') then
   K.plot_row(p,slot,plot,map,plot=='0' and 'no_plot' or not map and 'no_map' or 'mode_'..tostring(map.mode))
  end
+end
+-- This player's new plot selected in the map, as the stock map selects it when ReserveBuildPlot answers: from the
+-- families' part of the probe's frame (S.frame), right after the apply that landed it, as this player's click
+-- (K.as_click: the stock plot record's own payment for space nobody owns is captured, every client pays once at its
+-- apply). Not capturable: nothing selected, said in the row (the menu's own next update selects it).
+function K.plot_select(S,p)
+ local want=S.plot_select
+ if not want then return end
+ S.plot_select=nil
+ local map=K.shown_menu(p,'MapMenu')
+ if not (map and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function') then
+  K.plot_row(p,want.slot,want.plot,map,not map and 'no_map' or 'mode_'..tostring(map.mode))
+  return
+ end
+ local ok,why=K.as_click(p,function()
+  map.updatePlotData(p.env.ConvertStringTo64Bit(want.plot),true)
+  if type(map.refreshInfoFrame)=='function' then map.refreshInfoFrame() end
+ end)
+ K.plot_row(p,want.slot,want.plot,map,ok and 'selected' or 'unselected_'..(tostring(why):gsub('[^%w_]','_')))
 end
 -- The clicking client's row after its own new plot landed (a report of 12 Dec 2026: player 2 could not click the
 -- Buy licence button, while the host's log held no row of that player's plot menu): every input of the stock map's
@@ -575,9 +609,13 @@ function K.session(p)
   fund(tick)
   -- an order or another replayed call landed (a builder sent to the station, a builder fired): the open station menu
   -- shows it a moment later, as it shows its own calls in the stock game
+  -- this player's new plot, landed in this frame's apply: selected as its click (K.plot_select)
+  local selected,swhy=pcall(K.plot_select,S,p)
+  if not selected then log('UI_BUILD_MENU_ERROR tick='..tick..' plot_select why='..tostring(swhy)) end
+  -- the open menus read the plot again: as this player's click too (the stock plot record may pay: K.as_click)
   if S.plot_settle and env.getElapsedTime and env.getElapsedTime()>=S.plot_settle then
    S.plot_settle=nil
-   local settled,why=pcall(K.viewed,p,K.plot_settled,S,p,env.getElapsedTime())
+   local settled,why=pcall(K.as_click,p,K.plot_settled,S,p,env.getElapsedTime())
    if not settled then log('UI_BUILD_MENU_ERROR tick='..tick..' plot why='..tostring(why)) end
   end
   if R and R.applied_world~=S.world_seen then

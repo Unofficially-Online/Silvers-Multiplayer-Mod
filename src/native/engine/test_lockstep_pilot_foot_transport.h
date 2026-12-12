@@ -1,6 +1,32 @@
-/* lockstep_pilot_foot_transport.h: the place at the target transporter and the noted travels (synthetic; the carry
- * itself runs X4's routines and is checked live: tools/dev/station_walk_test.py --scenario transport). */
+/* lockstep_pilot_foot_transport.h: the end of the effects, the place at the target transporter and the noted travels
+ * (synthetic; the carry itself runs X4's routines and is checked live: tools/dev/action_tests.py rooms --next-room). */
+static int test_pftr_player,test_pftr_pad[2],test_pftr_connection[2];
+static unsigned test_pftr_calls;
+static void test_pftr_effect(void *player,void *component,void *connection,int unlock) {
+    const unsigned end=test_pftr_calls%2;
+    assert(player==&test_pftr_player && component==&test_pftr_pad[end] && connection==&test_pftr_connection[end]);
+    assert(test_pftr_calls<4 && (test_pftr_calls>=2)==unlock);
+    ++test_pftr_calls;
+}
+static void test_pftr_deactivate(void *player,void *component,void *connection) {test_pftr_effect(player,component,connection,0);}
+static void test_pftr_unlock(void *player,void *component,void *connection) {test_pftr_effect(player,component,connection,1);}
+static void test_pftr_end_image(unsigned char *mapped) {
+    assert(hash_ok(X4B(mapped,PFTR_END_CALLS),PFTR_END_CALLS_SIZE,PFTR_END_CALLS_SHA));
+    assert(hash_ok(X4B(mapped,PFTR_DEACTIVATE),PFTR_DEACTIVATE_SIZE,PFTR_DEACTIVATE_SHA));
+    assert(hash_ok(X4B(mapped,PFTR_UNLOCK),PFTR_UNLOCK_SIZE,PFTR_UNLOCK_SHA));
+    for(unsigned i=0;i<4;i++) {
+        const unsigned call=PFTR_END_CALLS+14u*i;
+        int32_t rel=0;memcpy(&rel,X4B(mapped,call)+1,4);
+        assert(X4B(mapped,call)[0]==0xe8 && X4REL(call+5u,rel)==(i<2?PFTR_DEACTIVATE:PFTR_UNLOCK));
+    }
+}
 static void test_pilot_foot_transport(void) {
+    {   const pftr_effect_fn stop=pftr_deactivate,unlock=pftr_unlock;
+        pftr_deactivate=test_pftr_deactivate;pftr_unlock=test_pftr_unlock;test_pftr_calls=0;
+        pftr_end_effects(&test_pftr_player,&test_pftr_pad[0],&test_pftr_connection[0],&test_pftr_pad[1],&test_pftr_connection[1]);
+        assert(test_pftr_calls==4);
+        pftr_deactivate=stop;pftr_unlock=unlock;
+    }
     /* A player 1 m in front of (+z) and 0.5 m right of (+x) the source transporter, facing along +z. The target
      * transporter stands at (10, 2, -4) turned a quarter to the right (its x axis along -z, its z axis along +x). */
     float from[16],to[16],entity[16],out[16];

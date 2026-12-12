@@ -49,6 +49,10 @@ K.HIRE_MONEY=16
 -- next is that player's (its dialog on that player's screen); a conversation already running refuses it, the same on
 -- every client ('busy'). Without them slot 1's only.
 K.ANSWER=17
+-- The conversation owner's own INPUT_ACTION_DIALOG_SKIPLINE (lockstep_conversation_cancel.h cvc_dialog_key): number
+-- K.SKIPLINE = UIMIS_C_SKIPLINE, no arguments; every client runs X4's dialog handler with the skip id at the apply
+-- (gate.conversation_skipline), the owner's alone. Another player's key never skips: its client keeps the line.
+K.SKIPLINE=18
 K.HIRE_SCOPES={MapMenu={'buttonHire'}}
 K.COMM_ACTION='comm'   -- the interact menu's player action type of Comm (menu_interactmenu.lua: buttonComm off the map only)
 -- The UI guard (lockstep_ui_guard.h, native_gate_ui_guard): its groups in the native order (bit 1 << index-1).
@@ -2053,6 +2057,14 @@ function K.session(p)
     local raised=r==1
     local took=raised and actor~='' and S.answer_offer and S.answer_offer(slot,actor) or ''
     return raised,raised and 'answer('..args[1]..')'..took or (r==-1 and 'mpp_scope' or 'gone')   -- gone: the question was over, the same on every client
+   end
+   if number==K.SKIPLINE then
+    if not p.conv_slots or not gate.conversation_skipline then gate.ui_replay_fail('ui_lua_op');return false,'op' end
+    if gate.conversation_owner_may(slot)~=1 then return false,'not_owner' end
+    if slot~=1 and gate.mpp_scope(slot)~=1 then gate.ui_replay_fail('mpp_scope');return false,'mpp_scope' end   -- the owner's skip in its scope
+    local r=gate.conversation_skipline()
+    if slot~=1 and gate.mpp_unscope(slot)~=1 then gate.ui_replay_fail('mpp_leave') end
+    return r==1,r==1 and 'skipline' or 'gone'   -- gone: no conversation any more, the same on every client
    end
    local name=K.CONVERSATION[number] or (number==K.HIRE_MONEY and 'TransferPlayerMoneyTo' or nil)   -- the hire scope's fee
    if (slot~=1 and not p.conv_slots) or not name or not stock[name] then gate.ui_replay_fail('ui_lua_op');return false,'op' end
@@ -6321,15 +6333,19 @@ function K.script(plan,start,tools)
     local ok,m=pcall(function() return tools.C.GetCurrentCrosshairMessage() end)
     if not ok then return 'crosshair error '..tostring(m) end
     if not m or m.messageID==0 then return 'crosshair none' end
-    local okn,name=pcall(tools.env.GetActionInfo,m.messageID)
+    local okn,name,possible,actions,instant,state,_,displayed=pcall(tools.env.GetActionInfo,m.messageID)
+    pcall(ffi.cdef,'bool IsTargetable(const uint32_t messageid);')
+    local okt,targetable=pcall(function() return tools.C.IsTargetable(m.messageID) end)
     local okd,d=pcall(function() return tools.C.GetMessageDetails3(m.messageID) end)
     local comp=okd and tostring(d.componentID):gsub('ULL$','') or '?'
     local whose='-'
     for k,f in pairs(tools.foot_figures or {}) do
      if tostring(f):gsub('ULL$','')==comp then whose=(tostring(k)==tostring(tools.own_slot) and 'own' or 'figure')..k end
     end
-    return string.format('crosshair name=%s comp=%s conn=%s whose=%s',okn and tostring(name) or '?',comp,
-     okd and d.connectionName~=nil and ffi.string(d.connectionName) or '?',whose) end
+    return string.format('crosshair name=%s comp=%s conn=%s whose=%s possible=%s obstructed=%s id=%s targetable=%s actions=%s displayed=%s instant=%s state=%s',
+     okn and tostring(name) or '?',comp,okd and d.connectionName~=nil and ffi.string(d.connectionName) or '?',whose,
+     okn and tostring(possible) or '?',tostring(m.obstructed),tostring(m.messageID),okt and tostring(targetable) or '?',
+     tostring(actions),tostring(displayed),tostring(instant),tostring(state)) end
   -- On-foot talk (K.person_near, K.person_talk). Read only: {tick,'person_look'[,METRES]}: the people near this client's
   -- walking player, nearest first (name, distance, X4's comm test, gate.person_look: pick body, attention, room), and what
   -- the crosshair names now. {tick,'person_talk'[,METRES[,LIMIT[,'aim']]]}: this client's walking player walks to the
@@ -8591,8 +8607,8 @@ function K.script(plan,start,tools)
   -- 'Show me your wares' opens InventoryTraderMenu with the wares they hold):
   --   {tick,'npc_talk',SAVED_STATION,TYPE}: comm the first person of that type ('trader', 'shadyguy') of the station;
   --     answers the person or 'nobody' with the types the station has.
-  --   {tick,'itemtrader_buy',WHICH}: in the open InventoryTraderMenu one piece of the WHICH-th cheapest ware the trader
-  --     holds and sells, then Confirm, as the amount slider and the button do.
+  --   {tick,'itemtrader_buy',WHICH[,COUNT]}: in the open InventoryTraderMenu one piece each of COUNT wares (default
+  --     one) starting with the WHICH-th cheapest ware the trader sells, then one Confirm for the whole basket.
   --   {tick,'itemtrader_sell',WHICH}: in the open InventoryTraderMenu one piece of the WHICH-th cheapest ware of the
   --     player's own inventory that the trader buys (droppable and IsWillingToBuyFromPlayer: the slider goes left),
   --     then Confirm: X4's TransferMoneyToPlayer and TransferPlayerInventoryTo.
@@ -8614,12 +8630,16 @@ function K.script(plan,start,tools)
      if have and (have.amount or 0)>0 and tools.C.IsWillingToSellToPlayer(menu.trader,w.ware) then offers[#offers+1]=w end
     end
     table.sort(offers,function(a,b) if a.price~=b.price then return a.price<b.price end return a.ware<b.ware end)
-    local w=offers[e[3] or 1]
-    if not w then return 'nothing_to_buy offers='..#offers end
-    menu.updateTradeData(w.ware,1)
+    local first,count=e[3] or 1,e[4] or 1
+    if first<1 or count<1 or first+count-1>#offers then return 'nothing_to_buy offers='..#offers end
+    local wares={}
+    for i=first,first+count-1 do
+     wares[#wares+1]=offers[i].ware
+     menu.updateTradeData(offers[i].ware,1)
+    end
     local price=menu.totalprice
     menu.buttonConfirm()
-    return 'bought ware='..w.ware..' price='..tostring(price)..' offers='..#offers end
+    return 'bought ware='..table.concat(wares,',')..' price='..tostring(price)..' offers='..#offers end
   elseif op=='itemtrader_sell' then call=function()
     local menu=tools.menu('InventoryTraderMenu')
     if not (menu and menu.shown) then return 'no_menu' end
@@ -9472,6 +9492,44 @@ end
 -- in them (every world-changing entry is captured or refused there). Coop and slot 1: the view is never needed (0).
 F.VIEW_MENUS={PlayerInfoMenu={'onShowMenu','refreshInfoFrame','onUpdate'}}
 F.VIEW_HELPER={'getBlackLists','getFightRules','updateTradeRules'}
+-- A rule's create on this client (R.created, the rows' wrapper): the creates, their Global Orders list (the page's
+-- empireData.mode[2]) and the menu's edited copy of that rule.
+F.INFO_MENU='PlayerInfoMenu'
+F.CREATES={CreateTradeRule='traderule',CreateBlacklist2='blacklist',CreateFightRule='fightrule'}
+F.EDITED={traderule='editedTradeRule',blacklist='editedBlacklist',fightrule='editedFightRule'}
+F.TOKEN_KEEP=10   -- seconds a token holds the page at most
+-- A create's token (lockstep_ui_faction.h UIFAC_TOKEN: 0x7f000000 | slot << 16 | sequence), of `slot` when given.
+function F.is_token(id,slot)
+ if type(id)~='number' or id<0x7f000000 or id>=0x80000000 or id%65536==0 then return false end
+ return slot==nil or math.floor(id/65536)%256==slot
+end
+-- A part's index (its head: seq, index, count) from its hex; nil for anything shorter.
+function F.part_index(hex)
+ if type(hex)~='string' or #hex<6 then return nil end
+ return tonumber(hex:sub(3,4),16)
+end
+-- The token of a create from its record's first part (head, claim, the token little endian); nil when it holds none.
+function F.token_of(hex)
+ if type(hex)~='string' or #hex<16 or F.part_index(hex)~=0 then return nil end
+ local v=0
+ for i=3,0,-1 do
+  local b=tonumber(hex:sub(9+2*i,10+2*i),16)
+  if not b then return nil end
+  v=v*256+b
+ end
+ return F.is_token(v) and v or nil
+end
+-- true: the page shows a rule this client just created (its ID still a token on its way, pending(id)) and `rowdata` is
+-- the "new rule" row of the same list: the switch the redraw after the click would make (X4 would select the new rule's
+-- own row there).
+function F.keeps_page(menu,rowdata,pending)
+ local d=type(menu)=='table' and menu.empireData
+ local m=type(d)=='table' and d.mode
+ if type(m)~='table' or m[1]~='empire_list' or not F.EDITED[m[2]] or type(m[3])~='table' then return false end
+ if menu.mode~='globalorders' and menu.mode~='empire' then return false end
+ if type(rowdata)~='table' or rowdata[1]~='empire_list' or rowdata[2]~=m[2] or type(rowdata[3])~='table' or next(rowdata[3])~=nil then return false end
+ return pending(m[3].id)==true
+end
 function F.pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
 -- Player settings per slot (native_gate_player_settings_per_slot, lockstep_player_settings.h; default off): factions mode,
 -- every slot k has its own player settings (ships and taxi wait, loadout level, cargo reservation, illegal wares, logo, paint
@@ -9594,7 +9652,9 @@ function F.attach(S,p)
   if not faction or faction_of(subject)~=faction then return 'not_owner' end
  end
  -- One part at its apply; the record runs when whole.
+ R.first={}
  S.ops[F.OP]=function(slot,hex,tick)
+  if F.part_index(hex)==0 then R.first[slot]=hex end   -- a record's first part holds its claim and a create's token
   local state,name,subject=gate.ui_faction_part(slot,hex)
   if state==nil then
    R.dropped=R.dropped+1
@@ -9605,7 +9665,66 @@ function F.attach(S,p)
   local no=R.authority(slot,subject,name)
   local ok,what=gate.ui_faction_run(slot,faction_of(slot_ship(slot)) or '',no)
   if ok==1 then R.applied=R.applied+1 else R.skipped=R.skipped+1 end
+  if slot==(p.own_slot or 1) and F.CREATES[name] then
+   local okc,why=pcall(R.created,name,F.token_of(R.first[slot]),ok==1 and tonumber(tostring(what):match('=(%-?%d+)$')) or 0,tick)
+   if not okc then log('UI_FACTION_CREATED_ERROR tick='..tostring(tick)..' why='..tostring(why)) end
+  end
+  R.first[slot]=nil
   return ok==1,what
+ end
+ -- The player information menu after this client's own rule create (Global Orders: trade rules, blacklists, fight rules).
+ -- X4 gives the menu the new rule's ID at the click and the page goes on showing that rule; here the menu holds the
+ -- create's token until the record has run (the input delay), no list row carries it, and the redraw right after the
+ -- click selected the "new rule" row: the page jumped to an empty new rule (the owner's game, 12 Dec: slot 2's trade
+ -- rules were created with their names only, their settings never confirmed). So, on this client only (display):
+ -- while the token waits, a switch to the "new rule" row of the same list is not taken (the page keeps the rule just
+ -- confirmed); when the create has run, the token in the menu's page becomes X4's ID and the page is drawn again
+ -- (the catch-up), so the list selects the rule as X4 does. A create that answered 0 (refused, skipped) leaves the page
+ -- as X4 leaves one whose create failed.
+ R.tokens={}
+ local function now() return env.GetCurRealTime and env.GetCurRealTime() or (env.getElapsedTime and env.getElapsedTime()) or 0 end
+ local function info_menu()
+  for _,m in ipairs(p.menus and p.menus() or {}) do if type(m)=='table' and m.name==F.INFO_MENU then return m end end
+ end
+ function R.created(name,token,real,tick)
+  if not token then return end
+  R.tokens[token]=nil
+  local menu=info_menu()
+  local kind=F.CREATES[name]
+  local mode=type(menu)=='table' and type(menu.empireData)=='table' and menu.empireData.mode
+  local shown=0
+  if real and real>0 and type(mode)=='table' then
+   -- Confirm clears mode[4]. The stock redraw has already made distinct reference and edited
+   -- copies of mode[3], so resolve all three even when the optional draft is absent.
+   for _,t in pairs({mode[3],mode[4],menu[kind],menu[F.EDITED[kind]]}) do
+    if type(t)=='table' and t.id==token then t.id=real;shown=shown+1 end
+   end
+  end
+  if shown>0 and menu.shown and not menu.noupdate and not menu.contextMenuMode and env.getElapsedTime and not menu.refresh then
+   menu.refresh=env.getElapsedTime()-1
+  end
+  log(string.format('UI_FACTION_CREATED tick=%s kind=%s token=%08x id=%s shown=%d',tostring(tick),kind,token,tostring(real),shown))
+ end
+ -- true: `id` is a token of this client's own create still on its way (at most F.TOKEN_KEEP seconds: a record that never
+ -- runs here, a dropped one, stops holding the page).
+ function R.pending(id)
+  if not F.is_token(id,p.own_slot or 1) then return false end
+  local seen=R.tokens[id]
+  if seen==false then return false end
+  if not seen then seen=now();R.tokens[id]=seen end
+  if now()-seen>F.TOKEN_KEEP then R.tokens[id]=false;return false end
+  return true
+ end
+ local function wrap_rows()
+  local menu=info_menu()
+  if not menu or menu.x4lan_faction_rows or type(menu.onRowChanged)~='function' then return end
+  menu.x4lan_faction_rows=true
+  local stock=menu.onRowChanged
+  menu.onRowChanged=function(row,rowdata,uitable,...)
+   if F.keeps_page(menu,rowdata,R.pending) then R.held=(R.held or 0)+1;return end
+   return stock(row,rowdata,uitable,...)   -- a tail call: no frame of ours under the stock handler
+  end
+  log('UI_FACTION_ROWS_WRAPPED table='..menu.name)
  end
  -- The first signal's default response of each slot faction (a query, rows only): what a response change looks like.
  local signal
@@ -9637,6 +9756,7 @@ function F.attach(S,p)
  local notice_at,last_state
  S.extras[#S.extras+1]=function(tick)
   wrap_view()
+  wrap_rows()
   local rows=gate.ui_faction_refusals()
   if rows then
    local last
@@ -9653,7 +9773,7 @@ function F.attach(S,p)
   local state=tostring(gate.ui_faction_state())..responses()
   if state~=last_state then last_state=state;log('UI_FACTION_STATE tick='..tick..' '..state) end
   if tick%F.STATUS_TICKS==0 then
-   log('UI_FACTION_STATUS tick='..tick..' '..tostring(gate.ui_faction_status())..' lua='..R.applied..'/'..R.skipped..'/'..R.parts..'/'..R.dropped..'/'..R.refused..' view='..R.views)
+   log('UI_FACTION_STATUS tick='..tick..' '..tostring(gate.ui_faction_status())..' lua='..R.applied..'/'..R.skipped..'/'..R.parts..'/'..R.dropped..'/'..R.refused..' view='..R.views..' held='..(R.held or 0))
   end
   return '|'..assert(gate.ui_faction_frame(),'ui faction receipt unavailable')
  end
@@ -10487,6 +10607,27 @@ M.WAIT_KEEP=10        -- seconds a page waits for its own call before it is draw
 M.CATCHUP={DockedMenu='field',ResearchMenu='field',DiplomacyMenu='field',TerraformingMenu='field',PlayerInfoMenu='field',
  CraftingMenu='refreshInfoFrame'}
 M.STATUS_EVERY=1800
+-- The player information's Global Orders rule pages (a trade rule, a blacklist, a fight rule): the stock page keeps a
+-- person's edits in its edited copy, but the name and the default boxes reach its redraw only once an edit of the lists
+-- (whitelist, factions, sectors) has put that copy into empireData.mode[4]; a redraw draws the page from the rule again
+-- otherwise. X4 draws such a page again only at the person's own clicks; the catch-up draws it when a record of this
+-- client has run, which may fall between a ticked default box and its Confirm (the box was lost). Before the catch-up's
+-- redraw, edits not yet in mode[4] are put there (the stock page's own check of changes decides), so they stay.
+M.RULE_PAGES={traderule={'editedTradeRule','buttonTradeRuleCheckChanges'},blacklist={'editedBlacklist','buttonBlacklistCheckChanges'},
+ fightrule={'editedFightRule','buttonFightRuleCheckChanges'}}
+function M.keep_edits(menu)
+ local d=type(menu)=='table' and menu.empireData
+ local m=type(d)=='table' and d.mode
+ if type(m)~='table' or m[1]~='empire_list' or m[4]~=nil then return false end
+ local page=M.RULE_PAGES[m[2]]
+ if not page then return false end
+ local edited,check=menu[page[1]],menu[page[2]]
+ if type(edited)~='table' or edited==m[3] or type(check)~='function' then return false end
+ local ok,changed=pcall(check)
+ if not (ok and changed) then return false end
+ m[4]=edited
+ return true
+end
 -- An object's runtime ID as decimal digits, from a number, a 64-bit cdata, a Lua ID or a string; nil for anything else.
 function M.id_text(env,x)
  local kind=type(x)
@@ -10779,6 +10920,7 @@ function M.session(p)
    if not (menu and menu.shown) then U.ask[name]=nil
    elseif not menu.noupdate and not menu.contextMenuMode then
     if how=='field' then
+     if name=='PlayerInfoMenu' then local okk,kept=pcall(M.keep_edits,menu);if okk and kept then U.kept=(U.kept or 0)+1 end end
      if env.getElapsedTime and not menu.refresh then menu.refresh=env.getElapsedTime()-1 end
      U.ask[name]=nil;U.docked_draws=U.docked_draws+1
     elseif type(how)=='string' then wrap_call(menu,how);menu.x4lan_draw=true;U.ask[name]=nil end

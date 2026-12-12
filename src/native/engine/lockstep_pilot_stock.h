@@ -649,7 +649,9 @@ static unsigned char *pstk_throttle_two_way(unsigned kind,int id,unsigned char *
     input[PSTK_THROTTLE_TWO_WAY]=1;return input;
 }
 /* Every handler of one id, in the stock order of 1255cd0/1255dd0/1255ee0. */
+static int cvc_dialog_key(const void *handler,int id);   /* lockstep_conversation_cancel.h: the conversation manager's keys */
 static void pstk_call(void *handler,unsigned kind,int id,uint32_t value) {
+    if(kind==PSTK_ACTION && cvc_dialog_key(handler,id)) return;   /* another player's conversation kept, one's own sent */
     if(kind==PSTK_ACTION) ((void(*)(int))handler)(id);
     else if(kind==PSTK_STATE) ((void(*)(int,unsigned char))handler)(id,(unsigned char)value);
     else {float f;memcpy(&f,&value,4);((void(*)(int,float))handler)(id,f);}

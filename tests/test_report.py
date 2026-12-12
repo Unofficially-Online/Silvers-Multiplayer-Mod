@@ -428,6 +428,21 @@ class Queue(unittest.TestCase):
         self.assertEqual(report.game_end_kind({'outcome': 'played', 'stopped': {'client1': 'left'}}, run), 'ended')
         self.assertEqual(report.game_end_kind({'outcome': 'failed'}, run), 'error')
 
+    def test_teardown_samples_keep_the_actual_game_end(self):
+        run = self.local / 'runs' / '20261201-120000-lobby1'
+        note = run / 'client1' / 'x4lan-crash.txt'
+        rows = ('[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=27 ms=6750 flag=0 active=0 main=x4 frame=x4\r\n'
+                '[X4LAN] NATIVE_GATE EXIT_NOTE what=process_exit exit_code=0 teardown=1 filter=none\r\n')
+        note.write_text(rows, encoding='utf-8')
+        result = {'outcome': 'played', 'exited': {'client1': 0}}
+        self.assertEqual(report.game_end_kind(result, run), 'ended')
+        self.assertEqual(report.game_end_kind(dict(result, first_desync=1), run), 'desync')
+        self.assertEqual(report.game_end_kind(dict(result, stopped={'client1': 164}), run), 'stop')
+        self.assertEqual(report.game_end_kind({'exited': {'client1': 574}}, run), 'crash')
+        self.assertEqual(report.game_end_kind({}, run), 'crash')
+        note.write_text(rows + '[X4LAN] NATIVE_GATE CRASH code=c0000005\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind(result, run), 'crash')
+
     def test_the_game_of_a_report_is_remembered(self):
         report.remember_game(self.local, 'abcdef0123456789', 2, 3, 'join')
         self.assertEqual(report.recent_game(self.local)['slot'], 2)

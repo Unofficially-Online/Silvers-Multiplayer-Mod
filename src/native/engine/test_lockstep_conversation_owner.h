@@ -39,6 +39,9 @@ static void test_conversation_owner(void) {
     /* the start takes: the manager leaves idle, the owner stays; idle again: released */
     assert(cvo_frame(101)==2);tcvo_state_value=4;tcvo_current_value=1;
     assert(cvo_frame(102)==2 && cvo_owner_left_idle && cvo_frame(500)==2);              /* a long conversation stays its owner's */
+    assert(!cvo_own_choices(2));                                                        /* speech, no choice wheel */
+    tcvo_state_value=5;assert(cvo_own_choices(2) && !cvo_own_choices(1) && !cvo_own_choices(3));
+    tcvo_current_value=0;assert(!cvo_own_choices(2));                                   /* no current conversation */
     tcvo_state_value=1;tcvo_current_value=0;assert(cvo_frame(501)==0 && !cvo_owner && cvo_released==1);
     /* a conversation of nobody's (MD started it): no take while the manager is busy */
     tcvo_state_value=5;tcvo_current_value=1;assert(!cvo_take(2,600) && cvo_busy==3 && cvo_may(1) && !cvo_may(2));
@@ -286,6 +289,100 @@ static void test_conversation_cancel(void) {
     printf("conversation cancel: another player's menu keeps the conversation, the owner's own sent to every client (refused unsent), X4's other callers "
            "pass PASS\n");
 }
+/* Input actions (desync of 12 Dec, step 42239): player 1's client presses a dialog key while player 2's conversation waits
+ * for player 2's choice. Two clients in one process: each client's view of the one conversation is its own flag here
+ * (test_cvc_talking[c]), X4's handler and cancel end the flag of the client that runs them. */
+static int test_cvc_talking[3],test_cvc_client;static unsigned test_cvc_handler_ids[8],test_cvc_handler_calls;
+static int test_cvc_current(void) {return test_cvc_talking[test_cvc_client];}
+static void test_cvc_handler(int id) {   /* X4's 0x1177440: back (no back option) and close cancel, skip moves the line */
+    if(test_cvc_handler_calls<8) test_cvc_handler_ids[test_cvc_handler_calls]=(unsigned)id;
+    ++test_cvc_handler_calls;test_cvc_talking[test_cvc_client]=id==CVC_ID_SKIPLINE?2:0;
+}
+static void test_cvc_other(int id) {(void)id;++test_cvc_handler_calls;}
+static unsigned char test_cvc_cancel_ends(void *manager,unsigned char force) {(void)manager;(void)force;test_cvc_talking[test_cvc_client]=0;return 1;}
+static void test_conversation_cancel_input(void) {
+    const uint32_t active_was=stats.active,slot_was=stats.slot;const DWORD ui_was=ui_thread;
+    const int armed_was=cvo_armed;const unsigned owner_was=cvo_owner;unsigned char manager[0x200]={0};
+    const LONG depth_was=uirep_dispatch_depth,replaying_was=uirep_replaying,probe_was=rid_probe_frame;const int stopped_was=uirep_stopped;
+    const int rep_was=uirep_armed,capturing_was=pstk_capturing,mis_was=uimis_armed;const unsigned families_was=uirep_families,capture_was=pstk_capture_slot;
+    const uint64_t start_was=pstk_capture_start,stop_was=pilot_stop,issued_was=stats.issued;
+    const unsigned head_was=uirep_queue_head,count_was=uirep_queue_count;
+    stats.active=1;ui_thread=GetCurrentThreadId();cvo_armed=1;uirep_stopped=0;uirep_replaying=0;rid_probe_frame=0;uirep_dispatch_depth=0;
+    cvc_original_test=test_cvc_cancel_ends;cvc_kept=cvc_refused=cvc_passed=cvc_sent=0;cvc_counts_reset();
+    cvc_dialog_ptr=(void *)test_cvc_handler;cvc_conv_current_test=test_cvc_current;test_cvc_handler_calls=0;
+    uirep_queue_head=uirep_queue_count=0;uirep_armed=1;pstk_capturing=1;pstk_capture_start=10;pilot_stop=100000;stats.issued=42238;
+    uirep_families=UIREP_FAMILY_CONVERSATION;uimis_armed=1;
+    /* slot 2's conversation waits for slot 2's choice on both clients */
+    cvo_owner=2;test_cvc_talking[1]=test_cvc_talking[2]=1;
+    /* client 1 (slot 1): the dispatch of its presentation ids (pstk_local_run's depth), the three keys: none runs X4's handler */
+    test_cvc_client=1;stats.slot=1;pstk_capture_slot=1;uirep_dispatch_depth=1;
+    pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_BACK,0);pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_CLOSE,0);
+    pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_SKIPLINE,0);
+    assert(!test_cvc_handler_calls && !uirep_queue_count && test_cvc_talking[1]==1 && test_cvc_talking[2]==1);
+    for(unsigned k=0;k<CVC_DIALOG_KEYS;k++) assert(cvc_dialog[k][CVC_O_KEPT]==1 && !cvc_dialog[k][CVC_O_SENT] && !cvc_dialog[k][CVC_O_REFUSED]);
+    /* another handler of an id, other ids of the dialog handler: X4's as before */
+    pstk_call((void *)test_cvc_other,PSTK_ACTION,CVC_ID_BACK,0);pstk_call((void *)test_cvc_handler,PSTK_ACTION,0x10,0);
+    assert(test_cvc_handler_calls==2 && test_cvc_talking[1]==0);test_cvc_talking[1]=1;test_cvc_handler_calls=0;
+    /* the class: the cancel itself from this client's local phase, whatever the return address (the 42239 tail jump came
+     * back through our dispatch): kept, nothing ends; counted under the dispatch phase */
+    assert(cvc_rule(0x123u)==1 && cvc_dispatch(0x123u,manager,0)==1 && test_cvc_talking[1]==1 && cvc_kept==1 && cvc_phase_hits[0]==1);
+    uirep_dispatch_depth=0;uirep_ui_depth=1;assert(cvc_dispatch(0x123u,manager,0)==1 && cvc_phase_hits[1]==1 && test_cvc_talking[1]==1);uirep_ui_depth=0;
+    assert(cvc_dispatch(0x2d4863u,manager,0)==1 && cvc_site_hits[0]==1);   /* a menu site counts as its site */
+    /* not a local phase: the replay's apply, the probe's frame, no phase at all: X4's own, passed */
+    uirep_dispatch_depth=1;uirep_replaying=1;assert(cvc_rule(0x123u)==-1);uirep_replaying=0;
+    rid_probe_frame=1;assert(cvc_rule(0x123u)==1);   /* the probe's frame: its drain of scripted keys is a person's dispatch */
+    uirep_dispatch_depth=0;uirep_ui_depth=1;assert(cvc_rule(0x123u)==-1);   /* the probe's own calls in the UI's slot: X4's */
+    assert(!cvc_dialog_key((void *)test_cvc_handler,CVC_ID_CLOSE));rid_probe_frame=0;uirep_ui_depth=0;uirep_dispatch_depth=1;   /* the key too */
+    uirep_dispatch_depth=0;assert(cvc_rule(0x123u)==-1);uirep_dispatch_depth=1;
+    /* the digest: both clients still in slot 2's conversation */
+    assert(test_cvc_talking[1]==test_cvc_talking[2] && test_cvc_talking[1]==1);
+    /* client 2 (slot 2, the owner): its own keys are sent as its events, not run here */
+    test_cvc_client=2;stats.slot=2;pstk_capture_slot=2;
+    pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_SKIPLINE,0);
+    assert(!test_cvc_handler_calls && test_cvc_talking[2]==1 && uirep_queue_count==1 && cvc_dialog[CVC_D_SKIP][CVC_O_SENT]==1);
+    {unsigned char op=0,data[UIREP_EVENT_MAX];assert(test_uimis_queued(0,&op,data)==2 && op==UIMIS_OP_CONVERSATION && data[0]==UIMIS_C_SKIPLINE && !data[1]);}
+    {const char *why=NULL;const unsigned char ok_data[2]={UIMIS_C_SKIPLINE,0},bad_data[3]={UIMIS_C_SKIPLINE,0,0},arg_data[2]={UIMIS_C_SKIPLINE,1};
+     assert(uimis_event_ok(2,UIMIS_OP_CONVERSATION,ok_data,2,&why) && !uimis_event_ok(2,UIMIS_OP_CONVERSATION,bad_data,3,&why) &&
+            !uimis_event_ok(2,UIMIS_OP_CONVERSATION,arg_data,2,&why));}
+    /* the skip's apply at the agreed step, on every client: X4's handler with the skip id, the same line moved on both */
+    uirep_dispatch_depth=0;uirep_replaying=1;
+    for(int c=1;c<=2;c++) {test_cvc_client=c;assert(cvc_skipline_apply()==1);}
+    assert(test_cvc_handler_calls==2 && test_cvc_handler_ids[0]==CVC_ID_SKIPLINE && test_cvc_talking[1]==2 && test_cvc_talking[2]==2 && cvc_skip_applied==2);
+    uirep_replaying=0;uirep_dispatch_depth=1;test_cvc_handler_calls=0;
+    /* the owner's back and close: sent as SelectBackOption and CancelConversation */
+    test_cvc_client=2;
+    pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_BACK,0);pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_CLOSE,0);
+    assert(!test_cvc_handler_calls && test_cvc_talking[2]==2 && uirep_queue_count==3);
+    {unsigned char op=0,data[UIREP_EVENT_MAX];
+     assert(test_uimis_queued(1,&op,data)==2 && data[0]==UIMIS_C_BACK && test_uimis_queued(2,&op,data)==2 && data[0]==UIMIS_C_CANCEL);}
+    /* the owner's own cancel from a local path that is no site: the same event */
+    assert(cvc_dispatch(0x123u,manager,0)==1 && cvc_sent==1 && uirep_queue_count==4 && test_cvc_talking[2]==2);
+    /* the cancel's apply on every client (the stock global under the replay): X4's, ends at the same step on both */
+    uirep_dispatch_depth=0;uirep_replaying=1;
+    for(int c=1;c<=2;c++) {test_cvc_client=c;stats.slot=(uint32_t)c;assert(cvc_dispatch(0x2772f0u,manager,0)==1);}
+    assert(!test_cvc_talking[1] && !test_cvc_talking[2]);uirep_replaying=0;uirep_dispatch_depth=1;
+    /* no conversation current: the keys are X4's (nothing to end); the skip's apply then refused, the same everywhere */
+    test_cvc_client=1;stats.slot=1;pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_CLOSE,0);
+    assert(test_cvc_handler_calls==1 && cvc_dialog[CVC_D_CLOSE][CVC_O_PASSED]==1);
+    assert(!cvc_skipline_apply() && cvc_skip_refused==1);
+    /* the owner's key with the capture over: refused, not run */
+    test_cvc_client=2;stats.slot=2;test_cvc_talking[2]=1;stats.issued=200000;
+    pstk_call((void *)test_cvc_handler,PSTK_ACTION,CVC_ID_SKIPLINE,0);assert(test_cvc_handler_calls==1 && cvc_dialog[CVC_D_SKIP][CVC_O_REFUSED]==1);
+    /* status: which site / phase fired, the three keys */
+    {char text[1024];assert(cvo_status(text,sizeof(text))>0 && strstr(text," cancel_by=1/0/0/0/0/0/0/0/2/1/0/0 dialog=1/1/0/0,1/1/0/1,1/1/1/0 skip=2/1"));
+     cvc_dialog_ptr=NULL;assert(cvo_status(text,sizeof(text))>0 && strstr(text," dialog=- skip="));}
+    /* without the conversation owners (cvo off) or outside a session: X4's handler as before */
+    cvc_dialog_ptr=(void *)test_cvc_handler;cvo_armed=0;assert(!cvc_dialog_key((void *)test_cvc_handler,CVC_ID_CLOSE));cvo_armed=1;
+    stats.active=0;assert(!cvc_dialog_key((void *)test_cvc_handler,CVC_ID_CLOSE));stats.active=1;
+    cvc_dialog_ptr=NULL;cvc_conv_current_test=NULL;cvc_original_test=NULL;cvc_kept=cvc_refused=cvc_passed=cvc_sent=0;cvc_counts_reset();
+    uimis_row_head=uimis_row_tail=0;
+    uirep_families=families_was;uimis_armed=mis_was;uirep_armed=rep_was;pstk_capturing=capturing_was;pstk_capture_slot=capture_was;
+    pstk_capture_start=start_was;pilot_stop=stop_was;stats.issued=issued_was;uirep_queue_head=head_was;uirep_queue_count=count_was;
+    uirep_dispatch_depth=depth_was;uirep_replaying=replaying_was;rid_probe_frame=probe_was;uirep_stopped=stopped_was;
+    stats.active=active_was;stats.slot=slot_was;ui_thread=ui_was;cvo_armed=armed_was;cvo_owner=owner_was;
+    printf("conversation input keys: another player's conversation kept on a dialog key and on any local cancel; the owner's back, "
+           "close and skip sent and applied on every client at one step PASS\n");
+}
 /* The real image: the entry's pin, each site a call of the entry; installed on the mapped image, the entry runs through
  * the trampoline (a manager that is not idle, no force, nothing to end: X4 answers 0 at once) and is restored. */
 static void test_conversation_cancel_native_image(const char *path) {
@@ -299,7 +396,17 @@ static void test_conversation_cancel_native_image(const char *path) {
         assert(((cvc_fn)(void *)X4P(CVC_ENTRY))(manager,0)==0 && cvc_passed==1);   /* stub, our rule (not a site), trampoline, X4 */
         stats.active=active_was;}
     X4P(CVC_ENTRY+1)[0]^=1;assert(!cvc_intact());X4P(CVC_ENTRY+1)[0]^=1;
+    /* the conversation manager's input handler: pinned, installed with the entry; its three ids, the back option's and the
+     * cancel's tail jumps */
+    assert(cvc_dialog_ptr==(void *)X4P(CVC_DIALOG) && hash_ok(X4P(CVC_DIALOG),CVC_DIALOG_SIZE,CVC_DIALOG_SHA));
+    {   const unsigned char *h=X4P(CVC_DIALOG);int32_t rel=0;uint32_t id=0;
+        assert(h[4]==0x83 && h[5]==0xf9 && h[6]==CVC_ID_BACK && h[0x19]==0x83 && h[0x1a]==0xf9 && h[0x1b]==CVC_ID_CLOSE);
+        memcpy(&id,h+0x32,4);assert(h[0x30]==0x81 && h[0x31]==0xf9 && id==CVC_ID_SKIPLINE);
+        assert(h[0x14]==0xe9);memcpy(&rel,h+0x15,4);assert(X4REL(CVC_DIALOG+0x19u,rel)==0x11799c0u);
+        assert(h[0x2b]==0xe9);memcpy(&rel,h+0x2c,4);assert(X4REL(CVC_DIALOG+0x30u,rel)==CVC_ENTRY);}
     cvc_restore();assert(!cvc_installed && !memcmp(X4P(CVC_ENTRY),cvc_head,CVC_HEAD) && cvc_pins());
+    assert(!cvc_dialog_ptr);
     cvc_passed=0;cvc_why="off";VirtualFree(image,0,MEM_RELEASE);image=prior;
-    printf("pinned native image conversation cancel verified (the entry, eight menu-open sites; hooked, run through the trampoline, restored)\n");
+    printf("pinned native image conversation cancel verified (the entry, eight menu-open sites, the dialog keys' handler; hooked, run through "
+           "the trampoline, restored)\n");
 }

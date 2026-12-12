@@ -154,12 +154,34 @@ static void lkey_leave(uint64_t *rng,uint64_t natural,int unwound) {
     if(unwound) {InterlockedIncrement64(&lkey_failures);lkey_why="unwound";}
     if(!lkey_depth) {lkey_last_exit=*rng;lkey_have_exit=1;}
 }
+/* ConstructionPlanSequence::Import maps each new saved ID to ++counter (0x4891db,
+ * 0xd57960). X4 resets it at 0x9f6254 but uses it before the saved components.
+ * The 12 Dec 16:02 resync split at step 1, 0x6771 vs 0x6783. The host's next save
+ * has exactly the 18,586 distinct construction entries of the source, renumbered
+ * to 7,896..26,481. A different prefix also changes every affected station's base
+ * fingerprint. Reserve a low range for that prefix and start the save above it.
+ * Never move an ID backwards or change an entry. The full receipt stays on. */
+#define LKEY_CID_BASE 0x10000ull
+static uint64_t lkey_cid_before,lkey_cid_after;
+static void lkey_construction_start(void) {
+    if(lkey_mode!=LKEY_ON || stats.issued || !uicons_cid_on || !uicons_ready || !uibuild_armed || !pnat_base || pnat_base!=image) return;
+    CRITICAL_SECTION *lock=uicons_cid_lock();
+    if(!lock->LockCount && !lock->DebugInfo && !lock->SpinCount) return;
+    const DWORD error=GetLastError();
+    EnterCriticalSection(lock);
+    lkey_cid_before=*uicons_cid_counter();
+    if(lkey_cid_before<LKEY_CID_BASE) *uicons_cid_counter()=LKEY_CID_BASE;
+    lkey_cid_after=*uicons_cid_counter();
+    LeaveCriticalSection(lock);
+    SetLastError(error);
+}
 static void *lkey_import_dispatch(void *a,void *b,void *c,void *d,uint64_t e,uint32_t caller) {
     const lkey_import_fn original=lkey_import_test?lkey_import_test:(lkey_import_fn)(void *)(lkey_page+LKEY_PAGE_TRAMPOLINE(0));
     if(!lkey_in_load()) return original(a,b,c,d,e);
     InterlockedIncrement64(&lkey_calls[LKEY_KIND_IMPORT]);
     const int other=lkey_other_thread(1);
     const uint64_t ordinal=(uint64_t)InterlockedIncrement64(&lkey_imports);
+    if(ordinal==1) lkey_construction_start();   /* before the first component, never a hot join */
     const uint64_t key=lockstep_seed(LKEY_DOMAIN,0,LKEY_KIND_IMPORT,0,0,ordinal);
     uint64_t natural=0,start=0;double time=0;const double gt=lkey_game_time();
     uint64_t *rng=lkey_enter(key,&natural,&start,&time,caller,other);
@@ -291,6 +313,7 @@ static int lkey_arm(int mode) {
     lkey_mode=mode==LKEY_OBSERVE?LKEY_OBSERVE:LKEY_ON;
     if(lkey_installed) return 1;
     /* a new install is a new session's load: its own counts and rows */
+    lkey_cid_before=lkey_cid_after=0;
     for(unsigned i=0;i<LKEY_SITES;i++) lkey_calls[i]=lkey_drew[i]=0;
     lkey_imports=lkey_unmapped=lkey_outside=lkey_passed=lkey_joiner=lkey_failures=lkey_dropped=lkey_other=lkey_byorder=lkey_early=lkey_early_drew=0;lkey_load_thread=0;lkey_set=0;lkey_nrows=0;
     if(!lkey_pins()) {lkey_why=lkey_why_text;lkey_mode=LKEY_OFF;return 0;}
@@ -341,10 +364,11 @@ static int lkey_row_text(unsigned i,char *out,size_t capacity) {
 }
 static int lkey_status(char *out,size_t capacity) {
     const int n=snprintf(out,capacity,"mode=%s installed=%d intact=%d why=%s import=%lld:%lld attention=%lld:%lld unmapped=%lld "
-        "outside=%lld rows=%u dropped=%lld set=%016llx passed=%lld joiner=%lld failures=%lld other=%lld byorder=%lld early=%lld:%lld",
+        "outside=%lld rows=%u dropped=%lld set=%016llx passed=%lld joiner=%lld failures=%lld other=%lld byorder=%lld early=%lld:%lld cid=%llu:%llu",
         lkey_mode==LKEY_ON?"on":lkey_mode==LKEY_OBSERVE?"observe":"off",lkey_installed,lkey_intact(),lkey_why,
         (long long)lkey_calls[0],(long long)lkey_drew[0],(long long)lkey_calls[1],(long long)lkey_drew[1],(long long)lkey_unmapped,
         (long long)lkey_outside,lkey_nrows,(long long)lkey_dropped,(unsigned long long)lkey_set,(long long)lkey_passed,
-        (long long)lkey_joiner,(long long)lkey_failures,(long long)lkey_other,(long long)lkey_byorder,(long long)lkey_early,(long long)lkey_early_drew);
+        (long long)lkey_joiner,(long long)lkey_failures,(long long)lkey_other,(long long)lkey_byorder,(long long)lkey_early,(long long)lkey_early_drew,
+        (unsigned long long)lkey_cid_before,(unsigned long long)lkey_cid_after);
     return n>0 && (size_t)n<capacity?n:0;
 }

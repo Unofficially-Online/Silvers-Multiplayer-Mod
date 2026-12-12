@@ -4251,7 +4251,8 @@ class Rooms:
     name = 'rooms'
     minutes = 10
     sets = ()
-    marks = ('out', 'at_pad', 'aimed', 'room', 'look_1', 'look_2', 'look_3', 'look_4', 'sat', 'stood2') + tuple('cal_%d' % n for n in range(9))
+    marks = ('out', 'at_pad', 'aimed', 'room', 'prompt_room', 'room_again',
+             'look_1', 'look_2', 'look_3', 'look_4', 'sat', 'stood2') + tuple('cal_%d' % n for n in range(9))
     STATION = '00000000000434b1'      # the Argon factory of the station walk tests
     AWAY = '0000000000026e95'         # BBD-972, an Argon factory in cluster_08 (--apart: another cluster than CZF-533's cluster_14)
     GET_UP, BACK, TURN_RIGHT = 0x115, 27, 29   # INPUT_ACTION_GET_UP; FP_MOVE_BACKWARD (a docked small ship is left backwards); FP_TURN_RIGHT
@@ -4268,6 +4269,7 @@ class Rooms:
     def options(s):
         s.add_argument('--station', default=Rooms.STATION, help='saved ID of the station to dock at')
         s.add_argument('--room', default='Security Office', help="the room to travel to (a name in the transporter's list)")
+        s.add_argument('--next-room', help="also check the receiving booth's prompt and click its button for a second trip")
         s.add_argument('--pad', type=float, nargs=2, default=Rooms.PAD, metavar=('X', 'Z'),
                        help="the transporter pad to walk to, in the station's frame")
         s.add_argument('--look', action='store_true', help='a look round only: out of the ship, then a picture of both windows at each quarter turn')
@@ -4312,6 +4314,9 @@ class Rooms:
     @staticmethod
     def chain(k, a):
         away = Rooms.leaves(k, a)
+        again = getattr(a, 'next_room', None)
+        if again and (a.direct or a.calibrate or a.look):
+            raise ValueError('--next-room requires the first trip by the crosshair and menu')
         first = [('away', 'op', 'goto_obj', a.away, 3000), ('arrived', 'poll', '^sector=cluster_08', 5, 600, 'place')] if away else                 [('hold', 'wait', 600)] if getattr(a, 'apart', False) else []
         return first + [
             ('dock', 'until', '^docked', 'ai_dock_station', a.away if away else a.station, 9000),
@@ -4343,7 +4348,7 @@ class Rooms:
             # transporter; then the figure follows its player again (--pad X Z: a straight walk to a known pad instead)
         ] + ([('walk', 'until', '^there', 'walk_point', a.pad[0], a.pad[1], 0.5, 2400)] if a.pad != Rooms.PAD else [
             ('guide', 'op', 'avatar_guide', True),
-            ('walk', 'until', '^there', 'walk_guided', 0.5, 5400),
+            ('walk', 'until', '^there', 'walk_trail', 0.5, 7600) if again else ('walk', 'until', '^there', 'walk_guided', 0.5, 5400),
             ('unguide', 'op', 'avatar_guide', False),
         ]) + [
             ('at_pad', 'op', 'foot_where'),
@@ -4358,7 +4363,14 @@ class Rooms:
             ('travel_wait', 'wait', 300),
             ('room', 'op', 'foot_where'),
             ('targets_room', 'op', 'transport_list'),
-        ])
+        ] + ([
+            # The transition preserves the player's pose relative to the booth. Read the prompt where the first
+            # trip put us. A second aim from the dock's guide would point back to the old button.
+            ('prompt_room', 'op', 'crosshair_look'),
+            ('travel_again', 'until', '^there', 'transporter_use', again, 900),
+            ('again_wait', 'wait', 300),
+            ('room_again', 'op', 'foot_where'),
+        ] if again else []))
 
     # The calibration (--calibrate): (name, op, kind, id, value, times) - each pressed `times` times 5 ticks apart, then
     # 40 ticks and a picture (mark cal_N). MOUSELOOK_YAW/PITCH 7/8, FP_YAW/FP_PITCH 0xd/0xe (an axis: set, then 0).
@@ -4425,6 +4437,20 @@ class Rooms:
                 check('menu', bool(opened), 'player %d: %s' % (k, opened['text'][:160] if opened else shown(c, 'travel', 160)))
             check('travelled', bool(r0 and r1 and r0 != r1 and to and r1 == to), 'player %d: room %s at the pad, room %s after "Travel to" %s (%s)' %
                   (k, r0, r1, a.room, went['text'][:120] if went else shown(c, 'travel', 160)))
+            if getattr(a, 'next_room', None):
+                prompt = last_answer(c, 'prompt_room')
+                text = prompt['text'] if prompt else ''
+                check('prompt', bool(r1 and rig.field(text, 'comp') == r1 and 'name=Use Transporter Room ' in text
+                                     and 'possible=true' in text and 'obstructed=false' in text and 'targetable=true' in text
+                                     and re.search(r' displayed=[1-9]', text)),
+                      'player %d in room %s: %s' % (k, r1, text or shown(c, 'prompt_room')))
+                opened = last_answer(c, 'travel_again', 'menu open')
+                check('menu2', bool(opened), 'player %d: %s' % (k, opened['text'] if opened else shown(c, 'travel_again')))
+                targets2, arrived = last_answer(c, 'targets_room'), last_answer(c, 'room_again')
+                offered2 = re.search(r'(\d+)/[a-z]+/[^/ ]+/' + re.escape(a.next_room), targets2['text']) if targets2 else None
+                r2 = rig.field(arrived['text'], 'room') if arrived else None
+                check('travel2', bool(r1 and r2 and r1 != r2 and offered2 and r2 == offered2.group(1)),
+                      'player %d from room %s to %s (%s): %s' % (k, r1, a.next_room, r2, shown(c, 'travel_again')))
 
 
 # ---- two sectors: one player leaves, the other stays (station floor and hull) -----------------------------------------
@@ -7699,6 +7725,7 @@ class ItemTrader:
     def options(s):
         s.add_argument('--station', default=ItemTrader.STATION, help='saved ID of the station both players dock at')
         s.add_argument('--type', default='trader', help="the person's type: 'trader' or 'shadyguy'")
+        s.add_argument('--basket', type=int, default=1, help='number of different wares to buy together in one Confirm')
         s.add_argument('--players', default='1,2', help="the players who take part, e.g. '2'")
         s.add_argument('--credits', type=int, default=2000000, help='money the fixture adds to the account before the run')
         s.add_argument('--sell', action='store_true', help="sell one piece of the player's own wares to the trader instead of buying "
@@ -7712,6 +7739,9 @@ class ItemTrader:
 
     @staticmethod
     def chain(k, a):
+        count = getattr(a, 'basket', 1)
+        if not 1 <= count <= 60 or (count != 1 and getattr(a, 'sell', False)):
+            raise ValueError('--basket accepts 1 to 60 wares for purchases only')
         return [
             ('dock', 'until', '^docked', 'dock_station', a.station, 9000),
             ('settle', 'wait', 300),
@@ -7723,7 +7753,7 @@ class ItemTrader:
             ('talk_wait', 'wait', 90),
             ('choice', 'op', 'dialog', ItemTrader.INVENTORY),
             ('menu', 'try', 'shown=InventoryTraderMenu', 5, 300, 'trader_look'),
-            ('sold', 'op', 'itemtrader_sell', 1) if getattr(a, 'sell', False) else ('bought', 'op', 'itemtrader_buy', 1),
+            ('sold', 'op', 'itemtrader_sell', 1) if getattr(a, 'sell', False) else ('bought', 'op', 'itemtrader_buy', 1, count),
             ('wait', 'wait', 150),
             ('after', 'op', 'inv_total'),
             ('back', 'try', 'shown=none', 5, 300, 'trader_look'),
@@ -7770,7 +7800,7 @@ class ItemTrader:
             b0, b1 = last_answer(c, 'before'), last_answer(c, 'after')
             n0, n1 = num(b0 and b0['text'], 'pieces'), num(b1 and b1['text'], 'pieces')
             m0, m1 = num(b0 and b0['text'], 'money'), num(b1 and b1['text'], 'money')
-            step = -1 if word == 'sold' else 1
+            step = -1 if word == 'sold' else getattr(a, 'basket', 1)
             check('inventory', n0 is not None and n1 == n0 + step and (word != 'sold' or (m0 is not None and m1 is not None and m1 > m0)),
                   "player %d's own inventory: %s -> %s pieces, money %s -> %s" % (k, n0, n1, m0, m1))
             back = held(c, 'back', r'^shown=none')

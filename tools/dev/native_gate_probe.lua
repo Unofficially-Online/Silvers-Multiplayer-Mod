@@ -13839,13 +13839,17 @@ function mp_menu.resync_watch(slot,tick)
  return false
 end
 -- A game out of sync with no restart under way (the default: nothing restarts by itself, the host resyncs when ready;
--- rejoin.py): every client tells its own player at once when it hears of the split, and again every OOS_REPEAT_S while the
--- session runs, that the games differ for good, that the host can resync when ready (the host: how; the others: ask the
--- host) and what a resync does. 9 Dec: a continued game split 6 s in, nothing restarted it, and both players played on in
--- games that differed with nothing on their screens; the owner then chose restarts only on the host's press.
+-- rejoin.py): every client tells its own player ONCE, at once when it hears of the split, in one short line (the chat's,
+-- or X4's info line without the chat) that the game is out of sync, that nothing restarts by itself and who resyncs (the
+-- host: how; the others: waiting for the host). 9 Dec: a continued game split 6 s in, nothing restarted it, and both
+-- players played on in games that differed with nothing on their screens; the owner then chose restarts only on the
+-- host's press. 12 Dec, the owner (several desyncs in a live game): the same 330-character line again every 2 minutes,
+-- in the chat and on screen, was too intrusive: the same desync now goes on quietly (an OOS_STILL row in the log every
+-- OOS_REPEAT_S, nothing shown); the session page's line (mp_menu_line 5) and the launcher's page keep saying it, with
+-- what a resync does. A new desync (another first step, or the continued game's after a resync) is told again.
 -- Display only (this client's chat and notice): nothing of it reaches the simulation, so old and new clients mix.
 mp_menu.OOS_WAIT_S=0
-mp_menu.OOS_REPEAT_S=120
+mp_menu.OOS_REPEAT_S=120   -- (12 Dec) the log's OOS_STILL rows only
 mp_menu.OOS_SHOW_S=45
 -- A split that comes back together (10 Dec, the owner's hand test: the digests differed for 12 steps and were equal again,
 -- and the notice had already said "will not come back together"; 11 Dec, the owner's games: ONE step differed three times,
@@ -13853,7 +13857,7 @@ mp_menu.OOS_SHOW_S=45
 -- 54 MB desync save on every PC). Each split is judged on its own by the split rule (mp_menu.split_now: the sync view
 -- file's X4LAN_SPLIT_JUDGE): while it is checked nothing is shown (a second or two); one that matched again is told once,
 -- quietly, as in sync; a real desync (still apart 60 steps on, not healed in 600, a census step, or three splits within
--- 1800 steps) gets the out-of-sync notice, again every OOS_REPEAT_S, the host's Resync and the desync save.
+-- 1800 steps) gets the out-of-sync notice (once), the host's Resync and the desync save.
 function mp_menu.sync_now()   -- {compared, mismatches, first, diverged, split} from gate.sync_view(), nil without one
  local ok,text=pcall(function() return gate.sync_view and tostring(gate.sync_view() or '') or '' end)
  local view=ok and text:match('view=(.*)$') or nil
@@ -13912,15 +13916,26 @@ function mp_menu.resync_how()
  if kind=='chat' and chat then return 'type /resync in the chat: the / key, then Enter' end
  return nil
 end
+-- (12 Dec) one short line: what a resync does is on the session page and the launcher's page (and in the resync's own
+-- notice when the host presses it)
 function mp_menu.oos_text(first,host)
  local how=mp_menu.resync_how()
- local head='OUT OF SYNC since step '..tostring(first)..": the players' games differ and will not come back together by themselves. "
+ local head='OUT OF SYNC since step '..tostring(first)..': nothing restarts by itself. '
  if not how then
   return head..'This game cannot be resynced from inside it: '..
    (host and 'stop it and continue its desync save.' or 'the host can stop it and continue its desync save.')
  end
- return head..(host and ('You are the host: to resync, '..how..'.') or 'Waiting for the host to resync.')..
-  mp_menu.inplace_words(' A resync saves the game and restarts it for everyone, about 4 minutes; X4 closes and comes back by itself.')
+ return head..(host and ('You are the host: to resync, '..how..'.') or 'Waiting for the host to resync.')
+end
+-- (12 Dec) the out-of-sync line in ONE place in X4: the chat's when it runs (its log, chat.log, keeps it), else X4's info
+-- line; the chat is told the desync was said, so its report lines of the same desync stay quiet (native_gate_chat.lua)
+function mp_menu.oos_notice(text,first)
+ if X4LAN_CHAT and X4LAN_CHAT.started then
+  pcall(X4LAN_CHAT.notice,text,'text_error','resync',mp_menu.OOS_SHOW_S)
+  if X4LAN_CHAT.desync_said then pcall(X4LAN_CHAT.desync_said,first) end
+ else
+  mp_menu_notice(text)
+ end
 end
 function mp_menu.oos_check(o,first,tick)   -- (oos_watch) hold the out-of-sync notice for now?, a notice of its own given now?
  if o.count>0 then return false end   -- told once: as before
@@ -13956,16 +13971,23 @@ function mp_menu.oos_watch(now,tick)
   if hold then return said end
  end
  if not r.called_off and now-o.seen<mp_menu.OOS_WAIT_S and now>=o.seen then return false end
- if o.last and now-o.last<mp_menu.OOS_REPEAT_S and now>=o.last then return false end
- o.last=now
- o.count=o.count+1
  local _,st=mp_menu.split_now()
  local later=type(st)=='table' and type(st.apart)=='table' and tonumber(st.apart.start) or nil
  if later and later>first then first=later end   -- (11 Dec) the real split, after healed ones
+ if o.count>0 and o.first==first then   -- (12 Dec) this desync was told: quiet; the log keeps a row now and then
+  if o.last and now-o.last<mp_menu.OOS_REPEAT_S and now>=o.last then return false end
+  o.last=now
+  o.quiet=(o.quiet or 0)+1
+  log('OOS_STILL first='..first..' quiet='..o.quiet..' at='..tostring(tick))
+  return false
+ end
+ o.last=now
+ o.count=o.count+1
+ o.first,o.quiet=first,0
  local saved=type(ticklog)=='table' and ticklog.desync_saved or nil
  log('OOS_NOTICE first='..first..' count='..o.count..' save='..tostring(type(saved)=='table' and saved.name or '-')..
   ' at='..tostring(tick))
- mp_menu.resync_notice(mp_menu.oos_text(first,mp_menu_slot()==mp_host_slot()),'text_error',mp_menu.OOS_SHOW_S)
+ mp_menu.oos_notice(mp_menu.oos_text(first,mp_menu_slot()==mp_host_slot()),first)
  return true
 end
 -- A long session (lockstep_runtime_ids.h, "The session's length"; 9 Dec, the owner: a game left running all night ran out
@@ -14385,7 +14407,7 @@ local function mp_menu_session_watch()
    if ticklog.desync_save then pcall(ticklog.desync_save,w.desync_asked,tick) end
   end
  end
- mp_menu.oos_watch(now,tick)   -- out of sync and not restarted: every player is told, again and again
+ mp_menu.oos_watch(now,tick)   -- out of sync and not restarted: every player is told, once
  mp_menu.ids_watch(now,tick)   -- a long session: every player is told well before the runtime IDs run out
  if cfg.native_gate_host_left==false then
   return

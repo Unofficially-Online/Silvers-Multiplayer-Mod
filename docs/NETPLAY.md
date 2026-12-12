@@ -1482,15 +1482,18 @@ player, or a pause inside the running session) is "Full resync" on the resync br
 
 - **Manual by default (9 Dec, the owner's choice: restarts only when the host presses a button).** A split restarts
   nothing: no save-and-restart, no fall-back to an earlier save, no session end; the game goes on. Every player is told
-  at once, on screen and in the chat, and again every 2 minutes for as long as the session runs (the probe's
-  `mp_menu.oos_watch`, row `OOS_NOTICE`): "OUT OF SYNC since step N: the players' games differ and will not come back
-  together by themselves." The host's line adds how to resync in the words of what that game has (10 Dec,
-  `mp_menu.resync_how`): the installed app's game "Escape, Multiplayer session, Resync; or type /resync in the chat", an
-  `x4ls play` game (no session page with a button) "type /resync in the chat: the / key, then Enter"; every other
-  player's says "Waiting for the host to resync.", and both what a resync does: "A resync saves the game and restarts it
-  for everyone, about 4 minutes; X4 closes and comes back by itself." A game nothing can resync (another launch) says
-  so ("This game cannot be resynced from inside it: stop it and continue its desync save") and the host's press sends
-  nothing (`RESYNC_REFUSED why=no_resync`). The sync view never says
+  ONCE, at once, in one short line in the chat (X4's info line when the chat does not run; the probe's
+  `mp_menu.oos_watch`, row `OOS_NOTICE`): "OUT OF SYNC since step N: nothing restarts by itself." The host's line adds
+  how to resync in the words of what that game has (10 Dec, `mp_menu.resync_how`): the installed app's game "You are the
+  host: to resync, Escape, Multiplayer session, Resync; or type /resync in the chat", an `x4ls play` game (no session
+  page with a button) "type /resync in the chat: the / key, then Enter"; every other player's says "Waiting for the host
+  to resync." (12 Dec, the owner: the same long line again every 2 minutes, in the chat and on screen, was too
+  intrusive.) After it the same desync stays quiet: no repeat, no report line in the chat, no line for the other
+  players' automatic reports of it (`CHAT_QUIET` rows; the probe logs `OOS_STILL` every 2 minutes); the session page
+  (its status line and the report with its code) and the launcher's page keep saying it, with what a resync does. A new
+  desync (another first step, or one in the continued game after a resync) is told again. A game nothing can resync
+  (another launch) says so ("This game cannot be resynced from inside it: stop it and continue its desync save") and
+  the host's press sends nothing (`RESYNC_REFUSED why=no_resync`). The sync view never says
   "in sync" again once a first differing step is known. The host's session page (Escape, Multiplayer session, section
   Resync) says "Out of sync since step N ... Nothing restarts by itself: press Resync when you are ready" next to the
   **Resync** button; another player's says "only the host can resync. Ask the host" and has no button.

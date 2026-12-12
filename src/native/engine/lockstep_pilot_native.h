@@ -900,6 +900,33 @@ static int pnat_ui_hold(void) {
     if(pilot_controls_owned) return pilot_controls_ui_hold();
     return !read_local(X4B(pnat_base,PNAT_COUNTER),&count,4) || !read_local(X4B(pnat_base,PNAT_CONTEXTS),&requested,1) || count || !requested;
 }
+/* Until the stock dispatcher is installed, a map opened on client k can drop SPACE
+ * on that machine's copy of the canonical ship. In the 12 Dec continue it missed
+ * step 28. Take our usual hold on the first controlled step, before a local menu
+ * can make that decision. The slot construction, seat, and first capture stay on
+ * their existing ticks. A walking start without a controller needs no early hold.
+ * The seats at take-1 can request contexts in their own banks. Withdraw those
+ * requests in that same pass, even with our request byte clear. X4 delivers
+ * SPACE on the next input update, before the authority check at take. Keep the
+ * normal withdrawal at take too. */
+static int pnat_start_controls(uint64_t tick,uint64_t take,int present,pilot_refresh_fn refresh,
+                               uint32_t *counter,const unsigned char *contexts,const unsigned char *flight) {
+    if(tick>take) return 1;
+    if(tick<take && (pnat_mode!=PNAT_MODE_STOCK || !(pstk_slot_mask&~1u) || (!present && !pilot_controls_owned))) return 1;
+    if(!pilot_controls_owned) {
+        if(!pilot_controls_take(refresh,counter,contexts,present)) return pnat_fail("controls_take");
+    } else {
+        if(tick==take-1 || tick==take) {
+            uint32_t count=0;
+            if(!read_local(counter,&count,4)) return pnat_fail("controls_take");
+            /* At zero the check below reacquires the share before refreshing. */
+            if(count) pilot_controls_withdraw(refresh,contexts,present);
+        }
+        if(!pilot_controls_check(refresh,counter,contexts,flight,NULL,NULL,present)) return pnat_fail("authority_lost");
+    }
+    pnat_stage=tick==take?"parked":"startup_hold";
+    return 1;
+}
 /* The native schedule inside pilot_before_release_using (suppress on). */
 static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn refresh,uint32_t *counter,const unsigned char *contexts,
                      const unsigned char *flight,pilot_authority_fn authority) {
@@ -933,10 +960,7 @@ static int pnat_pass(uint64_t tick,unsigned char *controller,pilot_refresh_fn re
         if(!pview_installed) {if(!pview_install()) return pnat_fail("stock_view_install");}
         else if(!pview_intact()) return pnat_fail("stock_view_lost");
     }
-    if(tick==take) {
-        if(!pilot_controls_take(refresh,counter,contexts,present)) return pnat_fail("controls_take");
-        pnat_stage="parked";return 1;
-    }
+    if(tick<=take) return pnat_start_controls(tick,take,present,refresh,counter,contexts,flight);
     if(tick==take+1) {
         if(!pilot_controls_check(refresh,counter,contexts,flight,authority,controller,present)) return pnat_fail("authority_lost");
         /* The stock slot must be the ship every client sits in: X4's player at its controls, or at a secondary post of it

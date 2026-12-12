@@ -154,6 +154,7 @@ static uint64_t test_pres_target_seen;
 static unsigned char test_pres_bank_slot,test_pres_bank_canonical;
 static void (*test_pres_ui_hook)(void);   /* runs in the scope, after the pause and resume (test_lockstep_pilot_eye.h) */
 static void test_pilot_eye_flow(pslot_slot *s2,void (*ui_entry)(void*),uint64_t canonical);
+static void test_mission_in_presentation(void);   /* test_lockstep_mission_owners.h */
 /* In the scope the canonical player stays the singleton and finds slot 2's room, ship and bank. */
 static void *test_pres_room_now(void) {void *r=NULL;memcpy(&r,test_pnat_player+PRES_PARENT,8);return r;}
 static int test_pres_in_scope(void) {
@@ -1192,7 +1193,9 @@ static void test_pilot_slots(void) {
         pick(test_pnat_player);assert(test_pres_picks==3 && test_pres_clicks==1 && pres_picks==3);test_pres_picks=1;InterlockedExchange64(&pres_picks,1);}
     /* No scope in the middle of a slot's: the slot's update refuses a presentation scope and vice versa. */
     assert(pslot_enter(2) && !pres_enter() && pslot_leave(2));
-    assert(pres_enter() && !pslot_enter(2));pres_leave();
+    assert(pres_enter() && !pslot_enter(2));
+    test_mission_in_presentation();   /* ...but a mission frame or call of a slot's in it pauses it (test_lockstep_mission_owners.h) */
+    pres_leave();
     /* A walking slot controls nothing on its own client's screen: inside the scope the player's controlled-object vector
      * is empty (the cockpit HUD and the radar go, as after X4's own stand-up); seated, or switched off, it is slot 2's.
      * Outside the scope the canonical player's vector is as it was. */

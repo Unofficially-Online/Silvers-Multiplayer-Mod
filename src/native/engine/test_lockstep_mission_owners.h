@@ -1080,6 +1080,40 @@ static void test_mission_owner_switch(void) {
     mpp_armed=0;mpp_count=0;mpp_switched=mpp_switch_refused=mpp_switch_back_fails=mpp_conflicts=mpp_refused=mpp_entered=0;
     printf("missions per player: an owned cue's frame in another slot's scope runs in its owner's (slot 1 and 8; refusals as before) PASS\n");
 }
+/* 12 Dec, the owner's game (stop 161 on player 2's PC twice: a station plot placed in space nobody owns, a conversation
+ * started from the map menu): a frame of slot 2's cue and a replayed call of slot 2's reached while this client's
+ * presentation scope is open. Called from test_pilot_slots inside a real presentation scope of slot 2 (pres_enter, the
+ * live slot of that test). In the real order: the presentation paused, slot 2's simulation scope for the frame (its
+ * owner, no refusal, no stop), the presentation open again after it; the call the same; a frame of a slot without a player
+ * refused quietly as before, the presentation untouched. */
+static void test_mission_in_presentation(void) {
+    _Alignas(16) static unsigned char cues[3][0x200];char text[4096];
+    const uintptr_t vt=(uintptr_t)X4P(SCRIPT_RNG_CUE_VT);
+    unsigned char *root=tmo_cue(cues[0],vt,0x10,NULL),*paid=tmo_cue(cues[1],vt,0x7b0002,root),*late=tmo_cue(cues[2],vt,0x7b0003,root);
+    const int armed_was=mpp_armed,switch_was=mpp_switch_on;const unsigned count_was=mpp_count;unsigned char *const p3=pslots[3].player;
+    const LONG64 refusals=pslot_refusals,fails=pnat_async_failures;const int failed=pslot_failed;
+    assert(pres_open && pres_slot==2 && test_pres_in_scope() && !pstk_scope_slot && !pslot_enter(2));   /* the guard of stop 161 */
+    mpp_armed=1;mpp_switch_on=1;mpp_count=0;assert(mpp_claim_id(2,0x7b0002) && mpp_claim_id(3,0x7b0003));
+    mpp_entered=mpp_refused=mpp_call_refused=mpp_pres_paused=mpp_pres_resumed=mpp_pres_resume_failed=0;mpp_depth=0;
+    /* PaidBuildPlotChangedEvent -> slot 2's cue: the frame runs in slot 2's simulation scope, the presentation paused */
+    {   const unsigned c=mpp_frame_enter(paid);
+        assert((c&0xffu)==2 && (c&MPP_FRAME_OWNED) && (c&MPP_FRAME_PRES) && pstk_scope_slot==2 && !pres_open && !test_pres_in_scope());
+        assert(mpp_show_slot()==2 && mpp_entered==1 && !mpp_refused && mpp_pres_paused==1);
+        mpp_frame_leave(c);}
+    assert(pres_open && test_pres_in_scope() && !pstk_scope_slot && !mpp_depth && mpp_pres_resumed==1 && !mpp_leave_failed);
+    /* a conversation event's dispatch (lockstep_conversation_owner.h) as slot 2's call: the same */
+    assert(mpp_call_enter(2) && pstk_scope_slot==2 && !pres_open && mpp_pres_paused==2);
+    assert(mpp_call_leave(2) && !pstk_scope_slot && pres_open && test_pres_in_scope() && mpp_pres_resumed==2);
+    /* a frame of a slot without a player: refused quietly, the presentation never paused */
+    pslots[3].player=NULL;
+    assert(!mpp_frame_enter(late) && mpp_refused==1 && pres_open && test_pres_in_scope() && mpp_pres_paused==2);
+    pslots[3].player=p3;
+    assert(pslot_refusals==refusals && pnat_async_failures==fails && pslot_failed==failed && !mpp_pres_resume_failed && !mpp_call_refused);
+    assert(mpp_status(text,sizeof(text))>0 && strstr(text," pres_lent=2/2/0"));
+    mpp_armed=armed_was;mpp_switch_on=switch_was;mpp_count=count_was;mpp_entered=mpp_refused=0;
+    mpp_pres_paused=mpp_pres_resumed=mpp_pres_resume_failed=0;
+    printf("missions per player: slot 2's frame and call during its own client's presentation run in slot 2's scope (no stop 161) PASS\n");
+}
 /* The pinned image: the instance constructor's head and its two calls without a parent (the root instances). */
 static void test_mission_owners_native_image(const char *path) {
     unsigned char *prior=image;

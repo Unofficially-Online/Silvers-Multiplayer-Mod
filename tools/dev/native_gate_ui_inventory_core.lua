@@ -110,10 +110,10 @@ K.ALERT_CDEF={'typedef uint64_t UniverseID;','typedef uint64_t NPCSeed;','typede
  'bool CanControllableHaveControlEntity(UniverseID controllableid, const char* postid);'}
 K.ASSIGN_POST='aipilot'   -- the stock button's post for a ship without a pilot
 K.KNOWN_MAX=5000         -- encyclopedia entries one client sends in a session
--- A trade of many different wares does not fit one event: the wares beyond the first K.TRADE_WARES travel ahead in
+-- A trade of many different wares may not fit one event: the wares beyond the final event's byte budget travel ahead in
 -- trade_part events, which change nothing: every client keeps them for the slot until the trade event that names their
 -- count runs them with its own, all or nothing. A trade whose parts are not all there stops the replay.
-K.TRADE_WARES=5          -- different wares in one event
+K.TRADE_WARES=5          -- at most this many different wares in one event
 K.TRADE_WARES_MAX=60     -- in one click
 -- The stock buttons that change the inventory: menu name -> function -> kind.
 K.SCOPES={
@@ -289,8 +289,7 @@ function K.session(p)
    else log('UI_INVENTORY_EXPORT_ROW_IGNORED row='..tostring(name)) end
   end
  end
- local function push(kind,args,n,what,quiet)
-  local hex,why=core.encode_call(args,n,R.ctx)
+ local function push_encoded(kind,what,quiet,hex,why)
   if hex and gate.ui_replay_push(K.OP,string.format('%02x',K.KIND[kind])..hex)==1 then
    S.captured=S.captured+1
    if not quiet then log('UI_INVENTORY_CAPTURED kind='..kind..' what='..tostring(what)) end
@@ -298,6 +297,9 @@ function K.session(p)
   end
   if not quiet then refuse(what,hex and 'native' or why) end   -- native: UI_REPLAY_REFUSED_NATIVE says why
   return false
+ end
+ local function push(kind,args,n,what,quiet)
+  return push_encoded(kind,what,quiet,core.encode_call(args,n,R.ctx))
  end
  -- The encyclopedia: a new entry of this client is an event, once (the menus and the HUD ask again and again).
  local known,known_count={},0
@@ -333,17 +335,37 @@ function K.session(p)
   if #wares==0 and money==0 then return end
   if not trader then return refuse('inventory trade','no_trader') end
   if #wares/2>K.TRADE_WARES_MAX then return refuse('inventory trade','too_many_wares') end
-  -- The wares beyond one event's go ahead as parts (the first one empties what an unfinished click left behind).
-  local own=math.min(#wares,2*K.TRADE_WARES)
-  local staged=#wares-own
-  for at=1,staged,2*K.TRADE_WARES do
-   local part={at==1}
-   for i=at,math.min(at+2*K.TRADE_WARES-1,staged) do part[#part+1]=wares[i] end
-   if not push('trade_part',part,#part,'trade part wares='..((#part-1)/2)) then return end   -- refused: no trade event follows
+  -- Real ware IDs vary in length. Fit the final event (including both component references) and all its preceding
+  -- parts BEFORE pushing any, reserving a byte in each for the inventory kind. Keep whole pairs in click order.
+  local function encode_wares(args,n,first,last)
+   for i=first,last do args[n+i-first+1]=wares[i] end
+   return core.encode_call(args,n+last-first+1,R.ctx,core.EVENT_FIT-1)
   end
-  local args={trader,money,container,mark,staged/2}
-  for i=staged+1,#wares do args[#args+1]=wares[i] end
-  push('trade',args,5+own,'trade wares='..(#wares/2)..' money='..tostring(money))
+  local staged=math.max(0,#wares-2*K.TRADE_WARES)
+  local final,why
+  while true do
+   final,why=encode_wares({trader,money,container,mark,staged/2},5,staged+1,#wares)
+   if final then break end
+   if why~='too_long' or staged==#wares then return refuse('inventory trade',why) end
+   staged=staged+2
+  end
+  local parts,at={},1
+  while at<=staged do
+   local last=math.min(at+2*K.TRADE_WARES-1,staged)
+   local hex
+   while true do
+    hex,why=encode_wares({at==1},1,at,last)
+    if hex then break end
+    if why~='too_long' or last==at+1 then return refuse('inventory trade',why) end
+    last=last-2
+   end
+   parts[#parts+1]={hex=hex,count=(last-at+1)/2}
+   at=last+1
+  end
+  for _,part in ipairs(parts) do
+   if not push_encoded('trade_part','trade part wares='..part.count,false,part.hex) then return end
+  end
+  push_encoded('trade','trade wares='..(#wares/2)..' money='..tostring(money),false,final)
  end
  -- Blueprints or licences from a faction representative: the price (to the container, or from the account itself on the
  -- player's own station) and what was bought. Nothing recorded: the stock function found the money missing.
@@ -850,7 +872,8 @@ function K.session(p)
  end
  local function run_trade(slot,args,n)
   local trader,money,container,mark,ahead=args[1],args[2],args[3],args[4],args[5]
-  local parts=staged[slot] or {}
+  -- A full queue can leave an unfinished click's parts. A self-contained trade does not claim any of them.
+  local parts=ahead~=0 and staged[slot] or {}
   staged[slot]=nil
   if n<5 or trader==nil or type(money)~='number' or type(mark)~='boolean' or not whole(ahead,0,K.TRADE_WARES_MAX) or not ware_pairs(args,6,n) then
    return false,'arguments'

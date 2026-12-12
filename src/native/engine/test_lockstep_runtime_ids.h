@@ -245,6 +245,7 @@ static void test_runtime_ids(void) {
     {
         memset(rid_callers,0,sizeof(rid_callers));rid_caller_count=0;rid_caller_overflow=0;rid_sealed=0;
         uint32_t frames[RID_STACK];unsigned n=rid_frames_of(X4P(0x3d2431),frames);assert(n==1 && frames[0]==0x3d2431);
+        {uint32_t j[RID_STACK];assert(rid_frames_of(X4P(RID_JUNCTION_RVA),j)==1 && j[0]==RID_JUNCTION_RVA);}   /* a Junction's: the full stack, here the test's own */
         rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MOVEWORKER);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MOVEWORKER);
         n=rid_frames_of(X4P(0xc0039),frames);assert(n==1);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_OTHER);
         n=rid_frames_of((void*)1,frames);assert(!n);rid_note_caller(frames,n,RID_ROUTE_SHARED,CREATED_MAIN); /* outside the image: no frames */
@@ -488,6 +489,19 @@ static void test_runtime_ids_local(void) {
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xaddb74);TEST_RID_ROUTE(RID_ROUTE_SHARED,0xada800);   /* not a call site; a body: shared */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xaddb73,0xada912);   /* a full stack at the load (not the load's one frame): shared */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xac472d);           /* a UI call site at the load: shared, as before */
+        /* A Junction of this client's own route display in the load's frames: the ui list (the 12 Dec continue in place). */
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0x5c7a99,0x5c805b,0x5c8435,0x5ca2d6,0xa32fe3,0xde4874,0xde6569);   /* the map, by the course route */
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0x5c7a99,0x5c7d57,0x5c8435,0x5ca2d6,0xde47fe,0xde6569,0xdbbb35);   /* the map's own call */
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0x5c7a99,0x5c805b,0x5c8435,0x5ca2d6,0xa32fe3,0x1148d26,0xef461a);  /* the mission manager's course */
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0xde4310);TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0xde49f9);           /* the display's body ends */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0xde430f);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0xde49fa);
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0xa32fe2);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0xa32fe4);
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0x5c7a99,0x5c7d57,0x5c8435,0x5ca5b2,0x109cfb5,0x109c12d,0xb58ca9); /* an AI's route search */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0x5f5260,0x5f5ab0,0x5f3290);   /* the highway's own access points at its set-up */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017);                              /* the direct caller alone (no stack found) */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0xcaab18,0x1111aaa,0xa32fe3);           /* not a Junction: shared at the load, as before */
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0018,0xa32fe3);TEST_RID_ROUTE(RID_ROUTE_SHARED,0xa32fe3,0x5c0017);
+        InterlockedExchange(&rid_local_on,0);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x5c0017,0xde47fe);InterlockedExchange(&rid_local_on,1);
         rid_load_effect_depth=1;
         InterlockedExchange(&rid_local_on,0);TEST_RID_ROUTE(RID_ROUTE_SHARED,0x3d2431,0x7429dc,0x8e1b44,0x95bb77,0xd72456);
         InterlockedExchange(&rid_local_on,1);rid_load_effect_depth=0;rid_sealed=1;
@@ -541,6 +555,41 @@ static void test_runtime_ids_local(void) {
     assert(shared_a[0]==0x10000u && shared_a[99]==0x10000u+99u && view_a[0]==0x1e00001u && view_a[9]==0x1e00001u+9u);
     assert(rid_status(text,sizeof(text))>0 && strstr(text," allocs=100 ") && strstr(text," local=1,ui:0/0/1048575,view:10/0/1048566"));
     assert(a.blocks==1u && b.blocks==1u);
+    /* The 12 Dec continue in place, in its order: both loads set up the same highways (their access points, shared), then
+     * client b's UI shows its route in a boot frame before the seal (14 Junctions, made and freed), client a's after the seal
+     * in its first steps; both steps make the same 20 simulation allocations. The next shared ID and the digest at the step
+     * boundary are equal; by the old rule (the load's Junctions shared) client b's would be 14 ahead. The stacks are the
+     * game's first eight frames; the map's update runs under GameRender::Move (0x121c225, lockstep_map_specs.h), the frame the
+     * table routes after the seal. */
+    {
+        static const uint32_t highway[]={0x5c0017,0x5f5260,0x5f5ab0,0x5f3290},
+            shown[]={0x5c0017,0x5c7a99,0x5c7d57,0x5c8435,0x5ca2d6,0xde47fe,0xde6569,0xdbbb35,0x121c225},
+            course[]={0x5c0017,0x5c7a99,0x5c805b,0x5c8435,0x5ca2d6,0xa32fe3,0xde4874,0xde6569,0x121c225};
+        uint64_t next[2],digest[2],old_next[2],sim[2][20];const uint64_t digest0=rid_digest;
+        for(unsigned client=0;client<2;client++) {
+            test_rid_process *p=client?&b:&a;
+            if(!client) test_rid_use(&a,lists_b,lists_a);else test_rid_use(&b,lists_a,lists_b);
+            rid_digest=digest0;const rid_counts_t before=rid_counts(p->map);unsigned old_rule=0;
+            rid_sealed=0;
+            for(unsigned i=0;i<3;i++) {assert(rid_route_of(highway,4)==RID_ROUTE_SHARED);assert(test_rid_insert(p));}
+            for(unsigned pass=0;pass<2;pass++) {
+                if(pass) rid_sealed=1;   /* the seal: the load's boot frames are over */
+                if(pass!=(client?0u:1u)) continue;
+                for(unsigned i=0;i<14;i++) {
+                    const uint32_t *f=i%2?shown:course;
+                    assert(rid_route_of(f,9)==RID_ROUTE_UI);
+                    const uint64_t id=rid_assign_ui(object);assert(rid_local_of((uint32_t)id)==&rid_local[RID_ROUTE_UI]);
+                    assert(rid_remove(p->map,id)&1u);   /* the route search frees its Junctions before it returns */
+                    old_rule+=!rid_sealed;
+                }
+            }
+            for(unsigned i=0;i<20;i++) sim[client][i]=test_rid_insert(p);
+            rid_before=before;assert(rid_frame(5));next[client]=rid_next_id;digest[client]=rid_digest;
+            old_next[client]=rid_next_id+old_rule;   /* the shared list one slot further per load Junction */
+        }
+        assert(next[0]==next[1] && digest[0]==digest[1] && !memcmp(sim[0],sim[1],sizeof(sim[0])));
+        assert(old_next[1]==old_next[0]+14u);
+    }
     /* A simulation allocation the table does not know on one client only still shows: the barrier's word moves. */
     {
         const uint64_t extra=test_rid_insert(&b);assert(extra);rid_digest=digest_a;
@@ -554,10 +603,10 @@ static void test_runtime_ids_local(void) {
         assert(rid_remove(a.map,ui_a[3])&1u);
         rid_counts_t d=rid_counts(a.map);const rid_local_t *u=&rid_local[RID_ROUTE_UI];const uint32_t slot=(uint32_t)ui_a[3];
         assert(d.head==c.head && d.tail==c.tail && d.free==c.free && rid_dropped==dropped);
-        assert(u->tail==slot && u->free==before.free+1u && u->frees==1u && u->head==before.head && !rid_slot_used(a.map,slot) && rid_slot_generation(a.map,slot)==1u);
+        assert(u->tail==slot && u->free==before.free+1u && u->frees==before.frees+1u && u->head==before.head && !rid_slot_used(a.map,slot) && rid_slot_generation(a.map,slot)==1u);
         assert((*test_rid_entry(a.map,before.tail)>>32)==slot && (uint32_t)*test_rid_entry(a.map,slot)==before.tail);
         assert(!rid_remove(a.map,ui_a[3]));                /* a stale ID changes nothing */
-        assert(rid_local[RID_ROUTE_UI].frees==1u);
+        assert(rid_local[RID_ROUTE_UI].frees==before.frees+1u);
         /* An emptied list takes a freed slot natively. */
         const rid_local_t held=rid_local[RID_ROUTE_VIEW];
         rid_local[RID_ROUTE_VIEW].head=rid_local[RID_ROUTE_VIEW].tail=rid_local[RID_ROUTE_VIEW].free=0;

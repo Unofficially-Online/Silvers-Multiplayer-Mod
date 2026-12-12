@@ -428,7 +428,7 @@ class TradeTests(unittest.TestCase):
         lua.execute(self.STOCK)
         events = click(lua, g, 2, self.MANY)
         self.assertEqual([hex_[:2] for _, hex_ in events], ['09', '09', '02'])  # 5 + 2 wares ahead, 5 with the trade
-        self.assertTrue(all(len(hex_)/2 <= 200 for _, hex_ in events))
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events))
         self.assertEqual(values(g.stock_calls), [])
         for own in (1, 2):
             lua.execute(self.STOCK)
@@ -439,6 +439,53 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(amounts(g, 'p2'), {})
             self.assertIn('2:trade_part:ran:staged=5;2:trade_part:ran:staged=7;2:trade:ran:', receipt)
             self.assertIsNone(g.FAILED)
+
+    def test_trader_corner_basket_fits_the_native_limit_with_real_ware_names(self):
+        lua, g = client()
+        wares = ['inv_securecontainer', 'inv_interfaceunit', 'engine_gen_spacesuit_01_mk2', 'inv_capacitor',
+                 'inv_snailshells', 'inv_seminar_management_1', 'inv_rapidsandfilter', 'inv_seminar_piloting_1']
+        want = dict(zip(wares, [2, 4, 1, 1, 1, 1, 1, 1]))
+        stock = "INV['300']={%s};INV.p2={};MONEY.player=1000;stock_calls={};marks={}" % ','.join(f'{w}={n}' for w, n in want.items())
+        lua.execute(stock)
+        events = click(lua, g, 2, "TRADE={money=120,wares={%s}};menu('InventoryTraderMenu').buttonConfirm()"
+                       % ','.join(f"'{w}',{n}" for w, n in want.items()))
+        self.assertEqual(events[-1][1][:2], '02')
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events),
+                        [len(hex_)//2 for _, hex_ in events])
+        for own in (1, 2):
+            lua.execute(stock)
+            apply(lua, g, 2, events, own=own, trade=True)
+            self.assertIsNone(g.FAILED)
+            self.assertEqual(amounts(g, 'p2'), want)
+            self.assertEqual(values(g.stock_calls), ['pay:player:120'] + [f'take:p2:{w}:{n}' for w, n in want.items()])
+            self.assertEqual(dict(g.MONEY)['player'], 880)
+
+    def test_largest_allowed_ware_names_are_split_even_in_the_staged_parts(self):
+        lua, g = client()
+        wares = ['w%063d' % i for i in range(60)]
+        lua.execute("INV.p2={%s};INV['300']={}" % ','.join(w + '=1' for w in wares))
+        events = click(lua, g, 2, "TRADE={money=-85,wares={%s}};menu('InventoryTraderMenu').buttonConfirm()"
+                       % ','.join("'%s',-1" % w for w in wares))
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events))
+        apply(lua, g, 2, events, trade=True)
+        self.assertIsNone(g.FAILED)
+        self.assertEqual(amounts(g, '300'), dict.fromkeys(wares, 1))
+        self.assertEqual(dict(g.MONEY)['player'], 1085)
+
+    def test_unencodable_trade_leaves_no_parts_waiting(self):
+        lua, g = client()
+        events = click(lua, g, 2, self.MANY.replace("'w12'", "string.rep('w',300)"))
+        self.assertEqual(events, [])
+        self.assertTrue(any('UI_INVENTORY_REFUSED' in row and 'why=string' in row for row in values(g.logs)))
+
+    def test_abandoned_parts_do_not_break_the_next_single_event_trade(self):
+        lua, g = client()
+        part = click(lua, g, 2, self.MANY)[:1]
+        lua.execute('pushed={}')
+        one = click(lua, g, 2, self.BUY)
+        apply(lua, g, 2, part + one, trade=True)
+        self.assertIsNone(g.FAILED)
+        self.assertEqual(amounts(g, 'p2'), {'medkit': 2, 'scrap': 1})
 
     def test_nothing_of_a_large_trade_runs_when_one_ware_is_gone(self):
         lua, g = client()

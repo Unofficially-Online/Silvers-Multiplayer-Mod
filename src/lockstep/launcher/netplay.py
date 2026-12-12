@@ -1998,6 +1998,10 @@ class Flow:
         job = self.desync_job
         if job is not None and job.codes and 'report' not in fields:
             fields = {'report': 'sent', 'code': job.codes[0], **fields}
+        elif job is not None and 'report' not in fields and job.state in ('waiting', 'part1', 'later'):
+            # (12 Dec) the split rule's verdict while part 1 is made: the report is still being sent (the owner's page and
+            # chat asked "Please send a report" for a report already on its way)
+            fields = {'report': 'sending' if job.state != 'later' else 'later', **fields}
         out.update({k: v for k, v in fields.items() if k != 'tick'})
         verdict = getattr(self, 'desync_verdict', '')
         if verdict in ('healed', 'apart'):
@@ -2382,6 +2386,7 @@ class Flow:
             import traceback
             self.log(f'netplay: the desync report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
             if job.state in ('waiting', 'part1'):
+                job.state = 'off'
                 self.state.stick(trouble=self.trouble_fields(tick=job.tick))
         finally:
             job.idle.set()

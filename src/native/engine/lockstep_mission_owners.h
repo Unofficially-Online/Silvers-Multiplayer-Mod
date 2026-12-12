@@ -1038,6 +1038,27 @@ static void mpp_switch_back(unsigned code) {
     InterlockedIncrement64(&mpp_switch_back_fails);
 }
 static unsigned mdp_signal_count;static unsigned mdp_signal_take(const unsigned char *cue);   /* lockstep_md_presentation.h */
+/* A frame or a replayed call of slot k's (k >= 2) reached outside every slot's scope while this client's presentation
+ * scope is open (lockstep_pilot_present.h: its own UI, render, picks; X4's player shows P_k there, pslot_enter refuses
+ * while it is open). It was refused into slot k's scope, and the refusal stopped this client with 161 while every other
+ * client played on (12 Dec, the owner's game, 0.26.5.6, twice on player 2's PC: placing a station plot in space nobody
+ * owns, slot_refusal=16400/2/0/1/1788/mission/9a519a,99c5b0,99a4ed,7feb94,1d9511: PayBuildPlotSize ->
+ * PaidBuildPlotChangedEvent -> an MD cue of slot 2's; and a conversation started from the map menu). Now the
+ * presentation is paused (pres_pause: X4's player is the canonical one again, as in the probe's frame), slot k's
+ * simulation scope opens for the frame or the call, and the presentation opens again after it (pres_resume). The sites:
+ * mpp_frame_enter_owner (an MD frame, "mission") and mpp_call_enter ("mission_call": a conversation event's dispatch,
+ * a construction record, a mission menu call, an MD media answer). Not here: an AI frame of slot k's refuses quietly
+ * while the presentation is open (mpp_ai_frame_enter_slot), and a switch out of another slot's scope cannot meet an
+ * open presentation (pres_enter refuses inside a scope). Counted: pres_lent=paused/resumed/resume_failed. */
+#define MPP_FRAME_PRES 0x20000000u   /* ...that paused this client's presentation scope (opened again at its leave) */
+static volatile LONG64 mpp_pres_paused,mpp_pres_resumed,mpp_pres_resume_failed;
+static int mpp_pres_lend(void) {
+    if(!pres_open || pstk_scope_slot || !pslot_frame_thread() || !pres_pause()) return 0;
+    InterlockedIncrement64(&mpp_pres_paused);return 1;
+}
+static void mpp_pres_back(void) {
+    if(pres_resume()) InterlockedIncrement64(&mpp_pres_resumed);else InterlockedIncrement64(&mpp_pres_resume_failed);
+}
 static unsigned mpp_frame_enter_owner(void *cue) {
     if(!mpp_armed) return 0;
     const unsigned scope=pstk_scope_slot;
@@ -1103,10 +1124,12 @@ static unsigned mpp_frame_enter_owner(void *cue) {
      * frames below do. The pass makes the player at take-2 (a late one's at its enrolment - 2) and seats it one step later;
      * a frame of slot k's between those two passes asked for a scope that could not open, and the session stopped (161).
      * Both are the session's ticks, so every client decides alike; a joiner makes and seats the others in one call. */
-    if(!pslots[k].player || !pslots[k].length || !pslot_scope_begin(k,&pslots[k],"mission")) {InterlockedIncrement64(&mpp_refused);return extra;}
+    if(!pslots[k].player || !pslots[k].length) {InterlockedIncrement64(&mpp_refused);return extra;}
+    const unsigned lent=mpp_pres_lend()?MPP_FRAME_PRES:0u;   /* this client's presentation open: paused for the frame (above) */
+    if(!pslot_scope_begin(k,&pslots[k],"mission")) {if(lent) mpp_pres_back();InterlockedIncrement64(&mpp_refused);return extra;}
     InterlockedIncrement64(&mpp_entered);++mpp_depth;spl_owner_enter(k);
     if(notice) mpp_notice_enter(k);
-    return k|MPP_FRAME_OWNED|notice|extra|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u);
+    return k|MPP_FRAME_OWNED|notice|extra|lent|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u);
 }
 static void mpp_frame_leave_owner(unsigned code) {
     if(code&MPP_FRAME_WATCH) mpp_tree_leave_watch();   /* a watched static cue that fired: the tree's slot's */
@@ -1124,6 +1147,7 @@ static void mpp_frame_leave_owner(unsigned code) {
     if(code&MPP_FRAME_FACTION) mpp_faction_leave(mpp_faction_open);
     if((code&0xffu) && !((code&MPP_FRAME_SWITCH)?pslot_switch_leave(code&0xffu):pslot_leave(code&0xffu))) InterlockedIncrement64(&mpp_leave_failed);
     if(code&MPP_FRAME_SWITCH) mpp_switch_back(code);
+    if(code&MPP_FRAME_PRES) mpp_pres_back();
 }
 /* ---- AI frames of a slot's own entities (native_gate_missions_per_player_ai_frames, a session default) ----
  * X4 runs a few AI scripts on "the player": on the player entity itself and on its children, above all the ship computer,
@@ -1257,17 +1281,21 @@ static unsigned mpp_ai_frame_enter_slot(uintptr_t context) {
     InterlockedIncrement64(&mpp_ai_entered);return k|(mpp_faction_enter(k)?MPP_FRAME_FACTION:0u)|mpp_ai_show_enter(k);
 }
 /* A replayed call of slot k (C5): 1 = inside slot k's scope now (mpp_call_leave after the call), 0 = refused. */
+static int mpp_call_lent;   /* the open call paused this client's presentation (mpp_pres_lend): mpp_call_leave opens it again */
 static int mpp_call_enter(unsigned k) {
-    if(!mpp_armed || k<2 || k>PILOT_SLOTS || !pslots[k].player || pstk_scope_slot || !pslot_scope_begin(k,&pslots[k],"mission_call")) {
-        InterlockedIncrement64(&mpp_call_refused);return 0;
-    }
+    if(!mpp_armed || k<2 || k>PILOT_SLOTS || !pslots[k].player || pstk_scope_slot) {InterlockedIncrement64(&mpp_call_refused);return 0;}
+    const int lent=mpp_pres_lend();
+    if(!pslot_scope_begin(k,&pslots[k],"mission_call")) {if(lent) mpp_pres_back();InterlockedIncrement64(&mpp_call_refused);return 0;}
+    mpp_call_lent=lent;
     mpp_faction_enter(k);
     InterlockedIncrement64(&mpp_calls);return 1;
 }
 static int mpp_call_leave(unsigned k) {
     mpp_generating=0;mpp_depth=0;mpp_story_slot=0;mpp_story_key=0;mpp_story_missed=0;
     mpp_faction_leave(k);   /* the call's own; a frame's inside it closed with that frame */
-    if(pstk_scope_slot!=k || !pslot_leave(k)) {InterlockedIncrement64(&mpp_leave_failed);return 0;}
+    const int left=pstk_scope_slot==k && pslot_leave(k);
+    if(mpp_call_lent) {mpp_call_lent=0;mpp_pres_back();}
+    if(!left) {InterlockedIncrement64(&mpp_leave_failed);return 0;}
     return 1;
 }
 /* ---- the active mission per slot ---- */
@@ -1661,6 +1689,8 @@ static int mpp_status(char *out,size_t cap) {
                                          (long long)mpp_expect_claimed,(long long)mpp_expect_dropped,mpp_expect_count);
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," cmd=%lld/%lld",(long long)mpp_cmd_notes,(long long)mpp_cmd_frames);
     if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," courses=%lld",(long long)mpp_active_courses);   /* mpp_is_course */
+    if(n>0 && (size_t)n<cap) n+=snprintf(out+n,cap-(size_t)n," pres_lent=%lld/%lld/%lld",(long long)mpp_pres_paused,
+                                         (long long)mpp_pres_resumed,(long long)mpp_pres_resume_failed);   /* mpp_pres_lend */
     return n;
 }
 #include "lockstep_mission_waypoint.h"   /* player.activemissionwaypoint from each player's simulation active mission */

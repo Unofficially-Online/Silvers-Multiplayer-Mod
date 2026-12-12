@@ -1187,6 +1187,7 @@ static void pres_refill_call(void *camera) {
     __try {pres_fn.refill(camera);pres_leave();}
     __except(pres_fault_filter(GetExceptionInformation(),"refill")) {pres_fault_stop();}
 }
+static void uics_seat_pick(unsigned char *player);   /* lockstep_ui_compslot.h */
 /* The click's pick was asked for (header, 9fe5ed): taken over from X4's own call, in the scope that is open. */
 static void pres_click_take(void *player) {
     uint32_t asked=0;
@@ -1194,6 +1195,7 @@ static void pres_click_take(void *player) {
     *(volatile uint32_t*)(X4B(pnat_base,PRES_CLICK_ASKED))=0;   /* as 9fe5e3 does before its call */
     InterlockedIncrement64(&pres_clicks);
     pres_fn.click(player);
+    uics_seat_pick((unsigned char *)player);   /* a walking slot's pilot chair (lockstep_ui_compslot.h) */
 }
 static void ffig_pick_refresh(void);   /* lockstep_foot_figure.h: the own figure the picks pass, right before they run */
 static void pres_pick_call(void *player) {

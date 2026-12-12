@@ -357,6 +357,34 @@ class ConversationTests(unittest.TestCase):
             lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:0600;{slot}:73:0400'}};S.apply(110)")
             self.assertEqual(uirep.values(g.stock_calls), [f'scope:{slot}', 'UnsuspendConversation:', f'unscope:{slot}', f'scope:{slot}', 'ReturnFromMenu:', f'unscope:{slot}'])
 
+    # The owner's DIALOG_SKIPLINE key (lockstep_conversation_cancel.h cvc_dialog_key): number 18, no arguments; every client
+    # runs X4's handler at the apply (gate.conversation_skipline), in the owner's scope; anybody else's is not applied.
+    SKIP = "SKIP=1;gate.conversation_skipline=function() stock_calls[#stock_calls+1]='skipline';return SKIP end"
+
+    def test_the_owners_skip_line_runs_on_every_client_in_its_scope(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.status_session(slot, slot, '4.1')
+            lua.execute(self.SKIP)
+            lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:1200'}};S.apply(110)")
+            want = ['skipline'] if slot == 1 else [f'scope:{slot}', 'skipline', f'unscope:{slot}']
+            self.assertEqual(uirep.values(g.stock_calls), want)
+            self.assertEqual(uirep.values(g.owner_calls), [f'may:{slot}'])
+            self.assertIsNone(g.FAILED)
+        lua, g = self.status_session(2, 2, '4.1')                               # the conversation over by then: the same everywhere
+        lua.execute(self.SKIP + ";SKIP=0;LOCAL=0;DUE={[110]='2:73:1200'};S.apply(110)")
+        self.assertEqual(uirep.values(g.stock_calls), ['scope:2', 'skipline', 'unscope:2'])
+        self.assertIsNone(g.FAILED)
+
+    def test_a_skip_line_of_another_player_is_not_applied(self):
+        for slot, owner in ((1, 2), (2, 1), (3, 2)):
+            lua, g = self.status_session(slot, owner, '4.1')
+            lua.execute(self.SKIP)
+            lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:1200'}};S.apply(110)")
+            self.assertEqual(uirep.values(g.stock_calls), [])
+        lua, g = self.status_session(2, 2, '4.1')                               # a gate without the apply: the session stops
+        lua.execute("gate.conversation_skipline=nil;LOCAL=0;DUE={[110]='2:73:1200'};S.apply(110)")
+        self.assertEqual(g.FAILED, 'ui_lua_op')
+
     def test_player_1_is_as_before_with_nobody_talking(self):
         lua, g = self.status_session(1, 0)
         lua.execute('env.UnsuspendConversation();env.CancelConversation()')

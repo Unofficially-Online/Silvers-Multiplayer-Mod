@@ -43,6 +43,7 @@ static void *test_pfoot_canon_controller;   /* what X4's lookup of its own playe
 static void *test_pfoot_controller_of(void *key) {(void)key;return test_pfoot_canon_controller;}
 static void test_pfoot_ui_off(void) {++test_pfoot_ui_calls[0];*test_pfoot_ui_flag=0;}
 static void test_pfoot_ui_on(void) {++test_pfoot_ui_calls[1];*test_pfoot_ui_flag=1;}
+static int test_pfoot_dialog(int *state,int *current) {*state=5;*current=1;return 1;}
 static void test_pfoot_fp_refresh(char present) {
     ++test_pfoot_fp_refreshes;
     uint32_t share=*(volatile uint32_t*)(pnat_base+PFOOT_COUNTER);
@@ -542,6 +543,19 @@ static void test_pilot_foot(void) {
             pfoot_fp_ui[0]=test_pfoot_ui_off;pfoot_fp_ui[1]=test_pfoot_ui_on;pfslot_armed=1;pfslots[2].walking=1;
             pfoot_k1_ui();assert(test_pfoot_ui_calls[1]==1 && !test_pfoot_ui_calls[0] && controller[PFOOT_UI_FP_FLAG]==1 && pfoot_k1_ui_fixed==ui+1);
             pfoot_k1_ui();assert(test_pfoot_ui_calls[1]==1);                                    /* agrees */
+            /* The owner's active choices take the pointer away from the walking controls. Slot 2 still walks.
+             * Another slot's choice wheel and the end of one's own both give the local control back. */
+            {
+                const int saved_armed=cvo_armed;const unsigned saved_owner=cvo_owner;
+                int (*const saved_state)(int *,int *)=cvo_state;
+                cvo_armed=1;cvo_owner=3;cvo_state=test_pfoot_dialog;
+                assert(pfoot_walk_controls());pfoot_k1_ui();assert(controller[PFOOT_UI_FP_FLAG]);
+                cvo_owner=2;assert(!pfoot_walk_controls() && pfslot_own_walking());
+                pfoot_k1_ui();assert(!controller[PFOOT_UI_FP_FLAG]);
+                cvo_owner=0;assert(pfoot_walk_controls());pfoot_k1_ui();assert(controller[PFOOT_UI_FP_FLAG]);
+                cvo_armed=saved_armed;cvo_owner=saved_owner;cvo_state=saved_state;
+                test_pfoot_ui_calls[0]=0;test_pfoot_ui_calls[1]=1;
+            }
             pfslots[2].walking=0;pfoot_k1_ui();assert(test_pfoot_ui_calls[0]==1 && !controller[PFOOT_UI_FP_FLAG]);   /* off its feet without flight control (a menu), or slot 1's walk left it on */
             pstk_local_active=1;pfoot_k1_ui();assert(test_pfoot_ui_calls[1]==2 && controller[PFOOT_UI_FP_FLAG]==1);   /* flying: on, as X4 has it for its own player */
             pfoot_k1_ui();assert(test_pfoot_ui_calls[1]==2);
