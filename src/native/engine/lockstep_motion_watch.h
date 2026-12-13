@@ -709,22 +709,26 @@ static int motion_watch_digest(uint64_t index,char *out,size_t cap) {
  * transform; reference mapped, connection pointer as a flag) and the first two
  * image return addresses on the stack (in the creator, then its caller), then
  * queues it unchanged. A point that
- * already differs names the AI-side computation; one that agrees moves the
- * search into the pathing application. Sites written by CAS at arm (on the
- * MoveWorker, before any admitted frame); pins: the four creators and
- * 0xeadf30; restore at stop. Rows written off the MoveWorker publish through
- * a per-row ready word (a row not yet complete reads as absent). */
-#define MOTION_ORDER_SITES 4u
-#define MOTION_ORDER_QUEUE 0xeadf30u
+ * already differs names the AI-side computation. An equal one moves the
+ * search into the pathing application.
+ *
+ * A ship can change its only point without going through any of those four
+ * builders (LSN-869 after entering its mining zone). As in FR24, watch the
+ * copy at 0xeadf86 in the common queue, reached from all fourteen sites.
+ * rdi holds the ship. rcx and rdx are the copy's destination and source.
+ * Keep the builder's site and caller in the same format as the old trace.
+ * This owns the same site as FR24. Either tracer refuses a changed queue.
+ * The copy and the queue are pinned before arming. Rows publish last. */
+#define MOTION_ORDER_SITE 0xeadf86u
+#define MOTION_ORDER_COPY 0xeaa6f0u
 #define MOTION_ORDER_RING 4096u
-static const unsigned motion_order_sites[MOTION_ORDER_SITES]={0x6e0962u,0x6e0ae9u,0x6e0c72u,0x6e0df9u};
 typedef struct {volatile LONG64 ready;uint64_t tick,saved;uint32_t site,chain[2],connection;motion_ref_t ref;unsigned char point[0x50];} motion_order_row_t;
 static motion_order_row_t *motion_order_ring;
 static volatile LONG64 motion_order_rows;
 static unsigned char *motion_order_stubs;
-static unsigned char motion_order_done[MOTION_ORDER_SITES];
+static unsigned char motion_order_done;
 static int motion_order_installed;
-typedef void *(*motion_order_fn)(void *,uint64_t,void *,uint64_t);
+typedef void *(*motion_order_fn)(void *,const void *);
 static int32_t motion_order_rel(unsigned site,const void *target) {return (int32_t)((intptr_t)target-(intptr_t)(X4P(site)+5));}
 /* The first `want` image return addresses from `skip` frames up (our own frames are not in the image). */
 static void motion_chain(unsigned skip,uint32_t *chain,unsigned want) {
@@ -732,14 +736,21 @@ static void motion_chain(unsigned skip,uint32_t *chain,unsigned want) {
     void *frames[16];USHORT n=unwind_capture(skip,16,frames,NULL);unsigned k=0;
     for(USHORT j=0;j<n && k<want;j++) {uint32_t rva=motion_watch_rva(frames[j]);if(rva!=0xffffffffu) chain[k++]=rva;}
 }
-static void motion_order_note(unsigned site,uint64_t runtime,const unsigned char *point) {
+/* The first image frame belongs to the queue. Keep the caller and its
+ * parent. Do not assign a caller if the stack walk missed the queue. */
+static uint32_t motion_order_origin(uint32_t chain[2],const uint32_t frames[3]) {
+    chain[0]=chain[1]=0xffffffffu;
+    if(frames[0]!=MOTION_ORDER_SITE+5u || frames[1]==0xffffffffu || frames[1]<5u) return 0;
+    chain[0]=frames[1];chain[1]=frames[2];return frames[1]-5u;
+}
+static void motion_order_note(uint64_t runtime,const unsigned char *point) {
     unsigned klass;uint64_t key=runtime?world_identity_key(runtime,&klass):0;
     unsigned i=0;for(;i<motion_watch_count;i++) if(motion_watch_saved[i]==key) break;
     if(!key || i==motion_watch_count || !motion_order_ring) return;
     LONG64 index=InterlockedIncrement64(&motion_order_rows)-1;motion_order_row_t *r=&motion_order_ring[(uint64_t)index%MOTION_ORDER_RING];
     InterlockedExchange64(&r->ready,0);
-    r->tick=stats.issued;r->saved=key;r->site=motion_order_sites[site];r->connection=0;memset(&r->ref,0,sizeof(r->ref));
-    motion_chain(0,r->chain,2);
+    r->tick=stats.issued;r->saved=key;r->connection=0;memset(&r->ref,0,sizeof(r->ref));
+    uint32_t frames[3];motion_chain(0,frames,3);r->site=motion_order_origin(r->chain,frames);
     if(!point || !read_local(point+0x10,r->point,0x50)) {memset(r->point,0,sizeof(r->point));r->site|=0x80000000u;}
     else {
         uint64_t ref,connection;memcpy(&ref,r->point,8);memcpy(&connection,r->point+8,8);
@@ -747,30 +758,27 @@ static void motion_order_note(unsigned site,uint64_t runtime,const unsigned char
     }
     InterlockedExchange64(&r->ready,index+1);
 }
-#define MOTION_ORDER_STUB(i) static void *motion_order_stub##i(void *m,uint64_t id,void *point,uint64_t a4) { \
-    motion_order_note(i,id,point);return ((motion_order_fn)(void *)(X4P(MOTION_ORDER_QUEUE)))(m,id,point,a4);}
-MOTION_ORDER_STUB(0) MOTION_ORDER_STUB(1) MOTION_ORDER_STUB(2) MOTION_ORDER_STUB(3)
-static void *motion_order_targets(unsigned i) {
-    void *t[MOTION_ORDER_SITES]={(void*)motion_order_stub0,(void*)motion_order_stub1,(void*)motion_order_stub2,(void*)motion_order_stub3};
-    return t[i];
+static void *motion_order_copy(void *dst,const void *src,uint64_t ship) {
+    void *result=((motion_order_fn)(void *)(X4P(MOTION_ORDER_COPY)))(dst,src);
+    motion_order_note(ship,dst);
+    return result;
+}
+static void motion_order_emit(unsigned char *p,void *target) {
+    /* mov r8,rdi; jmp [rip] */
+    memcpy(p,"\x49\x89\xf8\xff\x25\x00\x00\x00\x00",9);memcpy(p+9,&target,8);
 }
 /* 0 original, 1 ours, -1 anything else. */
-static int motion_order_state(unsigned i) {
-    unsigned char now[5];if(!read_local(X4P(motion_order_sites[i]),now,5) || now[0]!=0xe8) return -1;
+static int motion_order_state(void) {
+    unsigned char now[5];if(!read_local(X4P(MOTION_ORDER_SITE),now,5) || now[0]!=0xe8) return -1;
     int32_t d;memcpy(&d,now+1,4);
-    if(d==motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE))) return 0;
-    if(motion_order_stubs && d==motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i)) return 1;
+    if(d==motion_order_rel(MOTION_ORDER_SITE,X4P(MOTION_ORDER_COPY))) return 0;
+    if(motion_order_stubs && d==motion_order_rel(MOTION_ORDER_SITE,motion_order_stubs)) return 1;
     return -1;
 }
 static int motion_order_pins(void) {
-    static unsigned char copy[0x620];
-    if(!read_local(X4P(0x6e0810),copy,0x620)) return 0;
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {
-        if(motion_order_state(i)<0) return 0;
-        int32_t d=motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE));memcpy(copy+(motion_order_sites[i]-0x6e0810u)+1,&d,4);
-    }
-    return hash_ok(copy,0x620,"15ef878ad087578283c4beabb46ff411756f350beb9864d6097f72f9c6575997") &&
-           hash_ok(X4P(MOTION_ORDER_QUEUE),0x8e,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7");
+    return motion_order_state()==0 &&
+           hash_ok(X4P(0xeadf30),0x8e,"5b340dfed542b9b2deed1aee352bfe20627adebd7d33ab4a8d1bd45c684d30c7") &&
+           hash_ok(X4P(MOTION_ORDER_COPY),0x6d,"3585026bc4afdb07fa3d1af3488c353d92cf47ec4da0da825cdab13fb5c33c6d");
 }
 /* Refresh rows (same key): the e8 calls of 0xea1e80(controller, slot, flag)
  * that no other module pins: 0xd8ddde (0xd8ddb0), 0xea1d9a
@@ -850,16 +858,14 @@ static int motion_refresh_row(uint64_t index,char *out,size_t cap) {
     return n>0 && (size_t)n<cap?n:0;
 }
 static unsigned char *motion_order_page(void) {
-    uintptr_t at=(uintptr_t)(X4P(motion_order_sites[0]))&~(uintptr_t)65535;
+    uintptr_t at=(uintptr_t)(X4P(MOTION_ORDER_SITE))&~(uintptr_t)65535;
     for(uintptr_t distance=65536;distance<0x70000000;distance+=65536)
         for(int sign=-1;sign<=1;sign+=2) {
             uintptr_t candidate=sign<0?at-distance:at+distance;
             unsigned char *p=VirtualAlloc((void*)candidate,0x1000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
             if(!p) continue;
-            int fits=1;
-            for(unsigned i=0;fits && i<MOTION_ORDER_SITES;i++) {
-                intptr_t d=(intptr_t)p-(intptr_t)(X4P(motion_order_sites[i])+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
-            }
+            intptr_t order=(intptr_t)p-(intptr_t)(X4P(MOTION_ORDER_SITE)+5);
+            int fits=order>INT32_MIN+0x1000 && order<INT32_MAX-0x1000;
             for(unsigned i=0;fits && i<MOTION_REFRESH_SITES;i++) {
                 intptr_t d=(intptr_t)p-(intptr_t)(X4P(motion_refresh_sites[i])+5);fits=d>INT32_MIN+0x1000 && d<INT32_MAX-0x1000;
             }
@@ -1006,7 +1012,6 @@ static int motion_order_arm(void) {
        !motion_refresh_pins()) return 0;
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_state(i)!=0) return 0;
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) if(*(void**)(X4P(motion_event_kinds[i].vtable)+0x10)!=(void*)(X4P(motion_event_kinds[i].dispatch))) return 0;
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) if(motion_order_state(i)!=0) return 0;
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) if(*(void**)(X4P(motion_target_entries[i]))!=(void*)(X4P(MOTION_TARGET_SET))) return 0;
     if(!motion_order_ring) {motion_order_ring=VirtualAlloc(NULL,sizeof(motion_order_row_t)*MOTION_ORDER_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);SESSION_BUFFER(motion_order_ring);}
     if(!motion_target_ring) {motion_target_ring=VirtualAlloc(NULL,sizeof(motion_target_row_t)*MOTION_TARGET_RING,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);SESSION_BUFFER(motion_target_ring);}
@@ -1015,42 +1020,22 @@ static int motion_order_arm(void) {
     if(!motion_order_stubs) motion_order_stubs=motion_order_page();
     if(!motion_order_ring || !motion_target_ring || !motion_event_ring || !motion_refresh_ring || !motion_order_stubs) return 0;
     DWORD old,ignored;if(!VirtualProtect(motion_order_stubs,0x1000,PAGE_READWRITE,&old)) return 0;
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {
-        static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *t=motion_order_targets(i);
-        memcpy(motion_order_stubs+0x20u*i,jump,6);memcpy(motion_order_stubs+0x20u*i+6,&t,8);
-    }
+    motion_order_emit(motion_order_stubs,(void*)motion_order_copy);
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) {
         static const unsigned char jump[6]={0xff,0x25,0,0,0,0};void *t=motion_refresh_target(i);
         memcpy(motion_refresh_stub(i),jump,6);memcpy(motion_refresh_stub(i)+6,&t,8);
     }
     if(!VirtualProtect(motion_order_stubs,0x1000,PAGE_EXECUTE_READ,&ignored)) return 0;
     FlushInstructionCache(GetCurrentProcess(),motion_order_stubs,0x1000);
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {
-        if(!motion_order_cas(motion_order_sites[i],motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE)),
-                             motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i))) {
-            for(unsigned j=0;j<i;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
-            return 0;
-        }
-        motion_order_done[i]=1;
-    }
+    if(!motion_order_cas(MOTION_ORDER_SITE,motion_order_rel(MOTION_ORDER_SITE,X4P(MOTION_ORDER_COPY)),
+                         motion_order_rel(MOTION_ORDER_SITE,motion_order_stubs))) return 0;
+    motion_order_done=1;
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) {
-        if(!motion_target_swap(i,X4P(MOTION_TARGET_SET),(void*)motion_target_set)) {
-            for(unsigned j=0;j<i;j++) if(motion_target_swap(j,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<j);
-            for(unsigned j=0;j<MOTION_ORDER_SITES;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
-            return 0;
-        }
+        if(!motion_target_swap(i,X4P(MOTION_TARGET_SET),(void*)motion_target_set)) {motion_order_restore();return 0;}
         motion_target_swapped|=1u<<i;
     }
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++) {
-        if(!motion_event_swap(i,X4P(motion_event_kinds[i].dispatch),motion_event_forwarder(i))) {
-            for(unsigned j=0;j<i;j++) if(motion_event_swap(j,motion_event_forwarder(j),X4P(motion_event_kinds[j].dispatch))) motion_event_swapped&=~(1u<<j);
-            for(unsigned j=0;j<MOTION_TARGET_ENTRIES;j++) if((motion_target_swapped&(1u<<j)) && motion_target_swap(j,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<j);
-            for(unsigned j=0;j<MOTION_ORDER_SITES;j++) if(motion_order_done[j] && motion_order_cas(motion_order_sites[j],motion_order_rel(motion_order_sites[j],motion_order_stubs+0x20u*j),
-                motion_order_rel(motion_order_sites[j],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[j]=0;
-            return 0;
-        }
+        if(!motion_event_swap(i,X4P(motion_event_kinds[i].dispatch),motion_event_forwarder(i))) {motion_order_restore();return 0;}
         motion_event_swapped|=1u<<i;
     }
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) {
@@ -1469,15 +1454,15 @@ static int motion_spline_row(uint64_t index,char *out,size_t cap) {
     return n;
 }
 static int motion_order_owned(void) {
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) if(motion_order_done[i] && motion_order_state(i)!=1) return 0;
+    if(motion_order_done && motion_order_state()!=1) return 0;
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_done[i] && motion_refresh_state(i)!=1) return 0;
     return motion_target_owned() && motion_event_owned() && motion_door_owned();
 }
 static void motion_order_restore(void) {
     motion_door_restore();
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) if(motion_order_done[i] && motion_order_state(i)==1 &&
-        motion_order_cas(motion_order_sites[i],motion_order_rel(motion_order_sites[i],motion_order_stubs+0x20u*i),
-                         motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE)))) motion_order_done[i]=0;
+    if(motion_order_done && motion_order_state()==1 &&
+       motion_order_cas(MOTION_ORDER_SITE,motion_order_rel(MOTION_ORDER_SITE,motion_order_stubs),
+                        motion_order_rel(MOTION_ORDER_SITE,X4P(MOTION_ORDER_COPY)))) motion_order_done=0;
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++)
         if((motion_target_swapped&(1u<<i)) && motion_target_swap(i,(void*)motion_target_set,X4P(MOTION_TARGET_SET))) motion_target_swapped&=~(1u<<i);
     for(unsigned i=0;i<MOTION_EVENT_KINDS;i++)
@@ -1485,7 +1470,7 @@ static void motion_order_restore(void) {
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) if(motion_refresh_done[i] && motion_refresh_state(i)==1 &&
         motion_order_cas(motion_refresh_sites[i],motion_order_rel(motion_refresh_sites[i],motion_refresh_stub(i)),
                          motion_order_rel(motion_refresh_sites[i],X4P(MOTION_REFRESH_FN)))) motion_refresh_done[i]=0;
-    int any=motion_target_swapped!=0 || motion_event_swapped!=0;for(unsigned i=0;i<MOTION_ORDER_SITES;i++) any|=motion_order_done[i];
+    int any=motion_target_swapped!=0 || motion_event_swapped!=0 || motion_order_done;
     for(unsigned i=0;i<MOTION_REFRESH_SITES;i++) any|=motion_refresh_done[i];
     if(!any) motion_order_installed=0;
 }

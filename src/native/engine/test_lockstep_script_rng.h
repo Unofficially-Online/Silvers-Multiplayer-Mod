@@ -153,6 +153,17 @@ static void test_script_rng(void) {
      * at entry and leave) and A's own call-stack event, both named as A; the rows' text gains pc= and range=. */
     {test_sr_reset();stats.issued=9;word=0x0123456789abcdefULL;npc_exec_entry(test_sr_nested,test_sr_a.exec,&word,0);
      uint64_t keyset=script_rng_now.keyset,drawset=script_rng_now.drawset,draws=script_rng_now.draws,exit_a=script_rng_ring[1].exit;
+     /* Desync-only recording: the outer AI execution that drew, no child or empty execution.
+      * Same caller word, script words, draw count and digest as the unfiltered trace. */
+     test_sr_reset();script_rng_rows=0;script_rng_draw_ring=1;word=0x0123456789abcdefULL;
+     npc_exec_entry(test_sr_nested,test_sr_a.exec,&word,0);
+     assert(word==0x0123456789abcdefULL && script_rng_cursor==1 && script_rng_ring[0].seed==k9 &&
+            script_rng_ring[0].exit==exit_a && script_rng_ring[0].owner==0xa1 && script_rng_ring[0].detail==4 &&
+            script_rng_ring[0].draws==11 && script_rng_now.draws==draws && script_rng_now.keyset==keyset &&
+            script_rng_now.drawset==drawset);
+     {unsigned save_draws=test_sr_draws;test_sr_draws=0;npc_exec_entry(test_sr_exec,test_sr_a.exec,&word,0);
+      assert(script_rng_cursor==1 && script_rng_now.draws==draws);test_sr_draws=save_draws;}
+     script_rng_draw_ring=0;
      test_sr_reset();script_rng_options=SCRIPT_RNG_OPT_TRACE;stats.issued=9;word=0x0123456789abcdefULL;
      npc_exec_entry(test_sr_nested,test_sr_a.exec,&word,0);
      assert(word==0x0123456789abcdefULL && script_rng_now.keyset==keyset && script_rng_now.drawset==drawset && script_rng_now.draws==draws);

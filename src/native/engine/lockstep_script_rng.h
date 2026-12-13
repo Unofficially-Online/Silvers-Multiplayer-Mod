@@ -161,7 +161,8 @@ typedef struct {uintptr_t context,entity,script;uint64_t runtime,owner,hash,gen;
 typedef struct {uint64_t runtime,saved,gen;} script_rng_saved_entry;
 static volatile LONG script_rng_active;
 static int script_rng_armed,script_rng_mode,script_rng_restored,script_rng_cue_installed,script_rng_stack_installed,script_rng_exec_owned;
-static int script_rng_rows; /* ring rows only when the probe exports them */
+static int script_rng_rows; /* full census, exported by the probe */
+static int script_rng_draw_ring; /* desync report only, shares the otherwise idle census buffer */
 static unsigned script_rng_mask,script_rng_depth_max,script_rng_name_count,script_rng_options;
 static LONG64 script_rng_unmapped_keyed,script_rng_unkeyed_rows;
 static uint32_t script_rng_epoch;
@@ -372,7 +373,8 @@ static void script_rng_record(const script_rng_frame *f,uint64_t exit) {
     script_rng_now.keyset+=lockstep_mix(f->key);
     if(f->source==SR_EXEC && f->state==SR_OUTER) {++script_rng_now.exec_outer;script_rng_now.exec_keyset+=lockstep_mix(f->key);}
     script_rng_now.drawset+=lockstep_mix(f->key^((uint64_t)draws*0x9e3779b97f4a7c15ULL));
-    if(script_rng_rows) script_rng_push(f,exit,draws);
+    if(script_rng_rows || (script_rng_draw_ring && draws && f->source==SR_EXEC &&
+                           f->state==SR_OUTER && f->id.kind==SCRIPT_RNG_AI)) script_rng_push(f,exit,draws);
 }
 /* Option 1: an outermost unkeyed scope ran on the natural word (seed); its
  * row is census evidence only, outside every tally. */

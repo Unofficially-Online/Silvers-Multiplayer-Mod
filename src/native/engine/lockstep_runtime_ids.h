@@ -1343,18 +1343,28 @@ static int rid_load_own_route(const uint32_t *frames,unsigned count) {
         if(frames[i]==RID_COURSE_ROUTE_RET || (frames[i]>=RID_MAP_ROUTE_LO && frames[i]<=RID_MAP_ROUTE_HI)) return 1;
     return 0;
 }
+/* U::UIElement through GetNewUIElement's instance factory. In the 12 Dec 18:09
+ * continuation the clients built six and seven of these before the seal. The
+ * remaining instance on the first client arrived in play and took a local ID.
+ * That left the second client's shared head one ahead from step 1. Match the
+ * constructor AND factory here, since the load also creates shared components. */
+#define RID_LOAD_STACK_RVA 0x3d2431u
+static int rid_load_ui_element(const uint32_t *frames,unsigned count) {
+    static const uint32_t path[]={RID_LOAD_STACK_RVA,0x7429dcu,0x80d42eu,0x8e26cau,0x86936cu,0xaf0fc0u};
+    return count>=sizeof(path)/sizeof(*path) && !memcmp(frames,path,sizeof(path));
+}
 static unsigned rid_route_of(const uint32_t *frames,unsigned count) {
     if(!InterlockedCompareExchange(&rid_local_on,0,0)) return RID_ROUTE_SHARED;
     /* the load: a load effect's view object (rid_load_effect_depth), and an allocation whose direct caller (the load keeps that
      * one frame) is a view call site itself: the HUD's ICom message (RID_CALL 0xaddb73), which the load makes for the objects
      * around X4's player as this client's UI asks (a continue of 12 Dec, live-29: 1662 such on the host, 1661 on the joiner,
      * the shared head one apart from step 1, the rid part split at 1); and a Junction of this client's own route display
-     * (rid_load_own_route). Every other load allocation stays shared. */
+     * (rid_load_own_route) and UI elements made by its own display. Other load allocations stay shared. */
     if(!rid_sealed) {
         if(rid_load_effect_depth && rid_site_route(frames,count,0)==RID_ROUTE_VIEW) return RID_ROUTE_VIEW;
         if(count==1) for(unsigned s=0;s<RID_SITES;s++)
             if(rid_sites[s].target && rid_sites[s].lo==frames[0] && rid_sites[s].hi==frames[0] && rid_sites[s].route==RID_ROUTE_VIEW) return RID_ROUTE_VIEW;
-        if(rid_load_own_route(frames,count)) return RID_ROUTE_UI;
+        if(rid_load_own_route(frames,count) || rid_load_ui_element(frames,count)) return RID_ROUTE_UI;
         return RID_ROUTE_SHARED;
     }
     if(InterlockedCompareExchange(&pres_open,0,0) && GetCurrentThreadId()==ui_thread) return RID_ROUTE_UI;
@@ -1489,11 +1499,10 @@ static void rid_ai_name(char out[RID_CUE]) {
 #ifndef RID_OWN_PLATFORM
 /* The X4 return addresses of an allocation, innermost first (AssignNewID's caller is its return address); before the seal, a million of them, only that one.
  * But for the load's components (RID_LOAD_STACK_RVA, Component::Component's call; about 550 in a load of the owner's save): their
- * full stack, observe-only (a load allocation stays on the shared list whatever its frames, rid_route_of). A continue of 11 Dec
+ * full stack, also used by rid_load_ui_element to recognise a display instance. A continue of 11 Dec
  * (0.26.5.5) split at step 1: the host's load made one component more (that key, 545 against 544), and its one frame could not
  * say which. An unwind that finds no X4 frame (a test's own stack) keeps the caller alone. The load's Junctions
  * (RID_JUNCTION_RVA, a few hundred in a load) take theirs too: rid_route_of reads it (rid_load_own_route). */
-#define RID_LOAD_STACK_RVA 0x3d2431u
 static unsigned rid_frames_of(void *caller,uint32_t *frames) {
     const uintptr_t low=(uintptr_t)image,high=low+0x6fa9000u;unsigned n=0;
     const int in_image=(uintptr_t)caller>=low && (uintptr_t)caller<high;

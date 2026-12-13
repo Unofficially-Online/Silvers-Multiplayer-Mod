@@ -121,11 +121,12 @@ class CollectTests(unittest.TestCase):
             for k in range(3):
                 (p / f'x4lan-census-{k}.txt').write_text(f'record {k}')
             (p / 'x4lan-damage-ring.txt').write_text('DAMAGE_RING_1 tick=1\n')   # the desync ring (log-1)
+            (p / 'x4lan-script-ring.txt').write_text('SCRIPT_RING_1 tick=1\n')
             out = root / 'run/client1'
             profile.collect(profile.PROFILES[0], 'x4ls-c1.log', out, root=root)
             self.assertEqual(sorted(f.name for f in out.iterdir()),
                              ['engine-output.log', 'x4lan-census-0.txt', 'x4lan-census-1.txt', 'x4lan-census-2.txt',
-                              'x4lan-damage-ring.txt'])
+                              'x4lan-damage-ring.txt', 'x4lan-script-ring.txt'])
 
 
 RECORD_GATE = '''

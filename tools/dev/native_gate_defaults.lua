@@ -126,7 +126,7 @@ D.ON={
  -- layout every one-PC test ran with (lockstep_worker_layout.h).
  {'native_gate_worker_layout',30,'native_gate_serial_pathing','pathing batches and Jolt jobs laid out as for 30 job threads on every PC'},
  {'native_gate_path_transforms','sim','native_gate_serial_pathing','pathing reads simulation transforms, not view caches'},
- {'native_gate_body_pose','sim','','new physics bodies and NPC greetings take simulation poses'},
+ {'native_gate_body_pose','sim','','simulation poses for new bodies, mining nodes and greetings, consistent docking limits on departure'},
  -- The two stack walks asked at every call (which scope the frame thread is in; is a cache build on the stack) took 1.0 ms of a
  -- step in the far-apart battle. The gate counts the entries into the three functions they look for and spares the walk while
  -- none is active (lockstep_scope_flags.h). verify (a string): every spared walk made and compared; false: off.
@@ -136,7 +136,7 @@ D.ON={
  -- Observe only (log-1, 12 Dec): the last hull/shield changes and the area damage path's inputs, kept in memory and written beside
  -- the log only at a desync (x4lan-damage-ring.txt), so a health split in a real game names its input (desync-9).
  {'native_gate_damage_ring',true,'','the last hull and shield changes kept in memory, written beside the log at a desync (Windows gate)'},
- {'native_gate_desync_rings',true,'','the event order and view point rows kept in their rings, written beside the log at a desync (Windows gate)'},
+ {'native_gate_desync_rings',true,'','the newest event, view point and AI script draw records written beside the log at a desync (Windows gate)'},
  {'native_gate_traffic_signal',true,'','the reader locks of mass traffic and the view caches signal only while a writer waits (Windows gate)'},
  {'native_gate_radar_walk',true,'','the radar scan finds its objects with the next ones fetched ahead: the same objects in the same order (Windows gate)'},
  {'native_gate_texture_find',true,'','the UI finds a texture by name where it found it last (Windows gate)'},

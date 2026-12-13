@@ -256,6 +256,41 @@ class InPlace(unittest.TestCase):
         with mock.patch.object(netlobby.rejoin, 'next_round', return_value=None):   # no next round: nothing kept
             self.assertFalse(netlobby.hand_over(Options(), flow, self.game, self.result(), self.log))
 
+    def test_host_restarts_from_the_saved_round_if_x4_never_acknowledged_the_end(self):
+        # A reused X4 has SESSION_ENDED in its log from a prior round. Only the
+        # current monitor result can tell whether the menu command can run.
+        self.game.played = 2
+        netlobby.make_copies(self.game.target, self.log)
+        self.game.log_path.write_text('NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0 tick=453\n'
+                                      'Entering startmenu\nNATIVE_GATE PLAYER_SAVE saved tick=36936\n')
+        result = {'ended': 'restart after a desync', 'session_ended': {},
+                  'rejoin': {'role': 'host', 'save_id': 'test-save', 'tick': 36936,
+                             'parts_s': {'told_end': 5, 'relay_end': 35}},
+                  'rejoin_info': {'name': 'Flight', 'slot': 1}}
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        with mock.patch.object(netlobby, 'to_start_menu') as menu, mock.patch.object(netlobby.time, 'sleep'):
+            self.assertFalse(netlobby.hand_over(Options(), flow, self.game, result, self.log))
+            menu.assert_not_called()
+        self.assertIsNone(netlobby.HANDED[0])
+        self.assertIn('did not confirm the end', flow.state.stick.call_args.kwargs['resync']['text'])
+        self.assertEqual(netlobby.rejoin.next_round(result, result['rejoin_info']), 'CONTINUE|0|test-save|Flight|slot=1')
+        self.assertFalse((self.game.profile / netlobby.MENU_NOW_FILE).exists())
+
+    def test_acknowledged_host_and_joiner_in_transit_can_still_keep_x4(self):
+        self.game.played = 1
+        netlobby.make_copies(self.game.target, self.log)
+        host = {'rejoin': {'role': 'host', 'save_id': 'test-save'}, 'rejoin_info': {'slot': 1},
+                'session_ended': {'client1': 'resync'}}
+        joiner = dict(self.result(), session_ended={})
+        with mock.patch.object(netlobby, 'to_start_menu', return_value=None) as menu:
+            for result in (host, joiner):
+                with self.subTest(role=result['rejoin']['role']):
+                    netlobby.HANDED[0] = None
+                    self.assertTrue(netlobby.hand_over(Options(), mock.Mock(), self.game, result, self.log))
+                    self.assertIs(netlobby.HANDED[0], self.game)
+        self.assertEqual(menu.call_count, 2)
+
     def test_rounds_pass_the_kept_x4_on_and_close_it_when_no_round_comes(self):
         calls, killed = [], []
 

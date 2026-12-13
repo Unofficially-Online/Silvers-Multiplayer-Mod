@@ -442,6 +442,29 @@ Check an overlay offline before a launch: `python tools/dev/gate_preflight.py <o
 runs the probe's arming under LuaJIT with a permissive fake gate and reports the first
 refused option.
 
+## Minimizing a multiplayer window on Windows
+
+An active session can keep stepping while a player minimizes the X4 window.
+The Windows gate recognizes the game's `WM_SIZE` handler on the supported
+builds and skips the suspension writes for `SIZE_MINIMIZED`. The game still
+records the window state and handles restore, drag and resize normally. The
+gate restores the original branch on shutdown. No profile setting is needed.
+
+In a stall report, `STEP_HANG` with `where=loop` and main-thread return
+`12ae918` identifies a blocking Windows message wait. Check the window
+state too, since other actions can also suspend the game. A wait inside a
+frame during a resync needs a separate investigation.
+
+## Graphics setup failures on Windows
+
+During multiplayer, if NVIDIA Streamline reports that Vulkan setup failed,
+the gate routes X4 through its existing shutdown and return path. This
+keeps X4 from requesting DLSS frame generation state after it has released
+Streamline. Successful setup, frame generation settings and the original
+error log stay unchanged. A stall inside the driver's shutdown call can
+still occur. A later stack in the crash reporter can look like a hang, so
+check the preceding `SLHelper` and `CRASH_FIRST_CHANCE_OUTSIDE` records.
+
 ## A parked host (`X4LS_PARKED`, `native_gate_parked`)
 
 A PC that only hosts keeps an X4 nobody looks at: it must simulate every step like the players' clients, but its
@@ -588,6 +611,19 @@ world split, `python tools/dev/census_record_diff.py RUN/client1 RUN/client2 --x
 names the objects that differ at the first differing capture and in which domains. A problem report made while the
 game runs takes them from the profile, and at a desync every player's launcher sends the records around it at once
 (docs/NETPLAY.md "Problem reports", "The desync report").
+
+On Windows, the first desync also saves the latest 4,096 outer AI script
+executions that used randomness in `clientK/x4lan-script-ring.txt`. The
+gate keeps these records in memory until a split. This uses the existing
+`native_gate_desync_rings` setting. An explicit script trace takes priority
+and writes its usual rows to the log instead.
+
+Compare the same `tick`, `owner`, `name`, `detail` (entry instruction) and
+`ord` on each client. A matching `seed` with a different `draws` count can
+explain why a randomized wait ended on different steps. Look at the
+script's inputs before the wait. A missing record can mean the execution
+used no randomness or fell outside the retained window. Check the first
+and last ticks on each client before drawing conclusions.
 
 ## Soak profile and determinism findings (1 November 2026)
 
@@ -1208,7 +1244,13 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   the game's later drops again at their recorded ticks, and x4ls starts no client for K. x4ls sets X4LAN_REPLAY_INPUTS=1 for
   X4 itself when the relay arguments hold `--replay-journal`. `journal_replay.py prepare RUN OUT` (the session from the run's
   launcher.log) writes all of that into the play line; `journal_replay.py line OUT` prints it again; `journal_replay.py
-  compare RECORDED REPLAYED` names each slot's first step whose digest left the recording. What the people saw (an open
+  compare RECORDED REPLAYED` names each slot's first step whose digest left the recording.
+  If a change to load-time allocation shifts the shared IDs, add `--replay-live-ids` after `--` on both runs of a
+  comparison. This test option takes only the recycling cells from the current clients. The recorded player actions,
+  timing and digest comparisons stay in place. Old cells describe frees in a different world and can create a
+  replay-only split when the current clients have freed different slots. Cells that do not fit beside the recorded
+  inputs wait for the gate's retry. Every played slot must have a client. Recorded stand-ins are supported.
+  What the people saw (an open
   map, their camera) is not replayed: a split that comes from a local view may not come back. A client's own pilot and
   stock records are taken from the journal too (no echo check while replaying). Its own nav octree reports come from the
   journal as well, so an index can be agreed before this client's build of it is done (live, a client reports only what

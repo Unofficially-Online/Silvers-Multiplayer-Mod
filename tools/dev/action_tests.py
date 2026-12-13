@@ -12866,6 +12866,102 @@ class SceneSplit:
             check.note('scenes', 'client %d: %s' % (n, ' '.join(x for x in re.findall(r'(?:slots|a|fpc|lazyb|scoped):[^,]+', text)) or '-'))
 
 
+class SuitFloor:
+    """Both Terran Cadet pilots leave their fighters in spacesuits, board their own ships,
+    sit and repeat. With --who 1 or 2 the other player stays inside. With --apart the second
+    ship moves to another cluster first. Check both cockpits and both players' walking cameras."""
+    name = 'suitfloor'
+    minutes = 3
+    marks = ()
+    sets = ('native_gate_battle_engage=false', 'native_gate_render_foot_rows=true')
+    LOOKS = ((60, 'seat'), (270, 'up'), (540, 'away'), (1260, 'home'), (1860, 'sat'),
+             (2220, 'up2'), (2490, 'away2'), (3255, 'home2'), (3660, 'sat2'))
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--who', choices=('1', '2', 'both'), default='both', help='who flies out in a suit')
+        s.add_argument('--apart', action='store_true', help='move the second ship to another cluster first')
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        # Observe independently of suit_home. Its flight keys can run for the entire timeout.
+        looks = []
+        previous = None
+        for tick, name in SuitFloor.LOOKS:
+            if previous is not None:
+                looks.append(('wait_' + name, 'wait', tick - previous - 2))
+            looks.append((name, 'op', 'foot_where'))
+            previous = tick
+        plans = []
+        for k in PLAYERS:
+            ops = [(60, 'chain', 3700, looks), (100, 'input', 'action', SuitHud.GET_UP, 0),
+                   (1710, 'seat_menu'), (2050, 'input', 'action', SuitHud.GET_UP, 0), (3500, 'seat_menu')]
+            if a.who in ('both', str(k)):
+                ops += [(380, 'suit_out'), (690, 'suit_home', 1100), (1490, 'seat_menu'),
+                        (2320, 'suit_out'), (2590, 'suit_home', 980)]
+            warp = [(SeatSplit.WARP_AT, 'sector_warp', 2) + SeatSplit.APART[2], (230, 'where_look', 2)] if a.apart else []
+            offset = (200 if a.apart else 0) + (k - 1) * 70
+            plans.append(warp + [(t + offset, *op) for t, *op in sorted(ops)])
+        return plans
+
+    @staticmethod
+    def report(check, clients, a):
+        ships = set()
+        for k in PLAYERS:
+            if a.apart:
+                moved = any(ok and 'sector=cluster_01_sector001' in text for _, ok, text in clients[k]['ops'].get('where_look', []))
+                check('apart', moved, 'client %d saw the second ship in another cluster' % k)
+
+            def where(name):
+                row = last_answer(clients[k], name)
+                m = re.search(r'container=(\d+) occupied=(\d+) controlled=(\d+) room=(\d+)', row['text']) if row else None
+                return tuple(map(int, m.groups())) if m else None
+            first = where('seat')
+            if not first:
+                check('seat', False, 'player %d missing its starting seat' % k)
+                continue
+            ship, _, _, room = first
+            ships.add(ship)
+            for _, name in SuitFloor.LOOKS:
+                pos = where(name)
+                if name.startswith('away') and a.who in ('both', str(k)):
+                    ok = pos and pos[0] not in (0, ship) and pos[0] == pos[1] == pos[2]
+                else:
+                    seat = ship if name in ('seat', 'sat', 'sat2') else 0
+                    ok = ship and room and pos == (ship, seat, seat, room)
+                check(name, bool(ok), 'player %d started in ship %d, observed %s' % (k, ship, pos))
+        check('ships', len(ships) == 2, 'two distinct starting ships %s' % sorted(ships))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        SceneSplit.logs_report(check, logs, a)
+        # Each client logs its own actions and the other player's ground contact. Sample
+        # once the walker has settled, well before the next seat or suit transition.
+        windows, grounded = {}, {}
+        for k, path in enumerate(logs, 1):
+            ground = re.compile(r' tick=(\d+) kind=step .* j%d=[^: ]+:1\b' % (3 - k))
+            ticks, contact = {}, set()
+            for line in rig.read_lines(Path(path)):
+                if 'RENDER_FOOT_ROW ' in line:
+                    m = ground.search(line)
+                    if m:
+                        contact.add(int(m.group(1)))
+                elif 'UI_REPLAY_SCRIPT ' in line:
+                    m = re.search(r'tick=(\d+) op=chain ok=true result=step=(home2?|up2) ', line)
+                    if m:
+                        ticks[m.group(2)] = int(m.group(1))
+            windows[k], grounded[3 - k] = ticks, contact
+        for k in PLAYERS:
+            for name in ('home', 'up2', 'home2'):
+                start = windows[k].get(name)
+                hits = sum(t in grounded[k] for t in range(start, start + 40)) if start is not None else 0
+                check('ground', hits == 40, 'player %d at %s grounded for %d of 40 steps' % (k, name, hits))
+
+
 # ---- menu latency ------------------------------------------------------------------------------------------------------
 class MenuLat:
     """Menu latency (the 0.26.3 playtest of 7 Dec: the menus were slow to answer, and a ware chosen in a popup was slow
@@ -13377,7 +13473,7 @@ class MapSway:
               "C: player 1's own head sways with its own flight (head %s, up to %.0f um / %.0f urad, changed in %d frames)" % (
                   ','.join(f['heads']), f['max_um'], f['max_urad'], f['moved']))
 
-SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, CommCancel, MissionVoice, PerfChat)}
+SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, SuitFloor, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, CommCancel, MissionVoice, PerfChat)}
 
 
 def ai_docks(plan):

@@ -3986,6 +3986,34 @@ pinned install, hotfix = Steam 634655 with X4_BUILD unmapped=0):
   failure's record. Open from the gates agent: a jump gate pass after both players were teleported back into the sector
   they had left through it.
 
+### Falling through the cockpit after boarding from space (12 Dec)
+
+Both players can fall through separate ships. In the two-player Terran Cadet test, each player
+stood up, left in a spacesuit, flew back to their own fighter, took the seat and repeated the trip.
+Player 2 started 70 steps later. On 0.26.5.7 the first return put both walkers in a different
+physics scene from their ships. Sitting down and getting up again left the floor missing.
+
+The host's old suit can lose its sector before the ship replaces it as the first viewpoint.
+A physics query in player 2's scope then treated the ships' sector as foreign. The game
+allocated another scene for that sector and moved both walking characters into it. The next
+frame kept that scene. In latch mode the gate now uses the sector of scene A's anchor while
+the first viewpoint has no sector. A live sector takes precedence. If A is pinned to another
+player its existing assignment still applies.
+
+Run `tools/dev/action_tests.py run suitfloor` with a two-player Terran Cadet session, its
+snapshot and the gate under test. Use `--who 1` or `--who 2` to leave the other player inside,
+or `--apart` to move the ships into different clusters before either pilot stands up. The test
+checks the ship and room IDs, camera resets and paired digests. It also reads the other client's
+ground flag for 40 steps after each return and after standing for the second time.
+
+On Windows build 634655, two clients on one machine, the first comparison gave 63 and 68
+walking camera resets in 3,930 steps on the release and zero for either player with the fix.
+The game clocks and digests matched in both runs. Three seat cycles without spacesuits and
+the two single-player excursions also kept both players on the floor on the release.
+On a repeat with `suitfloor` the release failed all six ground checks and the patched gate
+passed all six. The patched `--apart` and `--who 2` runs passed as well. Each pair agreed at
+both full-world captures, including the pair that fell.
+
 ## Interior nav meshes: no rebuild on one client alone, the gather from simulation poses (27 Nov; two clients on one PC)
 
 The showcase's take crisis1 (snapshot 005, player 2 in the Argon frigate `0xa214c`, at rest in its cockpit during X4's

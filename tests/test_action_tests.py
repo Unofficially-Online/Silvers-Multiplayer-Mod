@@ -1624,6 +1624,41 @@ class ReportTests(unittest.TestCase):
         self.assertIn('key_on_foot FAIL player 2: the key again while standing, still on foot: occupied=502', text)
         self.assertIn('key_on_foot ok   player 1:', text)
 
+    def test_suit_floor_checks_both_fighters_even_when_only_the_host_leaves(self):
+        scenario = action_tests.SCENARIOS['suitfloor']
+        args = SimpleNamespace(who='1', apart=False)
+        plans = scenario.plan(args)
+        self.assertEqual([sum(op[1] == 'suit_home' for op in plan) for plan in plans], [2, 0])
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for k in (1, 2):
+                steps = []
+                for _, name in scenario.LOOKS:
+                    suit = k == 1 and name.startswith('away')
+                    container = 10 if suit else k
+                    seat = container if suit or name in ('seat', 'sat', 'sat2') else 0
+                    steps.append((name, 'container=%d occupied=%d controlled=%d room=%d' % (container, seat, seat, container + 20)))
+                path = Path(tmp) / ('p%d.log' % k)
+                foot = ['NATIVE_GATE RENDER_FOOT_ROW tick=%d kind=step m=carry j%d=0:1' % (t, 3-k) for t in range(140, 223)]
+                path.write_text('\n'.join(rows_of(steps, k) + foot + ['NATIVE_GATE RENDER_DISPLAY tick=3600 walk=1/1750/2900/0/0/0']))
+                paths.append(path)
+
+            def failures():
+                checks = action_tests.Checks()
+                clients = {k: action_tests.parse(path) for k, path in enumerate(paths, 1)}
+                with mock.patch('builtins.print'):
+                    scenario.report(checks, clients, args)
+                    scenario.logs_report(checks, paths, args)
+                return checks.failed
+
+            self.assertEqual(failures(), 0)
+            paths[1].write_text(paths[1].read_text().replace('2900/0/0/0', '2900/0/63/0'))
+            self.assertEqual(failures(), 1)  # the other player's floor disappeared
+            paths[0].write_text(paths[0].read_text().replace('container=10', 'container=1'))
+            self.assertEqual(failures(), 3)  # neither suit trip happened
+            paths[0].write_text(paths[0].read_text().replace('j2=0:1', 'j2=0:0'))
+            self.assertEqual(failures(), 6)  # all three on-foot observations failed for player 2
+
     def test_the_apart_report_wants_the_hull_and_the_floor_for_each_player(self):
         import contextlib
         import io

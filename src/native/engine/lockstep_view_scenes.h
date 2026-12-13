@@ -220,7 +220,17 @@ static int vsc_free(const vsc_entry_t *e,uint64_t tick) {
 }
 /* The table for this frame, from the latched view points; home is view point 1's sector (A's). */
 static int vsc_a_pin_from(void *scene,void *next);
-static void vsc_latch_home(uint64_t tick,void *const home) {
+/* On returning from a spacesuit the latched suit can lose its parent before the ship replaces it.
+ * A still holds the zone and all its bodies. Treating that sector as foreign even for one query
+ * gives a second player there a new scene, which the next latch keeps for both players. The
+ * walkers then leave A, but their floors stay behind. Use the held zone only in this gap. */
+static void *vsc_home_sector(void *home) {
+    if(home || !vsc_anchor_latch || !vsc_a.scene || vsc_a.sector) return home;
+    void *zone=NULL;
+    return read_local((unsigned char*)vsc_a.scene+0x40,&zone,8)?rc_ancestor(zone,0x58):NULL;
+}
+static void vsc_latch_home(uint64_t tick,void *current) {
+    void *const home=vsc_home_sector(current);
     void *points[VIEW_MAX],*sectors[VIEW_MAX],*own[VIEW_MAX];
     memset(points,0,sizeof(points));memset(sectors,0,sizeof(sectors));memset(own,0,sizeof(own));
     for(unsigned k=0;k<VSC_ENTRIES;k++) vsc_entries[k].point=NULL;
@@ -439,7 +449,7 @@ static int vsc_ask_text(char *out,size_t capacity) {
 }
 static void *vsc_unscoped(void *zone,void *sector,void *scene) {
     if(pstk_scope_slot<2 || !sector || !vsc_a.scene || !view_count || !vsc_read_ok(view_points[0],view_ids[0])) return scene;
-    if(rc_ancestor(view_points[0],0x58)==sector) {
+    if(vsc_home_sector(rc_ancestor(view_points[0],0x58))==sector) {
         if(scene!=vsc_a.scene) {++vsc_scoped_home;vsc_ask_note(zone,sector,scene,1);}
         return vsc_a.scene;
     }

@@ -1719,6 +1719,12 @@ def hand_over(o, flow, lobby_game, result, log):
         if not inplace_on():   # X4MP_INPLACE=0: the restart of 0.26.5.1, with its own words (no 'this time')
             return False
         why = inplace_refusal(lobby_game)
+        # A host's Watch can finish on timeouts alone. Only the ended page reads MENU_NOW_FILE.
+        # monitor_play has collected the save and drained this round's log. A reused X4 may
+        # have old SESSION_ENDED lines. A joiner may still be between RESYNC_END_SEEN and
+        # SESSION_ENDED when its Watch ends, so give it the usual time to reach the menu.
+        if why is None and result['rejoin'].get('role') == 'host' and result.get('session_ended') == {}:
+            why = 'X4 did not confirm the end of the saved session'
         if why is None:
             why = to_start_menu(o, lobby_game, log)
         if why is None:

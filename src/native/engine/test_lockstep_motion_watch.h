@@ -180,25 +180,30 @@ static void test_motion_watch(void) {
     stats.issued=saved_issued;ui_thread=saved_ui;
     assert(motion_watch_frame(5)); /* nothing armed: nothing to do */
     char status[256];assert(motion_watch_status(status,sizeof(status))>0 && strstr(status,"watched=0 ") && strstr(status," targets=0 "));
-    /* Order rows: only watched ships, the point bytes (reference and connection masked) and the site; sites are e8 calls of the queue. */
+    /* Order rows: only watched ships, the point bytes (reference and connection masked) and the builder calling the queue. */
     {
         motion_order_row_t *saved_ring=motion_order_ring;LONG64 saved_rows=motion_order_rows;static motion_order_row_t ring[4];
         memset(ring,0,sizeof(ring));motion_order_ring=ring;motion_order_rows=0;motion_watch_saved[0]=0xa214c;motion_watch_count=1;
         static unsigned char point[0x80];for(unsigned i=0;i<0x80;i++) point[i]=(unsigned char)i;
         uint64_t point_ref=0x5ccca;memcpy(point+0x10,&point_ref,8);
-        motion_order_note(2,0x5b065,point);motion_order_note(1,0x9999,point);
-        assert(motion_order_rows==1 && ring[0].ready==1 && ring[0].saved==0xa214c && ring[0].site==0x6e0c72 && !ring[0].point[0] && !ring[0].point[15]);
+        uint32_t frames[3]={MOTION_ORDER_SITE+5,0x6e0c77,0x109fe83},chain[2];
+        assert(motion_order_origin(chain,frames)==0x6e0c72 && chain[0]==0x6e0c77 && chain[1]==0x109fe83);
+        frames[1]=0x6e05b4;assert(motion_order_origin(chain,frames)==0x6e05af && chain[0]==0x6e05b4);
+        frames[1]=0xffffffffu;assert(!motion_order_origin(chain,frames) && chain[0]==0xffffffffu);
+        frames[0]=0x6e05b4;frames[1]=0x109e8b5;assert(!motion_order_origin(chain,frames) && chain[1]==0xffffffffu);
+        motion_order_note(0x5b065,point);motion_order_note(0x9999,point);
+        assert(motion_order_rows==1 && ring[0].ready==1 && ring[0].saved==0xa214c && ring[0].site==0 && !ring[0].point[0] && !ring[0].point[15]);
         assert(ring[0].point[0x10]==0x20 && ring[0].point[0x4f]==0x5f && ring[0].connection==1 && ring[0].ref.key==0x123456 && ring[0].ref.depth==2);
-        char row[512];assert(motion_order_row(0,row,sizeof(row))>0 && strstr(row,"tick=") && strstr(row," saved=00000000000a214c site=006e0c72 chain=") &&
+        char row[512];assert(motion_order_row(0,row,sizeof(row))>0 && strstr(row,"tick=") && strstr(row," saved=00000000000a214c site=00000000 chain=") &&
                             strstr(row," ref=0000000000123456/0/2/2b6e910/1 point=0000000000000000000000000000000020212223"));
         assert(!motion_order_row(1,row,sizeof(row)));
         ring[0].ready=0;assert(!motion_order_row(0,row,sizeof(row))); /* still being written */
         motion_order_ring=saved_ring;motion_order_rows=saved_rows;
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)<0); /* zero image: no e8 */
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) {X4P(motion_order_sites[i])[0]=0xe8;int32_t d=motion_order_rel(motion_order_sites[i],X4P(MOTION_ORDER_QUEUE));memcpy(X4P(motion_order_sites[i])+1,&d,4);}
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)==0);
+        assert(motion_order_state()<0);
+        X4P(MOTION_ORDER_SITE)[0]=0xe8;int32_t disp=motion_order_rel(MOTION_ORDER_SITE,X4P(MOTION_ORDER_COPY));
+        memcpy(X4P(MOTION_ORDER_SITE)+1,&disp,4);assert(motion_order_state()==0);
         assert(!motion_order_pins() && !motion_target_pins() && !motion_order_arm() && !motion_order_installed);
-        for(unsigned i=0;i<MOTION_ORDER_SITES;i++) memset(X4P(motion_order_sites[i]),0,5);
+        memset(X4P(MOTION_ORDER_SITE),0,5);
     }
     /* Target rows: only models whose agent is a watched ship's last read agent; transform and reference as passed. */
     {
@@ -613,10 +618,12 @@ static void test_motion_watch_native_image(const char *path) {
     /* The pinned lookup, the NavigationController vtable (slot 33 is its upkeep 0xea77f0) and the flight model slot. */
     assert(hash_ok(X4P(0xced70),184,"3209f7be0616de6d0ecc20ce3cfd82fd16d0524c09635d86995210598b0a5f36"));
     assert(*(uint64_t*)(X4P(MOTION_WATCH_NAV_VTABLE)+33*8)==0x140000000ULL+x4_rva(0xea77f0u));
-    /* The four AI move point queue calls and their pins. */
-    for(unsigned i=0;i<MOTION_ORDER_SITES;i++) assert(motion_order_state(i)==0);
+    /* The common AI point queue, copy call and target must all be original. */
+    assert(motion_order_state()==0 && motion_order_pins());
+    X4P(0xeadf50)[0]^=1;assert(!motion_order_pins());X4P(0xeadf50)[0]^=1;
+    X4P(MOTION_ORDER_COPY+6)[0]^=1;assert(!motion_order_pins());X4P(MOTION_ORDER_COPY+6)[0]^=1;
+    X4P(MOTION_ORDER_SITE+1)[0]^=1;assert(motion_order_state()<0 && !motion_order_pins());X4P(MOTION_ORDER_SITE+1)[0]^=1;
     assert(motion_order_pins());
-    X4P(0x6e0900)[0]^=1;assert(!motion_order_pins());X4P(0x6e0900)[0]^=1;
     /* Spline, Linear, Forced and MassTraffic keep the base SetTarget in slot 3 (unrelocated file image: absolute VAs). */
     for(unsigned i=0;i<MOTION_TARGET_ENTRIES;i++) assert(*(uint64_t*)(X4P(motion_target_entries[i]))==0x140000000ULL+x4_rva(MOTION_TARGET_SET));
     assert(*(uint64_t*)(X4P(0x2c4e9c8)+0x18)!=0x140000000ULL+x4_rva(MOTION_TARGET_SET)); /* Steering overrides it */

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 import shutil
 
-from . import game
+from . import game, report
 
 ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
                 45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
@@ -457,7 +457,7 @@ def collect(profile, logfile, out, root=None):
         shutil.copy2(path / logfile, out / 'engine-output.log')  # the name the census tools read
     if (path / 'x4lan-crash.txt').is_file():  # the crash note (native_gate_crash_note): an unhandled exception's CRASH line
         shutil.copy2(path / 'x4lan-crash.txt', out / 'x4lan-crash.txt')
-    for name in ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.txt'):   # the gate's desync rings (report.RING_FILES), written at a desync
+    for name in report.RING_FILES:
         if (path / name).is_file():
             shutil.copy2(path / name, out / name)
     # The census record (native_gate_world_record): the objects of the last captures, for tools/dev/census_record_diff.py.

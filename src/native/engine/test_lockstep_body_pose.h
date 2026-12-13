@@ -7,6 +7,7 @@
  * test_lockstep_path_transforms.h (its fixtures). */
 static void test_bpose_counts_reset(void) {
     bpose_calls=bpose_outside=bpose_trivial=bpose_other=bpose_diverted=bpose_differs=bpose_failures=bpose_rows=bpose_dropped=bpose_tick_rows=0;
+    bpose_undocks=bpose_undock_changes=0;
     bpose_active_differs=0;for(unsigned i=0;i<BPOSE_SITES;i++) bpose_site_diverted[i]=bpose_site_differs[i]=0;
 }
 static void test_body_pose(void) {
@@ -113,6 +114,26 @@ static void test_body_pose(void) {
         test_ptf_native_value=5.0f;g[0]=-95.0f;
         assert(bpose_call_using(BPOSE_SITE_CREATE,slot3,g,npc,0,1,tls,test_ptf_native,test_ptf_gtr)==g && g[0]==5.0f && bpose_rows==r1+1);
         assert(bpose_status(out,sizeof(out))>0 && strstr(out," sites=create:6/5,greet:4/3,npc:2/1"));
+        /* The two clients published different poses for the same asteroid. Both surface
+         * queries must use the same transform at the frame's time. A matching pose near
+         * the origin is not a greeting and should not consume a row. */
+        {
+            const LONG64 before=bpose_rows;
+            float mine[16]={0},first[16];
+            test_ptf_native_value=8.0f;
+            assert(bpose_call_using(BPOSE_SITE_MINING,other,mine,zone,0,1,tls,test_ptf_native,test_ptf_gtr)==mine);
+            assert(mine[0]==100.0f && test_ptf_gtr_time==now && test_ptf_gtr_b==zone);
+            memcpy(first,mine,sizeof(first));
+            memset(mine,0,sizeof(mine));
+            test_ptf_native_value=7.0f;
+            assert(bpose_call_using(BPOSE_SITE_MINING,other,mine,zone,0,1,tls,test_ptf_native,test_ptf_gtr)==mine);
+            assert(!memcmp(first,mine,sizeof(first)) && bpose_rows==before+2);
+            assert(bpose_row_text((uint64_t)before,out,sizeof(out))>0 && strstr(out," site=mining"));
+            mine[0]=-93.0f;
+            assert(bpose_call_using(BPOSE_SITE_MINING,other,mine,zone,0,1,tls,test_ptf_native,test_ptf_gtr)==mine);
+            assert(mine[0]==7.0f && bpose_rows==before+2 && bpose_status(out,sizeof(out))>0 && strstr(out,",mining:3/2 "));
+            test_ptf_native_value=5.0f;
+        }
         /* the npc site compares the other's published active bit (in the bank TLS+0x314 picks: 0x38f4ee0's on the MoveWorker,
          * else 0x38f4eb4's) with its live byte +0xd1; the player's site compares nothing */
         uint32_t banks[2],word=0x10000u,view=1,one=1,none=0;unsigned char live=other[BPOSE_LIVE_ACTIVE];uint32_t words[2];
@@ -165,6 +186,7 @@ static void test_body_pose_native_image(const char *path) {
      memcpy(&rel,X4P(BPOSE_NPC_SITE)+1,4);assert(X4REL(BPOSE_NPC_SITE+5,rel)==PTF_HIER);
      memcpy(&rel,X4P(0x6c5ea8u)+1,4);assert(X4P(0x6c5ea8u)[0]==0xe8 && X4REL(0x6c5eadu,rel)==0x99a3f0u);}
     unsigned char npc_call[BPOSE_NPC_CALL_SIZE];memcpy(npc_call,X4P(BPOSE_NPC_CALL),sizeof(npc_call));
+    unsigned char mining_call[BPOSE_MINING_CALL_SIZE];memcpy(mining_call,X4P(BPOSE_MINING_CALL),sizeof(mining_call));
     unsigned char greet[BPOSE_GREET_HEAD_SIZE+0x110];memcpy(greet,X4P(BPOSE_GREET),sizeof(greet));
     /* Refused: not the UI thread before the first admitted frame, a mode. */
     stats.active=1;stats.issued=0;boot_mode=1;boot_phase=1;ui_thread=GetCurrentThreadId();
@@ -180,6 +202,11 @@ static void test_body_pose_native_image(const char *path) {
     X4P(BPOSE_GREET_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_GREET_SITE+1)[0]^=1;
     X4P(BPOSE_NPC_CALL+0x18)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_NPC_CALL+0x18)[0]^=1;
     X4P(BPOSE_NPC_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_NPC_SITE+1)[0]^=1;
+    X4P(BPOSE_MINING_PICK)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_MINING_PICK)[0]^=1;
+    X4P(BPOSE_MINING_CALL)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_MINING_CALL)[0]^=1;
+    X4P(BPOSE_MINING_SITE+1)[0]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_MINING_SITE+1)[0]^=1;
+    X4P(BPOSE_DOCK_TEST)[-2]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"pins"));X4P(BPOSE_DOCK_TEST)[-2]^=1;
+    X4P(BPOSE_DOCK_TEST)[3]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_DOCK_TEST)[3]^=1;
     X4P(BPOSE_ACTIVE)[3]^=1;assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage,"site"));X4P(BPOSE_ACTIVE)[3]^=1;
     assert(!bpose_installed && !bpose_done && bpose_site_state()==0);
     /* Armed: the call goes to the stub, other readers see the file's bytes. */
@@ -187,12 +214,15 @@ static void test_body_pose_native_image(const char *path) {
     assert(bpose_arm(BPOSE_SIM) && !bpose_arm(BPOSE_OBSERVE)); /* a reloaded UI state: only the same mode */
     {int32_t d;memcpy(&d,X4P(BPOSE_SITE)+1,4);assert(bpose_site_state()==1 && X4P(BPOSE_SITE)+5+d==bpose_page);
      memcpy(&d,X4P(BPOSE_GREET_SITE)+1,4);assert(X4P(BPOSE_GREET_SITE)+5+d==bpose_page+0x10 && bpose_site_state_at(BPOSE_SITE_GREET)==1);
-     memcpy(&d,X4P(BPOSE_NPC_SITE)+1,4);assert(X4P(BPOSE_NPC_SITE)+5+d==bpose_page+0x20 && bpose_site_state_at(BPOSE_SITE_NPC)==1);}
+     memcpy(&d,X4P(BPOSE_NPC_SITE)+1,4);assert(X4P(BPOSE_NPC_SITE)+5+d==bpose_page+0x20 && bpose_site_state_at(BPOSE_SITE_NPC)==1);
+     memcpy(&d,X4P(BPOSE_MINING_SITE)+1,4);assert(X4P(BPOSE_MINING_SITE)+5+d==bpose_stub(BPOSE_SITE_MINING) && bpose_site_state_at(BPOSE_SITE_MINING)==1);}
     /* The view word test reads the live byte; other readers see X4's. */
     {unsigned char view[BPOSE_ACTIVE_SIZE];assert(bpose_active_done && bpose_active_state()==1 && !memcmp(X4P(BPOSE_ACTIVE),bpose_active_patched,BPOSE_ACTIVE_SIZE) &&
      read_local(X4P(BPOSE_ACTIVE),view,sizeof(view)) && !memcmp(view,bpose_active_original,sizeof(view)));}
     {unsigned char view[BPOSE_NPC_CALL_SIZE];assert(memcmp(X4P(BPOSE_NPC_CALL),npc_call,sizeof(npc_call)) &&
      read_local(X4P(BPOSE_NPC_CALL),view,sizeof(view)) && !memcmp(view,npc_call,sizeof(view)));}
+    {unsigned char view[BPOSE_MINING_CALL_SIZE];assert(memcmp(X4P(BPOSE_MINING_CALL),mining_call,sizeof(mining_call)) &&
+     read_local(X4P(BPOSE_MINING_CALL),view,sizeof(view)) && !memcmp(view,mining_call,sizeof(view)));}
     assert(memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && hash_ok(X4P(BPOSE_CREATE),BPOSE_CREATE_SIZE,BPOSE_CREATE_SHA) && bpose_pinned());
     {unsigned char view[BPOSE_CREATE_SIZE];assert(read_local(X4P(BPOSE_CREATE),view,sizeof(view)) && !memcmp(view,create,sizeof(view)));}
     assert(memcmp(X4P(BPOSE_GREET),greet,sizeof(greet)) && hash_ok(X4P(BPOSE_GREET_CALL),BPOSE_GREET_CALL_SIZE,BPOSE_GREET_CALL_SHA));
@@ -204,6 +234,50 @@ static void test_body_pose_native_image(const char *path) {
     const double now=90.25;tls[BPOSE_TLS_INIT]=1;memcpy(tls+BPOSE_TLS_TIME,&now,8);
     bpose_test_tls=tls;bpose_hier_native=test_ptf_native;bpose_gtr_native=NULL;test_ptf_native_value=0.0f;
     stats.active=1;boot_phase=3;stats.issued=2492;
+    /* The real limit getter's entry and early exit, and both clients' observed contact states.
+     * The positive path after the predicate needs a running X4 (its TLS, engine and configuration). */
+    {
+        __declspec(align(16)) unsigned char ship[0xbc0]={0},controller[0xd0]={0},view[BPOSE_DOCK_SIZE];
+        int (*contact)(const unsigned char*)=(void*)bpose_stub(BPOSE_DOCK_STUB);
+        float (*limit)(const unsigned char*)=(void*)(X4P(BPOSE_DOCK_TEST)-6);
+        unsigned n=pilot_slot_count;unsigned char *prior_ship=pilot_slots[0].object;
+        *(void**)ship=X4P(0x2b82440u);*(uint64_t*)(ship+8)=11;*(int*)(ship+0x1ec)=7;
+        *(void**)(ship+0x200)=controller;*(void**)(controller+0x70)=ship;
+        assert(bpose_dock_state()==1 && read_local(X4P(BPOSE_DOCK_TEST),view,sizeof(view)) && !memcmp(view,bpose_dock_original,sizeof(view)));
+        assert(!contact(ship) && limit(ship)==-1.0f);
+        *(void**)controller=X4P(UNDOCK_CONTROLLER_VTABLE);
+        assert(contact(ship) && !*(uint64_t*)(ship+0xbb8));
+        *(uint64_t*)(ship+0xbb8)=1;assert(contact(ship) && bpose_undocks==2 && bpose_undock_changes==1);
+        *(uint64_t*)(ship+0xbb8)=0;
+        pilot_slot_count=1;pilot_slots[0].object=ship;assert(!contact(ship));
+        pilot_slots[0].object=prior_ship;pilot_slot_count=n;
+        ui_thread=GetCurrentThreadId()+1;assert(!contact(ship));ui_thread=GetCurrentThreadId();
+        boot_phase=1;assert(!contact(ship));boot_phase=3;
+        *(int*)(ship+0x1ec)=9;assert(!contact(ship));*(int*)(ship+0x1ec)=7;
+        *(void**)(controller+0x70)=NULL;assert(!contact(ship));*(void**)(controller+0x70)=ship;
+        *(void**)ship=NULL;assert(!contact(ship));*(uint64_t*)(ship+0xbb8)=1;assert(contact(ship));
+        assert(bpose_undocks==2 && bpose_undock_changes==1);
+        /* The refresh on the step after attachment must make the same decision, even with an
+         * empty local contact list. Another ship and the next ordinary refresh stay native. */
+        *(void**)ship=X4P(0x2b82440u);*(uint64_t*)(ship+0xbb8)=0;
+        *(void**)controller=X4P(0x2c51158u);*(void**)(controller+0x28)=ship;
+        assert(contact(ship));stats.issued++;
+        assert(bpose_departing(12,stats.issued,1) && contact(ship));
+        *(uint64_t*)(ship+8)=13;assert(!contact(ship));*(uint64_t*)(ship+8)=11;
+        stats.issued++;assert(!contact(ship));
+        assert(bpose_undocks==4 && bpose_undock_changes==3);
+        /* A second refresh at 88 is still on the undock path, long after the controller
+         * handoff. The default behaviour alone or another ship's agent is insufficient. */
+        __declspec(align(16)) unsigned char agent[0xf20]={0},model[0x80]={0};
+        void *beh=X4P(pdock_classes[0]);stats.issued+=56;
+        *(void**)(controller+0x40)=agent;*(void**)(agent+PDOCK_MODEL)=model;
+        *(void**)model=X4P(PDOCK_STEER);*(void**)(model+PDOCK_ACTIVE)=&beh;
+        assert(!contact(ship));*(void**)(agent+0xef0)=ship;
+        assert(contact(ship) && bpose_undocks==5 && bpose_undock_changes==4);
+        beh=X4P(pdock_classes[1]);assert(!contact(ship));
+        beh=X4P(pdock_classes[0]);*(void**)(model+PDOCK_DEFAULT)=&beh;*(void**)(model+PDOCK_ACTIVE)=NULL;
+        assert(!contact(ship));stats.issued-=58;
+    }
     unsigned char *wreck=(unsigned char*)&test_ptf_parts[2],*zone=(unsigned char*)&test_ptf_parts[1],*part=(unsigned char*)&test_ptf_parts[4];
     ptf_hier_fn stub=(ptf_hier_fn)(void*)bpose_page;
     {__declspec(align(16)) float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};test_ptf_locals=0;test_ptf_seen_time=0;
@@ -224,6 +298,11 @@ static void test_body_pose_native_image(const char *path) {
      __declspec(align(16)) float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};test_ptf_locals=0;
      assert(npc_stub(wreck,m,zone,0)==m && test_ptf_locals==1 && m[0]==31.0f && bpose_site_diverted[BPOSE_SITE_NPC]==1 && bpose_diverted==4);
      char row[1024];assert(bpose_row_text(3,row,sizeof(row))>0 && strstr(row," site=npc"));}
+    {ptf_hier_fn mining_stub=(ptf_hier_fn)(void*)bpose_stub(BPOSE_SITE_MINING);
+     __declspec(align(16)) float m[16]={1,2,3,0, 1,0,0,0, 0,1,0,0, 0,0,1,0};test_ptf_locals=0;
+     assert(mining_stub(wreck,m,zone,0)==m && test_ptf_locals==1 && test_ptf_seen_time==now && m[0]==31.0f);
+     assert(bpose_site_diverted[BPOSE_SITE_MINING]==1 && bpose_diverted==5);
+     char row[1024];assert(bpose_row_text(4,row,sizeof(row))>0 && strstr(row," site=mining"));}
     /* Another thread gets the native call. */
     ui_thread=GetCurrentThreadId()+1;
     {float m[16]={0};test_ptf_native_value=4.0f;assert(stub(wreck,m,zone,0)==(void*)0x77 && m[0]==4.0f && bpose_other==1);}
@@ -236,6 +315,7 @@ static void test_body_pose_native_image(const char *path) {
     memcpy(X4P(BPOSE_SITE)+1,keep,4);bpose_restore();bpose_failures=0;
     assert(!bpose_installed && bpose_restored && !bpose_done && !memcmp(X4P(BPOSE_CREATE),create,sizeof(create)) && !bpose_on() && bpose_site_state()==0);
     assert(!memcmp(X4P(BPOSE_GREET),greet,sizeof(greet)));
+    assert(!memcmp(X4P(BPOSE_MINING_CALL),mining_call,sizeof(mining_call)));
     /* Armed again, a changed greeting site alone: not owned, the tick check stops; restore leaves that site, the other
      * goes back; once the site is ours again, restored. */
     stats.issued=0;boot_phase=0;bpose_restored=0;assert(bpose_arm(BPOSE_SIM) && bpose_owned());
@@ -249,10 +329,13 @@ static void test_body_pose_native_image(const char *path) {
     /* The view word test: 'observe' leaves it alone; 'sim' owns it, a change of it stops the gate, restore puts X4's back. */
     assert(!bpose_active_done && bpose_active_state()==0);
     bpose_restored=0;assert(bpose_arm(BPOSE_OBSERVE) && bpose_site_state()==1 && bpose_active_state()==0 && !bpose_active_done && bpose_owned());
+    assert(bpose_dock_state()==0 && !bpose_dock_done);
     bpose_restore();assert(!bpose_installed && bpose_site_state()==0);
     bpose_restored=0;assert(bpose_arm(BPOSE_SIM) && bpose_active_state()==1 && bpose_owned());
     X4P(BPOSE_ACTIVE)[3]^=1;assert(!bpose_owned() && !bpose_check());X4P(BPOSE_ACTIVE)[3]^=1;bpose_failures=0;assert(bpose_owned());
+    X4P(BPOSE_DOCK_TEST)[4]^=1;assert(!bpose_owned() && !bpose_check());X4P(BPOSE_DOCK_TEST)[4]^=1;bpose_failures=0;assert(bpose_owned());
     bpose_restore();assert(!bpose_installed && bpose_site_state()==0 && bpose_active_state()==0 && !bpose_active_done);
+    assert(bpose_dock_state()==0 && !bpose_dock_done);
     test_bpose_counts_reset();bpose_mode=BPOSE_OFF;bpose_restored=0;bpose_stage="idle";bpose_last_time=0;
     if(bpose_page) {VirtualFree(bpose_page,0,MEM_RELEASE);bpose_page=NULL;}
     stats.active=saved_active;stats.issued=saved_issued;ui_thread=saved_ui;boot_mode=saved_boot;boot_phase=saved_phase;

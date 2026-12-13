@@ -415,6 +415,42 @@ class JournalReplayTests(unittest.TestCase):
         self.assertTrue(any(n.startswith('NATIVE_GATE REPLAY_DIFFERS tick=1 slot=2') for n in b.notices))
         self.assertEqual(b.summary()['replay']['first_differs'], {'2': 1})
 
+    def test_replay_live_ids_preserves_recorded_actions_and_digest_comparisons(self):
+        from native_gate_inputs import encode
+        old, new = ('0101000000000001' + cell*14 for cell in ('11', '22'))
+        journal = self.journal()
+        journal[1][1]['blob'] = encode({'orders': '5001', 'ids': old})
+        journal[1][2]['blob'] = encode({'ids': old})
+        b = adaptive.JournalReplayBarrier(TOKEN, journal, (2, 5), live_ids=True, ticks=20, clients=2,
+                                         kmax=8, tick_hz=30, observe=True)
+        for s in (1, 2):
+            b.receive(state(s, 0, digest='a'*64), ('127.0.0.1', s), 0.0)
+        b.advance(1.0)
+        current = encode({'orders': '50ff', 'ids': new})
+        b.receive(state(1, 1, blob=current, epoch=1, digest='b'*64), ('127.0.0.1', 1), 1.1)
+        out = b.receive(state(2, 1, epoch=1, digest='b'*64), ('127.0.0.1', 2), 1.1)
+        expected = [encode({'orders': '5001', 'ids': new}), '']
+        permits = [p.decode().split('|')[-2:] for _, p in out if p.startswith(b'NGGO|')]
+        self.assertEqual(permits, [expected, expected])
+        self.assertEqual(b.packet('NGGO', 2, 4).decode().split('|')[-2:], expected)
+        self.assertEqual(b.replay_first, {2: 1})
+        self.assertTrue(b.summary()['replay']['live_ids'])
+        self.assertEqual(journal[1][1]['blob'], encode({'orders': '5001', 'ids': old}))
+        with self.assertRaisesRegex(ValueError, 'every played slot'):
+            adaptive.JournalReplayBarrier(TOKEN, journal, (2, 5), absent=(2,), live_ids=True,
+                                          ticks=20, clients=2, kmax=8, tick_hz=30)
+
+    def test_live_recycle_cells_never_displace_recorded_input(self):
+        from native_gate_inputs import encode, Refused
+        cells = encode({'ids': '0101000000000001' + '00'*14})
+        self.assertEqual(adaptive.replay_with_live_ids('', cells), cells)
+        self.assertEqual(adaptive.replay_with_live_ids(cells, ''), '')
+        self.assertEqual(adaptive.replay_with_live_ids(cells, cells), cells)
+        full = encode({'orders': '50' + 'aa'*239})
+        self.assertEqual(adaptive.replay_with_live_ids(full, cells), full)
+        with self.assertRaises(Refused):
+            adaptive.replay_with_live_ids('4d02', cells)
+
     def test_a_recorded_games_rates_and_delays_are_announced_again(self):
         """--replay-log: a game at the automatic step rate, whose input delay followed it: each change in its recorded permit."""
         log = chr(10).join(('NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=3 rtt_p90_ms=50.0 early=1 follow=1',

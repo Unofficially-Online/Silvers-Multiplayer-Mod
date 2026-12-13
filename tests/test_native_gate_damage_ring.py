@@ -76,8 +76,10 @@ class DesyncRecordTests(unittest.TestCase):
         return list(lua.globals().emitted.values()), list(lua.globals().dumps.values())
 
     def test_every_armed_ring_is_written_beside_the_log(self):
-        rows, dumps = self.lua('ticklog.damage_ring = true; ticklog.event_ring = true; ticklog.view_ring = true')
-        self.assertEqual(dumps, ['event|C:/x4/45841/x4lan-event-ring.txt', 'view|C:/x4/45841/x4lan-view-ring.txt', 'damage'])
+        rows, dumps = self.lua('ticklog.damage_ring = true; ticklog.event_ring = true; ticklog.view_ring = true; ticklog.script_ring = true')
+        self.assertEqual(dumps, ['event|C:/x4/45841/x4lan-event-ring.txt', 'view|C:/x4/45841/x4lan-view-ring.txt',
+                                 'script|C:/x4/45841/x4lan-script-ring.txt', 'damage'])
+        self.assertIn('DESYNC_RING first=1951 kind=script ok=1 rows=9 evicted=0 cut=0 bytes=900', rows)
         self.assertIn('DESYNC_RING first=1951 kind=event ok=1 rows=9 evicted=0 cut=0 bytes=900', rows)
         self.assertIn('DESYNC_RING first=1951 kind=view refused=not_armed', rows)
         self.assertIn('DESYNC_DAMAGE_RING first=1951 ok=1 rows=3 torn=0 file=x4lan-damage-ring.txt', rows)

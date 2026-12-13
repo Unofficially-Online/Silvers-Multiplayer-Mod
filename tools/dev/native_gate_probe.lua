@@ -1603,8 +1603,8 @@ function ticklog.desync_record(first)
   local ok,st=pcall(gate.render_frames_status)
   if ok and st then rows[#rows+1]='DESYNC_RENDER first='..first..' '..tostring(st) end
  end
- -- The desync rings (lockstep_desync_rings.h): the event order's and the view points' newest rows beside the log.
- for _,ring in ipairs({{ticklog.event_ring,'event'},{ticklog.view_ring,'view'}}) do
+ -- The newest event, view and AI execution records beside the log.
+ for _,ring in ipairs({{ticklog.event_ring,'event'},{ticklog.view_ring,'view'},{ticklog.script_ring,'script'}}) do
   if ring[1] then
    local ok,row,why=pcall(gate.rows_dump,ring[2],savepath:gsub('/save$','')..'/x4lan-'..ring[2]..'-ring.txt')
    rows[#rows+1]='DESYNC_RING first='..first..' kind='..ring[2]..' '..(ok and row and tostring(row) or ok and tostring(why) or 'error='..tostring(row))
@@ -10159,7 +10159,7 @@ stages.arm_views=function()
     end
    end
    -- The AI move points queued for watched ships and the flight model targets set for them
-   -- (diagnostic; patches four calls and four SetTarget vtable entries).
+   -- (diagnostic; traces the flight point queue and four SetTarget vtable entries).
    if cfg.native_gate_motion_watch_orders then
     assert(cfg.native_gate_motion_watch_orders==true and gate.motion_watch_orders and gate.motion_watch_order_row and gate.motion_watch_target_row and gate.motion_watch_event_row and
      gate.motion_watch_refresh_row and
@@ -11061,6 +11061,10 @@ stages.arm_rows=function()
     not (mode=='key' and (cfg.native_gate_ai_rng or cfg.native_gate_interrupt_rng or cfg.native_gate_npc_rng)) and
     gate.script_rng and gate.script_rng(mode,mask,cfg.native_gate_script_rng_rows and 1 or 0,options)==1,'script RNG hook refused')
    log('SCRIPT_RNG_ARMED mode='..mode..' mask='..mask..' options='..options)
+   if cfg.native_gate_desync_rings and not cfg.native_gate_script_rng_rows and mask%2==1 and gate.script_draw_ring and gate.rows_dump then
+    ticklog.script_ring=gate.script_draw_ring()==1
+    log(ticklog.script_ring and 'SCRIPT_DRAW_RING_ARMED' or 'SCRIPT_DRAW_RING_REFUSED')
+   end
   end
   -- Direct MD cue checks (MDScheduler_Update timed checks, Cue_EnterWaiting,
   -- Cue_RaiseCueEvent listeners) on the per-cue script RNG streams; needs the

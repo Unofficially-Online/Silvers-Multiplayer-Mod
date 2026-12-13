@@ -10,11 +10,17 @@
  * evaluation counted by caller, ALWAYS). At the first desync the probe writes the newest rows of each beside its log
  * (x4lan-event-ring.txt, x4lan-view-ring.txt), each under the report's per-file budget, and the desync report takes them.
  * Left off: the Gravidar post rows (lockstep_gravidar_posts.h): a change post walks up to 65,536 scan entries of its sector and
- * looks contacts up (0xced70) on the Gravidar thread, not negligible in a battle; the script RNG rows (formatted per draw).
+ * looks contacts up (0xced70) on the Gravidar thread, not negligible in a battle.
+ *
+ * The 33991 freighter split: one extra script draw before a four-step delay in AIOrderReady. The cumulative draw
+ * count cannot identify the pilot. Keep the outer AI executions that drew in the existing script ring, including
+ * their entry PC (detail), starting and ending words. No extra game reads or formatting until the first desync.
+ * The full script census and this mode are exclusive. Explicit census windows keep their original row stream.
  * Nothing here is read back by the simulation; the rows are the modules' own (their writers, their rings). */
 #define DROWS_MAX_BYTES (2u<<20)     /* report.DESYNC_FILE_MAX */
 #define DROWS_EVENT_ROWS 10000u      /* ~170 bytes a row */
 #define DROWS_VIEW_ROWS VIEW_ROW_RING
+#define DROWS_SCRIPT_ROWS 4096u     /* under 512 bytes per row without SCRIPT_RNG_OPT_TRACE */
 typedef int (*drows_row_fn)(uint64_t,char *,size_t);
 static uint64_t drows_dumps,drows_failures;
 /* rows [count-max, count) of a ring through its row function into path (UTF-8); summary into out. */
@@ -52,7 +58,12 @@ static int drows_write(const char *name,drows_row_fn row,LONG64 count,unsigned m
     snprintf(out,cap,"ok=%d rows=%u evicted=%u cut=%u bytes=%llu",o->ok,rows,evicted,cut,(unsigned long long)o->total);
     return o->ok;
 }
-/* gate.rows_dump(kind, path): kind 'event' | 'view'. UI thread. */
+static int drows_script_arm(void) {
+    if(!stats.active || stats.issued || GetCurrentThreadId()!=ui_thread || !script_rng_armed ||
+       !(script_rng_mask&SCRIPT_RNG_AI) || script_rng_rows) return 0;
+    script_rng_draw_ring=1;return 1;
+}
+/* gate.rows_dump(kind, path): kind 'event' | 'view' | 'script'. UI thread. */
 static int drows_dump(const char *kind,const char *path,char *out,size_t cap) {
     if(GetCurrentThreadId()!=ui_thread) {snprintf(out,cap,"refused=thread");return 0;}
     if(kind && !strcmp(kind,"event")) {
@@ -62,6 +73,10 @@ static int drows_dump(const char *kind,const char *path,char *out,size_t cap) {
     if(kind && !strcmp(kind,"view")) {
         if(!view_rows_armed) {snprintf(out,cap,"refused=not_armed");return 0;}
         return drows_write("VIEW",view_row,InterlockedCompareExchange64(&view_rows,0,0),DROWS_VIEW_ROWS,path,out,cap);
+    }
+    if(kind && !strcmp(kind,"script")) {
+        if(!script_rng_draw_ring) {snprintf(out,cap,"refused=not_armed");return 0;}
+        return drows_write("SCRIPT",script_rng_row,InterlockedCompareExchange64(&script_rng_cursor,0,0),DROWS_SCRIPT_ROWS,path,out,cap);
     }
     snprintf(out,cap,"refused=kind");return 0;
 }

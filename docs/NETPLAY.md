@@ -1593,10 +1593,14 @@ player, or a pause inside the running session) is "Full resync" on the resync br
   restart was called off"; `2`: row `RESYNC_END_SEEN slot=K where=<...>`, its gate stops and its session ends with cause
   `resync` ("Resync. The game is saved and restarted for everyone, about 4 minutes: X4 closes and comes back into the
   game by itself.").
-- **The host's launcher** then waits for its relay's end (at most 40 s), closes X4 and starts its next round itself
-  (`netlobby.run`, as Back to the Multiplayer page does): `CONTINUE|<public>|<save id>|<name>|slot=<its player>` of the
-  desync save, on the same port, a LAN game with the same invite token, a master game registered with `continues` (the
-  old code, "Restart after a desync (master)"). The continued game starts by itself once every player of the old session
+- **The host's launcher** then waits for its relay's end (at most 40 s) and starts its next round itself.
+  A host that acknowledged the end of this session can return to the menu in place. If the relay finishes
+  and the local session monitor has no `SESSION_ENDED` for this round, the host launches a fresh X4 using
+  the saved game. This skips the extra 120-second wait for a menu command that only the ended session can
+  process. In either case `netlobby.run` issues `CONTINUE|<public>|<save id>|<name>|slot=<its player>`
+  for the desync save on the same port. LAN games reuse their invite token. A master game registers with
+  `continues` set to the old code (see "Restart after a desync (master)").
+  The continued game starts by itself once every player of the old session
   is back (auto start) or 90 s after its lobby opened with whoever is there and ready (the missing ones parked), a LAN
   game loading 4-5 s after that when every player's page is up (9 Dec), else 20 s instead of 30 (an older joiner is ready once its X4 runs; its page comes 10-20 s later); its page says "Restarting after the desync: waiting for <names>". A first CONTINUE starts X4 straight with the
   session, as HOST does (no page X4 first). A game with drop-in slots is not restarted (a continue has none).

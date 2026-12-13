@@ -488,6 +488,25 @@ static void test_view_scenes(void) {
              assert(vsc_ask_text(rows,sizeof(rows))>0 && strstr(rows,"VIEW_SCENE_ASK tick=") && strstr(rows," slot=2 kind=home x4=none ") && strstr(rows," kind=other x4=A ") && strstr(rows," cue=- chain="));
              assert(!vsc_ask_text(rows,sizeof(rows)) && !rows[0]);
              assert(vsc_ask_text(rows,64)==0);vsc_ask_count=vsc_ask_read=0;}
+            /* Boarding: slot 1's suit is detached, slot 2 still in its zone, both floors in A.
+             * Ask before the next latch, then latch once while detached and once back on the ship. */
+            test_vsc_fresh(fa);test_vsc_world();test_vsc_place(1,0);test_vsc_views(0,1,1,1);
+            vsc_latch_home(510,test_vsc_sectors[0]);vsc_anchors();
+            memset(test_vsc_ships[0]+0x70,0,8);assert(!rc_ancestor(view_points[0],0x58));
+            const uint64_t assigned=vsc_assigns;
+            test_vsc_native_answer=fa;
+            assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_scene_of(test_vsc_zones[0])==fa);
+            test_vsc_native_answer=NULL;assert(vsc_highway_scene(test_vsc_zones[0])==fa);
+            vsc_latch_home(511,NULL);vsc_anchors();
+            assert(!vsc_entries[0].sector && vsc_assigns==assigned && !vsc_a.sector);
+            test_vsc_place(0,0);vsc_latch_home(512,test_vsc_sectors[0]);vsc_anchors();
+            vsc_fpc_rescene(fpc);
+            assert(vsc_assigns==assigned && vsc_fpc_moved==walked && *(void**)(wrapper+8)==fa);
+            /* A real move wins over the old anchor. A pinned to another player is never a fallback. */
+            test_vsc_place(0,4);vsc_latch_home(513,test_vsc_sectors[4]);vsc_anchors();
+            assert(vsc_a.sector==test_vsc_sectors[0] && !vsc_home_sector(NULL));
+            assert(vsc_zone_scene(test_vsc_zones[0])==fa && vsc_zone_scene(test_vsc_zones[4])!=fa);
+            vsc_ask_count=vsc_ask_read=0;
             pstk_scope_slot=saved_scope;pslots[2].player=saved_player;vsc_scoped_home=vsc_scoped_other=0;test_vsc_native_answer=NULL;test_vsc_fresh(fa);test_vsc_world();
         }
         /* The frame stub, run: rsi = the FPC; rbx = its character's scene, A's global when it has none (or no scene). */

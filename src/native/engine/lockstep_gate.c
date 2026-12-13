@@ -560,6 +560,8 @@ static int world_nav_live_prefixes(void) {
 #include "lockstep_parked.h"      /* a parked host draws nothing (native_gate_parked) */
 #include "lockstep_pilot_join_modules.h"   /* the join inside the window, R5: the per-slot modules' state at T */
 #include "lockstep_view_points.h"
+#include "lockstep_minimize.h"
+#include "lockstep_streamline.h"
 #include "lockstep_input_feedback.h"   /* X4's input feedback for the player whose input it is (with native_gate_speech_local) */
 #include "lockstep_highway_players.h"   /* every player's own superhighway (native_gate_highway_players) */
 #include "lockstep_dock_store.h"        /* a docked ship with any player aboard stays on its pad (native_gate_dock_store) */
@@ -794,7 +796,7 @@ static int cov_load(void) {
 #include "lockstep_area_range.h"       /* area damage sensor ranges exactly rounded (with native_gate_exact_reciprocal) */
 #include "lockstep_physics_calls.h"    /* X4's physics without two needless system calls (native_gate_physics_calls) */
 #include "lockstep_damage_ring.h"      /* the last hull/shield changes and the area damage inputs, dumped at a desync (native_gate_damage_ring) */
-#include "lockstep_desync_rings.h"     /* the event order's and the view points' rows kept in their rings, dumped at a desync (native_gate_desync_rings) */
+#include "lockstep_desync_rings.h"     /* event, view and AI script rows kept until a desync (native_gate_desync_rings) */
 #include "lockstep_traffic_signal.h"   /* no signal of a reader lock nobody waits for (native_gate_traffic_signal) */
 #include "lockstep_scope_flags.h"   /* the frame thread's scope flags: fewer stack walks, the same answers (native_gate_scope_flags, a default) */
 static int pcol_overlaps(const void *source,size_t bytes);static void pcol_unpatch_copy(const void *source,void *copy,size_t bytes);   /* lockstep_player_colours.h */
@@ -860,6 +862,8 @@ static void close_connection(void) {
     if(owned!=INVALID_SOCKET) {closesocket(owned);WSACleanup();}
 }
 static int gate_sites_owned(void) {
+    if(!minimize_owned()) return 0;
+    if(!sl_setup_owned()) return 0;
     return !(*(uint64_t*)(X4P(WORD_RVA))!=patched_word || (path_installed && *(unsigned __int128*)(X4P(0xef4610))!=path_patched) || !travel_owned() || !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
        (ship_installed && *(void**)(X4P(SHIP_ENTRY))!=(void*)ship_move) || !ship_ml_owned() ||
        !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() || !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() || !wr_owned() || !iorder_owned() || !gshadow_owned() || !gplay_owned() || !gturn_owned() || !corient_owned() || !trr_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() || !rc_owned() || !wfire_owned() || !motion_order_owned() || !wreck_owned() || !ptrace_owned() || !border_owned() || !sorder_owned() || !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() || !uic_owned() || !spr_owned() || !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() || !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() || !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() || !eco_owned() ||
@@ -902,6 +906,8 @@ static int gate_sites_owned(void) {
 }
 /* Which term of gate_sites_owned failed first (stop reason 3 diagnostics); NULL: all owned. */
 static const char *gate_sites_unowned(void) {
+    if(!minimize_owned()) return "!minimize_owned()";
+    if(!sl_setup_owned()) return "!sl_setup_owned()";
     if(*(uint64_t*)(X4P(WORD_RVA))!=patched_word) return "*(uint64_t*)(image+WORD_RVA)!=patched_word";
     if((path_installed && *(unsigned __int128*)(X4P(0xef4610))!=path_patched)) return "(path_installed && *(unsigned __int128*)(image+0xef4610)!=path_patched)";
     if(!travel_owned()) return "!travel_owned()";
@@ -1216,6 +1222,8 @@ static void finish(unsigned reason) {
     flight_restore();
     if(path_installed) {path_restored=swap_path(path_patched,path_original);if(path_restored) path_installed=0;}
     if(installed) {stats.restored=swap_word(patched_word,original_word);if(stats.restored) installed=0;}
+    if(!minimize_restore()) stats.restored=0;
+    if(!sl_setup_restore()) stats.restored=0;
     path_det_restore();if(path_det_budget_applied) stats.restored=0;
     pstamp_restore();ppass_restore();if(ppass_installed) stats.restored=0;
     ppar_restore();if(ppar_installed) stats.restored=0;
@@ -1997,7 +2005,9 @@ static int start_gate(unsigned slot,unsigned port,const char *token,unsigned tim
     boot_mode=boot;boot_started=GetTickCount64();
     if(!swap_word(original_word,patched_word)) {finish(20);return 20;}
     if(InterlockedCompareExchange(&crash_note_armed,0,0)) pgone_install();   /* X4 verified: the player-gone guard (with the note) */
-    installed=1;return 0;
+    installed=1;
+    if(boot && wire_clients>1 && (!minimize_arm() || !sl_setup_arm())) {finish(20);return 20;}
+    return 0;
 }
 #include "lockstep_gate_exports.h"
 
@@ -3295,8 +3305,9 @@ static int lua_damage_ring_status(lua_State *L) {
     if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
 }
 /* gate.event_rows_ring(): the event order's rows in ring mode (lockstep_desync_rings.h); gate.rows_dump(kind, path): kind
- * 'event' | 'view', the newest rows into path: a summary row, or nil and why. */
+ * 'event' | 'view' | 'script', the newest rows into path: a summary row, or nil and why. */
 static int lua_event_rows_ring(lua_State *L) {p_lua_pushnumber(L,event_order_rows_ring());return 1;}
+static int lua_script_draw_ring(lua_State *L) {p_lua_pushnumber(L,drows_script_arm());return 1;}
 static int lua_rows_dump(lua_State *L) {
     const char *kind=p_lua_tolstring(L,1,NULL),*path=p_lua_tolstring(L,2,NULL);char out[256];out[0]=0;
     const int ok=accept_ui() && drows_dump(kind,path,out,sizeof(out));
@@ -7027,6 +7038,7 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(nav_octree);METHOD(nav_octree_status);METHOD(nav_octree_row);METHOD(nav_octree_report);METHOD(nav_octree_agree);METHOD(nav_octree_lookup_row);METHOD(nav_octree_sites);METHOD(nav_octree_sites_status);METHOD(nav_octree_site_row);METHOD(nav_mesh);METHOD(nav_mesh_window);METHOD(nav_mesh_report);METHOD(nav_mesh_agree);METHOD(nav_mesh_slow);METHOD(nav_mesh_status);METHOD(nav_mesh_frame);METHOD(nav_mesh_row);METHOD(nav_mesh_watch);METHOD(nav_mesh_req_row);METHOD(nav_mesh_geom_row);
     METHOD(camera_offset);METHOD(camera_offset_status);METHOD(camera_anchor);METHOD(camera_anchor_keys);METHOD(camera_anchor_status);
     METHOD(ui_holds);METHOD(ui_holds_status);METHOD(view_events);METHOD(view_events_status);METHOD(map_specs);METHOD(map_specs_status);METHOD(map_fresh_wants);METHOD(map_fresh_add);METHOD(map_fresh_row);METHOD(map_fresh_status);METHOD(local_audio);METHOD(local_audio_status);METHOD(fpc_base);METHOD(fpc_base_status);METHOD(fpc_seat);METHOD(fpc_seat_status);METHOD(talk_look);METHOD(talk_look_rows);METHOD(talk_look_row);METHOD(talk_look_status);METHOD(head_own);METHOD(head_own_status);METHOD(timed_sweep);METHOD(timed_sweep_status);METHOD(timed_sweep_row);METHOD(ctl_setpoint);METHOD(ctl_setpoint_status);METHOD(pilot_ctl_flip);METHOD(speech_language);METHOD(speech_language_status);METHOD(foot_figure_own);METHOD(foot_figure_status);METHOD(move_rng);METHOD(move_rng_status);METHOD(move_rng_rows);METHOD(move_rng_row);METHOD(body_clock);METHOD(body_clock_observe);METHOD(body_clock_load);METHOD(body_clock_rows);METHOD(body_clock_row);
+    METHOD(script_draw_ring);
     METHOD(mass_traffic);METHOD(mass_traffic_status);METHOD(region_pass);METHOD(region_pass_status);METHOD(region_pass_start);METHOD(texture_find);METHOD(texture_find_status);METHOD(damage_ring);METHOD(damage_ring_status);METHOD(damage_ring_dump);METHOD(event_rows_ring);METHOD(rows_dump);METHOD(radar_walk);METHOD(radar_walk_status);METHOD(physics_calls);METHOD(physics_calls_status);METHOD(traffic_signal);METHOD(traffic_signal_status);METHOD(traffic_keep);METHOD(traffic_keep_status);METHOD(gravidar_digest);METHOD(gravidar_digest_frame);METHOD(gravidar_digest_row);
     METHOD(gravidar_deadlines);METHOD(gravidar_deadlines_status);
     METHOD(runtime_ids_limit);

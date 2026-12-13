@@ -279,10 +279,10 @@ static int dring_arm(const char *path) {
     if(!path || !*path || MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,dring_path,MAX_PATH)<=1) {dring_path[0]=0;dring_stage="path";return 0;}
     DeleteFileW(dring_path);   /* an earlier game's dump in this profile: never sent as this game's */
     {   /* and its siblings, the desync rings' dumps (lockstep_desync_rings.h) */
-        static const WCHAR *const siblings[]={L"x4lan-event-ring.txt",L"x4lan-view-ring.txt"};WCHAR other[MAX_PATH];
+        static const WCHAR *const siblings[]={L"x4lan-event-ring.txt",L"x4lan-view-ring.txt",L"x4lan-script-ring.txt"};WCHAR other[MAX_PATH];
         const WCHAR *slash=wcsrchr(dring_path,L'/'),*back=wcsrchr(dring_path,L'\\');if(back>slash) slash=back;
         const size_t dir=slash?(size_t)(slash-dring_path)+1:0;
-        for(unsigned i=0;i<2u;i++) if(dir+wcslen(siblings[i])<MAX_PATH) {memcpy(other,dring_path,dir*sizeof(WCHAR));wcscpy(other+dir,siblings[i]);DeleteFileW(other);}
+        for(unsigned i=0;i<sizeof(siblings)/sizeof(*siblings);i++) if(dir+wcslen(siblings[i])<MAX_PATH) {memcpy(other,dring_path,dir*sizeof(WCHAR));wcscpy(other+dir,siblings[i]);DeleteFileW(other);}
     }
     for(unsigned i=0;i<DRING_SITES;i++) if(!dring_site_native(i)) {pin_failed_rva=dring_sites[i].site;dring_stage="pins";return 0;}
     if(memcmp(X4P(KRING_NATIVE),kring_head,KRING_HEAD)) {pin_failed_rva=KRING_NATIVE;dring_stage="pins";return 0;}

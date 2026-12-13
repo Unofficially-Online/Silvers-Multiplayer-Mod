@@ -1039,6 +1039,29 @@ def recorded_slots(relay_log):
     return stand_in, drops
 
 
+def replay_with_live_ids(recorded, current):
+    """Replay player inputs with the rerun's own offers to recycle shared runtime IDs.
+
+    A change to load-time allocation shifts later slots. Using the old offers to
+    decide which of today's pending slots to link can create a replay-only split.
+    Cells have last priority here. The gate retries any unadmitted ones (RRC_RESEND).
+    """
+    from native_gate_inputs import decode, encode, Refused
+    sections = decode(recorded)
+    live = decode(current).get('ids')
+    if sections.get('ids') == live:
+        return recorded
+    if live:
+        sections['ids'] = live
+        try:
+            return encode(sections)
+        except Refused as exc:
+            if str(exc) != 'too_long':
+                raise
+    sections.pop('ids', None)
+    return encode(sections)
+
+
 class JournalReplayBarrier(AdaptiveBarrier):
     """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
     session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
@@ -1059,13 +1082,16 @@ class JournalReplayBarrier(AdaptiveBarrier):
     made again at its recorded proposal tick: from it the slot is in the mask and no longer awaited, and its client hears
     NGDROP."""
 
-    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, drops=(), **kw):
+    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, drops=(), live_ids=False, **kw):
         # never forwarding (extension 2): the permits carry the journal's proposals, and a forwarded copy would hold the live
         # one of its sender, so a client running on it would stop (114) at the permit
         super().__init__(token, **dict(kw, forward=False))
         # absent: slots no client plays in this replay (--replay-absent): their proposals still come from the journal and
         # every permit carries them as recorded (no drop mask), but no report of theirs is awaited or compared.
         self.absent = frozenset(absent)
+        self.live_ids = live_ids
+        if live_ids and self.absent:
+            raise ValueError('--replay-live-ids needs a client for every played slot')
         if not self.absent < set(self.slots) or not self.absent | set(self.stand_in) < set(self.slots):
             raise ValueError('replay absent slots must be slots of the session and leave one played')
         self.drop_plan = sorted((int(t), int(s)) for s, t in drops)
@@ -1151,6 +1177,11 @@ class JournalReplayBarrier(AdaptiveBarrier):
                 self.replay_missing += 1
                 recorded = {}
             blobs = [recorded[s].get('blob', '') if s in recorded and not (mask >> (s-1)) & 1 else '' for s in self.slots]
+            if self.live_ids:
+                rows = self.states[source]
+                for i, s in enumerate(self.slots):
+                    if s in recorded and not (mask >> (s-1)) & 1:
+                        blobs[i] = replay_with_live_ids(blobs[i], rows[s]['blob'])
         return (f'NGGO|5|{self.token}|{slot}|{tick}|{"-" if source is None else source}|{epoch}|{self.schedule.text(epoch-1)}|'
                 f'{mask:02x}{self.rate_field(tick)}|'+'|'.join(blobs)).encode('ascii')
 
@@ -1172,6 +1203,7 @@ class JournalReplayBarrier(AdaptiveBarrier):
     def summary(self, light=False):
         out = super().summary(light)
         out['replay'] = {'plan': list(self.replay_plan), 'first_differs': {str(s): t for s, t in self.replay_first.items()},
+                         **({'live_ids': True} if self.live_ids else {}),
                          'checked': self.replay_checked, 'missing': self.replay_missing,
                          **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
                          **({'dropped': {str(s): t for s, t in sorted(self.dropped.items()) if s not in self.stand_in}}

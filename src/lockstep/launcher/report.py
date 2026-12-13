@@ -63,7 +63,7 @@ FIRST = ('summary.json', 'launcher.log', 'desync-status.json', 'desyncs.log', 'e
          'relay.log', 'native-barrier.json')
 # The gate's desync rings (log-1, 12 Dec): written beside a running X4's log only at a desync (lockstep_damage_ring.h), each
 # under DESYNC_FILE_MAX; a desync report and the game's report take them with the log.
-RING_FILES = ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.txt')
+RING_FILES = ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.txt', 'x4lan-script-ring.txt')
 
 
 # ---- what is taken out ----

@@ -1572,6 +1572,8 @@ def main():
                                'again at their recorded ticks)')
     adaptive.add_argument('--replay-plan', default='', metavar='K:PILOT',
                           help="with --replay-journal: the recorded plan (the relay log's PLAN k and pilot_delay)")
+    adaptive.add_argument('--replay-live-ids', action='store_true',
+                          help="test only: replay the journal with the current clients' runtime ID recycling cells")
     adaptive.add_argument('--adaptive-forward-window', type=int, default=16, metavar='W',
                           help='with --adaptive-forward: how many steps a client may run past the newest confirmed one, k included '
                                '(8..16, default 16; a client of an older release keeps the session at 8)')
@@ -1759,6 +1761,8 @@ def main():
                                                   native_gate_crypto.load_key(args.wire_crypto), args.token, args.clients, args.lookahead)
         except (OSError, ValueError, RuntimeError, KeyError) as error:
             p.error(f'--wire-crypto: {error}')
+    if args.replay_live_ids and not (args.adaptive and args.replay_journal):
+        p.error('--replay-live-ids requires --adaptive and --replay-journal')
     if args.adaptive:
         if not args.lookahead: p.error('--adaptive needs --lookahead K, the largest window the relay may choose')
         if args.live_inputs: p.error('--adaptive needs protocol 5; --live-inputs needs protocol 2')
@@ -1780,6 +1784,9 @@ def main():
                 print(f'NATIVE_GATE RELAY REPLAY absent_is_stand_in={",".join(map(str, sorted(set(absent) & set(stand_in))))}', flush=True)
                 absent = [s for s in absent if s not in stand_in]
             replay = {'journal': load_journal(args.replay_journal), 'plan': (k, pilot), 'absent': absent}
+            if args.replay_live_ids:
+                replay['live_ids'] = True
+                print('NATIVE_GATE RELAY REPLAY ids=live', flush=True)
             if args.replay_log:
                 from native_gate_adaptive import recorded_changes, recorded_slots
                 text = args.replay_log.read_text(encoding='utf-8', errors='replace')

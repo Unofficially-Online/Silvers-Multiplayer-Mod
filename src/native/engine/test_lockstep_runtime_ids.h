@@ -474,8 +474,7 @@ static void test_runtime_ids_local(void) {
         TEST_RID_ROUTE(RID_ROUTE_VIEW,0xc0039,0xb839a,0x706261,0x99c5b0,0x99c3d6,0x9fdf8b);        /* the camera's sphere: external view (cap0) */
         TEST_RID_ROUTE(RID_ROUTE_VIEW,0xc0039,0xb839a,0x70608e,0x99c5b0);                          /* ... and a cutscene camera */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xc0039,0xb839a,0x51ba5b,0x841060);                        /* a body's own sphere stays shared */
-        /* Before the seal: shared, except a load effect's view object (inside SpawnEffect outside admitted frames, lockstep_present_rng.h:
-         * the busy save's damage effects, 5 Dec); its UI or shared allocations and every other load allocation stay shared. */
+        /* Before the seal, local display work is limited to the identified load paths. */
         rid_sealed=0;
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0x3d2431,0x7429dc,0x8e1b44,0x95bb77,0xd72456,0xd7346a,0xd74acb,0x522978,0x51ab3b);
         rid_load_effect_depth=1;
@@ -489,6 +488,12 @@ static void test_runtime_ids_local(void) {
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xaddb74);TEST_RID_ROUTE(RID_ROUTE_SHARED,0xada800);   /* not a call site; a body: shared */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xaddb73,0xada912);   /* a full stack at the load (not the load's one frame): shared */
         TEST_RID_ROUTE(RID_ROUTE_SHARED,0xac472d);           /* a UI call site at the load: shared, as before */
+        /* The live step-one UI element. Require both the constructor and the instance factory. */
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x3d2431,0x7429dc,0x80d42e,0x8e26ca,0x86936c,0xaf0fc0,0xaf116a,0xaefeaf);
+        TEST_RID_ROUTE(RID_ROUTE_UI,0x3d2431,0x7429dc,0x80d42e,0x8e26ca,0x86936c,0xaf0fc0);
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x3d2431,0x7429dc,0x80d42e,0x8e26ca,0x86936c);
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x3d2431,0x7429dc,0x80d42e,0x8e26ca,0x86936c,0xaf0fc1);
+        TEST_RID_ROUTE(RID_ROUTE_SHARED,0x3d2431,0x7429dc,0x5152f2,0x8e26ca,0x86936c,0xaf0fc0);
         /* A Junction of this client's own route display in the load's frames: the ui list (the 12 Dec continue in place). */
         TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0x5c7a99,0x5c805b,0x5c8435,0x5ca2d6,0xa32fe3,0xde4874,0xde6569);   /* the map, by the course route */
         TEST_RID_ROUTE(RID_ROUTE_UI,0x5c0017,0x5c7a99,0x5c7d57,0x5c8435,0x5ca2d6,0xde47fe,0xde6569,0xdbbb35);   /* the map's own call */
@@ -589,6 +594,28 @@ static void test_runtime_ids_local(void) {
         }
         assert(next[0]==next[1] && digest[0]==digest[1] && !memcmp(sim[0],sim[1],sizeof(sim[0])));
         assert(old_next[1]==old_next[0]+14u);
+    }
+    /* 18:09 load: six display instances on both clients, then a seventh before
+     * the seal on b and in the first frame on a. Neither the boundary nor the
+     * following 64 shared IDs may depend on when the UI first shows it. */
+    {
+        static const uint32_t display[]={0x3d2431,0x7429dc,0x80d42e,0x8e26ca,0x86936c,0xaf0fc0,0xaf116a,0xaefeaf};
+        uint64_t next[2],digest[2],sim[2][64];const uint64_t digest0=rid_digest;
+        for(unsigned client=0;client<2;client++) {
+            test_rid_process *p=client?&b:&a;
+            if(!client) test_rid_use(&a,lists_b,lists_a);else test_rid_use(&b,lists_a,lists_b);
+            rid_digest=digest0;rid_sealed=0;rid_before=rid_counts(p->map);
+            for(unsigned i=0;i<7;++i) {
+                if(i==6 && !client) rid_sealed=1;
+                const unsigned route=rid_route_of(display,8);
+                const uint64_t id=route==RID_ROUTE_UI?rid_assign_ui(object):test_rid_insert(p);
+                assert(rid_local_of((uint32_t)id)==&rid_local[RID_ROUTE_UI]);
+            }
+            rid_sealed=1;
+            assert(rid_frame(1));next[client]=rid_next_id;digest[client]=rid_digest;
+            for(unsigned i=0;i<64;++i) sim[client][i]=test_rid_insert(p);
+        }
+        assert(next[0]==next[1] && digest[0]==digest[1] && !memcmp(sim[0],sim[1],sizeof(sim[0])));
     }
     /* A simulation allocation the table does not know on one client only still shows: the barrier's word moves. */
     {
