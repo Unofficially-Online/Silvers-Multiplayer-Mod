@@ -133,7 +133,14 @@ static void test_seatp_terms(unsigned k,int pilot_fixture) {
     {   const LONG live=pnat_live,replaying=uirep_replaying;const int stopped=uirep_stopped,armed=uics_armed,on=uics_seat_pick_on;const DWORD thread=ui_thread;
         const pstk_record build=pstk_build;const LONG64 picks=uics_seat_picks,whys=uics_seat_whys;
         memset(&pstk_build,0,sizeof(pstk_build));pnat_live=1;uirep_replaying=0;uirep_stopped=0;uics_armed=1;ui_thread=GetCurrentThreadId();
-        uics_seat_pick_on=1;uics_seat_pick(test_seatp_player);
+        uics_seat_pick_on=1;uics_seat_hover(test_seatp_player);
+        assert(uics_seat_hint_take() && !uics_seat_hint_take());
+        uics_seat_hover(test_seatp_player);uics_seat_hover(NULL);assert(!uics_seat_hint_take());
+        test_ptele_claimed=0;uics_seat_hover(test_seatp_player);assert(!uics_seat_hint_take());test_ptele_claimed=1;
+        test_seatp_gap2=25;uics_seat_hover(test_seatp_player);assert(!uics_seat_hint_take());test_seatp_gap2=4;
+        uics_seat_hover(test_seatp_player);uics_hint_tick-=2;assert(!uics_seat_hint_take());
+        assert(!pstk_build.count && uics_seat_whys==whys && uics_seat_picks==picks);
+        uics_seat_pick(test_seatp_player);
         assert(pstk_build.count==1 && pstk_build.events[0].kind==PSTK_ACTION && pstk_build.events[0].id==PFOOT_GET_UP &&
                pstk_build.events[0].value==PFOOT_SEAT_CLICK && uics_seat_picks==picks+1 && uics_seat_whys==whys+1);
         {char out[640];assert(uics_status(out,sizeof(out))>0 && strstr(out," seat_pick=1:") && strstr(out," seat_why=") && strstr(out,"/ok/"));}
@@ -710,11 +717,22 @@ static void test_pilot_teleport_slots(unsigned char *region,unsigned char *p1) {
             {void *elsewhere=test_ptele_carrier;memcpy(test_pslot3_ship[0]+0x70,&elsewhere,8);}   /* under the transport, not in its dock room: still under it */
             assert(pvehk_home_key(2,0xd3) && test_ptele_tp_count==4);
             memset(test_pslot3_ship[0]+0x70,0,8);assert(pvehk_home_key(2,0xd3) && test_ptele_tp_count==4 && ptele_keys_none==1);   /* in space */
+            assert(!ptele_picker_take());   /* another client's request */
+            pstk_capture_slot=2;
+            assert(pvehk_home_key(2,0xd3) && test_ptele_tp_count==4 && ptele_picker_take() && !ptele_picker_take());
+            ptele_picker_request(2);ptele_picker_tick-=2;assert(!ptele_picker_take());
+            pstk_capture_slot=3;
             {void *dock=test_ptele_dock;memcpy(test_pslot3_ship[0]+0x70,&dock,8);}
             {   static unsigned char talk[0x200];void *c=talk;memset(talk,0,sizeof(talk));*(int*)(talk+0x1a0)=2;memcpy(pnat_base+PFSLOT_CONVERSATION,&c,8);
-                assert(pvehk_home_key(3,0xd3) && test_ptele_tp_count==4 && ptele_keys_busy==1);memset(pnat_base+PFSLOT_CONVERSATION,0,8);}
+                assert(pvehk_home_key(3,0xd3) && test_ptele_tp_count==4 && ptele_keys_busy==1 && !ptele_picker_take());
+                const int armed_before=cvo_armed;const unsigned owner_before=cvo_owner;
+                int (*const state_before)(int *,int *)=cvo_state;
+                *(int*)(talk+0x1a0)=5;cvo_armed=1;cvo_state=test_pfoot_dialog;cvo_owner=1;
+                assert(pvehk_home_key(3,0xd3) && test_ptele_tp_count==4 && ptele_picker_take());
+                cvo_owner=3;assert(pvehk_home_key(3,0xd3) && !ptele_picker_take());
+                cvo_armed=armed_before;cvo_owner=owner_before;cvo_state=state_before;memset(pnat_base+PFSLOT_CONVERSATION,0,8);}
             pslots[2].walking=0;assert(!pvehk_home_key(2,0xd3) && test_ptele_tp_count==4);pslots[2].walking=1;   /* seated: X4's own handler */
-            {char row[4096];assert(ptele_status(row,sizeof(row)) && strstr(row," undock=7/4/1/1/1"));}
+            {char row[4096];assert(ptele_status(row,sizeof(row)) && strstr(row," undock=10/4/2/1/3"));}
             ptele_teleport_to=tp_was;ptele_may=may_was;ptele_notice=notice_was;pstk_capture_slot=own_was;
             ptele_keys=ptele_keys_moved=ptele_keys_none=ptele_keys_refused=ptele_keys_busy=0;
         }

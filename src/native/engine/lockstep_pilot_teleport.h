@@ -105,8 +105,9 @@
  * slot's ship and faction), docked or stored under the container P_k stands in, or that container itself; 715330 for
  * P_k; then the notice on client k only and X4's TeleportTo for P_k, whose event this module's entry applies as any
  * walking slot's (header, slot k). Named differences: the container's filter (993c10 vtable 0x31bda30) is not asked,
- * only its class; the other players' ships of the player faction are no candidates (in coop X4's list would hold them
- * too, and their menu); so there is never the menu. DOCK_ACTION (0xaf) on foot: see lockstep_pilot_death.h.
+ * only its class. If that slot's ship is elsewhere, or another player's conversation owns the manager, the
+ * pressing client opens X4's platform ship picker. Only a choice from it posts the shared ship transfer.
+ * DOCK_ACTION (0xaf) on foot: see lockstep_pilot_death.h.
  * Status (PILOT_STOCK row): teleport=stage/installed/applied/held/refused/passed/digest teleport_why= teleport_slot=
  * tp<k>=applied/held/room x4=cameras/taken/kept board=noted/done/gone undock=keys/moved/none/refused/busy. Rows: PILOT_TELEPORT (gate.pilot_teleport_frame) for every event that
  * reaches a player of the session: slot, tick, the room's ID, the old room's ID, the place's position, the three flags, and
@@ -307,6 +308,17 @@ static ptele_teleport_fn ptele_teleport_to;   /* the image's at the arming, a te
 static ptele_may_fn ptele_may;
 static ptele_notice_fn ptele_notice;
 static volatile LONG64 ptele_keys,ptele_keys_moved,ptele_keys_none,ptele_keys_refused,ptele_keys_busy;
+/* A local request only. Replaying somebody else's key must never open our menu. */
+static unsigned ptele_picker_slot;
+static uint64_t ptele_picker_tick;
+static void ptele_picker_request(unsigned k) {
+    if(k>=2 && k<=PILOT_SLOTS && k==pstk_capture_slot) {ptele_picker_slot=k;ptele_picker_tick=stats.issued;}
+}
+static int ptele_picker_take(void) {
+    const unsigned k=ptele_picker_slot;ptele_picker_slot=0;
+    return k && k==pstk_capture_slot && ptele_armed && !ptele_failed && pslots[k].walking &&
+           (uint64_t)stats.issued-ptele_picker_tick<=1;
+}
 /* The first container (class 0x6f) from a component up, the component itself included. */
 static unsigned char *ptele_container(unsigned char *c) {
     for(unsigned depth=0;c && depth<16;depth++) {
@@ -335,10 +347,14 @@ static int ptele_undock_key(unsigned k) {
     if(!ptele_armed || !ptele_installed || ptele_failed || !ptele_teleport_to || !ptele_may || !s->seated || !s->walking || !s->player ||
        pilot_slots[k-1].dead || !pnat_fn.time || !pnat_fn.time(&now)) {InterlockedIncrement64(&ptele_keys_none);return 1;}
     if(read_local(X4B(pnat_base,PFSLOT_CONVERSATION),&conversation,8) && conversation && read_local(conversation+0x1a0,&state,4) && state!=1) {
+        if(cvo_other_speaking(k)) ptele_picker_request(k);
         InterlockedIncrement64(&ptele_keys_busy);return 1;
     }
     unsigned char *container=ptele_container(pslot_at(s)),*ship=s->ship;
-    if(!container || !ship || !ptele_below(ship,container)) {InterlockedIncrement64(&ptele_keys_none);return 1;}   /* X4: nothing */
+    if(!container || !ship || !ptele_below(ship,container)) {
+        if(container) ptele_picker_request(k);
+        InterlockedIncrement64(&ptele_keys_none);return 1;
+    }
     const int own=pstk_scope_slot==k;
     if(!own && (pstk_scope_slot || !pslot_enter(k))) {InterlockedIncrement64(&ptele_keys_refused);return 1;}
     __try {
@@ -490,7 +506,7 @@ static int ptele_arm_using(void) {
     if(!ptele_room_handler || !ptele_set_camera) return pstk_arm_refuse("teleport_functions");
     ptele_failed=0;ptele_failed_slot=0;ptele_why="-";ptele_digest=PTELE_DOMAIN;memset(ptele_slots,0,sizeof(ptele_slots));
     ptele_applied=ptele_held=ptele_refused=ptele_passed=ptele_cameras_back=ptele_taken_off=ptele_kept=0;ptele_row_count=0;ptele_rows_dropped=0;
-    ptele_board_noted=ptele_board_done=ptele_board_gone=0;ptele_keys=ptele_keys_moved=ptele_keys_none=ptele_keys_refused=ptele_keys_busy=0;
+    ptele_picker_slot=0;ptele_board_noted=ptele_board_done=ptele_board_gone=0;ptele_keys=ptele_keys_moved=ptele_keys_none=ptele_keys_refused=ptele_keys_busy=0;
     if(!ptele_install(1)) return pstk_arm_refuse("teleport_entry");
     pslot_moved_note=ptele_moved;ptele_fade_site=1;
     ptele_stage="armed";ptele_armed=1;return 1;

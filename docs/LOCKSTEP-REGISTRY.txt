@@ -497,7 +497,9 @@ Modules (define, owner):
                                 slot_hook_install, slot_hook_lost, slot_hook_restore; a docked seat taking its
                                 controls back after the undocking: slot_undock_scope, slot_undock_leave; a sit-down
                                 in another ship of its faction, its seat changed in the pass: slot_reseat_body,
-                                slot_reseat_release, slot_reseat_seat; native_gate_pfslot_seed, a default: a stand-up's
+                                slot_reseat_release, slot_reseat_seat; X4's give-back controller on the slot's ship
+                                after an undocking, released before the take: slot_giveback_release,
+                                slot_giveback_fault, slot_giveback_kept; native_gate_pfslot_seed, a default: a stand-up's
                                 base pose from the slot's own seat; native_gate_pfslot_settle, a default, its
                                 STOPGAP: a seated slot's FPC own pose is identity at a placing stand-up, no stop)
   186 NMESH_STOP_REASON         lockstep_nav_mesh.h (native_gate_nav_mesh: interior nav helper builds at the gate's join)

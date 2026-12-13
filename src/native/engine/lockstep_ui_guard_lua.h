@@ -30,6 +30,14 @@ static int lua_ui_compslot(lua_State *L) {
     if(ok) return 1;
     p_lua_pushlstring(L,uirep_arm_why,strlen(uirep_arm_why));return 2;
 }
+/* A walking guest pressed UNDOCK but could not go straight to the slot's ship. */
+static int lua_ui_compslot_picker(lua_State *L) {
+    p_lua_pushnumber(L,accept_ui() && ptele_picker_take());return 1;
+}
+/* A current local camera pick that would pass the pilot chair click's own checks. */
+static int lua_ui_compslot_seat_hint(lua_State *L) {
+    p_lua_pushnumber(L,accept_ui() && uics_seat_hint_take());return 1;
+}
 /* gate.ui_compslot_talk(): the person this client's player clicked on foot since the last call (its runtime ID in decimal),
  * nil none (lockstep_ui_compslot.h, talk). */
 static int lua_ui_compslot_talk(lua_State *L) {

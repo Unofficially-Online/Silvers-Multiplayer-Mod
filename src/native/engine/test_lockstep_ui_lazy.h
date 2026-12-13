@@ -2,7 +2,14 @@
  * trampoline and stub layout, arming refusals, the pinned prologues. */
 static int test_ul_lua;
 static uint32_t test_ul_site;   /* a return address for the chain's second place (a display caller of X4's own) */
-static int test_ul_from_lua(uint32_t *chain) {for(unsigned i=0;i<UL_CHAIN;i++) chain[i]=0x1000u+i;if(test_ul_site) chain[1]=test_ul_site;return test_ul_lua;}
+static const uint32_t *test_ul_chain;   /* a whole recorded chain (0xffffffff-padded), instead of 0x1000.. */
+static int test_ul_deep;   /* a display routine's frame further up the walk than the chain's six */
+static int test_ul_from_lua(uint32_t *chain,int *display) {
+    for(unsigned i=0;i<UL_CHAIN;i++) chain[i]=test_ul_chain?test_ul_chain[i]:0x1000u+i;
+    if(test_ul_site) chain[1]=test_ul_site;
+    *display=test_ul_deep;for(unsigned i=0;i<UL_CHAIN;i++) if(chain[i]!=0xffffffffu && ul_display_rva(chain[i])) *display=1;
+    return test_ul_lua;
+}
 static uint64_t *test_ul_word_ptr;
 static uint64_t *test_ul_word(void) {return test_ul_word_ptr;}
 static uint64_t test_ul_seen;
@@ -86,8 +93,47 @@ static void test_ui_lazy(void) {
             assert(ul_sim[UL_CARGO]==sim0 && ul_lua[UL_CARGO]==lua0 && ul_blocked==blocked0);
             ul_mode=UL_BLOCK;assert(ul_status(out,sizeof(out))>0 && strstr(out," display=2/1"));
             test_ul_site=0xdd1322u;assert(ul_ui_query(UL_CARGO,station,1,0)==1 && ul_display_blocked==3);--ul_display_blocked;
-            test_ul_site=0xdd0820u;assert(ul_ui_query(UL_CARGO,station,1,0)==0 && ul_sim[UL_CARGO]==sim0+1 && ul_display_blocked==2);
+            /* the range rule: the first byte past the draw routine and the byte before it are no display code */
+            test_ul_site=0xdd33aau;assert(ul_ui_query(UL_CARGO,station,1,0)==0 && ul_sim[UL_CARGO]==sim0+1 && ul_display_blocked==2);
+            test_ul_site=0xdcc0cfu;assert(ul_ui_query(UL_CARGO,station,1,0)==0 && ul_sim[UL_CARGO]==sim0+2 && ul_display_blocked==2);
+            assert(ul_display_rva(0xdcc0d0u) && ul_display_rva(0xdd33a9u) && !ul_display_rva(0xdd33aau) && !ul_display_rva(0xdcc0cfu));
+            for(unsigned r=0;r<UL_DISPLAY_RANGES;r++) {const uint32_t a=ul_display_ranges[r].start,z=a+ul_display_ranges[r].size;
+                assert(ul_display_rva(a) && ul_display_rva(z-1) && !ul_display_rva(z) && !ul_display_rva(a-1));}
+            assert(!ul_display_rva(0xffffffffu) && !ul_display_rva(0));
             ul_sim[UL_CARGO]=sim0;test_ul_site=0;test_ul_lua=1;ul_display_blocked=ul_display_passed=0;memset(ul_callers,0,sizeof(ul_callers));
+        }
+        /* The map's budget rows of the player's own stations (desync-26, 13 Dec 2026: four live splits): the chains the
+         * UI_LAZY rows recorded, the map's return address 0xdd0de0 / 0xdd0e06 in third and fifth place, no Lua: skipped
+         * in 'block' and 'key', counted per target (displayt=), not simulation calls and no UI_LAZY_CALLERS site; run in
+         * 'observe'. A display frame further up than the six recorded ones counts the same. A real simulation chain
+         * (a script's trade offer query, the production update's own nested cargo call) runs and is counted per site. */
+        {   static const uint32_t cargo_chain[UL_CHAIN]={0x3fa91au,0x4260f6u,0xdd0de0u,0xffffffffu,0xffffffffu,0xffffffffu};
+            static const uint32_t units_chain[UL_CHAIN]={0x7fd4d4u,0x429b3fu,0x42ae8cu,0x42572cu,0xdd0e06u,0xffffffffu};
+            static const uint32_t trade_sim[UL_CHAIN]={0x40a40au,0xce0b78u,0x1000u,0x1001u,0x1002u,0x1003u};
+            static const uint32_t cargo_sim[UL_CHAIN]={0x3fa89fu,0x41ac7cu,0x1000u,0x1001u,0x1002u,0x1003u};
+            static char text[4096];
+            const uint64_t sim_c=ul_sim[UL_CARGO],sim_t=ul_sim[UL_TRADE],sim_u=ul_sim[UL_UNITS],lua0=ul_lua[UL_CARGO],blocked0=ul_blocked;
+            ul_display_blocked=ul_display_passed=0;memset(ul_display_target,0,sizeof(ul_display_target));memset(ul_callers,0,sizeof(ul_callers));ul_callers_full=0;
+            test_ul_lua=0;test_ul_site=0;
+            ul_mode=UL_BLOCK;test_ul_chain=cargo_chain;assert(ul_ui_query(UL_CARGO,station,1,0)==1);
+            test_ul_chain=units_chain;assert(ul_ui_query(UL_UNITS,station,0,0)==1);
+            ul_mode=UL_KEY;test_ul_chain=cargo_chain;assert(ul_ui_query(UL_CARGO,station,1,0)==1);
+            test_ul_chain=units_chain;assert(ul_ui_query(UL_UNITS,station,0,0)==1);
+            assert(ul_display_blocked==4 && !ul_display_passed && ul_display_target[UL_CARGO]==2 && ul_display_target[UL_UNITS]==2);
+            assert(ul_sim[UL_CARGO]==sim_c && ul_sim[UL_UNITS]==sim_u && ul_lua[UL_CARGO]==lua0 && ul_blocked==blocked0);
+            assert(ul_callers_text(text,sizeof(text))>0 && !strcmp(text,"sites=0 full=0"));
+            /* units through the entry: the capacity answered without the update (the cache), as a blocked Lua query */
+            test_ul_chain=units_chain;assert(ul_units(station,NULL,0)==17 && ul_display_target[UL_UNITS]==3);
+            /* deeper than the chain: a frame of UniverseMapBehavior slot 11 above six frames of other code */
+            test_ul_chain=NULL;test_ul_deep=1;assert(ul_ui_query(UL_TRADE,station,0,0)==1 && ul_display_target[UL_TRADE]==1);test_ul_deep=0;
+            ul_mode=UL_OBSERVE;test_ul_chain=cargo_chain;assert(ul_ui_query(UL_CARGO,station,1,0)==0 && ul_display_passed==1 && ul_display_blocked==6);
+            ul_mode=UL_KEY;
+            test_ul_chain=trade_sim;assert(ul_ui_query(UL_TRADE,station,0,0)==0 && ul_sim[UL_TRADE]==sim_t+1);
+            test_ul_chain=cargo_sim;assert(ul_ui_query(UL_CARGO,station,1,0)==0 && ul_sim[UL_CARGO]==sim_c+1);
+            assert(ul_callers_text(text,sizeof(text))>0 && !strcmp(text,"sites=2 full=0 c:3fa89f/41ac7c=1 t:40a40a/ce0b78=1"));
+            assert(ul_status(out,sizeof(out))>0 && strstr(out," display=6/1 displayt=2/1/3/0"));
+            ul_sim[UL_CARGO]=sim_c;ul_sim[UL_TRADE]=sim_t;test_ul_chain=NULL;test_ul_lua=1;
+            ul_display_blocked=ul_display_passed=0;memset(ul_display_target,0,sizeof(ul_display_target));memset(ul_callers,0,sizeof(ul_callers));
         }
         VirtualFree(ul_page,0,MEM_RELEASE);ul_page=saved_page;
     }
@@ -219,13 +265,36 @@ static void test_ui_lazy_native_image(const char *path) {
     assert(X4P(0xdd081a)[0]==0xe8 && X4REL(0xdd081fu,*(int32_t*)(X4P(0xdd081b)))==0x3f9760u);
     assert(X4P(0x3f9799)[0]==0xe8 && X4REL(0x3f979eu,*(int32_t*)(X4P(0x3f979a)))==0x41a910u && !memcmp(X4P(0x3f978e),"\x45\x33\xc0",3));
     assert(X4P(0x2e9a2c)[0]==0xe8 && X4REL(0x2e9a31u,*(int32_t*)(X4P(0x2e9a2d)))==0x3f9760u);
-    assert(ul_display_sites[0]==0xdd081fu);
+    assert(ul_display_rva(0xdd081fu));
     /* ... and its second question: 0x4254a0 at 0xdd131d (return address 0xdd1322), which reaches the same update
      * through 0x424390 (call at 0x4254e2) and its call of 0x41a910 at 0x424424. */
     assert(X4P(0xdd131d)[0]==0xe8 && X4REL(0xdd1322u,*(int32_t*)(X4P(0xdd131e)))==0x4254a0u);
     assert(X4P(0x4254e2)[0]==0xe8 && X4REL(0x4254e7u,*(int32_t*)(X4P(0x4254e3)))==0x424390u);
     assert(X4P(0x424424)[0]==0xe8 && X4REL(0x424429u,*(int32_t*)(X4P(0x424425)))==0x41a910u);
-    assert(ul_display_sites[1]==0xdd1322u && sizeof(ul_display_sites)/sizeof(*ul_display_sites)==2);
+    assert(ul_display_rva(0xdd1322u));
+    /* The budget rows of the map (desync-26): 0x425b10 at 0xdd0ddb (-> 0x3fa8d0 at 0x4260f1 -> 0x41a910 at 0x3fa915) and
+     * 0x4256f0 at 0xdd0e01 (-> 0x42ae40 at 0x425727 -> 0x429ad0 at 0x42ae87; Station slot 1105 0x7fd4a0 -> 0x4d8110 at
+     * 0x7fd4cf): the return addresses of the recorded chains. */
+    assert(X4P(0xdd0ddb)[0]==0xe8 && X4REL(0xdd0de0u,*(int32_t*)(X4P(0xdd0ddc)))==0x425b10u && ul_display_rva(0xdd0de0u));
+    assert(X4P(0xdd0e01)[0]==0xe8 && X4REL(0xdd0e06u,*(int32_t*)(X4P(0xdd0e02)))==0x4256f0u && ul_display_rva(0xdd0e06u));
+    assert(X4P(0x4260f1)[0]==0xe8 && X4REL(0x4260f6u,*(int32_t*)(X4P(0x4260f2)))==0x3fa8d0u);
+    assert(X4P(0x3fa915)[0]==0xe8 && X4REL(0x3fa91au,*(int32_t*)(X4P(0x3fa916)))==0x41a910u);
+    assert(X4P(0x425727)[0]==0xe8 && X4REL(0x42572cu,*(int32_t*)(X4P(0x425728)))==0x42ae40u);
+    assert(X4P(0x42ae87)[0]==0xe8 && X4REL(0x42ae8cu,*(int32_t*)(X4P(0x42ae88)))==0x429ad0u);
+    assert(X4P(0x7fd4cf)[0]==0xe8 && X4REL(0x7fd4d4u,*(int32_t*)(X4P(0x7fd4d0)))==0x4d8110u);
+    /* The other ranges' paths to the updates: slot 144's trade filter, the object filter's, the trade lookups', the
+     * draw routine's trade list and its call from slot 11 (0xdd3410 at 0xdbd105, the draw routine at 0xdd34ec). */
+    {static const uint32_t calls[][2]={{0xdc781bu,0x40a4d0u},{0xe1bf86u,0x8cd9c0u},{0x8cf325u,0x41a910u},{0xde2c8cu,0x40d600u},{0xde234du,0x40ac00u},
+                                       {0xde278eu,0x40adb0u},{0xdcc3b8u,0x40adb0u},{0xdd34ecu,0xdcc0d0u},{0xdbd105u,0xdd3410u}};
+     for(unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) assert(X4P(calls[i][0])[0]==0xe8 && X4REL(calls[i][0]+5u,*(int32_t*)(X4P(calls[i][0]+1u)))==calls[i][1]);}
+    /* Every range is one whole function of the running build: a .pdata entry begins at its start and ends at its end. */
+    {const IMAGE_DATA_DIRECTORY *dir=&nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+     const RUNTIME_FUNCTION *rf=(const RUNTIME_FUNCTION*)(image+dir->VirtualAddress);const size_t count=dir->Size/sizeof(*rf);assert(count>80000);
+     for(unsigned r=0;r<UL_DISPLAY_RANGES;r++) {
+         const uint32_t begin=(uint32_t)x4_rva(ul_display_ranges[r].start),end=(uint32_t)x4_rva(ul_display_ranges[r].start+ul_display_ranges[r].size-1u)+1u;
+         size_t lo=0,hi=count;while(lo<hi) {size_t mid=(lo+hi)/2;if(rf[mid].BeginAddress<begin) lo=mid+1;else hi=mid;}
+         assert(lo<count && rf[lo].BeginAddress==begin && rf[lo].EndAddress==end && end-begin==ul_display_ranges[r].size);
+         assert(X4R(image+begin)==ul_display_ranges[r].start && X4R(image+end-1)==ul_display_ranges[r].start+ul_display_ranges[r].size-1u);}}
     /* 0x4d8110 is Defensible slot 1105 in the Container/BuildStorage/Station vtables; its fast path returns +0x680. */
     assert(*(uint64_t*)(X4P(0x2a91478))==0x140000000ULL+x4_rva(0x4d8110u) && !memcmp(X4P(0x4d813e),"\x8b\x81\x80\x06\x00\x00",6));
     /* The trade offer query 0x40a3f0 (script property lookups) calls UpdateTradeOffers without force. */

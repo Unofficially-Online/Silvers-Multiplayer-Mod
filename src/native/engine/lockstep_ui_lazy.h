@@ -114,20 +114,26 @@ static uint64_t ul_replayed;   /* forced updates of replayed calls: run, not blo
 static uint64_t *(*ul_tls_word_fn)(void); /* tests substitute */
 static uintptr_t ul_lua_base,ul_lua_end;
 static const char *ul_stage="idle";
-static int (*ul_from_lua_fn)(uint32_t *chain); /* tests substitute */
+static int (*ul_from_lua_fn)(uint32_t *chain,int *display); /* tests substitute */
 static uint32_t ul_rva(const void *p) {const unsigned char *q=p;return q>=image && q<X4P(0x6fa9000)?(uint32_t)(X4R(q)):0xffffffffu;}
+static int ul_display_rva(uint32_t rva);
 /* The Lua runtime somewhere above us; the image frames go to chain. */
 static int ul_lua_in(void *const *frames,USHORT n) {
     for(USHORT j=0;j<n;j++) if((uintptr_t)frames[j]>=ul_lua_base && (uintptr_t)frames[j]<ul_lua_end) return 1;
     return 0;
 }
-static int ul_stack_from_lua(uint32_t *chain) {
+/* chain: the first UL_CHAIN image frames below the Lua runtime; *display: any image frame below it (all of the walk, not
+ * only the chain's six) lies in one of X4's display routines (ul_display_ranges). */
+static int ul_stack_from_lua(uint32_t *chain,int *display) {
     void *frames[48];USHORT n=unwind_capture(1,48,frames,NULL);int lua=0;unsigned k=0;
     for(unsigned i=0;i<UL_CHAIN;i++) chain[i]=0xffffffffu;
+    *display=0;
     for(USHORT j=0;j<n;j++) {
         uintptr_t a=(uintptr_t)frames[j];
         if(a>=ul_lua_base && a<ul_lua_end) {lua=1;break;}
-        uint32_t rva=ul_rva(frames[j]);if(rva!=0xffffffffu && k<UL_CHAIN) chain[k++]=rva;
+        uint32_t rva=ul_rva(frames[j]);if(rva==0xffffffffu) continue;
+        if(k<UL_CHAIN) chain[k++]=rva;
+        if(ul_display_rva(rva)) *display=1;
     }
     if(InterlockedCompareExchange(&unwind_compare_on,0,0)) {   /* native_gate_unwind_compare */
         void *old[48];const USHORT m=RtlCaptureStackBackTrace(0,48,old,NULL);
@@ -201,12 +207,36 @@ static int ul_callers_text(char *out,size_t cap) {
  * return addresses in its chain is a UI query: 'block' and 'key' skip it (the map shows the storage the simulation
  * last brought the station to, as the Lua menus do), 'observe' counts it. display=<skipped>/<run>.
  * The same draw routine asks 0x4254a0 for the station at 0xdd131d (-> 0x424390 -> 0x41a910 at 0x424424): run mg5,
- * with the first site skipped, still had 8,419 cargo updates on the map's client alone, all of this chain. */
-static const uint32_t ul_display_sites[]={0xdd081fu,0xdd1322u};
-static uint64_t ul_display_blocked,ul_display_passed;
-static int ul_from_display(const uint32_t *chain) {
-    for(unsigned i=0;i<UL_CHAIN;i++)
-        for(unsigned s=0;s<sizeof(ul_display_sites)/sizeof(*ul_display_sites);s++) if(chain[i]==ul_display_sites[s]) return 1;
+ * with the first site skipped, still had 8,419 cargo updates on the map's client alone, all of this chain.
+ * Those two sites (0xdd081f, 0xdd1322) were the whole rule until 13 Dec 2026. The same routine also draws the budget rows of
+ * the player's own stations: 0x425b10 at 0xdd0ddb (cargo: -> 0x3fa8d0 at 0x4260f1 -> 0x41a910) and 0x4256f0 at 0xdd0e01
+ * (units: -> 0x42ae40 -> GetWantedSupplyOrders 0x429ad0 -> Station slot 1105 -> 0x4d8110); their only other callers are
+ * the Lua exports GetTradeWareBudget / GetSupplyBudget. Four live splits of 12-13 Dec 2026 (trade / mining scripts'
+ * trade.find.* drawing a different number of random numbers): the simulation-counted sites c:3fa91a/4260f6 and
+ * u:7fd4d4/429b3f rose on one client only, in the window where a player-owned station's production cycle ended and its
+ * trade offers were updated on that client 5 to 15 ticks before the other; the miners and traders of that station then
+ * searched offer lists of a different length.
+ * So the rule is a RANGE rule now: a call is a display query when ANY image frame below the first Lua frame (the whole
+ * walk, not only the chain's six) lies in one of the routines below, given by their 9.00 extents (.pdata; the frames
+ * are 9.00 RVAs through X4R, so one table serves both builds; the image test checks every extent against the running
+ * build's .pdata). They are X4's map and radar presentation code (U::UniverseMapBehavior and the behaviours that call
+ * it); nothing the simulation runs passes through them, so whatever they bring up to date happens on one client only:
+ *   0xdcc0d0  the map's draw routine (the sites above, the budget rows, trade offer lists 0x40adb0, builds 0x38cc20);
+ *   0xdb8580  UniverseMapBehavior slot 11 (its update; also BuildPlotPlacementMapBehavior's, called by RadarBehavior's);
+ *   0xdc3a00  UniverseMapBehavior slot 144 (also RadarBehavior's): trade offer filter 0x40a4d0 at 0xdc781b;
+ *   0xe1be30  the map's object filter (called by 0xda5070 and 0xddd570): 0x8cd9c0 -> 0x41a910, 0x40a630 -> trade;
+ *   0xde21b0  the map's trade lookups (called by 0xdda3f0 and 0xddd570): 0x40d600, 0x40ac00, 0x40adb0.
+ * With these in the table no function of the map, radar, construction, upgrade or editor behaviours reaches the cargo,
+ * trade, units or build update by direct calls outside them (atlas, 13 Dec). 'block' and 'key' skip such a call (the
+ * map shows the station as the simulation last brought it, as the Lua menus do), 'observe' counts and runs it.
+ * display=<skipped>/<run>; displayt=<cargo>/<trade>/<units>/<build> skipped. */
+static const struct {uint32_t start,size;} ul_display_ranges[]={
+    {0xdcc0d0u,0x72dau},{0xdb8580u,0x5e63u},{0xdc3a00u,0x53b5u},{0xe1be30u,0x1e9u},{0xde21b0u,0xc77u},
+};
+#define UL_DISPLAY_RANGES (sizeof(ul_display_ranges)/sizeof(*ul_display_ranges))
+static uint64_t ul_display_blocked,ul_display_passed,ul_display_target[UL_TARGETS];
+static int ul_display_rva(uint32_t rva) {
+    for(unsigned s=0;s<UL_DISPLAY_RANGES;s++) if(rva-ul_display_ranges[s].start<ul_display_ranges[s].size) return 1;
     return 0;
 }
 /* 1: a UI query in an admitted frame that 'block' skips; 0: run natively. */
@@ -215,13 +245,13 @@ static int ul_ui_query(unsigned target,const void *container,uint64_t a1,uint64_
     int window=ul_window_to && stats.issued>=ul_window_from && stats.issued<=ul_window_to;
     if(GetCurrentThreadId()!=ui_thread) {
         InterlockedIncrement64(&ul_other[target]);
-        if(window) {uint32_t off[UL_CHAIN];(ul_from_lua_fn?ul_from_lua_fn:ul_stack_from_lua)(off);ul_record(target,container,off,0,0,a1,a2,ul_state_of(target,container));}
+        if(window) {uint32_t off[UL_CHAIN];int shown;(ul_from_lua_fn?ul_from_lua_fn:ul_stack_from_lua)(off,&shown);ul_record(target,container,off,0,0,a1,a2,ul_state_of(target,container));}
         return 0;
     }
-    uint32_t chain[UL_CHAIN];int lua=(ul_from_lua_fn?ul_from_lua_fn:ul_stack_from_lua)(chain);
-    if(!lua && ul_from_display(chain)) {
+    uint32_t chain[UL_CHAIN];int display=0;int lua=(ul_from_lua_fn?ul_from_lua_fn:ul_stack_from_lua)(chain,&display);
+    if(!lua && display) {
         int skip=ul_mode>=UL_BLOCK;
-        if(skip) ++ul_display_blocked; else ++ul_display_passed;
+        if(skip) {++ul_display_blocked;++ul_display_target[target];} else ++ul_display_passed;
         if(window) ul_record(target,container,chain,skip,0,a1,a2,ul_state_of(target,container));
         return skip;
     }
@@ -390,7 +420,7 @@ static int ul_arm(int mode) {
     for(unsigned i=0;i<UL_TARGETS;i++) ul_write_code(ul_page+UL_STUB*i,i,X4P(ul_targets[i].rva));
     if(!VirtualProtect(ul_page,0x1000,PAGE_EXECUTE_READ,&ignored)) {ul_stage="page";return 0;}
     FlushInstructionCache(GetCurrentProcess(),ul_page,0x1000);
-    memset(ul_lua,0,sizeof(ul_lua));memset(ul_sim,0,sizeof(ul_sim));memset(ul_callers,0,sizeof(ul_callers));ul_callers_full=0;for(unsigned i=0;i<UL_TARGETS;i++) ul_other[i]=0;ul_blocked=ul_unmapped=ul_unkeyed=0;memset(ul_keyed,0,sizeof(ul_keyed));ul_rows=0;ul_failures=0;ul_restored=0;ul_map_blocked=ul_map_passed=0;ul_display_blocked=ul_display_passed=0;
+    memset(ul_lua,0,sizeof(ul_lua));memset(ul_sim,0,sizeof(ul_sim));memset(ul_callers,0,sizeof(ul_callers));ul_callers_full=0;for(unsigned i=0;i<UL_TARGETS;i++) ul_other[i]=0;ul_blocked=ul_unmapped=ul_unkeyed=0;memset(ul_keyed,0,sizeof(ul_keyed));ul_rows=0;ul_failures=0;ul_restored=0;ul_map_blocked=ul_map_passed=0;ul_display_blocked=ul_display_passed=0;memset(ul_display_target,0,sizeof(ul_display_target));
     ul_mode=mode;ul_installed=1;
     for(unsigned i=0;i<UL_TARGETS;i++) {
         unsigned char orig[5],patch[5]={0xe9};int32_t d=ul_rel(i);memcpy(orig,X4P(ul_targets[i].rva),5);memcpy(patch+1,&d,4);
@@ -424,12 +454,13 @@ static int ul_row(uint64_t index,char *out,size_t cap) {
 }
 static int ul_status(char *out,size_t cap) {
     static const char *const modes[4]={"off","observe","block","key"};
-    int n=snprintf(out,cap,"installed=%d mode=%s frame=%llu lua=%llu/%llu/%llu sim=%llu/%llu/%llu other=%lld/%lld/%lld blocked=%llu unmapped=%llu rows=%lld window=%llu-%llu restored=%d stage=%s failures=%lld keyed=%llu/%llu/%llu unkeyed=%llu build=%llu/%llu/%lld map=%llu/%llu display=%llu/%llu",
+    int n=snprintf(out,cap,"installed=%d mode=%s frame=%llu lua=%llu/%llu/%llu sim=%llu/%llu/%llu other=%lld/%lld/%lld blocked=%llu unmapped=%llu rows=%lld window=%llu-%llu restored=%d stage=%s failures=%lld keyed=%llu/%llu/%llu unkeyed=%llu build=%llu/%llu/%lld map=%llu/%llu display=%llu/%llu displayt=%llu/%llu/%llu/%llu",
         ul_installed,modes[ul_mode>=0 && ul_mode<4?ul_mode:0],(unsigned long long)stats.issued,(unsigned long long)ul_lua[0],(unsigned long long)ul_lua[1],
         (unsigned long long)ul_lua[2],(unsigned long long)ul_sim[0],(unsigned long long)ul_sim[1],(unsigned long long)ul_sim[2],(long long)ul_other[0],(long long)ul_other[1],(long long)ul_other[2],(unsigned long long)ul_blocked,
         (unsigned long long)ul_unmapped,(long long)ul_rows,(unsigned long long)ul_window_from,(unsigned long long)ul_window_to,ul_restored,ul_stage,(long long)ul_failures,(unsigned long long)ul_keyed[0],(unsigned long long)ul_keyed[1],(unsigned long long)ul_keyed[2],(unsigned long long)ul_unkeyed,
         (unsigned long long)ul_lua[UL_BUILD],(unsigned long long)ul_sim[UL_BUILD],(long long)ul_other[UL_BUILD],   /* build: UI queries / simulation calls / other threads */
         (unsigned long long)ul_map_blocked,(unsigned long long)ul_map_passed,
-        (unsigned long long)ul_display_blocked,(unsigned long long)ul_display_passed);
+        (unsigned long long)ul_display_blocked,(unsigned long long)ul_display_passed,
+        (unsigned long long)ul_display_target[UL_CARGO],(unsigned long long)ul_display_target[UL_TRADE],(unsigned long long)ul_display_target[UL_UNITS],(unsigned long long)ul_display_target[UL_BUILD]);
     return n>0 && (size_t)n<cap?n:0;
 }

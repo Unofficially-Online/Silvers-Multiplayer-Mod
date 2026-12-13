@@ -1223,7 +1223,8 @@ static void finish(unsigned reason) {
     if(path_installed) {path_restored=swap_path(path_patched,path_original);if(path_restored) path_installed=0;}
     if(installed) {stats.restored=swap_word(patched_word,original_word);if(stats.restored) installed=0;}
     if(!minimize_restore()) stats.restored=0;
-    if(!sl_setup_restore()) stats.restored=0;
+    if(!sl_setup_stop()) stats.restored=0;   /* the guard stays in X4's code (lockstep_streamline.h) */
+    sl_rebuild_after_stop();
     path_det_restore();if(path_det_budget_applied) stats.restored=0;
     pstamp_restore();ppass_restore();if(ppass_installed) stats.restored=0;
     ppar_restore();if(ppar_installed) stats.restored=0;
@@ -5462,7 +5463,11 @@ static int lua_spent(lua_State *L) {p_lua_pushnumber(L,used?stats.active?2:1:0);
  * -3 X4's GetGameStartName() is not "startmenu"); gate.image_status(): the row with the RVAs restored and left.
  * lockstep_image_restore.h. */
 static int lua_image_take(lua_State *L) {p_lua_pushnumber(L,imr_take((unsigned char*)GetModuleHandleW(NULL)));return 1;}
-static int lua_unhook(lua_State *L) {p_lua_pushnumber(L,imr_unhook(used!=0,stats.active!=0,used && !stats.active?imr_at_start_menu():0));return 1;}
+static int lua_unhook(lua_State *L) {
+    const int left=imr_unhook(used!=0,stats.active!=0,used && !stats.active?imr_at_start_menu():0);
+    if(left>=0) sl_setup_after_unhook();   /* the Streamline guard back at once (lockstep_streamline.h) */
+    p_lua_pushnumber(L,left);return 1;
+}
 /* gate.again_state(): this copy's session flags (native_gate_again diagnostics): used, active, the stop reason, steps issued, boot mode/phase. */
 static int lua_again_state(lua_State *L) {
     char s[160];const int n=snprintf(s,sizeof(s),"used=%d active=%d reason=%u issued=%llu boot=%d/%d",used,(int)stats.active,(unsigned)stats.reason,
@@ -7104,7 +7109,7 @@ GATE_EXPORT int luaopen_x4lan_gate(lua_State *L) {
     METHOD(pilot_native);METHOD(pilot_native_refusals);METHOD(pilot_stock);METHOD(pilot_stock_pins);METHOD(pilot_settings_held);METHOD(pilot_settings_poke);METHOD(pilot_stock_callers);METHOD(pilot_present);METHOD(pilot_present_pause);METHOD(pilot_present_resume);METHOD(pilot_present_diff);METHOD(pilot_death);METHOD(pilot_foot);METHOD(pilot_foot_bodies);METHOD(pilot_foot_slots);METHOD(pilot_chair);METHOD(pilot_helm);METHOD(pilot_foot_settle);METHOD(pilot_foot_seed);METHOD(pilot_teleport);METHOD(pilot_teleport_frame);METHOD(pilot_death_frame);METHOD(pilot_death_cause);METHOD(pilot_death_ship);METHOD(pilot_slot_made);METHOD(pilot_death_suit);METHOD(pilot_death_home);METHOD(pilot_death_range);METHOD(pilot_death_out);METHOD(pilot_suit_wares);METHOD(crash_note);METHOD(first_wait);METHOD(step_watch);METHOD(step_watch_status);METHOD(arm_early);METHOD(cutscene_ready);METHOD(cutscene_ready_status);METHOD(cutscene_ready_row);METHOD(pilot_death_status);METHOD(pilot_stock_capture);METHOD(pilot_stock_apply);METHOD(pilot_stock_inject);METHOD(pilot_stock_local);METHOD(pilot_magnet);METHOD(pilot_input_bank);METHOD(pilot_stock_frame);
     METHOD(virtual_players);METHOD(virtual_players_status);METHOD(virtual_players_regions);METHOD(virtual_players_undeclared);METHOD(virtual_players_map);METHOD(virtual_players_hashes);METHOD(virtual_players_raw);METHOD(virtual_players_neighbours);
     METHOD(ui_replay);METHOD(ui_replay_pins);METHOD(ui_replay_take);METHOD(ui_replay_stage);METHOD(ui_replay_push);METHOD(ui_replay_ref);METHOD(ui_replay_resolve);METHOD(ui_replay_lua);METHOD(ui_replay_bypass);METHOD(ui_replay_result);METHOD(ui_replay_frame);METHOD(ui_replay_status);METHOD(ui_replay_refusals);METHOD(ui_replay_fail);METHOD(ui_replay_saved);METHOD(ui_replay_missile_hold);METHOD(ui_replay_queue_run);METHOD(ui_replay_queue_seen);METHOD(ui_replay_queue_index);METHOD(ui_replay_ship_refused);METHOD(ui_replay_local);
-    METHOD(ui_guard);METHOD(ui_compslot);METHOD(ui_compslot_talk);METHOD(ui_compslot_part);METHOD(ui_compslot_parts);METHOD(ui_reload_hold);METHOD(ui_guard_pins);METHOD(ui_guard_status);METHOD(ui_guard_refusals);
+    METHOD(ui_guard);METHOD(ui_compslot);METHOD(ui_compslot_talk);METHOD(ui_compslot_seat_hint);METHOD(ui_compslot_picker);METHOD(ui_compslot_part);METHOD(ui_compslot_parts);METHOD(ui_reload_hold);METHOD(ui_guard_pins);METHOD(ui_guard_status);METHOD(ui_guard_refusals);
     METHOD(ui_build);METHOD(ui_build_add);METHOD(ui_build_flush);METHOD(ui_build_part);METHOD(ui_build_step);METHOD(ui_build_lua_done);METHOD(ui_build_frame);METHOD(ui_build_status);METHOD(ui_build_refusals);METHOD(ui_build_plan);METHOD(ui_build_planned);
     METHOD(ui_missions);METHOD(ui_missions_push);METHOD(ui_missions_run);METHOD(ui_missions_cue_ref);METHOD(ui_missions_cue_resolve);METHOD(ui_missions_frame);METHOD(ui_missions_state);METHOD(ui_missions_status);METHOD(ui_missions_rows);
     METHOD(ui_trade_pins);METHOD(ui_trade_run);METHOD(ui_trade_subject);METHOD(ui_trade_scope);METHOD(ui_trade_scope_end);METHOD(ui_trade_money);METHOD(ui_trade_account);METHOD(ui_trade_frame);METHOD(ui_trade_status);

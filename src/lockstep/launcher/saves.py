@@ -4,7 +4,7 @@ Every client's gate saves the world at the same tick boundaries and plays on (lo
 one PERIODIC_SAVE row per save. x4ls play moves each save of its own clients out of the disposable profile into
 RUN/saves/c<K>-t<TICK>.xml.gz, checks it against the SHA-256 the gate announced, lists it in RUN/saves/saves.jsonl and
 keeps only what a later look needs:
-  - while the session is in sync: the newest KEEP ticks (default 3: half an hour at a save every 10 minutes);
+  - while the session is in sync: the newest KEEP ticks (default 3: 45 minutes at a save every 15 minutes);
   - once the relay has named a first desync tick D: the newest KEEP ticks before D stay for good (the worlds a rerun starts
     from), of the ticks from D on only the first one (both clients' worlds right after the split, for
     tools/dev/checkpoint_diff.py), later ones are deleted as they arrive.

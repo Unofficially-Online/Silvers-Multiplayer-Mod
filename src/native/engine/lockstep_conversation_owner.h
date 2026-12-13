@@ -101,6 +101,13 @@ static int cvo_own_choices(unsigned slot) {
     int state=-1,current=0;
     return slot>=2 && cvo_armed && cvo_owner==slot && cvo_state && cvo_state(&state,&current) && state==5 && current;
 }
+/* The conversation manager also holds one first-person input request while speaking or offering
+ * choices. Only its owner sees the dialog. Leave a pending, suspended or unowned dialog alone. */
+static int cvo_other_speaking(unsigned slot) {
+    int state=-1,current=0;
+    return slot && cvo_armed && cvo_owner && cvo_owner!=slot && cvo_state && cvo_state(&state,&current) &&
+           current && (state==3 || state==4 || state==5);
+}
 /* Once per tick, the probe's frame: the owner of now (0 nobody). */
 static unsigned cvo_frame(uint64_t tick) {
     if(!cvo_armed || !cvo_owner) return 0;

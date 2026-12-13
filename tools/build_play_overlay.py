@@ -52,7 +52,10 @@ TICK_MAX = 8388607    # pilot window bound (lockstep_pilot_inputs.h PILOT_TICK_M
 # SaveGame: held; with a session the probe turns a person's save into a save of the session by every client
 # (native_gate_milestones). LoadGame: a load of one client is no part of a session (said once in game).
 PLAY_LUA_BLOCK = ('Pause', 'Unpause', 'SaveGame', 'LoadGame')
-SAVE_EVERY_MINUTES = 10   # --save-every's default (sessions of Windows clients without open slots)
+# --save-every's default (sessions of Windows clients without open slots). 15 since 13 Dec (was 10): each periodic save stops
+# every PC for the slowest PC's X4 save call (the owner's 13 Dec game, 64-66 MB: 2.2 s on the host, 3.1 s on the other PC,
+# nearly all X4's own walk of the world on its main thread; deflate level 1 already), so a third fewer of those stops.
+SAVE_EVERY_MINUTES = 15
 # Play mode keeps the world hash in every digest (desyncs are still found) but writes no per-object world pages: a capture
 # is about 120 MB of WORLD_OBJECT rows per client (smoke 8 Nov: 238 of 280 MB after 2 minutes). x4ls triage asks for
 # pages of its window again (native_gate_world_pages_window).

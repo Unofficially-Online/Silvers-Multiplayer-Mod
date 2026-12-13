@@ -1188,6 +1188,7 @@ static void pres_refill_call(void *camera) {
     __except(pres_fault_filter(GetExceptionInformation(),"refill")) {pres_fault_stop();}
 }
 static void uics_seat_pick(unsigned char *player);   /* lockstep_ui_compslot.h */
+static void uics_seat_hover(unsigned char *player);
 /* The click's pick was asked for (header, 9fe5ed): taken over from X4's own call, in the scope that is open. */
 static void pres_click_take(void *player) {
     uint32_t asked=0;
@@ -1202,7 +1203,7 @@ static void pres_pick_call(void *player) {
     ffig_pick_refresh();
     if(!pres_enter()) {pres_fn.pick(player);return;}
     InterlockedIncrement64(&pres_picks);
-    __try {pres_fn.pick(player);pres_click_take(player);pres_leave();}
+    __try {pres_fn.pick(player);uics_seat_hover(player);pres_click_take(player);pres_leave();}
     __except(pres_fault_filter(GetExceptionInformation(),"pick")) {pres_fault_stop();}
 }
 /* gate.pilot_present_pause / resume: the probe's own frame runs canonical inside slot 6. The resume answers 1 when

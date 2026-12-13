@@ -392,7 +392,7 @@ static void pvehk_fade_restore(void) {
  * "Fast Travel To" menu by name ("PlatformUndockMenu", the call at 0x71b50f). Host log of that game: slot 1 and slot 2
  * both opened it in the same step (33317), the other player's open map closed by it. 71b190 is a site like the seating's:
  * the menu opens on the client whose own slot runs the key (slot 1's key outside any scope: client 1) and nowhere
- * else. Slot k's UNDOCK never reaches 71b190 (lockstep_pilot_teleport.h ptele_undock_key: never the menu). 71bac0
+ * else. Slot k's UNDOCK never reaches 71b190 (ptele_undock_key can ask its local UI for the picker separately). 71bac0
  * drops 71b190's answer (case 0xd3: call, break), so a menu left out here changes nothing that the step reads. */
 #define PVEHK_MENU_UNDOCK 0x71b190u            /* UNDOCK's handler (pinned in lockstep_pilot_teleport.h) */
 #define PVEHK_MENU_UNDOCK_END 0x71b6b5u
@@ -1224,7 +1224,17 @@ static unsigned char pvehk_computer_hazard_patched[6],pvehk_computer_atmosphere_
  * of a slot k's player runs (lockstep_hazard_check.h hzc_moving, the player timer's wrapper), the emitter is that
  * player's own +0x30, as X4's is its own player's; anything else X4's. Presentation only (the click's own draw at
  * 0x7120e8 is after it, unchanged). The call lies in one block inside the hazard check's pinned block (read as X4's while
- * it is this call: hzc_block_ok); the sound start 0x14e94f0 pinned. Status computer=...: clicks moved/kept. */
+ * it is this call: hzc_block_ok); the sound start 0x14e94f0 pinned. Status computer=...: clicks moved/kept.
+ * Its client (12 Dec, the owner's game, 0.26.5.7-rc2: player 1's hazard warnings played on player 2's PC; every
+ * hazard of that game was player 2's, and both clients started player 2's clicks). region_radiation_01 is a 2D sound
+ * (libraries/sound_library.xml is3d="0"); the voice update places only a 3D voice (0x14f1740 reads voice +0x60), so a 2D
+ * voice is never measured against its range nor stopped for it: a click started on a client is heard there wherever its
+ * emitter is (the paragraph above holds only for a 3D sound). X4 clicks for its one player on its one PC. So the click
+ * starts only on the client whose slot the moving player is (player 1's object: slot 1; P_k: slot k), the rule of the
+ * attack alert (lockstep_local_audio.h laud_alert_sound); on every other client the call is skipped (its value is unused:
+ * 0x7120dc overwrites rax). A Move of no slot's player, or outside a session, passes as it came. The click's own draw
+ * (0x7120e8, Random::FloatState on the player scope's word) comes after the call and runs on every client alike: only the
+ * sound is routed. Status ... click_owner=played/dropped. */
 #define PVEHK_HAZARD_CLICK HZC_CLICK_CALL            /* call 0x14e94f0 */
 #define PVEHK_HAZARD_SOUND 0x14e94f0u
 #define PVEHK_HAZARD_SOUND_SIZE 0x9au
@@ -1232,13 +1242,16 @@ static unsigned char pvehk_computer_hazard_patched[6],pvehk_computer_atmosphere_
 #define PVEHK_HAZARD_CLICK_STUB 0xbe0u               /* on the slots' near page, after the atmosphere's */
 #define PVEHK_PLAYER_SOUND_INTERFACE 0x30u           /* a player's sound interface (0x9f7de0's +0x30) */
 typedef uintptr_t (*pvehk_sound_fn)(void*,void*,void*,void*,void*,void*,int,float,float,short,double,int,void*,void*);
-static volatile LONG64 pvehk_clicks_moved,pvehk_clicks_kept;
+static volatile LONG64 pvehk_clicks_moved,pvehk_clicks_kept,pvehk_clicks_played,pvehk_clicks_dropped;
 static pvehk_sound_fn pvehk_sound_test;   /* tests: in place of 0x14e94f0 */
 static uintptr_t pvehk_hazard_click(void *manager,void *sound,void *emitter,void *r9,void *a5,void *a6,int a7,float a8,float a9,short a10,
                                     double a11,int a12,void *a13,void *a14) {
     unsigned char *const moving=(unsigned char*)hzc_moving;int moved=0;
-    for(unsigned k=2;moving && !moved && k<=PILOT_SLOTS;k++) if(pslots[k].player==moving) {emitter=moving+PVEHK_PLAYER_SOUND_INTERFACE;moved=1;}
+    unsigned slot=moving && moving==pslot_p1?1u:0u;
+    for(unsigned k=2;moving && !moved && k<=PILOT_SLOTS;k++) if(pslots[k].player==moving) {emitter=moving+PVEHK_PLAYER_SOUND_INTERFACE;moved=1;slot=k;}
     InterlockedIncrement64(moved?&pvehk_clicks_moved:&pvehk_clicks_kept);
+    if(slot && stats.active && slot!=stats.slot) {InterlockedIncrement64(&pvehk_clicks_dropped);return 0;}   /* another player's click */
+    if(slot) InterlockedIncrement64(&pvehk_clicks_played);
     return (pvehk_sound_test?pvehk_sound_test:(pvehk_sound_fn)(void*)(X4B(pnat_base,PVEHK_HAZARD_SOUND)))(manager,sound,emitter,r9,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14);
 }
 #define PVEHK_COMPUTER_ENGAGED 0x72c0a6u             /* mov rdx,r14; mov rcx,rsi before the engaged post at 0x72c0ac */
@@ -1636,8 +1649,9 @@ static int pvehk_computer_status(char *out,size_t capacity) {
         (long long)pvehk_bar_shown,(long long)pvehk_bar_hidden,(long long)pvehk_bar_kept);
     if(n<=0 || (size_t)n>=capacity) return 0;
     char input[40];if(!pvehk_input_text(input,sizeof(input))) strcpy(input,"-");
-    const int m=snprintf(out+n,capacity-(size_t)n," hold=%d/%lld/%lld/%lld handover=%d/%lld input=%s",pvehk_hold_installed,(long long)pvehk_hold_own,
-                         (long long)pvehk_hold_kept,(long long)pvehk_hold_steer,pvehk_handover_on,(long long)pvehk_handovers,input);
+    const int m=snprintf(out+n,capacity-(size_t)n," hold=%d/%lld/%lld/%lld handover=%d/%lld input=%s click_owner=%lld/%lld",pvehk_hold_installed,
+                         (long long)pvehk_hold_own,(long long)pvehk_hold_kept,(long long)pvehk_hold_steer,pvehk_handover_on,(long long)pvehk_handovers,input,
+                         (long long)pvehk_clicks_played,(long long)pvehk_clicks_dropped);
     return m>0 && (size_t)m<capacity-(size_t)n?n+m:0;
 }
 /* ---- a slot's player's sector, zone and cluster changes for the scripts nobody owns (with native_gate_shared_listeners) ----

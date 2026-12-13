@@ -148,7 +148,9 @@ function K.as_click(p,fn,...)
  p.local_mark(0)
  local opened=p.present and p.present(true) or false
  local results
- if gate.ui_replay_local()==1 then results=X4LAN_UI_REPLAY_CORE.held(p.env or {},fn,...) else results={n=2,false,'not_local'} end
+ if (p.own_slot or 1)>1 and not opened then results={n=2,false,'no_player_scope'}
+ elseif gate.ui_replay_local()==1 then results=X4LAN_UI_REPLAY_CORE.held(p.env or {},fn,...)
+ else results={n=2,false,'not_local'} end
  if opened then p.present(false) end
  p.local_mark(1)
  return unpack(results,1,results.n)
@@ -224,12 +226,33 @@ function K.applied(S,p,slot,seen)
  end
  local map=K.shown_menu(p,'MapMenu')
  if map and own and plot and plot~='0' and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function' then
-  S.plot_select={slot=slot,plot=plot}   -- the apply captures nothing: selected as this player's click (K.plot_select)
+  S.plot_select={slot=slot,plot=plot,menu=map,record=map.plotData}   -- selected as this player's click (K.plot_select)
  elseif map and map.infoTableMode=='plots' and (plot or other) and type(map.refreshInfoFrame)=='function' then
   map.over=true      -- the stock map's own "draw the info frame again" flag (updatePlotData sets it)
  end
  if own and plot and not (map and plot~='0' and map.mode=='selectbuildlocation') then
   K.plot_row(p,slot,plot,map,plot=='0' and 'no_plot' or not map and 'no_map' or 'mode_'..tostring(map.mode))
+  if plot=='0' and p.notify then pcall(p.notify,'X4 could not reserve the new plot. Choose another location and try again.') end
+ end
+end
+-- A placement that fails in the map can leave no event at all on the host. Record the
+-- local attempt separately from the later reservation. Never retry a reservation here.
+function K.watch_plot_pick(S,p,map)
+ local select_target=map.onRenderTargetSelect
+ if type(select_target)~='function' then return end
+ map.onRenderTargetSelect=function(...)
+  local d=map.plotData
+  if map.mode~='selectbuildlocation' or not (d and d.active) then return select_target(...) end
+  local results=X4LAN_UI_REPLAY_CORE.held(p.env,select_target,...)
+  local status=not results[1] and 'error' or not d.active and 'placement_ended' or 'still_active'
+  if status=='still_active' and map.holomap and map.holomap~=0 then
+   local ok,valid=pcall(function() return p.C.IsCurrentBuildMapPlotValid(map.holomap) end)
+   if ok and valid==false then status='invalid_location' end
+  end
+  p.log(string.format('UI_BUILD_PLOT_PICK tick=%s slot=%d sector=%s status=%s%s',tostring(S.tick),p.own_slot or 1,
+    tostring(d.sector),status,results[1] and '' or ' why='..tostring(results[2])))
+  if not results[1] then error(results[2],0) end
+  return unpack(results,2,results.n)
  end
 end
 -- This player's new plot selected in the map, as the stock map selects it when ReserveBuildPlot answers: from the
@@ -244,6 +267,23 @@ function K.plot_select(S,p)
  if not (map and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function') then
   K.plot_row(p,want.slot,want.plot,map,not map and 'no_map' or 'mode_'..tostring(map.mode))
   return
+ end
+ -- A just-created plot can exist before it has a shared identity. X4's selection
+ -- and redraw both try to pay it in unclaimed space. The build capture requires
+ -- the nonzero check in the last four bytes of the reference (uirep_check_of).
+ -- Wait for that check, without reserving again or replacing a newer selection.
+ if want.wait and (map~=want.menu or map.plotData~=want.record or (map.plotData and map.plotData.active)) then
+  K.plot_row(p,want.slot,want.plot,map,'selection_changed')
+  return
+ end
+ if p.gate and p.gate.ui_replay_ref then
+  local ref=p.gate.ui_replay_ref(want.plot)
+  if not ref or ref:sub(-8)=='00000000' then
+   want.wait=(want.wait or 0)+1
+   if want.wait<=8 then S.plot_select=want
+   else K.plot_row(p,want.slot,want.plot,map,'unmapped') end
+   return
+  end
  end
  local ok,why=K.as_click(p,function()
   map.updatePlotData(p.env.ConvertStringTo64Bit(want.plot),true)
@@ -500,6 +540,7 @@ function K.session(p)
    local names=type(menu)=='table' and K.SCOPES[menu.name]
    if names and not S.wrapped[menu.name] then
     S.wrapped[menu.name]=true
+    if build and menu.name=='MapMenu' then K.watch_plot_pick(S,p,menu) end
     local count=0
     for _,name in ipairs(names) do
      local orig=menu[name]
@@ -615,8 +656,8 @@ function K.session(p)
   -- the open menus read the plot again: as this player's click too (the stock plot record may pay: K.as_click)
   if S.plot_settle and env.getElapsedTime and env.getElapsedTime()>=S.plot_settle then
    S.plot_settle=nil
-   local settled,why=pcall(K.as_click,p,K.plot_settled,S,p,env.getElapsedTime())
-   if not settled then log('UI_BUILD_MENU_ERROR tick='..tick..' plot why='..tostring(why)) end
+   local ok,settled,why=pcall(K.as_click,p,K.plot_settled,S,p,env.getElapsedTime())
+   if not ok or not settled then log('UI_BUILD_MENU_ERROR tick='..tick..' plot why='..tostring(ok and why or settled)) end
   end
   if R and R.applied_world~=S.world_seen then
    S.world_seen=R.applied_world

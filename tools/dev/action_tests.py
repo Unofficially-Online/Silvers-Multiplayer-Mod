@@ -1339,6 +1339,61 @@ class MapOpen:
         check('held', bool(held) and 'shown=true' in held['text'], "still open %d ticks later: %s" % (a.ticks, held['text'] if held else 'no row'))
 
 
+class MapBudget:
+    """Player 1's own solar power plant (the station_ready fixture, in player 1's cluster after the apart warp; player 2
+    stays in the start sector) and player 1's map open on it for the run: the map's draw routine asks for the budget rows
+    and the storage of the player's own stations (0x425b10 / 0x4256f0 / 0x3f9760 / 0x4254a0, no Lua on the stack). Before
+    the display range rule of lockstep_ui_lazy.h those calls brought the station's production and trade offers up to
+    player 1's frame time on player 1's client only (desync-26: four live splits of trade and mining scripts, 12-13 Dec
+    2026). Evidence: UI_LAZY status display=/displayt= rising on client 1 only, UI_LAZY_CALLERS c:3fa91a/4260f6 and
+    u:7fd4d4/429b3f absent or equal on both clients, the station's storage read the same on both at the same ticks
+    (watch stations_cargo: the 'readings' check), the world check in sync."""
+    name = 'mapbudget'
+    minutes = 17
+    marks = ('open_look', 'station_on')
+    sets = ('native_gate_world_hash_stride=300',)
+    LIMIT = 30000
+    READY_AT = 90
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--ticks', type=int, default=17000, help='how long player 1 keeps the map open')
+
+    @staticmethod
+    def chain(k, a):
+        if k != 1:
+            return [('idle', 'wait', 600 + a.ticks + 300)]
+        return [
+            ('before', 'wait', 600),
+            ('open', 'op', 'menu_open', 'MapMenu'),
+            ('open_wait', 'wait', 60),
+            ('open_look', 'op', 'menu_look', 'MapMenu'),
+            ('station_on', 'op', 'map_station', 8000),          # the camera on the station, selected, the property list
+            ('held', 'wait', a.ticks // 2),
+            ('station_on2', 'op', 'map_station', 8000),
+            ('held2', 'wait', a.ticks - a.ticks // 2),
+            ('held_look', 'op', 'menu_look', 'MapMenu'),
+            ('close', 'op', 'menu_close', 'MapMenu'),
+            ('after', 'wait', 240),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('stations_cargo',)]   # both clients read the station's storage at the same ticks: they must agree
+
+    @staticmethod
+    def plan(a):
+        fixtures = apart_warps(a) + [(40, 'wallet', 1000000), (MapBudget.READY_AT, 'station_ready', 1, 0)]
+        return [fixtures + [(200 + 30 * (k - 1), 'chain', MapBudget.LIMIT, MapBudget.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        c = clients[1]
+        shown, held = last_answer(c, 'open_look'), last_answer(c, 'held_look')
+        check('open', bool(shown) and 'shown=true' in shown['text'], "player 1's map: %s" % (shown['text'] if shown else 'no row'))
+        check('held', bool(held) and 'shown=true' in held['text'], "still open %d ticks later: %s" % (a.ticks, held['text'] if held else 'no row'))
+
+
 class ConvMenu:
     """Player 1 talks to a person of the wharf (the crew test's comm after docking: the world's one conversation, player
     1's). While it runs, player 2 presses Escape, Escape again, then opens the map as its key does and closes it. Each
@@ -13473,7 +13528,7 @@ class MapSway:
               "C: player 1's own head sways with its own flight (head %s, up to %.0f um / %.0f urad, changed in %d frames)" % (
                   ','.join(f['heads']), f['max_um'], f['max_urad'], f['moved']))
 
-SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, SuitFloor, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, CommCancel, MissionVoice, PerfChat)}
+SCENARIOS = {s.name: s for s in (ApXTalk, ApSteer, ApTargets, Bounty, AttackAlert, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Alerts, Personnel, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, MapBudget, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, SuitFloor, ScanMenu, LrsFull, MenuLat, StationBuild, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, CommCancel, MissionVoice, PerfChat)}
 
 
 def ai_docks(plan):
@@ -14618,7 +14673,8 @@ class OnFootTalk:
         ] if a.room else []) + [
             ('room', 'op', 'foot_where'),
             ('near', 'op', 'person_look', a.metres),
-            ('talk', 'until', '^talk_(result|failed)', 'person_talk', a.metres, 3000) + (('aim',) if a.aim_only else ()),
+            # a Lua pattern (no alternation): the click's end 'talk_result' / 'talk_failed' (not 'talk_faces'); aim only: 'talk_aimed' / 'talk_failed'
+            ('talk', 'until', '^talk_[af][ia][mi]' if a.aim_only else '^talk_[rf][ea][si]', 'person_talk', a.metres, 3000) + (('aim',) if a.aim_only else ()),
             ('talk_wait', 'wait', 60),
             ('talked', 'op', 'conversation_look'),
             ('after', 'op', 'person_look', a.metres),
@@ -14678,7 +14734,8 @@ class OnFootTalk:
             talks = [t for t in c.get('talks', []) if ' result=' in t]
             check('talk', any(' result=asked' in t for t in talks), "player %d's client: the click was X4's talk, its conversation asked: %s" % (
                 k, '; '.join(talks[-3:]) or 'no UI_TALK row (no PerformAction for a person)'))
-            owned = last_answer(c, 'talked', 'owner=%d ' % k)
+            # the conversation's row begins with 'armed=..' (the owner is one of its fields)
+            owned = next((r for r in reversed(c['steps'].get('talked', [])) if r['ok'] and (' owner=%d ' % k) in ' ' + r['text']), None)
             check('talked', bool(owned), "player %d: the conversation is this player's: %s" % (k, owned['text'][:200] if owned else shown(c, 'talked')))
 
 

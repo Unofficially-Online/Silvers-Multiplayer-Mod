@@ -732,6 +732,19 @@ class HudTests(unittest.TestCase):
         self.assertIn('Chat: Enter sends, Esc closes.', ' '.join(texts))
         self.assertTrue(any('CHAT_LOCAL kind=notice' in line for line in x.logs()))
 
+    def test_station_commands_are_local_and_do_not_take_ids(self):
+        x = FakeX4(self, slot=2)
+        x.run("""
+          choices={}
+          X4LAN_CHAT.station_command=function(action) choices[#choices+1]=action;return true end
+          X4LAN_CHAT.submit('/talk')
+          X4LAN_CHAT.submit('/TRANSPORTER')
+          X4LAN_CHAT.submit('/talk 338')
+          X4LAN_CHAT.submit('/transporter 90 pad')
+        """)
+        self.assertEqual(x.lua.eval("table.concat(choices,',')"), 'talk,transporter')
+        self.assertEqual(x.lua.eval('#section.pending'), 0)
+
     def test_resync_from_the_chat_the_host_only(self):
         """9 Dec: the host resyncs without leaving the game: /resync does what the session page's Resync does; a player
         is told to ask the host; /resync earlier takes the offered earlier save."""

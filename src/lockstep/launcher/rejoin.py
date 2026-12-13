@@ -488,6 +488,7 @@ class Watch:
         self.clock = clock
         self.phase = 'play'
         self.inplace = False     # the next game loads in these X4s (session.run): the words say X4 stays open
+        self.streamline = False
         self.desync = None       # the first differing step seen
         self.manual = False      # the host's Resync
         self.cancel = False      # the host's Cancel
@@ -527,6 +528,15 @@ class Watch:
 
     # ---- input ----
     def client_line(self, k, line):
+        # X4 rebuilt its graphics device (a lost device) with NVIDIA Streamline active: the second setup fails (the gate's
+        # guard keeps it from the released DLL, lockstep_streamline.h). Streamline being loaded is no reason to restart
+        # (plain resyncs stay in place, live 13 Dec P3); nor, by default, is a SEEN lost device (forced rebuilds survived
+        # in place, F2): netlobby.hand_over keeps X4 and tells the player once that DLSS stays off, or restarts this PC's
+        # X4 with X4MP_LOST_DEVICE_RESTART=1. Said once.
+        if not self.streamline and 'SLHelper::Implementation::' in line and ('SetVulkanInfo() error' in line or 'Could not shutdown' in line):
+            self.streamline = True
+            self.log('rejoin: X4 rebuilt its graphics device with NVIDIA Streamline active (a lost device): Streamline '
+                     'is off in this X4 until it restarts')
         if 'SYNCVIEW_SPLIT' in line:
             found = SPLIT_ROW.search(line)
             if found:
@@ -979,6 +989,8 @@ class Watch:
         parts = {k: round(v - start, 1) for k, v in sorted(self.times.items(), key=lambda kv: kv[1])} if start else {}
         out = {'role': self.role, 'desync': self.desync, 'manual': self.manual, 'restart': self.restarting, 'parts_s': parts,
                'restarts': len(HISTORY), 'ended_at': self.clock()}
+        if self.streamline:
+            out['streamline'] = True
         if self.saved is not None:
             out.update(save_id=self.saved['id'], save=str(self.saved['save']), tick=self.saved['tick'])
         if self.seen_where is not None:

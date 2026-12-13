@@ -319,7 +319,7 @@ class TheHelper(PreparerCase):
     def helper(self, x4s=((), ()), running=False):
         return steamplay.NetHelper(self.kit.root, prefix='x4mp-test-unused', log=self.log, running=lambda: running,
                                    master_url='', make=self.make, fits=lambda gib=6: True, steam=types.SimpleNamespace(view=lambda: None),
-                                   starts=lambda mode: [], x4s=lambda: x4s)
+                                   starts=lambda mode: ([], {}), x4s=lambda: x4s)
 
     def test_the_helper_lets_it_start_only_while_nobody_hosts_joins_or_plays(self):
         helper = self.helper()

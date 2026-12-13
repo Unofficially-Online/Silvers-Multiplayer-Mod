@@ -1604,7 +1604,7 @@ __attribute__((noinline,optnone)) int main(int argc,char **argv) {
     test_faction_notices();
     test_ui_plan_events();
     test_player_sound_stubs();
-    test_player_sound_rules();test_hazard_click_rules();test_autopilot_bar();test_autopilot_hold();
+    test_player_sound_rules();test_hazard_click_rules();test_hazard_click_client();test_autopilot_bar();test_autopilot_hold();
     test_player_sound_play();
     test_anim_listeners();
     test_undock_screen();

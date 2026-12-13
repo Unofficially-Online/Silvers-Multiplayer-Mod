@@ -902,3 +902,41 @@ class SavedLoadoutsTests(unittest.TestCase):
         (path / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
         path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
         self.assertFalse((path / 'loadouts.xml').exists())
+
+
+class StationPlans(unittest.TestCase):
+    setUp = OwnSettingsTest.setUp
+    tearDown = OwnSettingsTest.tearDown
+    prepare = OwnSettingsTest.prepare
+    name = 'constructionplans.xml'
+    plans = (b'<plans><plan id="player_1" name="Pier &amp; storage">'
+             b'<entry index="1" macro="test_pier_macro"/></plan></plans>\n')
+
+    def test_keep_the_multiplayer_editor_file_across_resync_and_rejoin(self):
+        path = self.prepare()
+        (path / self.name).write_bytes(self.plans)
+        (path / 'save' / 'old.xml.gz').write_bytes(b'old')
+        self.assertEqual((self.prepare() / self.name).read_bytes(), self.plans)
+        self.assertFalse((path / 'save' / 'old.xml.gz').exists())
+        edited = self.plans.replace(b'Pier', b'Dock')
+        (path / self.name).write_bytes(edited)
+        with mock.patch.dict(os.environ, {'X4LS_OWN_SETTINGS': '0'}):
+            self.assertEqual((self.prepare() / self.name).read_bytes(), edited)
+
+    def test_no_import_no_resurrected_deletion_and_no_leak_to_another_player(self):
+        (self.own / self.name).write_bytes(b'<plans><plan id="other"/></plans>')
+        path = self.prepare()
+        self.assertFalse((path / self.name).exists())
+        (path / self.name).write_bytes(self.plans)
+        other = profile.prepare(profile.PROFILES[1], ['x'], root=self.root, own=self.own)
+        self.assertFalse((other / self.name).exists())
+        self.assertEqual((self.prepare() / self.name).read_bytes(), self.plans)
+        (path / self.name).unlink()
+        self.assertFalse((self.prepare() / self.name).exists())
+        self.assertEqual((self.own / self.name).read_bytes(), b'<plans><plan id="other"/></plans>')
+
+    def test_unattended_lane_starts_clean(self):
+        path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root)
+        (path / self.name).write_bytes(self.plans)
+        profile.prepare(profile.PROFILES[0], ['x'], root=self.root)
+        self.assertFalse((path / self.name).exists())

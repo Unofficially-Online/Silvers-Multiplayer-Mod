@@ -868,6 +868,59 @@ function K.other_ship_verdict(case,section,entry,hints,info)
  if type(entry.mouseOverText)=='string' and hints and hints[entry.mouseOverText] then return nil end
  return 'other_ship'
 end
+-- Map -> Teleport normally starts a fade on the client that clicked. Only the instant,
+-- on-foot event travels through lockstep_ui_compslot.h. Use that event without force or
+-- control, after X4 has granted the destination for this player. A seated player first
+-- sends the same GetUp as the dock menu and waits for the shared walking state.
+function K.map_teleport(p,S)
+ for _,decl in ipairs({'const char* CanTeleportPlayerTo(UniverseID,bool,bool);',
+   'bool TeleportPlayerTo(UniverseID,bool,bool,bool);','bool CanPlayerStandUp(void);','bool GetUp(void);'}) do
+  pcall(ffi.cdef,decl)
+ end
+ local C,gate,slot=p.C,p.gate,p.own_slot
+ local pending
+ local function report(tick,id,result,message)
+  p.log('UI_MAP_TELEPORT tick='..tostring(tick)..' slot='..slot..' target='..tostring(id)..' result='..result)
+  if message and p.notify then pcall(p.notify,message) end
+ end
+ local function request(id)
+  if pending then report(S.tick,id,'busy','A teleport is already pending.');return end
+  if id==nil or id==0 or S.replaying or gate.ui_replay_local()~=1 then
+   report(S.tick,id,'unavailable','Teleport unavailable.');return
+  end
+  -- Closing the menu drops its component slot. Pin the same reference the shared
+  -- event uses so a recycled destination cannot take its place during GetUp.
+  local ref=S.ctx.ref(id)
+  if not ref then report(S.tick,id,'missing','Teleport destination unavailable.');return end
+  pending={id=id,ref=ref,expires=S.tick+120}
+ end
+ local function frame(tick)
+  local q=pending
+  if not q then return end
+  if tick>=q.expires then
+   pending=nil;report(tick,q.id,'timeout','Could not stand up to teleport.');return
+  end
+  if q.standing and gate.pilot_foot_walking(slot)~=1 then return end
+  pending=nil
+  local ok,result=S.click(function()
+   if S.ctx.ref(q.id)~=q.ref then return 'changed' end
+   local why=ffi.string(C.CanTeleportPlayerTo(q.id,false,false))
+   if why~='granted' then return 'denied_'..why end
+   if gate.pilot_foot_walking(slot)==1 then
+    return C.TeleportPlayerTo(q.id,false,true,false) and 'sent' or 'refused'
+   end
+   if not q.standing and C.CanPlayerStandUp() and C.GetUp() then return 'standing' end
+   return 'seated'
+  end,slot~=1)
+  if not ok then result='error_'..tostring(result) end
+  if result=='standing' then q.standing=true;pending=q end
+  local message
+  if result=='seated' then message='Stand up before teleporting.'
+  elseif result~='standing' and result~='sent' then message='Teleport unavailable. Check the destination and range.' end
+  report(tick,q.id,result,message)
+ end
+ return {request=request,frame=frame}
+end
 function K.other_ship_menus(p)
  local env=p.env
  local O={greyed=0,opened=0,wrapped={},map_calls=0}
@@ -897,11 +950,23 @@ function K.other_ship_menus(p)
  local function wrap_interact(menu)
   local insert,prepare=menu.insertInteractionContent,menu.prepareActions
   if type(insert)~='function' or type(prepare)~='function' then return false end
+  local teleport=menu.buttonTeleport
+  local can_transfer=p.teleport and type(teleport)=='function'
+  if can_transfer then
+   menu.buttonTeleport=function(...)
+    if menu.mode=='shipconsole' then return teleport(...) end
+    p.teleport.request(menu.componentSlot.component)
+    menu.onCloseElement('close')
+   end
+  end
   local current   -- the case of the menu being filled: {case, slot, hints, greyed}
   menu.insertInteractionContent=function(section,entry,...)
    local c=current
    if not c then local case,slot=O.case(menu);c=case and {case=case,slot=slot,hints=hints(),greyed=0} or false end
-   if c and K.other_ship_verdict(c.case,section,entry,c.hints,menu.buttonInfo) then
+   -- Leave X4's eligibility and tooltip intact only for our passenger button on the target.
+   local aboard=c and c.case=='target' and can_transfer and menu.mode~='shipconsole' and
+    section=='interaction' and type(entry)=='table' and entry.type=='teleport' and entry.script==menu.buttonTeleport
+   if c and not aboard and K.other_ship_verdict(c.case,section,entry,c.hints,menu.buttonInfo) then
     entry.active=false;entry.mouseOverText=K.OTHER_SHIP_TEXT
     O.greyed=O.greyed+1;if current then current.greyed=current.greyed+1 end
    end
@@ -1752,7 +1817,8 @@ function K.session(p)
  if queue and p.menus then S.order_page=K.order_page{env=env,C=C,menus=p.menus,log=log,wait=function(spec) return S.menus and S.menus.wait(spec) end} end
  -- Another player's ship in the stock menus (K.other_ship_menus): greyed out on this client, read-only in the map.
  if p.slot_ships and p.own_slot and p.menus then
-  S.other_ship=K.other_ship_menus{env=env,menus=p.menus,log=log,other=function(id)
+  if p.compslot and gate.pilot_foot_walking then S.teleport=K.map_teleport(p,S) end
+  S.other_ship=K.other_ship_menus{env=env,menus=p.menus,log=log,teleport=S.teleport,other=function(id)
    local slot=p.slot_ships()[decimal(id)]
    if slot and slot~=p.own_slot then return slot end
   end}
@@ -2314,12 +2380,13 @@ function K.session(p)
  -- A call of the probe's frame as a person's click (a person's quick save, native_gate_milestones): this client's slot's
  -- event, captured and run on every client at the apply tick like a menu's. Refused when the call would not be captured
  -- (it would run on this client alone): (ok, result) of the call, or false and why.
- function S.click(fn)
+ function S.click(fn,require_scope)
   if not p.local_mark then return false,'no_local_mark' end
   p.local_mark(0)
   local scoped=p.present and p.present(true) or false   -- where a person's click runs (the console's and scripted ops' form)
   local ok,result
-  if gate.ui_replay_local()==1 then ok,result=pcall(fn) else ok,result=false,'not_local' end
+  if require_scope and not scoped then ok,result=false,'no_player_scope'
+  elseif gate.ui_replay_local()==1 then ok,result=pcall(fn) else ok,result=false,'not_local' end
   if scoped then p.present(false) end
   p.local_mark(1)
   return ok,result
@@ -2807,6 +2874,28 @@ function K.session(p)
   local opened,why=pcall(env.OpenMenu,name,{0,0},nil)
   return opened and 'opened:'..name or 'error:'..tostring(why)
  end
+ -- The chair click can succeed with no target label. The native hint is local to the
+ -- latest camera pick and validates the same pilot position, owner, occupant and reach.
+ -- Give X4's own displayed action priority. A sustained aim gets one short info line.
+ local hint_seen,hint_shown
+ if gate.ui_compslot_seat_hint then
+  pcall(ffi.cdef,'typedef struct { uint32_t messageID; bool obstructed; } CrosshairMessage;')
+  pcall(ffi.cdef,'CrosshairMessage GetCurrentCrosshairMessage();')
+ end
+ local function seat_hint(tick)
+  if gate.ui_compslot_seat_hint()~=1 then return end
+  local held=hint_seen and tick-hint_seen<10
+  hint_seen=tick
+  if held or (hint_shown and tick-hint_shown<60) or seat_menu(true) or (env.X4LAN_CHAT and env.X4LAN_CHAT.input) then return end
+  local m=C.GetCurrentCrosshairMessage()
+  if m and m.messageID~=0 then
+   local _,possible,_,_,_,_,displayed=env.GetActionInfo(m.messageID)
+   if m.obstructed or (possible and displayed~=false and displayed~=0) then return end
+  end
+  C.ShowInfoLine("Click the captain's chair to take control.",2)
+  hint_shown=tick
+  log('UI_SEAT_HINT tick='..tick..' slot='..p.own_slot)
+ end
  local function seat_watch(tick)
   if not p.own_ship or (p.own_slot or 1)<2 or not p.present then return end
   if not p.present(true) then return end
@@ -2816,6 +2905,7 @@ function K.session(p)
   if ok then
    if ship=='0' then seat_due=nil
    elseif ship~=seat_was then seat_due,seat_first=tick+SEAT_SETTLE,seat_was==nil end
+   if ship=='0' and gate.ui_compslot_seat_hint then pcall(seat_hint,tick) end
    seat_was=ship
    if seat_due and tick>=seat_due then
     seat_due=nil
@@ -3045,15 +3135,27 @@ function K.session(p)
  function S.mode_sounds(tick,slots)
   local k=tonumber(p.own_slot)
   if not k or k<2 then return end
-  local n,now=0,nil
+  local n,now,host=0,nil,nil
   for entry in tostring(slots):gmatch('[^,]+') do
    n=n+1
+   if n==1 then host=tonumber(entry:match('^(%d+)/')) end
    if n==k then now=tonumber(entry:match('^(%d+)/')) end
   end
   if not now then return end
   local was=S.own_activity
   S.own_activity=now
-  if was==nil or was==now then return end
+  if was==now then return end
+  -- A continued save can load player 1's cockpit colour on every screen before
+  -- the first receipt. Initialise a guest's display silently, once. A target
+  -- change or a later switch on another player's ship is not a mode change here.
+  if was==nil then
+   if gate.mode_tint and (K.MODE_SOUNDS[host] or K.MODE_SOUNDS[now]) then
+    local tint=K.MODE_SOUNDS[now] and now or 0
+    local ok,done=pcall(gate.mode_tint,tint)
+    log('UI_MODE_TINT tick='..tick..' slot='..k..' activity=load>'..now..' tint='..tint..' done='..tostring(ok and done==1))
+   end
+   return
+  end
   local play=p.env and p.env.PlaySound
   local off=K.MODE_SOUNDS[was] and K.MODE_SOUNDS[was][2]
   local on=K.MODE_SOUNDS[now] and K.MODE_SOUNDS[now][1]
@@ -3088,6 +3190,48 @@ function K.session(p)
   end
   log('UI_TALK tick='..tostring(tick)..' person='..person..' result='..result)
  end
+ -- Shift+D on foot normally goes directly to the slot's own docked ship. If there
+ -- was no direct trip, let the stock menu list the ships in this walker's container.
+ -- The replayed key only schedules this UI on its owner's client. The menu's choice
+ -- uses the existing, shared platform teleport without granting flight control.
+ function S.fast_travel(tick)
+  local slot=p.own_slot or 1
+  if slot<2 or not p.compslot or not gate.ui_compslot_picker or gate.ui_compslot_picker()~=1 then return end
+  local ok,result=S.click(function()
+   if gate.pilot_foot_walking(slot)~=1 then return 'seated' end
+   for _,menu in ipairs(p.menus and p.menus() or {}) do
+    if menu.name=='PlatformUndockMenu' and menu.shown then return 'shown' end
+   end
+   if not env.GetPlayerContextByClass('container') then return 'no_container' end
+   local open=env.X4LAN_OPEN_MENU_STOCK or env.OpenMenu
+   open('PlatformUndockMenu',{0,0},nil)
+   return 'opened'
+  end,true)
+  log('UI_FAST_TRAVEL tick='..tick..' slot='..slot..' result='..tostring(result))
+  if (not ok or result=='no_container') and p.notify then pcall(p.notify,'Fast travel unavailable here.') end
+ end
+ -- The station commands use the same local call and capture as the menus. A chat edit can end
+ -- outside the frame, so read the actual player and the room once, on the next UI frame.
+ function S.station_chat(chat,tools)
+  local pending
+  function chat.station_command(command)
+   if pending or (command~='talk' and command~='transporter') then return false,'busy' end
+   pending=command
+   return true,command
+  end
+  function S.station_frame(tick)
+   if not pending then return end
+   local command=pending
+   pending=nil
+   local ok,why=S.click(function()
+    if chat.input then return 'Close chat before using a station action.' end
+    if command=='talk' and not conversation then return 'Conversations are unavailable.' end
+    return K.station_action(tools,command)
+   end,p.own_slot~=1)
+   log('UI_STATION_ACTION tick='..tick..' slot='..p.own_slot..' command='..command..' ok='..tostring(ok and not why)..' result='..tostring(why or 'asked'))
+   if not ok or why then chat.notice(ok and why or 'Station action unavailable. Try again on foot.') end
+  end
+ end
  -- The module's part of the probe's frame; the receipt joins the pilot receipt.
  function S.frame(tick)
   S.tick=tick
@@ -3104,6 +3248,9 @@ function K.session(p)
   S.apply(tick)
   if S.menus then S.menus.frame(tick) end
   S.talk_click(tick)
+  S.fast_travel(tick)
+  if S.teleport then S.teleport.frame(tick) end
+  if S.station_frame then S.station_frame(tick) end
   protect(tick)
   run_script(tick)
   run_console(tick)
@@ -4148,6 +4295,53 @@ function K.person_near(tools,metres)
  table.sort(list,function(a,b) return a.d<b.d end)
  return list,#(npcs or {}),me,station
 end
+-- A station office may offer neither a Talk message nor a transporter message. When the player
+-- explicitly asks, use X4's conversation or open its ordinary destination picker. No movement here.
+function K.station_action(tools,command)
+ local gate,slot,C,env=tools.gate,tools.own_slot,tools.C,tools.env
+ if gate.pilot_foot_walking(slot)~=1 then return 'Stand on foot at a station first.' end
+ pcall(ffi.cdef,'UniverseID GetPlayerID(void);')
+ pcall(ffi.cdef,'UniverseID GetContextByClass(UniverseID,const char*,bool);')
+ local player=C.GetPlayerID()
+ local station=C.GetContextByClass(player,'station',false)
+ local room=C.GetContextByClass(player,'room',false)
+ if station==0 or room==0 then return 'Stand on foot at a station first.' end
+ if command=='talk' then
+  -- Offices can overlap in the station frame. Never resolve an actor in a different room.
+  local list,_,me,frame=K.person_near(tools,4)
+  local best,distance
+  if list and frame==station then
+   for _,p in ipairs(list) do
+    local d=p.d*p.d+(p.at.y-me.y)^2
+    if d<=16 and (not best or d<distance) and p.comm=='true' and p.look:find('npc=1 ',1,true) and
+       p.look:find(' body=1 ',1,true) and p.look:find(' same_parent=1 ',1,true) then
+     local macro=env.GetComponentData(p.lua,'macro')
+     if type(macro)=='string' and not macro:find('^x4lan_figure_') then best,distance=p,d end
+    end
+   end
+  end
+  if not best then return 'Move closer to someone you can talk to in this room.' end
+  env.StartConversationFromMenu('default',best.lua)
+  return
+ end
+ if command~='transporter' then return 'Unknown station action.' end
+ local floor=gate.pilot_foot_floor(slot)
+ if not floor or floor=='' then return 'Stand on the transporter pad first.' end
+ -- X4 can list destinations from anywhere in a room. The exact floor under this player must
+ -- itself be a listed station transporter, and that player's terminal must have finished travel.
+ local destinations=tools.transport_targets()
+ for _,target in ipairs(destinations) do
+  if target.component==room and target.connection==floor and (target.class=='room' or target.class=='dockingbay') then
+   local id=tostring(room):gsub('ULL$','')
+   local state=gate.ui_compslot_part(tonumber(id),floor)
+   local key=(slot==1 and 'p' or 's')..slot
+   if not state or state:match(' '..key..'=(%S+)')~='4' then return 'Wait for the transporter to finish moving.' end
+   env.OpenMenu('TransporterMenu',{0,0,env.ConvertStringToLuaID(id),floor},nil)
+   return
+  end
+ end
+ return 'Stand on the transporter pad first.'
+end
 -- One row of a person: name, distance, comm test, the gate's view.
 function K.person_text(p)
  return string.format('%s id=%s d=%.1f at=%.1f/%.1f/%.1f comm=%s %s',p.name:gsub('%s','_'),p.id,p.d,p.at.x,p.at.y,p.at.z,p.comm,p.look)
@@ -4168,7 +4362,7 @@ function K.crosshair_read(tools)
  r.text=string.format('id=%d name=%s possible=%s comp=%s type=%s mission=%s obstructed=%s',r.id,r.name:gsub('%s','_'),r.possible,r.comp,r.kind,r.mission,tostring(m.obstructed))
  return r
 end
--- The talk as a person does it (core op person_talk): the nearest person within `metres` (K.person_near), walked up to
+-- The talk as a person does it (core op person_talk): prefer the nearest person in the same room within `metres`, walked up to
 -- (K.foot_walk, 1.2 m), faced by the turn keys and the FP_YAW axis (as K.transporter_ui faces a booth's button), the view
 -- tilted up to the person's head and swept down a tick at a time with the crosshair read after each, until the crosshair
 -- names that person; then the click (TARGETMOUSE_SELECT, as a left click on foot) and, K.TALK_AFTER ticks later, the
@@ -4198,7 +4392,12 @@ function K.person_talk(tools,metres,mode)
    local list,n,me=K.person_near(tools,metres)
    if not list then if i%150==0 then return 'talk waits: '..tostring(n) end return nil end
    if #list==0 then if i%150==0 then return 'talk waits: nobody near (people='..tostring(n)..')' end return nil end
+   -- Two station offices can have identical coordinates. Prefer the current room, then keep the
+   -- nearest candidate for approaches from outside the room or gates without the parent readout.
    T.person=list[1]
+   for _,candidate in ipairs(list) do
+    if candidate.look:find('same_parent=1',1,true) then T.person=candidate;break end
+   end
    -- the closed-loop walker (K.walker) in the station's frame; a gate or harness without it: the old walk
    if tools.gate.pilot_foot_place and not tools.talk_old_walk then
     local W=K.walker(K.walk_io(tools,'station'),function() return {x=T.person.at.x,z=T.person.at.z,last=true} end,{tol=K.TALK_NEAR,model=K.walk_model(tools.own_slot),name='talk'})
@@ -4211,7 +4410,7 @@ function K.person_talk(tools,metres,mode)
    T.phase='walk';T.ticks=0
    local all={}
    for j=1,math.min(#list,6) do all[#all+1]=K.person_text(list[j]) end
-   return 'talk_target people='..tostring(n)..' near='..#list..' | '..table.concat(all,' | ')
+   return 'talk_target people='..tostring(n)..' near='..#list..' | '..table.concat(all,' | ')..' selected='..T.person.id
   elseif T.phase=='walk' then
    local row=T.walk.step(T.ticks)
    if T.walk.done then T.phase='turn';T.ticks=0 end
@@ -6062,6 +6261,8 @@ function K.script(plan,start,tools)
   --  {tick,'own_station'}: read only: that station, whether it is in the ship's sector, its account as the accounts page
   --    reads it, its subordinates, the menu's estimate, and the account of the player.
   --  {tick,'stations_money'}: read only, the same on every client: every player station's code, account, subordinates.
+  --  {tick,'stations_cargo'}: read only, the same on every client: every player station's code and storage (ware=amount),
+  --    as the simulation last brought it (a Lua query does not bring it up to date: native_gate_ui_lazy).
   elseif op=='account_move' or op=='account_estimate' then call=function()
     local menu=tools.menu('PlayerInfoMenu')
     if not menu or not menu.shown then return 'no_menu' end
@@ -6185,6 +6386,18 @@ function K.script(plan,start,tools)
     if not station then return 'station=none' end
     return 'station='..K.station_money(tools,station)..' id='..(tostring(tools.env.ConvertIDTo64Bit(station)):gsub('ULL$',''))..' same='..tostring(same)..
      ' estimate='..K.station_estimate(tools,station)..string.format(' player=%.0f',tonumber(tools.env.GetPlayerMoney()) or -1) end
+  elseif op=='stations_cargo' then call=function()
+    local rows={}
+    for _,station in ipairs(tools.env.GetContainedStationsByOwner('player',nil,true) or {}) do
+      local cargo=tools.env.GetComponentData(station,'cargo')
+      local names,parts={},{}
+      if type(cargo)=='table' then for ware in pairs(cargo) do names[#names+1]=tostring(ware) end end
+      table.sort(names)
+      for _,ware in ipairs(names) do parts[#parts+1]=ware..'='..tostring(cargo[ware]) end
+      rows[#rows+1]=tostring(tools.env.GetComponentData(station,'idcode'))..'/'..(#parts>0 and table.concat(parts,',') or 'empty')
+    end
+    table.sort(rows)
+    return 'stations='..#rows..(#rows>0 and ' '..table.concat(rows,' ') or '') end
   elseif op=='stations_money' then call=function()
     local rows={}
     for _,station in ipairs(tools.env.GetContainedStationsByOwner('player',nil,true) or {}) do rows[#rows+1]=K.station_money(tools,station) end
@@ -7532,6 +7745,25 @@ function K.script(plan,start,tools)
   -- Test only (this client's open map): {tick,'map_zoom',METRES[,SAVED]}: the map's camera that far from this client's
   -- own ship (or the object of that saved ID), centred on it (the map's own SetFocusMapComponent /
   -- SetMapTargetDistance), its first-open hint closed first.
+  -- Test only (this client's open map): {tick,'map_station',METRES[,TAB]}: the map's camera on this client's own player's
+  -- station (K.own_station), METRES away, the station selected as a click on it selects it, and the left bar on TAB
+  -- (default 'propertyowned': the property list with the station's rows).
+  elseif op=='map_station' then call=function()
+    local menu=tools.menu('MapMenu')
+    if not menu or not menu.holomap or menu.holomap==0 then return 'no_map' end
+    if menu.contextMenuMode and menu.closeContextMenu then pcall(menu.closeContextMenu) end
+    for _,line in ipairs({'void SetFocusMapComponent(UniverseID holomapid, UniverseID componentid, bool resetplayerpan);',
+      'void SetMapTargetDistance(UniverseID holomapid, float distance);','void SetSelectedMapComponent(UniverseID holomapid, UniverseID componentid);'}) do pcall(ffi.cdef,line) end
+    local station=K.own_station(tools)
+    if not station then return 'no_station' end
+    local id=tools.env.ConvertIDTo64Bit(station)
+    tools.C.SetFocusMapComponent(menu.holomap,id,true)
+    tools.C.SetMapTargetDistance(menu.holomap,tonumber(e[3]) or 8000)
+    local tab=e[4] or 'propertyowned'
+    if type(menu.buttonToggleObjectList)=='function' and menu.infoTableMode~=tab then pcall(menu.buttonToggleObjectList,tab,nil,true) end
+    local selected=pcall(tools.C.SetSelectedMapComponent,menu.holomap,id)
+    return 'station='..tostring(tools.env.GetComponentData(station,'idcode'))..' distance='..tostring(tonumber(e[3]) or 8000)..
+     ' tab='..tostring(menu.infoTableMode)..' selected='..tostring(selected) end
   elseif op=='map_zoom' then call=function()
     local menu=tools.menu('MapMenu')
     if not menu or not menu.holomap or menu.holomap==0 then return 'no_map' end
@@ -8602,7 +8834,7 @@ function K.script(plan,start,tools)
     local actor=env.ConvertStringToLuaID(tostring(rep))
     local room=env.GetContextByClass(actor,'room',false)
     local station=env.GetContextByClass(actor,'station',false)
-    return 'room='..tostring(room and env.GetComponentData(room,'macro'))..' station='..tostring(station and env.GetComponentData(station,'idcode')) end
+    return 'room='..tostring(room and env.GetComponentData(room,'macro'))..' station='..tostring(station and env.GetComponentData(station,'idcode'))..' rep='..tostring(rep):gsub('ULL$','') end
   -- An item trader or a shady guy on a station (md/npc_itemtrader.xml: platform actors at the docks, their conversation's
   -- 'Show me your wares' opens InventoryTraderMenu with the wares they hold):
   --   {tick,'npc_talk',SAVED_STATION,TYPE}: comm the first person of that type ('trader', 'shadyguy') of the station;

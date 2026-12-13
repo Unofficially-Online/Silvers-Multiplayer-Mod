@@ -1593,6 +1593,13 @@ player, or a pause inside the running session) is "Full resync" on the resync br
   restart was called off"; `2`: row `RESYNC_END_SEEN slot=K where=<...>`, its gate stops and its session ends with cause
   `resync` ("Resync. The game is saved and restarted for everyone, about 4 minutes: X4 closes and comes back into the
   game by itself.").
+- **On a PC running NVIDIA Streamline** the resync stays in place as everywhere else. X4 sets Streamline up again
+  only when it rebuilds a lost graphics device; that second setup fails. The gate's guard (`lockstep_streamline.h`)
+  then turns Streamline off in that X4 and never shuts it down, and it stays in X4's code between rounds, in the menu
+  too (written again after the start menu's image restore). That X4 goes on without DLSS / frame generation; its
+  resync stays in place (live 13 Dec: forced rebuilds survived in place, in sync) and the player is told once: the
+  launcher's log and the next round's resync news say "NVIDIA DLSS / frame generation is off until you restart X4."
+  `X4MP_LOST_DEVICE_RESTART=1` (default off): this PC's X4 restarts at that resync instead (`netlobby.hand_over`).
 - **The host's launcher** then waits for its relay's end (at most 40 s) and starts its next round itself.
   A host that acknowledged the end of this session can return to the menu in place. If the relay finishes
   and the local session monitor has no `SESSION_ENDED` for this round, the host launches a fresh X4 using

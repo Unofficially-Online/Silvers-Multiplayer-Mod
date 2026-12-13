@@ -866,6 +866,25 @@ class SessionTests(unittest.TestCase):
         rows = [line for line in values(g.logs) if 'UI_MODE_TINT' in line]
         self.assertEqual(rows[0], 'UI_MODE_TINT tick=3 slot=2 activity=0>1 tint=1 done=true')
 
+    def test_loaded_travel_tint_belongs_to_the_owning_player(self):
+        lua, g = client()
+        lua.execute('''
+          tints={};sounds={}
+          env.PlaySound=function(s) sounds[#sounds+1]=s end
+          gate.mode_tint=function(a) tints[#tints+1]=a;return 1 end
+          gate.ui_replay_frame=function() return 'PUIREP_1:x|'..column end
+          column='1/0,0/0,3/0'
+          S=new_session({own_slot=2});S.frame(1)
+          one=new_session({own_slot=1});one.frame(1)
+          three=new_session({own_slot=3});three.frame(1)
+          column='1/0,0/43ba2,3/0';S.frame(2);three.frame(2)
+          column='0/0,0/43ba2,3/0';S.frame(3);three.frame(3)
+          quiet=new_session({own_slot=2});quiet.frame(1)
+        ''')
+        self.assertEqual(values(g.tints), [0, 3])
+        self.assertEqual(values(g.sounds), [])
+        self.assertIn('UI_MODE_TINT tick=1 slot=2 activity=load>0 tint=0 done=true', values(g.logs))
+
     def test_the_fleet_is_owned_once_and_its_queue_joins_the_receipt(self):
         lua, g = client()
         lua.execute('''
@@ -2791,6 +2810,25 @@ class SeatWatchTests(unittest.TestCase):
     def rows(self, g):
         return [l for l in values(g.logs) if l.startswith('UI_REPLAY_SEAT')]
 
+    def test_local_chair_hint_needs_a_fresh_valid_pick_and_no_visible_action(self):
+        lua, g = self.session()
+        lua.execute("""
+          hints=0;pick=1;msg=0;active=true;displayed=1
+          gate.ui_compslot_seat_hint=function() return pick end
+          C.GetCurrentCrosshairMessage=function() return {messageID=msg,obstructed=blocked} end
+          env.GetActionInfo=function() return 'Sit',active,nil,nil,nil,nil,displayed end
+          C.ShowInfoLine=function(text,seconds) assert(seconds==2);hints=hints+1 end
+        """)
+        self.run_ticks(lua, g, 1, 120, '0')
+        self.assertEqual(g.hints, 1)
+        lua.execute("pick=0;S.seat_watch(130);pick=1;msg=25;S.seat_watch(160)")
+        lua.execute("displayed=0;MAP.shown=true;S.seat_watch(180);MAP.shown=false;blocked=true;S.seat_watch(200)")
+        self.assertEqual(g.hints, 1)
+        lua.execute('blocked=false;S.seat_watch(220)')
+        self.assertEqual(g.hints, 2)
+        self.assertEqual(self.opens(g), [])
+        self.assertEqual(values(g.pushed), [])
+
     def test_opened_once_after_a_suit_exit_and_again_back_in_the_seat(self):
         for slot in (2, 3, 8):
             lua, g = self.session(slot)
@@ -3106,6 +3144,104 @@ OTHER_SHIP = r"""
 """
 
 
+class MapTeleportTests(unittest.TestCase):
+    """The stock interaction callback, with player scope and the guarded exports mocked."""
+
+    def arm(self):
+        lua, g = client()
+        lua.execute(OTHER_SHIP + r"""
+          MENUS={IM,MM};OWN=2;WALK=1;SCOPED=true;LOCAL=1;GRANT='granted';CAN=true;SENT=true
+          checks={};sent={};notices={};stands=0;closed=0;stock=0
+          gate.ui_replay_local=function() return LOCAL end
+          gate.ui_replay_ref=function(id) return id..(generation or 'a') end
+          gate.pilot_foot_walking=function(slot) assert(slot==OWN);return WALK end
+          C.CanTeleportPlayerTo=function(id,allow,force)
+            assert(in_scope and not allow and not force)
+            checks[#checks+1]=tostring(id);return GRANT end
+          C.CanPlayerStandUp=function() return CAN end
+          C.GetUp=function() assert(in_scope);stands=stands+1;return true end
+          C.TeleportPlayerTo=function(id,allow,instant,force)
+            assert(in_scope and WALK==1 and not allow and instant and not force)
+            sent[#sent+1]=tostring(id);return SENT end
+          IM.buttonTeleport=function() stock=stock+1 end
+          IM.onCloseElement=function(reason) assert(reason=='close');closed=closed+1;IM.componentSlot.component=0 end
+          S=X4LAN_UI_REPLAY_CORE.session{gate=gate,C=C,env=env,log=log,mask=7,own_slot=OWN,
+            slot_ships=function() return {['5001']=1,['5002']=2} end,compslot=true,
+            notify=function(text) notices[#notices+1]=text end,menus=function() return MENUS end,
+            local_mark=function() end,present=function(on) in_scope=on and SCOPED;return in_scope end}
+          S.tick=40;S.other_ship.wrap()
+          function ask(id) IM.componentSlot.component=id;IM.buttonTeleport() end
+          function step(tick) S.tick=tick;S.teleport.frame(tick) end
+        """)
+        return lua, g
+
+    def test_walk_click_keeps_the_full_target_id_until_capture(self):
+        lua, g = self.arm()
+        lua.execute('ask(9007199254740993ULL);step(41);step(42)')
+        self.assertEqual(values(g.sent), ['9007199254740993ULL'])
+        self.assertEqual((g.closed, g.stock, g.stands, g.in_scope), (1, 0, 0, False))
+        self.assertFalse(values(g.notices))
+
+    def test_shift_d_fallback_opens_the_walkers_picker_only_once_in_their_scope(self):
+        lua, g = self.arm()
+        lua.execute("""
+          requests=0;opens=0
+          gate.ui_compslot_picker=function() local pending=requests;requests=0;return pending end
+          env.GetPlayerContextByClass=function(cls) assert(in_scope and cls=='container');return 77 end
+          env.OpenMenu=function(name,params) assert(in_scope and name=='PlatformUndockMenu' and #params==2);opens=opens+1 end
+          S.fast_travel(39);requests=1;S.fast_travel(40);S.fast_travel(41)
+          requests=1;MENUS[3]={name='PlatformUndockMenu',shown=true};S.fast_travel(42)
+          requests=1;MENUS[3]=nil;WALK=0;S.fast_travel(43)
+          requests=1;WALK=1;SCOPED=false;S.fast_travel(44)
+        """)
+        self.assertEqual((g.opens, g.requests, g.stands, values(g.sent)), (1, 0, 0, []))
+        self.assertIn('UI_FAST_TRAVEL tick=40 slot=2 result=opened', values(g.logs))
+        self.assertIn('UI_FAST_TRAVEL tick=44 slot=2 result=no_player_scope', values(g.logs))
+
+    def test_pending_stand_has_one_destination_and_rechecks_grant(self):
+        lua, g = self.arm()
+        lua.execute('WALK=0;ask(5001);step(41);ask(6001);step(42);WALK=1;step(52);step(53)')
+        self.assertEqual((g.stands, values(g.sent), values(g.checks)), (1, ['5001'], ['5001', '5001']))
+        lua.execute("WALK=0;ask(6001);step(55);WALK=1;GRANT='range';step(61)")
+        self.assertEqual((g.stands, values(g.sent)), (2, ['5001']))
+        self.assertIn('result=denied_range', values(g.logs)[-1])
+
+    def test_reused_id_during_getup_is_no_longer_the_selected_target(self):
+        lua, g = self.arm()
+        lua.execute("WALK=0;ask(5001);step(41);generation='b';WALK=1;step(48)")
+        self.assertEqual((g.stands, values(g.sent), values(g.checks)), (1, [], ['5001']))
+        self.assertIn('result=changed', values(g.logs)[-1])
+
+    def test_refusals_cannot_send_a_later_teleport(self):
+        for case in ("GRANT='research'", "GRANT='instorage'", 'WALK=0;CAN=false', 'SCOPED=false',
+                     'LOCAL=0', 'S.replaying=true'):
+            with self.subTest(case=case):
+                lua, g = self.arm()
+                lua.execute(case + ";ask(5001);step(41);WALK=1;CAN=true;GRANT='granted';LOCAL=1;SCOPED=true;S.replaying=false;step(42)")
+                self.assertEqual((g.stands, values(g.sent)), (0, []))
+                self.assertTrue(values(g.notices))
+        lua, g = self.arm()
+        lua.execute('WALK=0;ask(5001);step(41);step(160);WALK=1;step(161)')
+        self.assertEqual((g.stands, values(g.sent)), (1, []))
+        self.assertIn('result=timeout', values(g.logs)[-1])
+
+    def test_only_passenger_button_keeps_stock_availability(self):
+        lua, g = self.arm()
+        lua.execute("""function rows()
+          return {{'interaction',{type='teleport',active=true,script=IM.buttonTeleport}},
+                  {'interaction',{type='teleport',active=false,script=IM.buttonTeleport,mouseOverText='range'}},
+                  {'interaction',{type='teleport',active=true,script=IM.buttonInfo}},entries()[1]}
+          end
+          fill(5001,{},rows())""")
+        self.assertEqual(lua.eval('verdicts()'), 'open,open,grey,grey')
+        self.assertFalse(lua.eval('IM.rows[2].entry.active'))
+        self.assertEqual(lua.eval('IM.rows[2].entry.mouseOverText'), 'range')
+        lua.execute("fill(6001,{5001},rows())")
+        self.assertEqual(lua.eval('verdicts()'), 'grey,grey,grey,grey')
+        lua.execute("IM.mode='shipconsole';ask(6001);step(41)")
+        self.assertEqual((g.stock, values(g.sent)), (1, []))
+
+
 class OtherShipMenuTests(unittest.TestCase):
     """Another player's ship in the stock menus (K.other_ship_menus; manual test of 0.24.0: "shouldn't be able to add another
     player's ship to a squad"). Mocked menus with the stock functions' names and the stock entries' types and sections: the
@@ -3222,6 +3358,8 @@ class OtherShipMenuTests(unittest.TestCase):
         self.assertEqual(text.count('table.insert(menu.actions['), 1)
         self.assertIn('function menu.insertInteractionContent(section, entry)', text)
         self.assertIn('function menu.prepareActions()', text)
+        self.assertIn('script = menu.buttonTeleport, active = active', text)
+        self.assertIn('C.TeleportPlayerTo(menu.componentSlot.component, false, menu.mode == "shipconsole"', text)
         self.assertNotIn('local insertInteractionContent', text)
         lua, g = client()
         types = set(re.findall(r'actiontype == "(\w+)"', text)) | {'stopbehaviourinspection'}

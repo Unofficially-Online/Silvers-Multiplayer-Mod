@@ -128,6 +128,7 @@ static uintptr_t tpsnd_click_sound(void *manager,void *sound,void *emitter,void 
 static void test_hazard_click_rules(void) {
     static unsigned char p2[0x80],p3[0x80],p8[0x80],p1[0x80];
     const pslot_slot kept2=pslots[2],kept3=pslots[3],kept8=pslots[8];void *const moving_was=hzc_moving;
+    const uint32_t active_was=stats.active;stats.active=0;   /* no session: the emitter rule alone (the client's rule: below) */
     const LONG64 moved=pvehk_clicks_moved,kept=pvehk_clicks_kept;
     pslots[2].player=p2;pslots[3].player=p3;pslots[8].player=p8;pvehk_sound_test=tpsnd_click_sound;tpsnd_click_calls=0;
     unsigned char *const slots[3]={p2,p3,p8},*const x4=(unsigned char*)0x9f30;
@@ -145,7 +146,87 @@ static void test_hazard_click_rules(void) {
     }
     assert(tpsnd_click_calls==6 && pvehk_clicks_moved==moved+3 && pvehk_clicks_kept==kept+3);
     pslots[2]=kept2;pslots[3]=kept3;pslots[8]=kept8;pvehk_sound_test=NULL;hzc_moving=moving_was;pvehk_clicks_moved=moved;pvehk_clicks_kept=kept;
+    stats.active=active_was;
     printf("hazard click: slots 2, 3 and 8 play their warning click from their own player, player 1's Move and none keep X4's, every argument through; tests PASS\n");
+}
+/* The click's client (12 Dec, the owner's game: one player's hazard click was heard on the other's PC; the click is a
+ * 2D sound, heard wherever its emitter is). In the real order (the player timer's wrapper around every player's Move,
+ * the hazard check's grid, X4's block: the check, the click's call, then the click's draw), on every client of a
+ * session: slot j's player near a hazard clicks on client j only, with X4's emitter for slot 1 and its own for slot k;
+ * no other client starts it; the draw after the call (the simulation's) comes on the same ticks on every client.
+ * Slot 1 near a hazard, then slot 2 (the owner's case), then 3 and 8. */
+static unsigned char *tpsnd_hz_near;        /* the player near a hazard (X4's region query answers for it only) */
+static unsigned tpsnd_hz_sounds,tpsnd_hz_draws[PILOT_SLOTS+1];static void *tpsnd_hz_emitter;static unsigned char *tpsnd_hz_players[PILOT_SLOTS+1];
+static uintptr_t tpsnd_hz_sound(void *manager,void *sound,void *emitter,void *r9,void *a5,void *a6,int a7,float a8,float a9,short a10,
+                                double a11,int a12,void *a13,void *a14) {
+    (void)manager;(void)sound;(void)r9;(void)a5;(void)a6;(void)a7;(void)a8;(void)a9;(void)a10;(void)a11;(void)a12;(void)a13;(void)a14;
+    ++tpsnd_hz_sounds;tpsnd_hz_emitter=emitter;return 0x77;
+}
+static void tpsnd_hz_move(void *self) {   /* X4's block 0x711cbc..0x712101 as it reads, for one player object */
+    unsigned char *p=(unsigned char*)self;double due,click,interval;const double real=test_hzc_real;
+    memcpy(&due,p+HZC_DUE,8);
+    if(real>due) {interval=p==tpsnd_hz_near?0.5:-1.0;memcpy(p+HZC_INTERVAL,&interval,8);const double next=real+1.0;memcpy(p+HZC_DUE,&next,8);}
+    memcpy(&interval,p+HZC_INTERVAL,8);memcpy(&click,p+HZC_CLICK_DUE,8);
+    if(-0.9999<interval && real>click) {
+        /* 0x9f7de0(): the universe's player's +0x30 (player 1's: the Move runs outside the presentation scope) */
+        (void)pvehk_hazard_click((void*)0x1111,(void*)0x2222,pslot_p1+PVEHK_PLAYER_SOUND_INTERFACE,(void*)0x4444,NULL,NULL,0,1.0f,1.0f,0,0.0,0x11,NULL,NULL);
+        const double next=real+0.25;memcpy(p+HZC_CLICK_DUE,&next,8);   /* Random::FloatState on the player scope's word */
+        for(unsigned k=1;k<=PILOT_SLOTS;k++) if(tpsnd_hz_players[k]==p) ++tpsnd_hz_draws[k];
+    }
+}
+static void test_hazard_click_client(void) {
+    uint64_t saved_issued=stats.issued;DWORD saved_ui=ui_thread;const uint32_t saved_active=stats.active;const unsigned saved_slot=stats.slot;
+    const int saved_boot=boot_mode,saved_phase=boot_phase;const unsigned saved_hz=gate_tick_hz;unsigned char *const p1_was=pslot_p1;
+    pslot_slot kept[PILOT_SLOTS+1];memcpy(kept,pslots,sizeof(kept));void *const moving_was=hzc_moving;
+    unsigned (*const enter_was)(void*)=pt_slot_enter;unsigned (*const parked_was)(void*,void**,unsigned)=pt_slot_parked;
+    pt_slot_enter=NULL;pt_slot_parked=NULL;gate_tick_hz=30;
+    unsigned char tls[0x320];memset(tls,0,sizeof(tls));tls[0x10]=1;
+    const unsigned slots_used[4]={1,2,3,8};unsigned char *order[4];
+    for(unsigned i=0;i<4;i++) {tpsnd_hz_players[slots_used[i]]=calloc(1,TEST_HZC_OBJECT);assert(tpsnd_hz_players[slots_used[i]]);order[i]=tpsnd_hz_players[slots_used[i]];}
+    pslot_p1=tpsnd_hz_players[1];
+    for(unsigned i=1;i<4;i++) {pslots[slots_used[i]].player=tpsnd_hz_players[slots_used[i]];pslots[slots_used[i]].seated=1;}
+    stats.active=1;boot_mode=1;boot_phase=3;ui_thread=GetCurrentThreadId();
+    hzc_clock_override=test_hzc_clock;pt_hazard_before=hzc_before;pt_hazard_after=hzc_after;pvehk_sound_test=tpsnd_hz_sound;
+    for(unsigned hz=0;hz<4;hz++) {
+        const unsigned j=slots_used[hz];tpsnd_hz_near=tpsnd_hz_players[j];
+        unsigned draws_on[4][PILOT_SLOTS+1];
+        for(unsigned c=0;c<4;c++) {            /* clients 1, 2, 3, 8 (each its own real-time base) */
+            stats.slot=slots_used[c];tpsnd_hz_sounds=0;tpsnd_hz_emitter=NULL;memset(tpsnd_hz_draws,0,sizeof(tpsnd_hz_draws));
+            pvehk_clicks_played=pvehk_clicks_dropped=0;
+            const double base=100.0+37.3*(double)c;
+            test_pt_reset();hzc_reset();
+            for(unsigned i=0;i<4;i++) {double v=-1.0;memset(order[i],0,TEST_HZC_OBJECT);memcpy(order[i]+HZC_INTERVAL,&v,8);memcpy(order[i]+HZC_HOLD,&v,8);
+                                       v=base+0.37*(double)(i+1);memcpy(order[i]+HZC_DUE,&v,8);}
+            for(uint64_t t=40;t<=200;t++) {          /* test_hzc_frame's frame with X4's block above */
+                stats.issued=t;test_hzc_tick_now=t;test_hzc_real=base+(double)t/30.0;
+                double now=7.0+(double)t/30.0;memcpy(tls+0x300,&now,8);
+                for(unsigned i=0;i<4;i++) pt_run(tpsnd_hz_move,order[i],tls);
+            }
+            memcpy(draws_on[c],tpsnd_hz_draws,sizeof(tpsnd_hz_draws));
+            assert(tpsnd_hz_draws[j]==5);                       /* 60, 90, 120, 150, 180: the draw on every client */
+            for(unsigned i=0;i<4;i++) if(slots_used[i]!=j) assert(!tpsnd_hz_draws[slots_used[i]]);
+            if(stats.slot==j) {                                 /* its own client: X4's click, its own player's emitter */
+                assert(tpsnd_hz_sounds==5 && pvehk_clicks_played==5 && !pvehk_clicks_dropped);
+                assert(tpsnd_hz_emitter==tpsnd_hz_players[j]+PVEHK_PLAYER_SOUND_INTERFACE);
+            } else assert(!tpsnd_hz_sounds && !pvehk_clicks_played && pvehk_clicks_dropped==5);   /* nowhere else */
+        }
+        for(unsigned c=1;c<4;c++) assert(!memcmp(draws_on[0],draws_on[c],sizeof(draws_on[0])));
+    }
+    /* A Move of no slot's player (another player object) and no Move: X4's click on every client, as it came. */
+    stats.slot=2;tpsnd_hz_sounds=0;pvehk_clicks_dropped=0;
+    {static unsigned char other[0x80];hzc_moving=other;
+     (void)pvehk_hazard_click((void*)0x1111,(void*)0x2222,(void*)0x3030,(void*)0x4444,NULL,NULL,0,1.0f,1.0f,0,0.0,0x11,NULL,NULL);
+     hzc_moving=NULL;(void)pvehk_hazard_click((void*)0x1111,(void*)0x2222,(void*)0x3030,(void*)0x4444,NULL,NULL,0,1.0f,1.0f,0,0.0,0x11,NULL,NULL);}
+    assert(tpsnd_hz_sounds==2 && tpsnd_hz_emitter==(void*)0x3030 && !pvehk_clicks_dropped);
+    /* Status: played/dropped at the row's end. */
+    {pvehk_clicks_played=5;pvehk_clicks_dropped=15;char status[512];assert(pvehk_computer_status(status,sizeof(status))>0 && strstr(status," click_owner=5/15"));}
+    for(unsigned i=0;i<4;i++) {free(tpsnd_hz_players[slots_used[i]]);tpsnd_hz_players[slots_used[i]]=NULL;}
+    memcpy(pslots,kept,sizeof(kept));pslot_p1=p1_was;hzc_moving=moving_was;pt_slot_enter=enter_was;pt_slot_parked=parked_was;
+    pvehk_sound_test=NULL;hzc_clock_override=NULL;pt_hazard_before=pt_hazard_after=NULL;test_pt_reset();hzc_reset();
+    pvehk_clicks_played=pvehk_clicks_dropped=pvehk_clicks_moved=pvehk_clicks_kept=0;tpsnd_hz_near=NULL;
+    stats.issued=saved_issued;ui_thread=saved_ui;stats.active=saved_active;stats.slot=saved_slot;boot_mode=saved_boot;boot_phase=saved_phase;gate_tick_hz=saved_hz;
+    printf("hazard click client: slot 1, 2, 3, 8 near a hazard clicks on its own client only (X4's call, its own emitter), "
+           "dropped on the other three, the draw after it on the same ticks everywhere; tests PASS\n");
 }
 /* The autopilot's bar (3 Dec, game 8cbc0e33a79f2857: every player's autopilot start showed "Autopilot Activated" on
  * every screen, every stop took it off every screen). X4's call of the UI controller's slot, at the offset X4's own call

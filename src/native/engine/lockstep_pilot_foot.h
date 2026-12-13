@@ -596,6 +596,7 @@ static void pfoot_k1_undock(void) {
 static volatile LONG64 pfoot_k1_ui_fixed,pfoot_k1_ui_faults;
 static int pfoot_own_walking(void);
 static int cvo_own_choices(unsigned slot);   /* lockstep_conversation_owner.h */
+static int cvo_other_speaking(unsigned slot);
 /* Slot 2 on foot, 12 Dec: at the trader's choices (manager 5.1) the counter still held only player 1's seat.
  * K1 removed that hold, the mouse kept steering the walk, and both clicks became TARGETMOUSE_SELECT followed
  * by an interact-menu cancel. Let X4 withdraw the local first-person context and its soft-target manager for
@@ -620,6 +621,23 @@ static void pfoot_k1_ui(void) {
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
     if(fault) {InterlockedIncrement64(&pfoot_k1_ui_faults);pfoot_fp_ui[0]=pfoot_fp_ui[1]=NULL;return;}
     InterlockedIncrement64(&pfoot_k1_ui_fixed);
+}
+/* A conversation on another client holds one count on this one too (live, player 1's talk at
+ * 57439: k1_fp went from 1/0 to 0/1). Remove just its share and the canonical seat's while X4
+ * refreshes the local walking context. Another hold, e.g. the local map, still takes the keys. */
+static void pfoot_k1_walk(void) {
+    if(!pfoot_fp_refresh) return;
+    const int first=pstk_capture_slot<2;
+    const char walks=(char)(first?(pfoot_armed && pfoot_state==PFOOT_WALKING):pfoot_walk_controls());
+    volatile uint32_t *count=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
+    const uint32_t was=*count;
+    const int seat=!first && walks && was && pfslot_canon_seated();
+    const int talk=walks && was>(uint32_t)seat && cvo_other_speaking(pstk_capture_slot);
+    if(first && !talk) return;   /* otherwise X4 handles its own player's refresh */
+    if(seat) InterlockedIncrement64(&pfoot_k1_unseated);
+    if(seat || talk) *count=was-(unsigned)seat-(unsigned)talk;
+    pfoot_fp_refresh(walks);
+    if(seat || talk) *count=was;
 }
 static void pfoot_k1_reconcile(void) {
     if(!pfoot_k1() || !pnat_base) return;
@@ -662,18 +680,12 @@ static void pfoot_k1_reconcile(void) {
     }
     pfoot_k1_manager();   /* every client: the UI's manager follows this process's own player */
     pfoot_k1_undock();    /* every client: the UNDOCK key's context by this client's own player */
-    if(pstk_capture_slot<2) {   /* client 1: the walking contexts are X4's own player's, X4's business */
+    pfoot_k1_walk();
+    if(pstk_capture_slot<2) {
         if(*(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u))!=flight) InterlockedIncrement64(&pfoot_k1_fixed);
         pfoot_k1_ui();          /* ...the UI's half is put right after another slot's edge (pfoot_k1_ui) */
         pres_plan_canon();      /* ...and its game plan (lockstep_pilot_present.h) */
         return;
-    }
-    if(pfoot_fp_refresh) {
-        const char walks=(char)pfoot_walk_controls();volatile uint32_t *count=(volatile uint32_t*)(X4B(pnat_base,PFOOT_COUNTER));
-        const uint32_t was=*count;const int seat=walks && was && pfslot_canon_seated();
-        if(seat) {*count=was-1u;InterlockedIncrement64(&pfoot_k1_unseated);}
-        pfoot_fp_refresh(walks);
-        if(seat) *count=was;
     }
     if(*(volatile unsigned char*)(X4B(pnat_base,0x2f4b829u))!=flight || *(volatile unsigned char*)(X4B(pnat_base,PFOOT_FP_REQUESTED))!=walking)
         InterlockedIncrement64(&pfoot_k1_fixed);

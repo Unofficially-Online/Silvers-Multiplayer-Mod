@@ -82,10 +82,27 @@ INPLACE_MENU_WAIT_S = 120     # from the menu word to X4's start menu
 INPLACE_ROUND_WAIT_S = 900    # a kept X4's round: its start within this, else the restart of before (InPlaceGuard)
 INPLACE_GONE_S = 3            # a kept X4's round without a live host or join job this long: the restart of before
 AGAIN_FAR = 4000000000        # the files' second field (gate.arm_early's 'arm second' of these files)
+HOST_END_WAIT_S = 30          # a host's SESSION_ENDED row after its round ended (hand_over: host_end_seen)
+SESSION_ENDED_ROW = 'NATIVE_GATE SESSION_ENDED slot='
 MENU_NOW_FILE, ARM_AGAIN_FILE = 'x4lan-menu-now.txt', 'x4lan-arm-again.txt'
 HANDED = [None]               # the LobbyGame kept for the next round (hand_over -> run_rounds)
 INPLACE_PAGE_STATE = ("return {phase = 'starting', lines = {'Resync: the continued game loads in this X4: it stays "
                       "open.'}}\n")
+
+
+# A lost graphics device that X4 rebuilt with NVIDIA Streamline active (the Watch saw X4's SLHelper row): the gate turns
+# Streamline off for that X4 and never shuts it down (lockstep_streamline.h), and both X4 survived forced rebuilds in place
+# (live 13 Dec, norestart-14 F2). A resync stays in place by default (the owner's word: zero restart resyncs); the player
+# is told once that DLSS / frame generation stay off until X4 restarts. X4MP_LOST_DEVICE_RESTART=1: this PC's X4 restarts
+# at that resync instead (the rule of norestart-14's 1d8e6fd6a).
+LOST_DEVICE_RESTART_SWITCH = 'X4MP_LOST_DEVICE_RESTART'
+LOST_DEVICE_TEXT = 'NVIDIA DLSS / frame generation is off until you restart X4.'
+
+
+def lost_device_restart_on(environ=None):
+    """Whether a seen lost graphics device (with Streamline) restarts this PC's X4 at the resync: off unless
+    X4MP_LOST_DEVICE_RESTART=1."""
+    return str((os.environ if environ is None else environ).get(LOST_DEVICE_RESTART_SWITCH, '0')).strip() == '1'
 
 
 def inplace_on(environ=None):
@@ -1662,8 +1679,10 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
         play.client_hook = both(play.client_hook, loadview.client_line)
         play.relay_hook = both(play.relay_hook, loadview.relay_line)
     if getattr(o, 'rejoin', None):   # this round restarted the game after a desync: back in sync
+        news = 'Back in sync: the game was restarted after the desync, everyone where they were.'
+        dlss = lost_device_news(lobby_game)   # a kept X4's lost graphics device: said once (hand_over)
         flow.state.stick(resync={'phase': 'back', 'text': rejoin.TEXT['back'], 'running': False,
-                                 'news': 'Back in sync: the game was restarted after the desync, everyone where they were.'})
+                                 'news': f'{news} {dlss}' if dlss else news})
     # busy is not gone: while this PC's X4 lives its launcher says so to the relay (session.Alive), which then waits for a
     # long step (a cold disk after the load, a save) instead of dropping this player after 15 s
     play.alive_to = (start.relay_host, start.port, start.token, {o.lane: start.slot})
@@ -1672,7 +1691,8 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
         result = session.monitor_play(play, run_dir, relay, [(o.lane, lobby_game.profile_id, lobby_game.proc)], log, **kept)
     finally:
         loadview.end()
-    result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode)
+    result.update(slot=start.slot, relay=f'{start.relay_host}:{start.port}', mode=start.mode,
+                  log_start=log_start(lobby_game) if log_from is None else log_from)   # this round's rows (hand_over)
     if isinstance(result.get('rejoin'), dict) and isinstance(info, dict):   # what the next round needs (run)
         result['rejoin_info'] = {k: v for k, v in info.items() if not callable(v)}
     result['restarts'] = rejoin.ROUNDS[0]
@@ -1718,13 +1738,26 @@ def hand_over(o, flow, lobby_game, result, log):
             return False
         if not inplace_on():   # X4MP_INPLACE=0: the restart of 0.26.5.1, with its own words (no 'this time')
             return False
-        why = inplace_refusal(lobby_game)
+        # NVIDIA Streamline loaded is no reason to restart (plain resyncs stay in place, live 13 Dec P3). Nor is a lost
+        # graphics device that X4 rebuilt with Streamline active (the Watch saw the SLHelper row; forced rebuilds survived
+        # in place, F2), unless X4MP_LOST_DEVICE_RESTART=1: the player is told once that DLSS stays off (lost_device_seen).
+        why = None
+        if result['rejoin'].get('streamline'):
+            if lost_device_restart_on():
+                why = 'X4 rebuilt its graphics device with NVIDIA Streamline active'
+            else:
+                lost_device_seen(lobby_game, log)
+        if why is None:
+            why = inplace_refusal(lobby_game)
         # A host's Watch can finish on timeouts alone. Only the ended page reads MENU_NOW_FILE.
         # monitor_play has collected the save and drained this round's log. A reused X4 may
         # have old SESSION_ENDED lines. A joiner may still be between RESYNC_END_SEEN and
         # SESSION_ENDED when its Watch ends, so give it the usual time to reach the menu.
+        # The host's own SESSION_ENDED row can come after its Watch ended (live 13 Dec, norestart-14: the relay's end
+        # at 06:36:01, the row written seconds later, after the save hold): wait for it in this round's rows first.
         if why is None and result['rejoin'].get('role') == 'host' and result.get('session_ended') == {}:
-            why = 'X4 did not confirm the end of the saved session'
+            if not host_end_seen(lobby_game, result.get('log_start', log_start(lobby_game)), log):
+                why = 'X4 did not confirm the end of the saved session'
         if why is None:
             why = to_start_menu(o, lobby_game, log)
         if why is None:
@@ -1744,6 +1777,36 @@ def hand_over(o, flow, lobby_game, result, log):
     except Exception as error:   # noqa: BLE001 - the words are never worth more than the restart
         log(f'resync in place: the page was not told: {type(error).__name__}: {error}')
     return False
+
+
+def lost_device_seen(lobby_game, log):
+    """A lost graphics device with Streamline in this X4, its resync in place: said in the log now, and once in the game
+    (the next round's resync news, lost_device_news), the first time only for this X4."""
+    if getattr(lobby_game, 'lost_device', None) is None:
+        lobby_game.lost_device = 'seen'
+        log(f'resync in place: X4 rebuilt its graphics device with NVIDIA Streamline active; {LOST_DEVICE_TEXT}')
+
+
+def lost_device_news(lobby_game):
+    """The in-game words for a kept X4's seen lost device, once: LOST_DEVICE_TEXT the first time, '' after."""
+    if getattr(lobby_game, 'lost_device', None) != 'seen':
+        return ''
+    lobby_game.lost_device = 'told'
+    return LOST_DEVICE_TEXT
+
+
+def host_end_seen(lobby_game, start, log, wait_s=None, poll_s=0.5):
+    """True when the host's X4 wrote this round's SESSION_ENDED row (after byte `start` of its log) within wait_s, while
+    it runs. The Watch ends at the relay's end; X4 writes the row when its gate stops, which can be seconds later."""
+    wait_s = HOST_END_WAIT_S if wait_s is None else wait_s
+    end = time.time() + wait_s
+    while True:
+        if log_find(lobby_game.log_path, SESSION_ENDED_ROW, start) is not None:
+            log('resync in place: X4 confirmed the end of the saved session (its row came after the round ended)')
+            return True
+        if lobby_game.proc.poll() is not None or time.time() > end:
+            return False
+        time.sleep(poll_s)
 
 
 def inplace_refusal(lobby_game):

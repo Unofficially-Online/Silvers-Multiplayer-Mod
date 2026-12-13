@@ -61,6 +61,16 @@ class MpMenu(unittest.TestCase):
     def rows(self, g):
         return [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
 
+    def test_streamline_lobby_still_keeps_x4_open(self):
+        lua, _, menu, _, _ = self.run_block(cfg_extra='; cfg.lobby={}; cfg.native_gate_inplace_left=8')
+        start = PROBE.index('function ticklog.status(name,tick,getter,missing)')
+        lua.execute(PROBE[start:PROBE.index('\nend', start) + 4])
+        words = 'X4 closes and comes back by itself'
+        lua.execute("ticklog.status('RENDER_MIDSTEP',1,function() return 'armed=1 sl=0000 tokens=0' end)")
+        self.assertIn('stays open', menu.inplace_words(words))
+        lua.execute("ticklog.status('RENDER_MIDSTEP',3,function() return 'armed=1 sl=1000 tokens=1' end)")
+        self.assertIn('stays open', menu.inplace_words(words))
+
     def requests(self, g):
         return [g.requests[i] for i in range(1, len(g.requests) + 1)]
 

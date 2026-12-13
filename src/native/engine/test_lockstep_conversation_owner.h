@@ -40,8 +40,12 @@ static void test_conversation_owner(void) {
     assert(cvo_frame(101)==2);tcvo_state_value=4;tcvo_current_value=1;
     assert(cvo_frame(102)==2 && cvo_owner_left_idle && cvo_frame(500)==2);              /* a long conversation stays its owner's */
     assert(!cvo_own_choices(2));                                                        /* speech, no choice wheel */
+    assert(cvo_other_speaking(1) && !cvo_other_speaking(2));
+    tcvo_state_value=3;assert(cvo_other_speaking(3) && !cvo_other_speaking(2));
+    tcvo_state_value=1;assert(!cvo_other_speaking(3));
     tcvo_state_value=5;assert(cvo_own_choices(2) && !cvo_own_choices(1) && !cvo_own_choices(3));
-    tcvo_current_value=0;assert(!cvo_own_choices(2));                                   /* no current conversation */
+    assert(cvo_other_speaking(1));
+    tcvo_current_value=0;assert(!cvo_own_choices(2) && !cvo_other_speaking(1));          /* no current conversation */
     tcvo_state_value=1;tcvo_current_value=0;assert(cvo_frame(501)==0 && !cvo_owner && cvo_released==1);
     /* a conversation of nobody's (MD started it): no take while the manager is busy */
     tcvo_state_value=5;tcvo_current_value=1;assert(!cvo_take(2,600) && cvo_busy==3 && cvo_may(1) && !cvo_may(2));

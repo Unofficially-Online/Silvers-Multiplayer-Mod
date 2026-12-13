@@ -134,6 +134,13 @@ static void test_pchair_fixtures(void) {
     test_pchair_count=test_pchair_allocs=0;test_pchair_no_memory=0;
 }
 static const pchair_fns test_pchair_fns={test_pchair_allocate,test_pchair_event,test_pchair_post,test_pchair_character,test_pchair_trigger_id};
+/* The give-back case's NPC pilot in the chair (X4's click lookups, lockstep_pilot_helm.h): an NPC (class 0x48), no other post. */
+static unsigned char test_pfslot_npc_is(void *self,int cls) {(void)self;return cls==PHELM_NPC_CLASS;}
+static void *test_pfslot_npc_vt[0x11e8/8+1];
+static __attribute__((aligned(16))) unsigned char test_pfslot_npc[0x40];
+static void **test_pfslot_occupant(void *ship,void **out,int type) {(void)ship;assert(type==PHELM_PILOT_TYPE && pstk_scope_slot==2);*out=test_pfslot_npc;return out;}
+static void **test_pfslot_no_room_occupant(void *room,void **out,int type) {(void)room;(void)type;*out=NULL;return out;}
+static unsigned char test_pfslot_no_other_post(void *ship) {(void)ship;return 0;}
 static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *input,unsigned char *p1,unsigned char *p2) {
     void *agent=test_pslot_agent2,*room=test_pslot_room,*null=NULL;
     pfslot_fns saved_fn=pfslot_fn;uint64_t start=pilot_start,stop=pilot_stop,saved_issued=stats.issued;
@@ -271,6 +278,21 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
         *(uint32_t*)(region+PFOOT_COUNTER)=1;region[PFOOT_FP_REQUESTED]=0;
         pfoot_k1_reconcile();assert(region[PFOOT_FP_REQUESTED]==1 && *(uint32_t*)(region+PFOOT_COUNTER)==1 && pfoot_k1_unseated==unseated+1);
         *(uint32_t*)(region+PFOOT_COUNTER)=2;pfoot_k1_reconcile();assert(!region[PFOOT_FP_REQUESTED] && *(uint32_t*)(region+PFOOT_COUNTER)==2);
+        {   /* A seat plus another player's dialog. A third share from a local menu must still block. */
+            const int armed_before=cvo_armed;const unsigned owner_before=cvo_owner;
+            int (*const state_before)(int *,int *)=cvo_state;
+            cvo_armed=1;cvo_owner=1;cvo_state=test_pfoot_dialog;
+            pfoot_k1_reconcile();assert(region[PFOOT_FP_REQUESTED] && *(uint32_t*)(region+PFOOT_COUNTER)==2);
+            *(uint32_t*)(region+PFOOT_COUNTER)=3;pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED] && *(uint32_t*)(region+PFOOT_COUNTER)==3);
+            memcpy(p1+PFSLOT_POSITION,&none,4);
+            *(uint32_t*)(region+PFOOT_COUNTER)=1;pfoot_k1_reconcile();
+            assert(region[PFOOT_FP_REQUESTED] && *(uint32_t*)(region+PFOOT_COUNTER)==1);
+            cvo_owner=pstk_capture_slot;pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED] && *(uint32_t*)(region+PFOOT_COUNTER)==1);
+            cvo_armed=armed_before;cvo_owner=owner_before;cvo_state=state_before;
+            InterlockedExchange64(&pfoot_k1_unseated,unseated+2);
+        }
         memcpy(p1+PFSLOT_POSITION,&none,4);assert(!pfslot_canon_seated());
         *(uint32_t*)(region+PFOOT_COUNTER)=1;pfoot_k1_reconcile();assert(!region[PFOOT_FP_REQUESTED] && pfoot_k1_unseated==unseated+2);
         *(uint32_t*)(region+PFOOT_COUNTER)=0;pfoot_k1_reconcile();assert(region[PFOOT_FP_REQUESTED]==1 && pfoot_k1_unseated==unseated+2);
@@ -419,7 +441,57 @@ static void test_pilot_foot_slots_block(unsigned char *region,unsigned char *inp
                pslot_ctl_ends_scoped==1 && !pslot_ctl_ends_plain && !pstk_scope_slot && test_pslot_singleton()==p1);
         {unsigned char other[16]={0};pslot_ctl_end(other);assert(test_pslot_ctl_end_calls==2 && test_pslot_ctl_end_slot==0 && pslot_ctl_ends_scoped==1);}   /* not a slot's: X4's call */
         pslot_ctl_end_original=NULL;s->dock_checked=1;
-        test_pfslot_docked=1;tick=25;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=0;   /* as the tests below expect it: walking */
+        /* X4's give-back at the undock's end, made in slot 2's scope (13 Dec, the owner's 01:34 game): X4's take for "the
+         * player's ship" left its stock PlayerController on slot 2's ship (vtable X4's, +0x28 the ship, nobody's slot). It is
+         * no other holder: the undocking's take releases it (X4's release in slot 2's scope) and takes as always. Another
+         * slot's controller there, or X4's own player's, still holds the ship (nothing released, nothing taken). */
+        {   void *stock=pnat_base+PSLOT_VTABLE,*ship=s->ship,*c=test_pslot_c2;
+            #define TEST_PFSLOT_GIVEBACK() do {memset(test_pslot_c2,0,sizeof(test_pslot_c2));memcpy(test_pslot_c2,&stock,8);memcpy(test_pslot_c2+0x28,&ship,8);memcpy(s->ship+0x200,&c,8);} while(0)
+            const unsigned takes=test_pslot_count('T'),drops=test_pslot_count('X');const LONG64 dock_takes=pfslot_dock_takes;unsigned char *const canonical=pnat_controller;
+            TEST_PFSLOT_GIVEBACK();assert(s->docked && !s->controller && !test_pfslot_docked);
+            pslots[3].controller=test_pslot_c2;                                                   /* another slot's: held */
+            assert(pfslot_undocked() && s->docked && !s->controller && test_pslot_count('X')==drops && test_pslot_count('T')==takes && !pfslot_giveback_drops);
+            pslots[3].controller=NULL;pnat_controller=test_pslot_c2;                               /* X4's own player's: held */
+            assert(pfslot_undocked() && s->docked && !s->controller && test_pslot_count('X')==drops && test_pslot_count('T')==takes && !pfslot_giveback_drops);
+            pnat_controller=canonical;                                                             /* X4's give-back: the take */
+            assert(pfslot_undocked() && !s->docked && s->controller==test_pslot_c2 && *(void***)test_pslot_c2==&s->vt.slots[0] && pfslot_dock_takes==dock_takes+1 &&
+                   test_pslot_count('X')==drops+1 && test_pslot_count('T')==takes+1 && pfslot_giveback_drops==1 && test_pslot_singleton()==p1 && !pstk_scope_slot);
+            {char row[4096];assert(pfslot_status(row,sizeof(row)) && strstr(row," giveback=1"));}
+            pslot_ctl_end_original=test_pslot_ctl_end;pslot_ctl_end(test_pslot_c2);memset(s->ship+0x200,0,8);pslot_ctl_end_original=NULL;s->dock_checked=1;
+            assert(s->docked && !s->controller && s->seated);                                     /* docked again (as above) */
+            /* The owner's order: the give-back on the ship while the seat is docked, the stand-up from the docked seat, the ship
+             * out, then the seat click: seated at the controls (X4's give-back released, the take), as player 1 sits down. */
+            unsigned char chairs_was[sizeof(pchairs[2])];memcpy(chairs_was,&pchairs[2],sizeof(chairs_was));
+            const unsigned chair_count=test_pchair_count;const uint64_t chair_digest=pchair_digest;const int tagged=test_pfslot_record_tagged;
+            const LONG64 sat=f->sat,ignored=f->ignored;
+            test_pfslot_record_tagged=0;test_pfslot_docked=1;TEST_PFSLOT_GIVEBACK();
+            tick=25;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0]=(pstk_event){PSTK_ACTION,PFOOT_GET_UP,0};
+            assert(pslot_replay(tick) && f->walking && s->walking && !s->docked && !s->controller && test_pslot_count('X')==drops+1);   /* up: nothing released */
+            test_pfslot_docked=0;assert(pfslot_undocked() && f->walking && !s->controller && test_pslot_count('T')==takes+1);          /* walking: no take */
+            /* An NPC in the chair whose current order is critical and not the player's to cancel: X4's click is refused, the
+             * NPC keeps its chair (no signal), the slot stays on foot and the give-back is not touched. */
+            {   const phelm_fns fn_was=phelm_fn;const int armed_was=phelm_armed;const LONG64 refused=phelms[2].refused;
+                static __attribute__((aligned(16))) unsigned char order[0x40],definition[0x200];static void *orders[1];
+                void *vt=test_pfslot_npc_vt,*order_at=order,*definition_at=definition;unsigned char *begin=(unsigned char*)orders,*end=begin+8;const int critical=PHELM_ORDER_CRITICAL;
+                test_pfslot_npc_vt[0x11e8/8]=(void*)test_pfslot_npc_is;memcpy(test_pfslot_npc,&vt,8);
+                memset(order,0,sizeof(order));memset(definition,0,sizeof(definition));memcpy(order+0x20,&critical,4);memcpy(order+0x10,&definition_at,8);orders[0]=order_at;
+                memcpy(s->ship+PHELM_ORDERS,&begin,8);memcpy(s->ship+PHELM_ORDERS+8,&end,8);memset(s->ship+PHELM_ORDER_NOW,0,8);
+                phelm_fn.occupant=test_pfslot_occupant;phelm_fn.room_occupant=test_pfslot_no_room_occupant;phelm_fn.other_post=test_pfslot_no_other_post;phelm_armed=1;
+                tick=26;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=PFOOT_SEAT_CLICK;
+                assert(pslot_replay(tick) && f->walking && s->walking && !s->controller && f->ignored==ignored+1 && phelms[2].refused==refused+1 && !phelms[2].dues &&
+                       test_pslot_count('X')==drops+1 && test_pslot_count('T')==takes+1 && *(void**)(s->ship+0x200)==(void*)test_pslot_c2 && !phelm_failed);
+                phelm_fn=fn_was;phelm_armed=armed_was;phelms[2].refused=refused;f->ignored=ignored;memset(s->ship+PHELM_ORDERS,0,16);
+            }
+            tick=27;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=PFOOT_SEAT_CLICK;
+            assert(pslot_replay(tick) && !f->walking && !s->walking && !s->docked && f->sat==sat+1 && f->ignored==ignored && s->controller==test_pslot_c2 &&
+                   *(void***)test_pslot_c2==&s->vt.slots[0] && test_pslot_count('X')==drops+2 && test_pslot_count('T')==takes+2 && pfslot_giveback_drops==2 &&
+                   test_pfslot_fpc[PFSLOT_FPC_SEAT]==1 && !p2[PFOOT_PLAYER_FLAG] && test_pslot_singleton()==p1);
+            pslot_ctl_end_original=test_pslot_ctl_end;pslot_ctl_end(test_pslot_c2);memset(s->ship+0x200,0,8);pslot_ctl_end_original=NULL;s->dock_checked=1;
+            test_pfslot_record_tagged=tagged;memcpy(&pchairs[2],chairs_was,sizeof(chairs_was));test_pchair_count=chair_count;pchair_digest=chair_digest;
+            assert(s->docked && !s->controller && s->seated && !f->walking);
+            #undef TEST_PFSLOT_GIVEBACK
+        }
+        test_pfslot_docked=1;tick=28;stats.issued=tick;pstk_slot_frames[1].tick=tick;pstk_slot_frames[1].r.events[0].value=0;   /* as the tests below expect it: walking */
         {   const LONG64 post_getups=pfslot_post_getups,dock_getups=pfslot_dock_getups;
             s->at_post=4321;   /* at a secondary post (as docked: no controller): its Get Up stands it the same way, the post ends */
             assert(pslot_replay(tick) && f->walking && s->walking && !s->docked && !s->at_post && pfslot_post_getups==post_getups+1 &&

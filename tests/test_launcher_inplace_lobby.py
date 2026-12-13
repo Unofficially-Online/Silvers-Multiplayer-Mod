@@ -234,6 +234,81 @@ class InPlace(unittest.TestCase):
         return {'outcome': 'restart after a desync', 'rejoin': {'role': 'join', 'where': {'code': 'ABCD'}},
                 'rejoin_info': {'mode': 'master', 'code': 'ABCD'}}
 
+    def test_the_lost_device_restart_is_off_by_default(self):
+        self.assertFalse(netlobby.lost_device_restart_on({}))
+        self.assertFalse(netlobby.lost_device_restart_on({netlobby.LOST_DEVICE_RESTART_SWITCH: '0'}))
+        self.assertTrue(netlobby.lost_device_restart_on({netlobby.LOST_DEVICE_RESTART_SWITCH: '1'}))
+        with mock.patch.dict('os.environ', {}, clear=False):
+            os.environ.pop(netlobby.LOST_DEVICE_RESTART_SWITCH, None)
+            self.assertFalse(netlobby.lost_device_restart_on())
+
+    def test_a_seen_lost_device_keeps_x4_open_and_is_said_once(self):
+        # Default (the owner's word: zero restart resyncs): X4's failed second graphics setup (a lost device it rebuilt
+        # with Streamline active) keeps the resync in place; the log says it, the game says it once (the next round's news).
+        env = mock.patch.dict('os.environ')
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop(netlobby.LOST_DEVICE_RESTART_SWITCH, None)
+        netlobby.make_copies(self.game.target, self.log)
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        watch = netlobby.rejoin.Watch('join', self.tmp.name, 0, log=self.log)
+        watch.inplace = True
+        watch.client_line(1, '[=ERROR=] 6.67 SLHelper::Implementation::SetVulkanInfo() error: Result::eErrorInvalidIntegration')
+        self.assertTrue(watch.result().get('streamline'))
+        for _ in range(2):   # two resyncs in place after the lost device
+            result = self.result()
+            result['rejoin'].update(watch.result(), role='join')
+            netlobby.HANDED[0] = None
+            thread = self.menu_reached_later()
+            with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                    mock.patch.object(netlobby, 'INPLACE_MENU_WAIT_S', 5):
+                self.assertTrue(netlobby.hand_over(Options(), flow, self.game, result, self.log))   # in place
+            thread.join()
+            self.assertIs(netlobby.HANDED[0], self.game)
+        self.assertEqual(sum(netlobby.LOST_DEVICE_TEXT in line for line in self.lines), 1)   # the log: once
+        self.assertEqual(netlobby.lost_device_news(self.game), netlobby.LOST_DEVICE_TEXT)  # the game: once
+        self.assertEqual(netlobby.lost_device_news(self.game), '')
+        self.assertFalse(any('X4 closes' in line or 'not possible this time' in line for line in self.lines))
+
+    def test_streamline_loaded_keeps_x4_open_and_a_seen_lost_device_restarts_it_with_the_switch(self):
+        # Streamline active (sl=1xxx) is no reason to restart (live 13 Dec P3: plain resyncs in place). X4's failed
+        # second graphics setup (a lost device it rebuilt) is, with X4MP_LOST_DEVICE_RESTART=1.
+        netlobby.make_copies(self.game.target, self.log)
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        switch = mock.patch.dict('os.environ', {netlobby.LOST_DEVICE_RESTART_SWITCH: '1'})
+        switch.start()
+        self.addCleanup(switch.stop)
+        for role, state in (('host', '1000'), ('join', '1110')):
+            watch = netlobby.rejoin.Watch(role, self.tmp.name, 0, log=self.log)
+            watch.inplace = True
+            watch.client_line(1, f'[X4LAN] NATIVE_GATE RENDER_MIDSTEP tick=3 sl={state} tokens=1')
+            self.assertTrue(watch.inplace)
+            self.assertNotIn('streamline', watch.result())
+            result = self.result()
+            result['rejoin'].update(watch.result(), role='join')
+            netlobby.HANDED[0] = None
+            thread = self.menu_reached_later()
+            with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                    mock.patch.object(netlobby, 'INPLACE_MENU_WAIT_S', 5):
+                self.assertTrue(netlobby.hand_over(Options(), flow, self.game, result, self.log))   # in place
+            thread.join()
+            self.assertIs(netlobby.HANDED[0], self.game)
+            watch.client_line(1, '[=ERROR=] 6.67 SLHelper::Implementation::SetVulkanInfo() error: Result::eErrorInvalidIntegration')
+            watch.client_line(1, '[=ERROR=] 6.67 SLHelper::Implementation::Shutdown(): Could not shutdown Streamline: Result::eErrorExceptionHandler')
+            self.assertTrue(watch.result().get('streamline'))
+            result = self.result()
+            result['rejoin'].update(watch.result(), role='join')
+            netlobby.HANDED[0] = None
+            with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                    mock.patch.object(netlobby, 'to_start_menu') as menu, mock.patch.object(netlobby.time, 'sleep'):
+                self.assertFalse(netlobby.hand_over(Options(), flow, self.game, result, self.log))   # the restart, said
+                menu.assert_not_called()
+            self.assertIsNone(netlobby.HANDED[0])
+            self.assertIn('graphics device', flow.state.stick.call_args.kwargs['resync']['text'])
+        self.assertEqual(sum('a lost device' in line for line in self.lines), 2)   # once per Watch
+
     def test_hand_over_keeps_x4_or_says_the_restart(self):
         flow = mock.Mock()
         flow.state.text.return_value = 'return {}\n'
@@ -264,18 +339,62 @@ class InPlace(unittest.TestCase):
         self.game.log_path.write_text('NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0 tick=453\n'
                                       'Entering startmenu\nNATIVE_GATE PLAYER_SAVE saved tick=36936\n')
         result = {'ended': 'restart after a desync', 'session_ended': {},
+                  'log_start': len('NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0 tick=453\n'),
                   'rejoin': {'role': 'host', 'save_id': 'test-save', 'tick': 36936,
                              'parts_s': {'told_end': 5, 'relay_end': 35}},
                   'rejoin_info': {'name': 'Flight', 'slot': 1}}
         flow = mock.Mock()
         flow.state.text.return_value = 'return {}\n'
-        with mock.patch.object(netlobby, 'to_start_menu') as menu, mock.patch.object(netlobby.time, 'sleep'):
+        with mock.patch.object(netlobby, 'to_start_menu') as menu, mock.patch.object(netlobby.time, 'sleep'), \
+                mock.patch.object(netlobby, 'HOST_END_WAIT_S', 0.05):   # this round's row never comes
             self.assertFalse(netlobby.hand_over(Options(), flow, self.game, result, self.log))
             menu.assert_not_called()
         self.assertIsNone(netlobby.HANDED[0])
         self.assertIn('did not confirm the end', flow.state.stick.call_args.kwargs['resync']['text'])
         self.assertEqual(netlobby.rejoin.next_round(result, result['rejoin_info']), 'CONTINUE|0|test-save|Flight|slot=1')
         self.assertFalse((self.game.profile / netlobby.MENU_NOW_FILE).exists())
+
+    def host_result(self, start):
+        return {'ended': 'restart after a desync', 'session_ended': {}, 'log_start': start,
+                'rejoin': {'role': 'host', 'save_id': 'test-save', 'tick': 1179,
+                           'parts_s': {'told_end': 10.3, 'relay_end': 12.3}},
+                'rejoin_info': {'name': 'Flight', 'slot': 1}}
+
+    def test_host_whose_end_row_comes_after_its_round_ended_keeps_x4(self):
+        # Live 13 Dec (norestart-14, N1): the host's Watch ended at the relay's end; monitor_play's last read had no
+        # SESSION_ENDED (nor STOP) yet; X4 wrote both rows seconds later, after its save hold. Before the fix the host
+        # restarted X4 ('X4 did not confirm the end of the saved session').
+        self.game.played = 1
+        netlobby.make_copies(self.game.target, self.log)
+        start = self.game.log_path.stat().st_size
+
+        def late():
+            time.sleep(0.15)   # after hand_over began: the row arrives late
+            with open(self.game.log_path, 'a', encoding='utf-8') as f:
+                f.write('[=ERROR=] 59.47 [X4LAN] NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0 tick=1215 text=x\n')
+        thread = threading.Thread(target=late)
+        thread.start()
+        with mock.patch.object(netlobby, 'to_start_menu', return_value=None) as menu, \
+                mock.patch.object(netlobby, 'HOST_END_WAIT_S', 5):
+            self.assertTrue(netlobby.hand_over(Options(), mock.Mock(), self.game, self.host_result(start), self.log))
+        thread.join()
+        menu.assert_called_once()
+        self.assertIs(netlobby.HANDED[0], self.game)
+        self.assertFalse(any(netkit.RESTART_MARK in line for line in self.lines))
+        self.assertTrue(any('confirmed the end' in line for line in self.lines))
+
+    def test_host_end_row_written_before_the_rounds_start_does_not_count_and_x4_gone_stops_the_wait(self):
+        self.game.played = 1
+        netlobby.make_copies(self.game.target, self.log)
+        with open(self.game.log_path, 'a', encoding='utf-8') as f:   # the last round's row of a kept X4
+            f.write('NATIVE_GATE SESSION_ENDED slot=p1 cause=resync reason=0 tick=453\n')
+        start = self.game.log_path.stat().st_size
+        self.assertFalse(netlobby.host_end_seen(self.game, start, self.log, wait_s=0.05, poll_s=0.01))
+        self.assertTrue(netlobby.host_end_seen(self.game, 0, self.log, wait_s=0.05, poll_s=0.01))
+        self.game.proc = Proc(code=1)
+        began = time.time()
+        self.assertFalse(netlobby.host_end_seen(self.game, start, self.log, wait_s=5, poll_s=0.01))
+        self.assertLess(time.time() - began, 1)
 
     def test_acknowledged_host_and_joiner_in_transit_can_still_keep_x4(self):
         self.game.played = 1

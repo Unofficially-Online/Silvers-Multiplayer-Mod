@@ -855,9 +855,26 @@ static const char *uics_seat_why(unsigned k,unsigned char *player,const char **s
         *sit=uics_seat_term_at(k,UICS_CLASS_CONTROL,component,pilot);
         if(!*sit) {*sit="ok";if(here==pslots[k].ship) *picked=pilot;}
     }
-    snprintf(text,capacity,"%llu/%s/hit%.1f/pick%llx/pos%d.%d/occ%llx.%d/sit%s/gap2=%.2f",(unsigned long long)stats.issued,why?why:"ok",(double)hit,
+    if(text) snprintf(text,capacity,"%llu/%s/hit%.1f/pick%llx/pos%d.%d/occ%llx.%d/sit%s/gap2=%.2f",(unsigned long long)stats.issued,why?why:"ok",(double)hit,
         (unsigned long long)pick_id,position,pilot,(unsigned long long)occupant_id,owned,*sit,(double)gap);
     return why;
+}
+/* The camera refreshes the pick before the optional mouse click, in this client's presentation
+ * scope. A valid chair can have no HUD label (player 2, step 60684). Pass just a one-frame
+ * hint to the UI. Never keep the pick's pointers, claim a seat or enqueue input on hover. */
+static unsigned uics_hint_slot;
+static uint64_t uics_hint_tick;
+static void uics_seat_hover(unsigned char *player) {
+    uics_hint_slot=0;
+    if(!uics_armed || !uics_seat_pick_on || !pfslot_own_walking() || !pnat_is_live() || !player) return;
+    const unsigned k=pstk_capture_slot;const char *sit="-";int picked=0;
+    if(uics_seat_why(k,player,&sit,NULL,0,&picked) || strcmp(sit,"ok")) return;
+    uics_hint_tick=stats.issued;uics_hint_slot=k;
+}
+static int uics_seat_hint_take(void) {
+    const unsigned slot=uics_hint_slot;uics_hint_slot=0;
+    return slot && slot==pstk_capture_slot && uics_armed && pfslot_own_walking() && pnat_is_live() &&
+           (uint64_t)stats.issued-uics_hint_tick<=1;
 }
 /* A click of this client's walking slot (lockstep_pilot_present.h pres_click_take, in the scope, after
  * X4's click pick): the row, and the stopgap's seat click (header above). */
@@ -1299,7 +1316,7 @@ static int uics_arm(void) {
         hash_ok(X4B(pnat_base,UICS_CONTROL_EXECUTE),UICS_CONTROL_EXECUTE_SIZE,UICS_CONTROL_EXECUTE_SHA);
     uics_seat_node=uics_seat_pinned && hash_ok(X4B(pnat_base,UICS_SEAT_NODE),UICS_SEAT_NODE_SIZE,UICS_SEAT_NODE_SHA)?
         (uics_seat_node_fn)(void *)X4B(pnat_base,UICS_SEAT_NODE):NULL;
-    uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;
+    uics_seat_forced=uics_seat_plain=0;uics_shadow_action=NULL;uics_hint_slot=0;
     /* Parts (header, parts): with the switch and the execute, the toggle and both lookups pinned; else the class stays refused. */
     uics_parts_pinned=pnat_base && hash_ok(X4B(pnat_base,UICS_TRIGGER_EXECUTE),UICS_TRIGGER_EXECUTE_SIZE,UICS_TRIGGER_EXECUTE_SHA) &&
         hash_ok(X4B(pnat_base,UICS_PART_TOGGLE),UICS_PART_TOGGLE_SIZE,UICS_PART_TOGGLE_SHA) &&

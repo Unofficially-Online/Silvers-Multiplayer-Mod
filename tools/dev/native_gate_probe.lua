@@ -5721,6 +5721,7 @@ function pilot_view.arm_ui_replay(slot,window)
    'ui replay refused: native_gate_ui_trade_fund needs the trade family and whole credits 1..1000000000')
  local S=core.session{gate=gate,C=ffi.C,env=_G,mask=mask,log=ticklog.write,slot_ships=slot_ships,script=core.script(plan,window[1],tools),trade_fund=trade_fund,
   fleet=cfg.native_gate_ui_replay_fleet,fleet_tick=window[1]-4,saved_lua=tools.saved_lua,queue_of=queue_of,
+  compslot=cfg.native_gate_ui_compslot and cfg.native_gate_pilot_foot,
   local_mark=(cfg.native_gate_runtime_ids_local or guard or math.floor(mask/core.FAMILY.events)%2==1 or math.floor(mask/core.FAMILY.trade)%2==1) and gate.runtime_ids_probe or nil,present=present,
   min_hull=min_hull,slots=#cfg.native_gate_pilot_slots,slot_lua=tools.slot_lua,own_slot=slot,guard=guard,pss=pss,pss_spawn=pss_spawn,
   -- a slot 2..N's own playerUndocked (lockstep_undock_screen.h: X4 raises it for player 1's ship only), read and raised in
@@ -6048,6 +6049,9 @@ function pilot_view.arm_ui_replay(slot,window)
   pilot_view.ui_build=B
   tools.build={session=B,tools=btools,script=bcore.script}   -- the replay script's op `build` runs this core's script ops
   log('UI_BUILD_ARMED slot='..slot..' families='..mask..' coop='..tostring(coop)..' missing='..table.concat(missing,',')..' script='..tostring(bplan and #bplan or 0))
+ end
+ if cfg.native_gate_ui_compslot and type(X4LAN_CHAT)=='table' then
+  S.station_chat(X4LAN_CHAT,tools)
  end
  pilot_view.ui_replay=S
  input_section('ui','ui',S.section())

@@ -96,6 +96,46 @@ def write(h, address, data, protect=False):
     assert ok, 'write failed at %x' % address
 
 
+def iat_of(h, base):
+    """The three user32 import slots (RVA) of THIS X4.exe image, read from its own import directory in the client's memory
+    (the fixed IAT above is X4 9.00's only; other builds, e.g. Steam's hotfix, have them elsewhere). Each slot must hold
+    the very function user32 exports (user32 sits at one address in every process of a session): otherwise refused,
+    nothing written."""
+    dos = read(h, base, 0x40)
+    pe = base + struct.unpack_from('<I', dos, 0x3c)[0]
+    opt = pe + 24
+    imp_rva = struct.unpack('<I', read(h, opt + 120, 4))[0]          # PE32+: DataDirectory[1] (imports)
+    found = {}
+    at = base + imp_rva
+    while True:
+        oft, _, _, name_rva, ft = struct.unpack('<IIIII', read(h, at, 20))
+        if not name_rva and not ft:
+            break
+        at += 20
+        if read(h, base + name_rva, 11).lower() != b'user32.dll\x00':
+            continue
+        i = 0
+        while True:
+            thunk = struct.unpack('<Q', read(h, base + (oft or ft) + 8 * i, 8))[0]
+            if not thunk:
+                break
+            if not thunk >> 63:
+                fn = read(h, base + (thunk & 0x7fffffff) + 2, 40).split(b'\x00')[0].decode('ascii', 'replace')
+                if fn in IAT:
+                    found[fn] = ft + 8 * i
+            i += 1
+    missing = [n for n in IAT if n not in found]
+    assert not missing, 'X4.exe imports no %s by name: no window input on this build' % missing
+    k.GetModuleHandleW.restype = ctypes.c_void_p
+    k.GetProcAddress.restype = ctypes.c_void_p
+    k.GetProcAddress.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    user32 = k.GetModuleHandleW('user32.dll')
+    for n, rva in found.items():
+        held = struct.unpack('<Q', read(h, base + rva, 8))[0]
+        assert held == k.GetProcAddress(user32, n.encode()), 'import slot %s at %x holds %x, not user32 %s: refused' % (n, rva, held, n)
+    return found
+
+
 def state_file(pid):
     STATE.mkdir(parents=True, exist_ok=True)
     return STATE / ('%d.json' % pid)
@@ -118,12 +158,12 @@ def on(pid, hwnd):
     p = wintypes.POINT(10, 10)
     u.ClientToScreen(hwnd, ctypes.byref(p))
     write(h, point, struct.pack('<ii', p.x, p.y))
-    saved = {}
+    saved, slots = {}, iat_of(h, base)
     for name, stub in (('GetCursorPos', page), ('GetForegroundWindow', page + 0x40), ('SetCursorPos', page + 0x80)):
-        slot = base + IAT[name]
+        slot = base + slots[name]
         saved[name] = struct.unpack('<Q', read(h, slot, 8))[0]
         write(h, slot, struct.pack('<Q', stub), protect=True)
-    state = {'pid': pid, 'base': base, 'page': page, 'point': point, 'saved': saved}
+    state = {'pid': pid, 'base': base, 'page': page, 'point': point, 'saved': saved, 'slots': slots}
     state_file(pid).write_text(json.dumps(state))
     return state
 
@@ -134,7 +174,7 @@ def off(pid):
     state = json.loads(state_file(pid).read_text())
     h = process(pid)
     for name, original in state['saved'].items():
-        write(h, state['base'] + IAT[name], struct.pack('<Q', original), protect=True)
+        write(h, state['base'] + state.get('slots', IAT)[name], struct.pack('<Q', original), protect=True)
     state_file(pid).unlink()
 
 

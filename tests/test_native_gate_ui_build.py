@@ -379,6 +379,66 @@ PROBE_BUILD = r'''
 class StationMenuTests(unittest.TestCase):
     """Display and order-block parts of the station menus (18 Nov): synthetic, no X4."""
 
+    def test_plot_pick_distinguishes_local_failure_from_finishing_placement(self):
+        lua, g = lua_client()
+        lua.execute("""
+          picks=0
+          map={name='MapMenu',shown=true,mode='selectbuildlocation',plotData={active=true,sector=5001},holomap=99}
+          C.IsCurrentBuildMapPlotValid=function(h) assert(h==99);return false end
+          map.onRenderTargetSelect=function(kind)
+            picks=picks+1
+            if kind=='error' then error('pick failed') end
+            if kind=='placed' then map.plotData.active=nil end
+            return kind,nil,3
+          end
+          MENUS={map};B=new_build();B.frame(31);B.frame(32)
+        """)
+        self.assertEqual(lua.eval("map.onRenderTargetSelect('invalid')"), ('invalid', None, 3))
+        self.assertFalse(lua.eval("pcall(map.onRenderTargetSelect,'error')")[0])
+        self.assertEqual(lua.eval("map.onRenderTargetSelect('placed')"), ('placed', None, 3))
+        lua.execute("map.onRenderTargetSelect('other')")
+        self.assertEqual(g.picks, 4)
+        rows = [s for s in uirep.values(g.logs) if s.startswith('UI_BUILD_PLOT_PICK ')]
+        self.assertEqual([r.split('status=')[1].split()[0] for r in rows], ['invalid_location', 'error', 'placement_ended'])
+        self.assertIn('pick failed', rows[1])
+
+    def test_failed_guest_scope_never_pays_a_plot_as_the_host(self):
+        lua, g = lua_client()
+        lua.execute("""
+          local K=X4LAN_UI_BUILD_CORE
+          paid=false
+          local p={own_slot=2,env=env,gate=gate,local_mark=function(v) mark=v end,present=function() return false end}
+          ok,why=K.as_click(p,function() paid=true end)
+          env.getElapsedTime=function() return 1 end
+          B=new_build({local_mark=p.local_mark});B.plot_settle=0.1;LOCAL=0;B.frame(40)
+        """)
+        self.assertEqual((g.ok, g.why, g.paid, g.mark), (False, 'no_player_scope', False, 1))
+        self.assertIn('UI_BUILD_MENU_ERROR tick=40 plot why=not_local', uirep.values(g.logs))
+
+    def test_new_plot_waits_for_a_shared_identity_before_the_maps_automatic_payment(self):
+        lua, g = lua_client()
+        lua.execute("""
+          K=X4LAN_UI_BUILD_CORE;S={};paid=0;scope=false
+          map={name='MapMenu',shown=true,mode='selectbuildlocation',plotData={}}
+          map.updatePlotData=function(id) assert(scope and id==4242ULL);paid=paid+1 end
+          p={env=env,gate=gate,own_slot=2,log=log,menus=function() return {map} end,
+             local_mark=function() end,present=function(on) scope=on;return true end}
+          gate.ui_replay_ref=function(id) assert(id=='4242');return '9210000000000000'..check end
+          function reserve()
+            check='00000000';K.applied(S,p,2,{'ReserveBuildPlot=4242'});K.plot_select(S,p)
+          end
+          reserve()
+        """)
+        self.assertEqual(g.paid, 0)
+        lua.execute("check='01000000';K.plot_select(S,p);K.plot_select(S,p)")
+        self.assertEqual((g.paid, g.scope), (1, False))
+        lua.execute("reserve();map.plotData={};check='01000000';K.plot_select(S,p)")
+        self.assertIn('how=selection_changed', uirep.values(g.logs)[-1])
+        lua.execute("reserve();for i=1,10 do K.plot_select(S,p) end")
+        self.assertIsNone(g.S.plot_select)
+        self.assertIn('how=unmapped', uirep.values(g.logs)[-1])
+        self.assertEqual(g.paid, 1)
+
     def test_the_overview_draws_again_when_its_own_call_landed_after_a_draw(self):
         lua, _ = lua_client()
         out = lua.eval(r'''(function()
@@ -417,7 +477,7 @@ class StationMenuTests(unittest.TestCase):
             map.refreshInfoFrame=function() end
             local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 40000 end}
             return {menus=function() return {map} end,env=env,own_slot=own,log=function(r) rows[#rows+1]=r end,
-                    gate={ui_replay_local=function() return 1 end},local_mark=function() end},map
+                    gate={ui_replay_local=function() return 1 end},local_mark=function() end,present=function() return true end},map
           end
           local function applied(p,slot,seen) local S={};K.applied(S,p,slot,seen);K.plot_select(S,p) end
           for _,own in ipairs({2,3,8}) do

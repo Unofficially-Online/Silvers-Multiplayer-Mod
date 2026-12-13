@@ -217,15 +217,27 @@ class ProfileLocked(OSError):
     """A file X4 reads at its start is held by another program and could not be set aside."""
 
 
-def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None):
+def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None, keep=None):
     """Empty a profile folder for prepare(): remove_tree, tried again every LOCKED_EVERY_S for wait_s seconds while a
     file in it is in use; then what can go goes and each file that stays locked is set aside (renamed), emptied (a log)
-    or kept (locked_note). [notes]: one line per locked file (none when the folder went)."""
+    or kept (locked_note). A retained top-level file stays on disk throughout both paths."""
     remove = remove or remove_tree
     deadline = time.monotonic() + (LOCKED_WAIT_S if wait_s is None else wait_s)
     while True:
         try:
-            remove(path)
+            if keep is None:
+                remove(path)
+            else:
+                for entry in path.iterdir():
+                    if entry == keep:
+                        continue
+                    if entry.is_dir() and not entry.is_symlink():
+                        remove(entry)
+                    else:
+                        try:
+                            entry.unlink()
+                        except PermissionError:
+                            _writable_again(os.unlink, str(entry), None)
             return []
         except OSError:
             if not Path(path).exists():
@@ -237,6 +249,8 @@ def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None):
     for root, dirs, files in os.walk(path, topdown=False):
         for name in files:
             entry = Path(root) / name
+            if entry == keep:
+                continue
             try:
                 _writable_again(os.unlink, str(entry), None)
             except OSError:
@@ -288,6 +302,7 @@ UI_MEMORY = ('uidata.xml',)
 # scripts name (never a player's), so players with different lists stay in sync. Known limits: an own loadout
 # overwritten or deleted in multiplayer is the own profile's again at the next start (the own profile is never written).
 LIBRARIES = ('loadouts.xml',)
+STATION_PLANS = 'constructionplans.xml'
 LIBRARY_BYTES = 32 << 20     # a larger file is not taken
 FIND_OWN = 'find'   # prepare(own=FIND_OWN): the player's own profile (ownsettings.own_profile), for the real profiles only
 last_note = ''      # what the last prepare() imported (ownsettings.apply's note), for the caller's log
@@ -322,8 +337,14 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
     ui_memory = kept_ui_memory(path, source) if own is not None else {}
     libraries, library_notes = kept_libraries(path, source) if own is not None else ({}, [])
+    # X4's station editor saves reusable layouts in this multiplayer profile, outside the game save.
+    # Leave the player's file in place even if a restart fails halfway through. Never import plans
+    # from a single-player profile or let one player's edits reach another profile.
+    keep = multiplayer_plans(path) if own is not None else None
+    if keep is not None:
+        library_notes.append(f'{STATION_PLANS} (kept in multiplayer)')
     global locked_notes
-    locked_notes = clear_profile(path) if path.exists() else []   # a file merely in use never stops the start
+    locked_notes = clear_profile(path, keep=keep) if path.exists() else []
     (path / 'save').mkdir(parents=True, exist_ok=True)
     (path / 'config.xml').write_text(with_settings(config_xml(width, height, fast, borderless), settings))
     last_note = ''
@@ -347,6 +368,13 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
         from . import speechlengths
         speech_lines = speechlengths.write(path, game)
     return path
+
+
+def multiplayer_plans(path):
+    plans = path / STATION_PLANS
+    if game.is_link_or_reparse(plans):
+        raise ProfileLocked(f'{STATION_PLANS} in the multiplayer profile is a link')
+    return plans if plans.is_file() else None
 
 
 def kept_ui_memory(path, source):

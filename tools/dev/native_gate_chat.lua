@@ -406,10 +406,16 @@ function M.submit(text)
  if command=='ahead' then return M.ahead(rest) end
  if command=='resync' then return M.resync(rest) end
  if command=='restart' then return M.restart(rest) end
+ if command=='talk' or command=='transporter' then
+  -- Consume locally, after Enter has closed the edit box. No player, room or destination from chat.
+  if rest~='' then M.notice('Type /'..command..' on its own.');return false,'arguments' end
+  if not M.station_command then M.notice('Station actions are unavailable.');return false,'unavailable' end
+  return M.station_command(command)
+ end
  -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
  if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
-  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /talk beside someone, /transporter on a station pad, /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
   return true,'help'
  end
  M.notice('Unknown command /'..command..'. Try /help.')

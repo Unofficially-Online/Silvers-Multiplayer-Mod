@@ -122,6 +122,15 @@ class LockedFile(unittest.TestCase):
         self.assertEqual(profile.locked_notes, [line])
         self.assertIn(line, profile.last_note)
 
+    def test_a_locked_log_does_not_take_station_plans_with_it(self):
+        plans = self.path / 'constructionplans.xml'
+        plans.write_bytes(b'<plans><plan id="player_2"/></plans>')
+        self.lock('x4ls-c1.log')
+        path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root, own=profile.FIND_OWN)
+        self.assertEqual(plans.read_bytes(), b'<plans><plan id="player_2"/></plans>')
+        self.assertEqual((path / 'x4ls-c1.log').read_bytes(), b'')
+        self.assertFalse((path / 'save' / 'old.xml.gz').exists())
+
     def test_a_lock_that_ends_during_the_wait_leaves_no_line(self):
         calls = []
         real = profile.remove_tree

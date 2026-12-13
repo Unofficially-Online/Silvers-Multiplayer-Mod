@@ -212,6 +212,12 @@ multiplayer profile's entries whose id the own file lacks) inserted before its c
 menu fills its plan from one, and Confirm sends the concrete plan as the build record. An own loadout changed or
 deleted in multiplayer is the own one again at the next start. Test lanes keep none.
 
+X4's station editor stores reusable layouts in `constructionplans.xml` in the multiplayer profile.
+The launcher leaves that file in place across sessions, resyncs and rejoins, including when another
+file is locked during a restart. Each profile keeps its own edits and deletions. The launcher never
+imports station plans from the normal X4 profile. Unattended test lanes still start clean.
+Orders confirmed on a station travel with the game save.
+
 - **Which profile.** `X4LS_OWN_PROFILE=DIR` if set; else the logged-on Steam user's folder (Steam's `ActiveUser` is
   X4's personal folder id); else the numeric folder under `Egosoft\X4` with the newest `config.xml`/`inputmap*.xml`,
   searched in the shell's Documents, `%USERPROFILE%\Documents` and `%USERPROFILE%\OneDrive\Documents`. Folders
@@ -228,7 +234,7 @@ deleted in multiplayer is the own one again at the next start. Test lanes keep n
   players may differ: X4 timed a spoken line by its text in the PC's language, so each start writes
   `x4ls-speech-lengths.bin` into the profile (`speechlengths.py`: the line lengths of the game's own English text, numbers
   only, made on the PC from its catalogs) and the gate times every line by it (`native_gate_speech_language`).
-  Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
+  The import excludes saves and construction plans. UI memory, ship loadouts and Timelines rewards follow the rules above and below.
 - **Timelines progress (5 Dec, `timelines.py`).** Of the own `userdata.xml` only the keys of X4's main-game Timelines
   rewards are read: `<scenario>_best_rating` of the eleven scenarios whose rewards the main game gives (Signal Strength,
   Dragonfyre, the three races, Impeded Extraction, Antigone, The Fade, Omicron Lyrae, President's End, Brennan's
@@ -464,6 +470,15 @@ Streamline. Successful setup, frame generation settings and the original
 error log stay unchanged. A stall inside the driver's shutdown call can
 still occur. A later stack in the crash reporter can look like a hang, so
 check the preceding `SLHelper` and `CRASH_FIRST_CHANCE_OUTSIDE` records.
+
+From the first multiplayer session on, this guard stays in X4's code: a stop
+keeps it (crash note `SL_GUARD what=kept`) and the next session's gate DLL copy
+takes it over (`what=adopted`). The menu between two rounds of a resync in
+place is covered as well. `X4LS_SL_GUARD_KEEP=0` restores the original bytes
+at each stop (the behaviour before, for a control test).
+`X4LS_TEST_DEVICE_REBUILD_MS=N` (tests only) sets X4's device-lost bit N ms
+after the first stop of each gate DLL copy, so X4 rebuilds its graphics device
+in the menu (crash note `SL_TEST_REBUILD set ... sl=1 guard=1`).
 
 ## A parked host (`X4LS_PARKED`, `native_gate_parked`)
 
@@ -1118,11 +1133,15 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   - **Saving.** The Multiplayer session page (Escape) has a Save section: a name box and **Save game** (any player; the
     person's save above: every PC saves at one tick through the input stream; the row under it says "Saving the game on
     every player's PC...", then "Saved (name)."), and **Autosave** (Off, every 5, 10, 15, 30 or 60 minutes; a session
-    starts with its overlay's `native_gate_save_every`, 10 minutes in a hosted game). Any player may change it: the
+    starts with its overlay's `native_gate_save_every`, 15 minutes in a hosted game). Any player may change it: the
     request goes the same way (file `autosave`, name `off` or `m<minutes>`), every client hears it in the same frame and
     changes the interval at one tick from its game time (`AUTOSAVE asked / reached`, `PERIODIC_SAVE every=<ticks>|off`),
     and every player reads "Autosave every N minutes (who)". Milestone saves stay as above. Test ops `mp_save NAME`,
     `mp_autosave off|m<N>`, `mp_save_look`. Saving stays off with a Linux PC or drop-in slots (the section says so).
+  - **On foot at a station.** If the crosshair misses someone, stand within four metres and type `/talk` in chat.
+    This starts a conversation with the nearest available person in your room. On a station transporter pad,
+    type `/transporter` to open the usual destination menu. Wait for the pad to finish moving before using it again.
+    These commands use your own position and take no arguments.
   - **Names.** A chosen chat name (`native_gate_chat_name`, `--chat-name`, `/name`) is told to the others at the session's
     start (`CHAT_NAME_TOLD`; the others read "Ana is player 2."), so every client knows it; every save's `SAVE_SLOT` rows
     carry each slot's name (`chat=<percent-encoded>`, `-` for none or "Player K") and its sidecar `names` and `game`

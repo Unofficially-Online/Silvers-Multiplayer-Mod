@@ -496,13 +496,49 @@ static int pfslot_seat_docked(unsigned char *ship) {
     if(!pfslot_dock_test && !pvehk_poll_on && !hash_ok(X4B(pnat_base,PVEHK_DOCKED),PVEHK_DOCKED_SIZE,PVEHK_DOCKED_SHA)) return 0;
     return pfslot_dock_held(ship);
 }
+/* X4's give-back at an undocking's end, made for slot k (13 Dec 2026, the owner's 01:34 game, player 2's Hyperion). X4's undock
+ * end 0x5423c0 gives the ship of "the player" a PlayerController (0x5426a6: ship == GetPlayerOccupiedShip, then ship vfunc 1074
+ * -> 4500a0), the controls X4's own player gets back when its ship leaves the bay. When X4 runs that end while slot k's scope is
+ * open, "the player" is P_k: the ship of slot k gets X4's stock PlayerController (its vtable X4's, not C_k's copy; no slot's
+ * controller). Measured there on both PCs: the docked seat at 7460, the undock at 7495, the end at 7504 with slot 2's scope open
+ * (MD's OnUndocked in scope 2, undock_screen undocked=0/1 held on the host); from then the take below found the ship 'held' at
+ * every pass (dock_takes 0) and at every later seat click after the stand-up (65 ignored): player 2 stayed on foot for good.
+ * Session 1 of the same X4 process ran the end outside every scope: no such controller, the take, as designed.
+ * The one PlayerController (class 0x2f) of slot k's own ship, with X4's stock vtable, its ship +0x28 that ship, no slot's
+ * (another slot's has its own vtable copy and its pointer in pslots), not X4's own player's (the canonical controller, slot 1's
+ * ship): X4's give-back for slot k. NULL: none, or not that one (the ship is held as before). */
+static volatile LONG64 pfslot_giveback_drops;
+static void *pfslot_giveback(unsigned k) {
+    pslot_slot *s=&pslots[k];void *c=NULL,*found=NULL,*cvt=NULL,*back=NULL;
+    if(!s->ship || s->ship==pnat_ship || !read_local(s->ship+0x200,&c,8)) return NULL;
+    for(unsigned steps=0;c && steps<16;steps++) {
+        void **vtable=*(void***)c;
+        if(((unsigned char(*)(void*,int))vtable[3])(c,PSLOT_CONTROLLER_CLASS)!=0) {if(found) return NULL;found=c;}
+        c=((void*(*)(void*))vtable[20])(c);
+    }
+    if(!found || found==(void*)pnat_controller || !read_local(found,&cvt,8) || cvt!=(void*)(X4B(pnat_base,PSLOT_VTABLE)) ||
+       !read_local((unsigned char*)found+0x28,&back,8) || back!=s->ship) return NULL;
+    for(unsigned j=2;j<=PILOT_SLOTS;j++) if(pslots[j].controller==found) return NULL;
+    return found;
+}
 /* The seat's take (in scope k): a PlayerController for slot k's ship, under C_k's vtable copy. 1 taken, 2 the ship is
- * held by another controller (nothing taken), 0 failed. */
+ * held by another controller (nothing taken), 0 failed. X4's give-back for slot k (above) is no other holder: it goes back
+ * as X4's own release takes its player's controls (ship vfunc 1075 in slot k's scope, the stand-up's call, pslot_release),
+ * then the take as always, its flight control from the slot's store (the give-back's came from this client's input). */
 static int pfslot_take(unsigned k) {
     pslot_slot *s=&pslots[k];void **vtable=NULL,*take=NULL,*controller=NULL,*cvt=NULL,*back=NULL;
     int fault=0,position=0;
     if(!read_local(s->ship,&vtable,8) || !vtable || !read_local(vtable+PSLOT_TAKE,&take,8) || take!=(void*)pslot_fn.take) return pfslot_fail("slot_take_vtable");
-    if(pslot_controller_has(s->ship,PSLOT_CONTROLLER_CLASS,NULL)!=0) return 2;   /* the ship is held */
+    if(pslot_controller_has(s->ship,PSLOT_CONTROLLER_CLASS,NULL)!=0) {
+        void *release=NULL;
+        if(!pfslot_giveback(k)) return 2;   /* the ship is held */
+        if(pstk_scope_slot!=k || !read_local(vtable+PSLOT_RELEASE,&release,8) || release!=(void*)pslot_fn.release) return pfslot_fail("slot_giveback_release");
+        __try {((void(*)(void*))release)(s->ship);}
+        __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {fault=1;}
+        if(fault) return pfslot_fail("slot_giveback_fault");
+        if(pslot_controller_has(s->ship,PSLOT_CONTROLLER_CLASS,NULL)!=0) return pfslot_fail("slot_giveback_kept");
+        InterlockedIncrement64(&pfslot_giveback_drops);
+    }
     if(!read_local(X4B(pnat_base,PSLOT_PILOT_POSITION),&position,4) || !position) return pfslot_fail("slot_pilot_position");
     memcpy(s->player+PFSLOT_POSITION,&position,4);
     /* The take's bank reset (d84c20) starts the new controller's flight control from THIS client's input object
@@ -1154,8 +1190,9 @@ static int pfslot_status(char *out,size_t capacity) {
         (long long)pfslot_seeded,(long long)pfslot_unseeded,(long long)pfslot_settled,pfslot_settle_on,pfslot_seed_on,(long long)pfslot_seat_clicks,(long long)pfslot_walk_keys);
     {   unsigned docked=0;   /* docked seats (mask) / takes after an undocking / sit-downs and get-ups in a docked ship */
         for(unsigned k=2;k<=PILOT_SLOTS;k++) if(pslots[k].seated && pslots[k].docked) docked|=1u<<(k-1);
-        int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld dock_left=%lld",docked,(long long)pfslot_dock_takes,
-            (long long)pfslot_dock_sits,(long long)pfslot_dock_getups,(long long)pfslot_dock_inside,(long long)pfslot_reseats,(long long)pfslot_foreign,(long long)pslot_docked_seats,(long long)pfslot_dock_leftovers):-1;   /* answers 'docked' for a ship inside a container */
+        int more=n>0 && (size_t)n<capacity?snprintf(out+n,capacity-(size_t)n," docked=%x/%lld/%lld/%lld dock_inside=%lld reseat=%lld/%lld docked_seats=%lld dock_left=%lld giveback=%lld",docked,(long long)pfslot_dock_takes,
+            (long long)pfslot_dock_sits,(long long)pfslot_dock_getups,(long long)pfslot_dock_inside,(long long)pfslot_reseats,(long long)pfslot_foreign,(long long)pslot_docked_seats,(long long)pfslot_dock_leftovers,
+            (long long)pfslot_giveback_drops):-1;   /* answers 'docked' for a ship inside a container */
         if(more<0) return 0;
         n+=more;
         {   unsigned posts=0;   /* slots at a secondary post (mask) / sit-downs at a post / get-ups from one */

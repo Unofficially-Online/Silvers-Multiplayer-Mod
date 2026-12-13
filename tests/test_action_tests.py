@@ -3183,6 +3183,35 @@ class SyncVerdictTests(unittest.TestCase):
             self.assertIn('from step 2000 (part rid (first logged at 2400))', row[2])
 
 
+class ChainPatternTests(unittest.TestCase):
+    """A chain step's PATTERN is a Lua pattern (string.find in the chain, native_gate_ui_replay_core.lua): no alternation.
+    The walk-up talk's wait was '^talk_(result|failed)': it never matched, so a good talk ran out as 'talk:never' and
+    its conversation was never read (feature matrix, 13 Dec)."""
+
+    def find(self, lua, pattern, text):
+        return lua.eval('function(p, s) return string.find(s, p) ~= nil end')(pattern, text)
+
+    def test_talk_wait_sees_the_talks_end(self):
+        lua, _ = uirep.client()
+        for aim, ends, not_ends in (
+                (False, ['talk_result clicked=local at_click=-', 'talk_failed out_of_time phase=click'],
+                 ['talk_target people=23 near=1', 'talk_aimed down=2 id=1', 'talk_click local', 'talk_faces x', 'talk_steps_back d=1']),
+                (True, ['talk_aimed down=2 id=1', 'talk_failed swept=60 seen=0'],
+                 ['talk_target people=23 near=1', 'talk_faces x', 'talk_steps_back d=1'])):
+            a = SimpleNamespace(station='x', room='Trader', metres=15.0, aim_only=aim, players='1,2', apart=False)
+            step = next(s for s in action_tests.OnFootTalk.chain(1, a) if s[0] == 'talk')
+            self.assertEqual(step[1], 'until')
+            for text in ends:
+                self.assertTrue(self.find(lua, step[2], text), (aim, step[2], text))
+            for text in not_ends:
+                self.assertFalse(self.find(lua, step[2], text), (aim, step[2], text))
+
+    def test_no_alternation_in_chain_patterns(self):
+        source = (ROOT / 'tools/dev/action_tests.py').read_text(encoding='utf-8')
+        bad = re.findall(r"'(?:until|poll|try)', '([^']*\|[^']*)'", source)
+        self.assertEqual(bad, [], 'Lua patterns have no alternation')
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -3307,6 +3336,72 @@ class OnFootTalkTests(unittest.TestCase):
         injected = values(g.INJECTED)
         self.assertTrue(all(i.split(':')[1] in ('26', '28', '29', '13', '14') for i in injected), injected[:20])
         self.assertTrue(all(not v for v in dict(g.HELD).values()))
+
+    def station(self):
+        lua, g = self.client()
+        lua.execute("""
+            tools.own_slot=2;tools.foot_figures[2]=tools.foot_figures[1]
+            gate.pilot_foot_walking=function(slot) return slot==2 and 1 or 0 end
+            tools.C.GetPlayerID=function() return 77ULL end
+            tools.C.GetContextByClass=function(id,cls) return cls=='station' and 900ULL or 80ULL end
+            gate.pilot_foot_floor=function() return 'pad' end
+            gate.ui_compslot_part=function(id,name)
+             assert(id==80 and name=='pad')
+             return 'class=2b458c8 p1=1 s2=4'
+            end
+            tools.transport_targets=function() return {{component=80ULL,connection='pad',class='room'}} end
+            tools.env.ConvertStringToLuaID=function(id) assert(id=='80');return 'this_room' end
+            tools.env.OpenMenu=function(name,param)
+             assert(name=='TransporterMenu' and param[3]=='this_room' and param[4]=='pad');OPENED=true
+            end
+            PERSON.z=1.5
+            gate.person_look=function() return 'npc=1 attention=11 body=1 same_parent=1 foot=1' end
+            tools.env.StartConversationFromMenu=function(key,npc)
+             assert(key=='default' and npc==NPC);ASKED=true
+            end
+            function station(action) return X4LAN_UI_REPLAY_CORE.station_action(tools,action) end
+        """)
+        return lua, g
+
+    def test_station_commands_use_only_the_current_pad_or_a_nearby_person(self):
+        lua, g = self.station()
+        lua.execute("station('talk');station('transporter')")
+        self.assertTrue(g.ASKED and g.OPENED)
+        for action, change in (
+            ('talk', 'PERSON.y=8'), ('talk', 'PERSON.z=4.1'),
+            ('talk', "gate.person_look=function() return 'npc=1 body=1 same_parent=0 foot=1' end"),
+            ('talk', "gate.person_look=function() return 'npc=1 body=0 same_parent=1 foot=1' end"),
+            ('talk', "tools.env.GetComponentData=function() return 'x4lan_figure_2' end"),
+            ('talk', 'tools.C.CanPlayerCommTarget=function() return false end'),
+            ('talk', 'gate.pilot_foot_walking=function() return 0 end'),
+            ('transporter', "gate.pilot_foot_floor=function() return 'other' end"),
+            ('transporter', "gate.ui_compslot_part=function() return 'p1=4 s2=1' end"),
+            ('transporter', 'gate.ui_compslot_part=function() end'),
+            ('transporter', "tools.C.GetContextByClass=function() return 81ULL end"),
+            ('transporter', 'gate.pilot_foot_walking=function() return 0 end'),
+        ):
+            with self.subTest(change=change):
+                lua, g = self.station()
+                lua.execute(change)
+                self.assertIsInstance(g.station(action), str)
+                self.assertFalse(g.ASKED or g.OPENED)
+
+    def test_offices_can_overlap_in_the_station_frame(self):
+        # A closer person in an adjacent office was selected ahead of the representative.
+        # Both can be in comm range. Preserve the distance order in the diagnostic.
+        lua, g = self.client()
+        lua.execute("""
+            local other=newproxy(true);ids[other]='1006'
+            tools.env.GetNPCs=function() return {FIG,other,NPC} end
+            tools.env.GetComponentData=function(u) return u==other and 'Manager' or 'Delilah' end
+            gate.person_look=function(id) return id==1005 and 'same_parent=1' or 'same_parent=0' end
+            rows=run({{0,'person_look',8},{5,'person_talk',8,3000}},3000)
+        """)
+        text = '\n'.join(values(g.rows))
+        self.assertIn('persons people=3 near=2 | Manager id=1006', text)
+        self.assertIn('talk_faces Delilah', text)
+        self.assertIn('talk_result clicked=local', text)
+        self.assertEqual(values(g.CLICKS), ['local'])
 
     def test_the_click_follows_the_person_the_crosshair_offers_a_talk_on(self):
         # the crosshair names another person (1006) with X4's first-person talk offered: that one is clicked, and the
