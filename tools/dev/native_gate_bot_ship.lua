@@ -41,8 +41,8 @@
 -- with a ship that cannot carry the load, or, once this rule has a plan, take a reading in the middle of it (an undock
 -- from the wharf while the bot waits for the build) and fight it over the ship. The when() holds only on a real
 -- storage or passenger gap, or while a plan of this rule runs, so the early order shadows nothing else.
--- Lockstep: every call above is a captured one (lockstep_ui_replay.h, lockstep_ui_build.h, lockstep_pilot_foot.h,
--- lockstep_ui_compslot.h); reads decide. Players 2..N: the seat of a ship other than their own is refused by the
+-- Lockstep: every call above is a captured one (presentation/ui/replay/ui_replay.h, presentation/ui/menus/ui_build.h, players/on_foot/pilot_foot.h,
+-- presentation/ui/menus/ui_compslot.h); reads decide. Players 2..N: the seat of a ship other than their own is refused by the
 -- compslot module (uics_verdicts: ControlPositionAction is slot 1's), so for them the rule only names the need
 -- (action 'ship need ... refused slot=K') and stands aside.
 -- Per-mission state: ctx.state.ship_plan (the mission's id, the phase and what each phase found).

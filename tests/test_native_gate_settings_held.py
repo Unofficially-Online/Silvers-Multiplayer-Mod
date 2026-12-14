@@ -1,4 +1,4 @@
-"""The probe's side of the held control settings (lockstep_pilot_stock.h pstk_settings_hold): the row, the notice and the
+"""The probe's side of the held control settings (players/input/pilot_stock.h pstk_settings_hold): the row, the notice and the
 test's poke. Synthetic: the function out of the probe under mocks, no X4."""
 from pathlib import Path
 import unittest
@@ -40,22 +40,14 @@ class SettingsHeld(unittest.TestCase):
         self.assertEqual(self.out('rows'), ['SETTINGS_HELD tick=6 count=1 name=Emergency eject'])
         self.assertEqual(self.out('told'), ['Multiplayer keeps "Emergency eject" the same for every player: not changed.'])
 
-    def test_the_held_settings_of_the_gate(self):
-        """The probe's poke goes on to the menu's settings after the gate's held ones (PSTK_HELD, a count it names), and
-        what each player keeps as his own is in none of them (lockstep_pilot_stock.h): the throttle axis' mode (+0x8e20,
-        9 Dec: replayed two-way, each player's own lever), the adaptive switches (+0x9129..+0x912b), the roll inversions'
-        range set (+0x6340), gamepad and controller mode (+0x8fd4, +0x8fd8), toggle mouse look (0x38f52d6)."""
-        import re
-        c = (Path(__file__).resolve().parents[1] / 'src/native/engine/lockstep_pilot_stock.h').read_text(encoding='utf-8')
-        names = re.search(r'pstk_held_names\[\]=\{(.*?)\};', c, re.S).group(1)
-        options = re.search(r'pstk_options\[\]=\{(.*?)\};', c, re.S).group(1)
-        fields = re.search(r'pstk_input_fields\[\]=\{(.*?)\};', c, re.S).group(1)
-        held = len(re.findall(r'"[^"]*"', names))
-        self.assertIn(f'i>={held} then name=ticklog.settings_menu(i-{held - 1})', SOURCE)
-        self.assertNotIn('Throttle axis', names)
-        found = {int(x, 16) for x in re.findall(r'0x[0-9a-f]+', fields)}
-        self.assertEqual(found & {0x8e20, 0x9129, 0x912a, 0x912b, 0x6340, 0x6348, 0x8fd4, 0x8fd8}, set())
-        self.assertNotIn('0x38f52d6', options)
+    def test_the_autosave_interval_goes_back_too(self):
+        # the MD's AutoSave cues read player.autosave.factor: one PC's own interval is put back like Emergency Eject
+        self.assertIn("{'AutosaveInterval','Autosave interval','float','AutosaveIntervalInfo','factor'}", SOURCE)
+        lua = self.lua()
+        lua.execute("ffi.C.GetAutosaveIntervalOption=function() return {mintime=1,maxtime=2,factor=factor} end;ffi.C.SetAutosaveIntervalOption=function(v) factor=v end;factor=1.0")
+        lua.execute('ticklog.held_options=nil;ticklog.settings_held(10);factor=0.5;ticklog.settings_held(11)')
+        self.assertEqual(lua.eval('factor'), 1.0)
+        self.assertIn('SETTINGS_HELD tick=11 count=1 name=Autosave interval', self.out('rows'))
 
     def test_an_older_gate_and_the_frame_call(self):
         lua = self.lua(gate='{}')

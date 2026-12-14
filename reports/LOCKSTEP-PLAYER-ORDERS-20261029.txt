@@ -138,7 +138,7 @@ OPEN QUESTIONS
    (reserved reference kind).
 3. Resolution uses a Lua index built from faction ship/station lists and
    sectors once at tick 1 (one-time cost not yet measured natively). A native
-   saved -> runtime lookup in lockstep_world_identity.h would be O(1) and
+   saved -> runtime lookup in determinism/creation/world_identity.h would be O(1) and
    complete; it assumes X4 does not reuse runtime IDs within a process.
 4. Direct trade (TradePerform with a trade offer) is not portable; v1 maps
    only the map's buy/sell loop to SingleBuy/SingleSell at one station.

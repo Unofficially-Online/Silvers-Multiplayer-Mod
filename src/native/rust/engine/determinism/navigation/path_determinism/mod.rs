@@ -1,0 +1,23 @@
+//! Path determinism: every batched ship's navigation stamp is refreshed once a step, in a fixed order.
+//! X4 stamps a navigation controller with the game time of whichever thread first reads it after the pathing banks
+//! flip, so the same ship got other stamps on other PCs. After the pathing join, a walk refreshes every batched
+//! controller (players' included) in portable-ID order at the step's own time; later reads find the stamp current.
+//! On in every session: native_gate_path_determinism = 3, _nav_walk_stamp, _path_det_fast. Bit 2 lifts the
+//! pass's 1 ms clock budget. History: docs/native/history/path_determinism.md
+mod batches_read;
+mod budget_restore;
+mod budget_set;
+mod c_api;
+mod controllers_find;
+mod hashes_compute;
+mod items_compute;
+mod keys_resolve;
+mod lua_export;
+mod stamps_write;
+mod state;
+mod status_write;
+mod types;
+mod walk_arm;
+
+pub use stamps_write::{frame, refresh_frame};
+pub use state::{STATE, TABLES};

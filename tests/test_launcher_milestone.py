@@ -301,6 +301,7 @@ CADET_STEPS = '''<?xml version="1.0" encoding="utf-8"?>
   <cue name="Start" namespace="this" module="x4ep1_gamestart_terran1">
    <conditions><event_cue_completed cue="md.Setup_Gamestarts.X4ep1_Gamestart_Terran_Shared"/></conditions>
    <cues>
+    <cue name="Leave"><conditions><event_object_changed_sector object="player.entity"/></conditions></cue>
     <cue name="Ch2_2_Approach_TraderWreck_Ref" ref="md.LIB_Generic.ApproachObject_Handler">
      <param name="ApproachTarget" value="$TraderWreck"/>
     </cue>
@@ -523,6 +524,20 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual((state['slots']['2']['suit'], state['slots']['2']['home']), ('00000000001968fd', '000000000003ce11'))
         self.assertIn('000000000003ce11', state['flight']['ships'])
 
+    def test_one_player_keeps_the_same_suit_and_home_across_block_boundaries(self):
+        lines = milestone.tools_lines()
+        blocks = lines.blocks
+        path = self.milestone(save_text(2, slot2_suit=True).replace('\n', '\r\n'))
+        reference = self.root / 'reference.xml.gz'
+        expected = milestone.one_player(path, reference)
+        self.assertEqual(expected[0], '0000000000069539')
+        self.assertEqual(expected[1]['0000000000160455']['home'], '000000000003ce11')
+        for size in (1, 17, 256):
+            with self.subTest(size=size), mock.patch.object(lines, 'blocks', lambda p: blocks(p, size)):
+                output = self.root / f'copy{size}.xml.gz'
+                self.assertEqual(milestone.one_player(path, output), expected)
+                self.assertEqual(gzip.decompress(output.read_bytes()), gzip.decompress(reference.read_bytes()))
+
     def test_a_suit_without_its_ship_names_the_start_ship_or_none(self):
         # no lastcontrolled: the slot's ship of the session's start, when it is in the save and the players'
         first = dict(json.loads(json.dumps(FIRST)), hulls={'2': '000000000003ce11'})
@@ -659,17 +674,34 @@ class ContinueTests(unittest.TestCase):
         with gzip.open(profile / 'mpsave/s18000.xml.gz', 'wb') as f:
             f.write(save_text(2).encode())
         body = (profile / 'mpsave/s18000.xml.gz').read_bytes()
-        keeper = saves.Collector(runs, keep=2, log=lambda *_: None, context={'session': json.loads(json.dumps(FIRST)), 'recipe': dict(RECIPE)})
+        # A current story copy goes through the periodic sidecar and continue without being rebuilt on the host.
+        copies = milestone.tools()[3].plot_copies
+        data = self.root / 'gamedata'
+        (data / 'ego_dlc_terran/md').mkdir(parents=True)
+        (data / 'ego_dlc_terran/md/gs_terran1.xml').write_text(CADET_STEPS, encoding='utf-8')
+        first = json.loads(json.dumps(FIRST))
+        plots = copies.story_entries(CADET, 'x4ep1_gamestart_terran1', 2, data)
+        self.assertEqual(plots[0]['watch'], 3)
+        first['slots']['2']['plots'] = plots
+        keeper = saves.Collector(runs, keep=2, log=lambda *_: None, context={'session': first, 'recipe': dict(RECIPE)})
         for row in (slot_row(18000, 1, int('69539', 16), int('69534', 16)).replace(NAME, 'periodic-t18000'),
                     slot_row(18000, 2, int('160455', 16), int('3ce11', 16), 'weapon_x:5').replace(NAME, 'periodic-t18000'),
                     f'[X4LAN] NATIVE_GATE PERIODIC_SAVE saved tick=18000 file=mpsave/s18000.xml.gz bytes={len(body)} '
                     f'sha256={hashlib.sha256(body).hexdigest()} ms=2900 at=18001'):
             self.assertTrue(keeper.line(1, row, profile))
         keeper.poll()
-        data = json.loads((runs / 'c1-t18000.json').read_text())
-        self.assertEqual((data['kind'], data['name'], data['tick'], data['prepared']), ('periodic', 'c1-t18000', 18000, True))
-        self.prepare(runs / 'c1-t18000.xml.gz')
-        block = json.loads((self.root / 'new/session.json').read_text())['continue']
+        sidecar = json.loads((runs / 'c1-t18000.json').read_text())
+        self.assertEqual((sidecar['kind'], sidecar['name'], sidecar['tick'], sidecar['prepared']), ('periodic', 'c1-t18000', 18000, True))
+        with mock.patch.object(milestone, 'game_data_root', side_effect=AssertionError('current copy rebuilt')):
+            _, calls = self.prepare(runs / 'c1-t18000.xml.gz')
+        # The new-session default must not replace the 10-minute interval written by the earlier session.
+        cmd = calls[0]
+        self.assertEqual(cmd[cmd.index('--save-every') + 1], '10.0')
+        session = json.loads((self.root / 'new/session.json').read_text())
+        continued = session['slots']['2']['plots']
+        self.assertEqual(continued, plots)
+        self.assertIn('PLAYER_RELISTEN slot=2', copies.generate(continued, data)[plots[0]['target']])
+        block = session['continue']
         self.assertEqual((block['name'], block['kind'], block['slots']), ('c1-t18000', 'periodic', {'2': {'inventory': [{'ware': 'weapon_x', 'amount': 5}]}}))
 
     def test_a_save_without_a_sidecar_continues_with_its_session(self):
@@ -746,18 +778,19 @@ class ContinueTests(unittest.TestCase):
                 self.prepare(self.milestone(session=first), log=said.append)
             self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], plots)
             self.assertFalse(any(line.startswith('story copies') and 'made again' in line for line in said), said)
-        # the watch's first form (a session made earlier on 3 Dec, whose steps kept another player's object): made again
-        # in the form of now, which renews those steps too
-        tree, _ = copies.stock_tree(data, CADET)
-        one = dict(new, watch=1, sha256=copies.sha256_text(copies.copy_text(tree, 'GS_Terran1', 'Start', 2, None, None,
-                                                                           'x4ep1_gamestart_terran1', None, 1)))
-        self.assertNotEqual(one['sha256'], new['sha256'])
-        shutil.rmtree(self.root / 'new')
-        first['slots']['2']['plots'] = [one]
-        said.clear()
-        self.prepare(self.milestone(session=first), log=said.append, gamedata=data)
-        self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [new], said)
-        self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2 made again with the step watch') for line in said), said)
+        # Both older watches lack the listener reset. Verify each copy in its original form before upgrading it.
+        for form in (1, 2):
+            with self.subTest(form=form):
+                tree, _ = copies.stock_tree(data, CADET)
+                text = copies.copy_text(tree, 'GS_Terran1', 'Start', 2, module='x4ep1_gamestart_terran1', watch=form)
+                previous = dict(new, watch=form, sha256=copies.sha256_text(text))
+                self.assertNotEqual(previous['sha256'], new['sha256'])
+                shutil.rmtree(self.root / 'new')
+                first['slots']['2']['plots'] = [previous]
+                said.clear()
+                self.prepare(self.milestone(session=first), log=said.append, gamedata=data)
+                self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['slots']['2']['plots'], [new], said)
+                self.assertTrue(any(line.startswith('story copies: GS_Terran1_P2 made again with the step watch') for line in said), said)
 
     def test_player1_walking_on_a_station_continues(self):
         """The owner's desync save of 9 Dec: player 1 walked in a station's corridor, its ship docked there. The session

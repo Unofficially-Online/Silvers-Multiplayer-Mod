@@ -1,6 +1,6 @@
 """Where the MoveWorker's frame goes: native_gate_sample_profile rows of a gated run.
 
-The gate's sampler (src/native/engine/lockstep_sample_profile.h) suspends the
+The gate's sampler (src/native/engine/diagnostics/census/sample_profile.h) suspends the
 simulation thread every N ms, walks its stack and counts, per engine function in its
 mark table, the samples with that function on the stack (inclusive), and the innermost
 X4 code of every sample. This tool reads the rows the probe logs at stop

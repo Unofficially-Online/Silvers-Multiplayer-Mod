@@ -35,6 +35,12 @@ def items(t):
     return [t[i] for i in range(1, len(t) + 1)] if t is not None else []
 
 
+def chat_texts(x):
+    """Every line of a FakeX4's chat history, its segments joined."""
+    return items(x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+      local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()'''))
+
+
 def core(encoding='UTF-8'):
     lua = LuaRuntime(unpack_returned_tuples=True, encoding=encoding)
     lua.execute(CORE)
@@ -303,7 +309,7 @@ class SectionTests(unittest.TestCase):
         history = [{'tick': int(e.split('/')[0]), 'slot': int(e.split('/')[1]), 'kind': e.split('/')[2], 'name': e.split('/')[3],
                     'text': e.split('/')[4]} for e in self.entries(1)]
         self.assertEqual(texts[0], ref.history_text(history, {1: 'Vex', 2: 'Kael'}, 3))
-        self.assertTrue(all(32 <= ord(c) <= 126 for c in texts[0]))   # lockstep_join.h join_lua_put: ASCII 32..126
+        self.assertTrue(all(32 <= ord(c) <= 126 for c in texts[0]))   # session/join/join.h join_lua_put: ASCII 32..126
         lua.execute(f"J=X4LAN_CHAT_CORE.section{{slot=3,clients=3,log=function() end}};J.restore_text('{texts[0]}')")
         self.assertEqual(lua.eval('#J.history'), 4)
         self.assertEqual(lua.eval('J.name_of(2)'), 'Kael')
@@ -761,8 +767,8 @@ class HudTests(unittest.TestCase):
             self.assertIn(said, texts)
 
     def test_restart_the_host_only_at_once(self):
-        """10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back a
-        save, no confirm step. The host's /restart acts on the first typing: a running session saves now through the
+        """10 Dec, the owner: "for /restart it should take a save immediately", "for /restart -1 or -2 it should go back a
+        save", "no confirm step". The host's /restart acts on the first typing: a running session saves now through the
         resync's own steps (X4LAN_RESYNC_UI.start('restart')); a session that cannot save (ended, or saves nothing) takes
         the newest save there is (X4LAN_RESTART_UI.start()); /restart -N the N-th save (start(N)); the host's chat tells
         every player once (a /me line). A player is told to ask the host; anything but /restart or /restart -<digits>
@@ -832,30 +838,6 @@ class HudTests(unittest.TestCase):
         self.assertEqual(list(x.g.calls.values()), ['resync:restart', 'restart:nil'])
         self.assertIn('from the save of 19:42 (step 1998) (this game cannot be saved now)', said(x))
 
-    def test_the_hosts_restart_line_in_a_game_that_changes_in_place(self):
-        """The host's /restart line says X4 stays open when the game changes in place (native_gate_inplace_left, as
-        the probe's mp_menu.inplace_words); without it, the words as before."""
-        from urllib.parse import unquote
-        stub = '''rstate = {host = true, kind = 'chat', saves = {{hhmm = '19:42', tick = 1998, at = 1}}, count = 1}
-          calls = {}; rsync = {slot = 1}
-          X4LAN_RESTART_UI = {state = function() return rstate end,
-            when = function(e) return e.hhmm .. ' (step ' .. e.tick .. ')' end,
-            start = function(back) calls[#calls + 1] = 'restart:' .. tostring(back) return true end}
-          X4LAN_RESYNC_UI = {state = function() return rsync end,
-            start = function(f) calls[#calls + 1] = 'resync:' .. tostring(f) return true, 'restart', 1998 end}'''
-        for left, words in ((None, 'X4 closes and comes back by itself, about 3 minutes.'),
-                            (1, 'X4 stays open and loads the game again by itself, about 3 minutes.')):
-            cfg = {'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}}
-            if left is not None:
-                cfg['native_gate_inplace_left'] = left
-            x = FakeX4(self, slot=1, cfg=cfg)
-            x.run(stub)
-            x.run("X4LAN_CHAT.submit('/restart')")
-            self.assertEqual(list(x.g.calls.values()), ['resync:restart'])
-            lines = ' '.join(unquote(line) for line in x.logs() if 'RESTART_SAID' in line or 'CHAT_LOCAL' in line)
-            self.assertIn(words, lines)
-            self.assertNotIn('closes' if left else 'stays open', lines)
-
     def test_the_hosts_restart_line_leaves_the_probes_notices_out(self):
         """Every client hears the host's /restart line at the same step (the chat's wire); the probe's own notices of that
         restart are left out for a minute (M.restart_said). The same words from another player do not count."""
@@ -869,7 +851,7 @@ class HudTests(unittest.TestCase):
         self.assertFalse(x.run('return X4LAN_CHAT.restart_said()'))
 
     def test_resync_in_sync_the_host_only_once(self):
-        """10 Dec, the owner (stuck by a view bug in a game in sync) asked for /resync to work in a game in sync too. The
+        """10 Dec, the owner (stuck by a view bug in a game in sync): "/resync should work even if the game is in sync". The
         host's /resync in sync starts the resync and says what happens; a player's is refused; a second one while the
         first is under way (the probe's start says running) is ignored with a short text; a launch without resync says so."""
         stub = '''rstate = {}; calls = {}
@@ -935,27 +917,76 @@ class HudTests(unittest.TestCase):
         sending = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sending'}}"
         sent = ("return {stamp=2, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2'}, "
                 "reports_others={{slot=1, kind='desync'}}}")
-        # sending: no line yet; sent: the one line with the code (once), and the host's report without "send yours"
+        # sending: no line yet; sent: the one line with the code (once); the host's automatic report of the same desync
+        # then adds no line (12 Dec: one line per desync)
         self.assertEqual(lines_after([sending, sending, sent, sent], clock=[10, 11, 15, 16]), [
-            'Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.',
-            'Player 1 sent a problem report too.'])
+            'Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.'])
         later = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='later'}}"
         self.assertEqual(lines_after([later]), ['Out of sync at step 5891 - a report was made; it is sent after the game.'])
         # a report that hangs: after DESYNC_WAIT_S the line comes without its code
         self.assertEqual(lines_after([sending, sending], clock=[10, 200]), ['Out of sync at step 5891 - a report is being sent.'])
         # (11 Dec) a split that matched again: a quiet line about its small record, never 'out of sync'; a real desync
-        # later is told as before, with its own step
+        # later (the split rule's 'apart') is said by the probe's one out-of-sync line (12 Dec): no second line here
         healed = ("return {stamp=3, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
                   "code='R-7KQ2', verdict='healed', split={start=5891, steps=1}}}")
         apart = ("return {stamp=4, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', "
                  "code='R-7KQ2', verdict='apart', split={start=9000, steps=62}}}")
         self.assertEqual(lines_after([healed, healed, apart, apart]), [
-            'A small record of the step that differed went to the developers (code R-7KQ2).',
-            'Out of sync at step 9000 - a report was sent (code R-7KQ2). Tell us this code.'])
+            'A small record of the step that differed went to the developers (code R-7KQ2).'])
+        self.assertEqual(lines_after([apart]), [])
         # automatic reports off (or an older launcher): the line asks for Send report as before
         off = "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891}}"
         self.assertEqual(lines_after([off]), [
             'The game went out of step at step 5891. Please send a report: Escape, Multiplayer session, Send report.'])
+
+    def test_after_the_out_of_sync_line_the_same_desync_adds_no_chat_line(self):
+        """12 Dec, the owner (several desyncs in a live game): after the first out-of-sync message no more chat lines.
+        The probe's one line (mp_menu.oos_notice) tells the chat (desync_said): the report's line of that desync and the
+        other players' automatic reports of it stay out of the chat, logged as CHAT_QUIET; host and joiner alike. A
+        player's report while this PC sent none still asks for one (an action), and a healed split's quiet line stays."""
+        for slot, other in ((1, 2), (2, 1)):
+            with self.subTest(slot=slot):
+                x = FakeX4(self, slot=slot, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True},
+                                                 'native_gate_chat': {'hint': False}})
+                state = './extensions/x4_lan_lab/lobby/state.lua'
+                x.run('X4LAN_CHAT.notice("OUT OF SYNC since step 5891: nothing restarts by itself.","text_error","resync",45)')
+                x.run('X4LAN_CHAT.desync_said(5891)')              # the probe's out-of-sync line
+                for stamp, fields in ((1, "trouble={kind='desync', tick=5891, report='sending'}"),
+                                      (2, "trouble={kind='desync', tick=5891, report='sending', verdict='apart', "
+                                          "split={start=5891, steps=61}}"),
+                                      (3, "trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2', verdict='apart', "
+                                          f"split={{start=5891, steps=61}}}}, reports_others={{{{slot={other}, kind='desync'}}}}")):
+                    x.run(f"function getElapsedTime() return {stamp * 100} end")
+                    x.g.files[state] = f"return {{stamp={stamp}, players={{{{slot=1}},{{slot=2}}}}, {fields}}}"
+                    x.run('X4LAN_CHAT.poll_lobby()')
+                said = [t for t in chat_texts(x) if 'step' in t or 'report' in t]
+                self.assertEqual(said, ['OUT OF SYNC since step 5891: nothing restarts by itself.'])
+                rows = [str(r) for r in x.logs()]
+                self.assertTrue(any('CHAT_DESYNC_SAID step=5891' in r for r in rows), rows[-6:])
+                self.assertEqual([r.split('text=')[1] for r in rows if 'CHAT_QUIET kind=report' in r],
+                                 [f'Player%20{other}%20sent%20a%20problem%20report%20too.'])   # the log keeps it
+        # the split rule's 'apart' before the probe's line reached the chat: quiet as well (the probe says it)
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2', "
+            "verdict='apart', split={start=5891, steps=61}}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertFalse([t for t in chat_texts(x) if 'step' in t or 'report' in t])
+        self.assertTrue(any('CHAT_QUIET kind=report text=Out%20of%20sync%20at%20step%205891' in str(r) for r in x.logs()))
+        # no out-of-sync line said (an older probe, or a split the probe never judged 'apart'): the report's line as before
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, trouble={kind='desync', tick=5891, report='sent', code='R-7KQ2'}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertIn('Out of sync at step 5891 - a report was sent (code R-7KQ2). Tell us this code.', chat_texts(x))
+        # a manual report of another player while this PC sent none: still asked (a person's action), even after the line
+        x = FakeX4(self, slot=2, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.run('X4LAN_CHAT.desync_said(5891)')
+        x.g.files['./extensions/x4_lan_lab/lobby/state.lua'] = (
+            "return {stamp=1, players={{slot=1},{slot=2}}, reports_others={{slot=1, kind='manual'}}}")
+        x.run('X4LAN_CHAT.poll_lobby()')
+        self.assertIn('Player 1 sent a problem report. Send yours too? Escape, Multiplayer session, Send report.',
+                      chat_texts(x))
 
     def test_the_input_delay_line_waits_in_the_open_box_and_raises_no_frame(self):
         x = FakeX4(self, cfg={'native_gate_chat': {'hint': False}})
@@ -1020,93 +1051,6 @@ class HudTests(unittest.TestCase):
         self.assertTrue(x.M.input)
         self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
 
-    def answer_x4(self, slot=1, cfg=None):
-        x = FakeX4(self, slot=slot, cfg=cfg)
-        x.run('''
-          raised={} asked={}
-          question,question_owner=0,0
-          gate.md_media_question=function(here) asked[#asked+1]=tostring(here) return question,question_owner end
-          X4LAN_CHAT.raise=function(id) raised[#raised+1]=id end''')
-        return x
-
-    def press(self, x, vk=0x46):
-        x.g.keystate[vk] = -32768
-        x.update()
-        x.g.keystate[vk] = 0
-        x.update()
-
-    def test_f_answers_the_question_this_monitor_shows_once(self):
-        # 11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed "Press F" on the host and F did nothing
-        x = self.answer_x4()
-        self.assertEqual(x.M.answer_key, 0x46)
-        x.update()                          # the first read primes the key
-        self.press(x)
-        self.assertEqual(items(x.g.raised), [])   # no question: nothing
-        x.run('question,question_owner=0x5001,1')
-        self.press(x)
-        self.assertEqual(items(x.g.raised), [0x5001])
-        self.assertIn('1', items(x.g.asked))      # only a question this client's monitor shows
-        self.assertTrue(any('CHAT_ANSWER id=20481 owner=1 ok=true' in line for line in x.logs()))
-        x.g.keystate[0x46] = -32768
-        for _ in range(5):
-            x.update()                      # held: one press
-        x.g.keystate[0x46] = 0
-        x.update()
-        self.press(x)                       # the same question again: answered once
-        self.assertEqual(items(x.g.raised), [0x5001])
-        x.run('question,question_owner=0x5002,0')
-        x.g.keystate[0x46] = 1              # a tap between two frames (the low bit)
-        x.update()
-        self.assertEqual(items(x.g.raised), [0x5001, 0x5002])
-        self.assertFalse(x.M.input)         # F is not the chat key
-
-    def test_f_answers_nothing_in_a_menu_in_the_chat_box_or_with_ctrl_or_alt(self):
-        x = self.answer_x4()
-        x.run('question,question_owner=0x5001,1')
-        x.update()
-        x.run("Menus={{name='MapMenu',shown=true}}")   # the map's own F (its context menu)
-        self.press(x)
-        x.run("Menus={{name='TopLevelMenu',shown=true}}")   # the HUD's menus do not count
-        x.M.open_input('test')
-        self.press(x)                       # typing 'f' in the chat box
-        x.M.close_input('test')
-        for vk in (0x11, 0x12):
-            x.g.keystate[vk] = -32768
-            self.press(x)
-            x.g.keystate[vk] = 0
-        self.assertEqual(items(x.g.raised), [])
-        self.press(x)
-        self.assertEqual(items(x.g.raised), [0x5001])
-
-    def test_f_off_by_config_and_never_the_chat_key(self):
-        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': False}})
-        x.run('question,question_owner=0x5001,1')
-        x.update()
-        self.press(x)
-        self.assertIsNone(x.M.answer_key)
-        self.assertEqual(items(x.g.raised), [])
-        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'key': 'G', 'answer_key': 'G'}})
-        self.assertIsNone(x.M.answer_key)
-        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': 'H'}})
-        x.run('question,question_owner=0x5001,1')
-        x.update()
-        self.press(x, 0x48)
-        self.assertEqual(items(x.g.raised), [0x5001])
-
-    def test_f_without_the_gate_question_or_the_function(self):
-        x = FakeX4(self, slot=1)
-        x.update()
-        self.press(x)                       # a gate without md_media_question: nothing, no error
-        x.run('''gate.md_media_question=function() return 7 end
-          X4LAN_CHAT.raise=nil RaisePlayerInteractionEvent=nil''')
-        x.update()                          # the first read primes the key
-        self.press(x)
-        self.assertTrue(any('CHAT_ANSWER id=7 ok=false why=no_function' in line for line in x.logs()))
-        x.run('RaisePlayerInteractionEvent=function(id) error("boom") end')
-        x.run('X4LAN_CHAT.answered=nil')
-        self.press(x)
-        self.assertTrue(any('CHAT_ANSWER id=7 owner=- ok=false why=' in line for line in x.logs()))
-
     def test_a_notice_while_the_window_is_not_the_active_one(self):
         x = FakeX4(self)
         x.run('''
@@ -1151,7 +1095,7 @@ class HudTests(unittest.TestCase):
         x.update(3)
         texts = x.plain()
         self.assertEqual(len(texts), 1)
-        self.assertRegex(texts[0], r'^Press (.|the chat key) to chat with the other players\.$')
+        self.assertEqual(texts[0], 'Press / or \\ to chat with the other players.')   # no keyboard map: US labels
 
     def test_menus_that_need_the_whole_view_and_another_owner_of_the_layer(self):
         x = FakeX4(self)
@@ -1391,6 +1335,154 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertEqual(locks.index, 4)
         self.assertEqual(sorted(rc.profile_of(4, k) for k in (1, 2, 3)), [45855, 45856, 45857])
         locks.done()
+
+
+# A German keyboard's map (MapVirtualKeyW): scan code -> virtual key (map 1), virtual key -> character (map 2). On it the
+# key at scan 0x35 ('/' in the US) types '-', 0x2b types '#', 0x1b '+', 0x1a 'ü', 0x27 'ö', 0x28 'ä', 0x0d the dead '´',
+# 0x0c 'ß'. A French one: 0x35 '!', 0x2b '*', 0x1b '$', 0x27 'm'.
+LAYOUTS = {
+    'de': {0x35: (0xbd, ord('-')), 0x2b: (0xbf, ord('#')), 0x1b: (0xbb, ord('+')), 0x1a: (0xba, 0xfc),
+           0x27: (0xc0, 0xf6), 0x28: (0xde, 0xe4), 0x0d: (0xdd, 0x80000000 + 0xb4), 0x0c: (0xdb, 0xdf)},
+    'fr': {0x35: (0xdf, ord('!')), 0x2b: (0xdc, ord('*')), 0x1b: (0xba, ord('$')), 0x1a: (0xdd, 0x80000000 + ord('^')),
+           0x27: (0x4d, ord('m')), 0x28: (0xc0, 0xf9), 0x0d: (0xbb, ord('=')), 0x0c: (0xdb, ord(')'))},
+    'us': {0x35: (0xbf, ord('/')), 0x2b: (0xdc, ord('\\')), 0x1b: (0xdd, ord(']')), 0x1a: (0xdb, ord('[')),
+           0x27: (0xba, ord(';')), 0x28: (0xde, ord("'")), 0x0d: (0xbb, ord('=')), 0x0c: (0xbd, ord('-'))},
+}
+
+
+class ChatKeyTests(unittest.TestCase):
+    """The two chat keys, the player's own choice (/chatkey, native_gate_chat.keys) and the launcher's switch notice
+    (13 Dec, the owner: some players bind / to game controls). Synthetic: a mocked keyboard, not X4's."""
+
+    def x4(self, chat=None, layout=None, saved=None):
+        x = FakeX4(self, cfg={'native_gate_tick_hz': 30, 'native_gate_chat': dict({'hint': False}, **(chat or {}))})
+        if layout or saved:
+            if layout:
+                rows = ','.join(f'[{scan}]={{{vk},{char}}}' for scan, (vk, char) in LAYOUTS[layout].items())
+                x.run(f'''layout={{{rows}}}
+                  gate.ui_key=function(vk) return keystate[vk] or 0 end
+                  gate.ui_key_map=function(code,map)
+                    for scan,v in pairs(layout) do
+                      if map==1 and scan==code then return v[1] end
+                      if map==2 and v[1]==code then return v[2] end
+                    end
+                    return 0
+                  end''')
+            if saved:
+                x.run(f'X4LAN_CHAT_SAVED.keys={lua_value(saved)}')
+            x.run('X4LAN_CHAT.started=false section=X4LAN_CHAT.start{cfg=cfg,gate=gate,slot=2,clients=3}')
+        return x
+
+    def press(self, x, vk):
+        x.g.keystate[vk] = -32768
+        x.update()
+        x.g.keystate[vk] = 0
+        x.update()
+
+    def test_both_default_keys_open_the_box_and_type_inside_it(self):
+        x = self.x4()
+        self.assertEqual(items(x.M.chat_keys), [0xbf, 0xdc])        # '/' and '\' on a US keyboard
+        x.update()                                                  # the first read primes both keys
+        self.press(x, 0xdc)
+        self.assertTrue(x.M.input)
+        self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
+        opens = sum('CHAT_INPUT open' in line for line in x.logs())
+        self.press(x, 0xbf)                                         # inside the open box: typed there, nothing else
+        self.press(x, 0xdc)
+        self.assertTrue(x.M.input)
+        self.assertEqual(sum('CHAT_INPUT open' in line for line in x.logs()), opens)
+        self.assertFalse(any('CHAT_INPUT close' in line for line in x.logs()))
+        x.M.close_input('esc')
+        self.press(x, 0xbf)
+        self.assertTrue(x.M.input)
+        self.assertTrue(any('keys=0xbf,0xdc names=%2F%20or%20%5C' in line for line in x.logs()))
+
+    def test_the_chosen_key_and_the_old_single_key_setting(self):
+        x = self.x4({'keys': ['rbracket', 'F7']})
+        self.assertEqual(items(x.M.chat_keys), [0xdd, 0x76])
+        x.update()
+        self.press(x, 0xbf)                                         # '/' is not a chat key now
+        self.assertFalse(x.M.input)
+        self.press(x, 0x76)
+        self.assertTrue(x.M.input)
+        self.assertEqual(x.M.keys_text(), '] or F7')
+        self.assertEqual(items(self.x4({'key': 'G'}).M.chat_keys), [ord('G')])
+        self.assertEqual(items(self.x4({'keys': ['nonsense', 'slash', 'slash', 'INPUT_KEYCODE_BACKSLASH']}).M.chat_keys),
+                         [0xbf, 0xdc])
+        self.assertEqual(items(self.x4({'keys': ['nonsense']}).M.chat_keys), [0xbf])   # never no key at all
+
+    def test_chatkey_command_shows_sets_keeps_and_resets(self):
+        x = self.x4()
+        x.update()
+        self.assertEqual(x.lua.eval("{X4LAN_CHAT.submit('/chatkey')}")[1], True)
+        self.assertEqual(chat_texts(x)[-1], 'The chat opens with / or \\. /chatkey <key> [<key>] to change it, '
+                                            '/chatkey default for / and \\.')
+        x.lua.eval("X4LAN_CHAT.submit('/chatkey ] F8')")
+        self.assertEqual(items(x.M.chat_keys), [0xdd, 0x77])
+        self.assertEqual(x.g.X4LAN_CHAT_SAVED['keys'], 'rbracket f8')   # X4's key names (chatkeys.py reads them)
+        self.assertEqual(chat_texts(x)[-1], 'The chat opens with ] or F8 from now on.')
+        x.update()                                                  # the new keys' first read primes them
+        self.press(x, 0x77)
+        self.assertTrue(x.M.input)
+        x.M.close_input('esc')
+        self.assertEqual(x.lua.eval("{X4LAN_CHAT.submit('/chatkey nokey')}")[1], False)
+        self.assertEqual(items(x.M.chat_keys), [0xdd, 0x77])
+        x.lua.eval("X4LAN_CHAT.submit('/chatkey default')")
+        self.assertEqual((items(x.M.chat_keys), x.g.X4LAN_CHAT_SAVED['keys']), ([0xbf, 0xdc], None))
+        # a later start of this profile without the launcher's keys takes the kept choice
+        y = self.x4(saved='F8')
+        self.assertEqual(items(y.M.chat_keys), [0x77])
+        # the launcher's keys (which already include the kept choice, chatkeys.py) win
+        z = self.x4({'keys': ['backslash']}, saved='F8')
+        self.assertEqual(items(z.M.chat_keys), [0xdc])
+
+    def test_the_answer_key_is_never_a_chat_key(self):
+        x = self.x4({'keys': ['F']})
+        self.assertIsNone(x.M.answer_key)
+        x = self.x4()
+        self.assertEqual(x.M.answer_key, 0x46)
+        x.lua.eval("X4LAN_CHAT.submit('/chatkey F')")
+        self.assertIsNone(x.M.answer_key)
+        x.lua.eval("X4LAN_CHAT.submit('/chatkey default')")
+        self.assertEqual(x.M.answer_key, 0x46)
+
+    def test_the_switch_notice_and_the_hint_name_the_real_keys(self):
+        x = FakeX4(self, cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {
+            'keys': ['backslash'], 'switched': [{'key': 'slash', 'action': 'INPUT_ACTION_TOGGLE_MAP'}]}})
+        x.update()
+        x.apply(1, ['', '', ''])
+        x.update(3)
+        self.assertEqual(chat_texts(x)[-2:], ['Your controls use / for toggle map: the chat opens with \\ for you.',
+                                              'Press \\ to chat with the other players.'])
+        # no switch: no notice line, only the hint
+        x = FakeX4(self, cfg={'native_gate_tick_hz': 30})
+        x.apply(1, ['', '', ''])
+        x.update(3)
+        self.assertEqual(chat_texts(x), ['Press / or \\ to chat with the other players.'])
+
+    def test_key_names_on_other_layouts(self):
+        names = {}
+        for layout in ('us', 'de', 'fr'):
+            x = self.x4(layout=layout)
+            names[layout] = {k: x.M.key_name(x.M.key_code(k)) for k in
+                             ('slash', 'backslash', 'rbracket', 'lbracket', 'semicolon', 'apostrophe', 'equals', 'minus')}
+            names[layout]['hint'] = x.M.keys_text()
+        self.assertEqual(names['us'], {'slash': '/', 'backslash': '\\', 'rbracket': ']', 'lbracket': '[', 'semicolon': ';',
+                                       'apostrophe': "'", 'equals': '=', 'minus': '-', 'hint': '/ or \\'})
+        self.assertEqual(names['de'], {'slash': '-', 'backslash': '#', 'rbracket': '+', 'lbracket': 'ü', 'semicolon': 'ö',
+                                       'apostrophe': 'ä', 'equals': '´', 'minus': 'ß', 'hint': '- or #'})
+        self.assertEqual(names['fr']['hint'], '! or *')
+        # /chatkey # on the German board keeps the key's name: the launcher checks it against the player's controls
+        x = self.x4(layout='de')
+        x.lua.eval("X4LAN_CHAT.submit('/chatkey #')")
+        self.assertEqual(x.g.X4LAN_CHAT_SAVED['keys'], 'backslash')
+        self.assertEqual((names['fr']['lbracket'], names['fr']['semicolon']), ('^', 'm'))
+        # the German board: the default keys are its own virtual keys, and they open the box
+        x = self.x4(layout='de')
+        self.assertEqual(items(x.M.chat_keys), [0xbd, 0xbf])
+        x.update()
+        self.press(x, 0xbf)
+        self.assertTrue(x.M.input)
 
 
 if __name__ == '__main__':

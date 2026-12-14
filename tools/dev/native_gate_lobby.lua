@@ -810,8 +810,8 @@ function UI.resync_rows(ftable, cols, resync)
 end
 
 -- The host's Restart from the last save (the probe's info.restart: host, state() -> {save, when, running, phase, text},
--- start(), ask()/asked(), line() the ended page's words; 10 Dec, the owner's ask: a /restart-like command for the
--- times a game breaks): every player back in the newest save of the session, no save of now. On the
+-- start(), ask()/asked(), line() the ended page's words; 10 Dec, the owner: "a similar /restart like command for situations
+-- like last time where the game breaks"): every player back in the newest save of the session, no save of now. On the
 -- session page (the host) it asks first: the second press within the probe's RESYNC_ASK_S restarts. On the ended page
 -- (UI.restart_ended) every player reads who can restart, and the host's one press restarts (the session is over already).
 UI.RESTART_TIP = 'Every player comes back in the newest save of this game: about 3 minutes, X4 closes and comes back by itself'
@@ -1086,7 +1086,7 @@ local lobby = {
   -- choice out (DROP_IN_OFF), and HOST never carries slots. Every drop-in path stays as it was: true turns them on again.
   drop_in = false,
 }
--- The form's SETA: who has to vote before the game runs at SETA speed for everybody (lockstep_seta.h, docs/SETA.md);
+-- The form's SETA: who has to vote before the game runs at SETA speed for everybody (session/seta.h, docs/SETA.md);
 -- HOST's field seta=<rule> (netplay.parse_host), none for 'all' (the default). Fields of the lobby table: the page's main
 -- chunk is at LuaJIT's 200 locals.
 lobby.SETA_CHOICES = {
@@ -2846,6 +2846,58 @@ local function name_rows(rows)
   }
 end
 
+-- The keys that open the chat (chatkeys.py): state.chat_keys = {keys (X4's key names), source, from}. Enter keeps typed
+-- keys (CHATKEY|<text>: one character such as / or a backslash, a letter, F1..F12 or a key name such as backslash); empty
+-- and Enter: the default again. The row shows US labels; in a game the chat names the keys by this keyboard's labels.
+local CHAT_KEY_LABELS = {slash = '/', backslash = '\\', rbracket = ']', lbracket = '[', semicolon = ';', apostrophe = "'",
+  equals = '=', minus = '-', grave = '`', comma = ',', period = '.'}
+local CHAT_KEY_TIP = 'The keys that open the chat in a game: one character such as / or \\, a letter, F1 to F12, or a key '
+  .. 'name such as backslash; several with spaces. Enter keeps them; empty and Enter: / and \\ again. A key your own X4 '
+  .. 'controls use is swapped for a free one at the start'
+local function chat_keys_shown(keys)
+  local out = {}
+  for name in tostring(keys or ''):gmatch('%S+') do
+    local label = CHAT_KEY_LABELS[name] or (name:match('^f%d+$') and name:upper()) or name
+    out[#out + 1] = label
+  end
+  return field(table.concat(out, ' '), 60)
+end
+local function chat_key_text(text)
+  return field(tostring(text or ''):gsub('[%c|{}"]', ''):gsub('%s+', ' '), 60)
+end
+local function chat_key_rows(rows)
+  local view = type(lobby.state.chat_keys) == 'table' and lobby.state.chat_keys or nil
+  if not view then
+    return
+  end
+  local shown = chat_keys_shown(view.keys)
+  local from = type(view.from) == 'string' and field(view.from, 80) or ''
+  rows[#rows + 1] = {
+    id = 'x4lan_lobby_chatkey',
+    name = 'Chat key' .. (from ~= '' and (' (' .. from .. ')') or ''),
+    mouseOverText = CHAT_KEY_TIP,
+    edit = {
+      hint = 'Chat key',
+      max = 60,
+      get = function()
+        if form.chat_keys == nil then
+          return shown
+        end
+        return form.chat_keys
+      end,
+      set = function(text)
+        form.chat_keys = text
+      end,
+      confirm = function()
+        local text = chat_key_text(form.chat_keys or shown)
+        form.chat_keys = nil
+        request('CHATKEY|' .. text)
+      end,
+    },
+    fallback = info('x4lan_lobby_chatkey', 'Chat key: ' .. shown),
+  }
+end
+
 local function netplay_rows(rows)
   local current = phase()
   local progress = progress_line(lobby.state.progress)
@@ -2854,6 +2906,7 @@ local function netplay_rows(rows)
   end
   if free() or current == 'starting' or current == 'nohelper' then
     name_rows(rows)
+    chat_key_rows(rows)
     host_rows(rows)
     join_rows(rows)
     list_rows(rows)
@@ -3333,6 +3386,22 @@ local function forms_table(form_table, width)
       end,
       tip = 'What the other players see: in the lobby, the chat and the saved games (' .. (from ~= '' and from or 'no name')
         .. '). Enter keeps a new one; empty and Enter: your Steam name again'})
+    local keys = type(state.chat_keys) == 'table' and state.chat_keys or nil
+    if keys then   -- the keys that open the chat (CHATKEY|<text>, chatkeys.py)
+      local kshown = chat_keys_shown(keys.keys)
+      local kfrom = type(keys.from) == 'string' and field(keys.from, 80) or ''
+      row = form_table:addRow({id = 'x4lan_lobby_chatkey'}, {})
+      UI.text(row, 1, 1, 'Chat key', free() and 'label' or 'inactive', nil, kfrom ~= '' and ('Chat key: ' .. kfrom) or nil)
+      native.edit(UI.cell(row, 2, 3), 'x4lan_lobby_chatkey', {name = 'Chat key', hint = 'Chat key', max = 60,
+        get = function() if form.chat_keys == nil then return kshown end return form.chat_keys end,
+        set = function(text) form.chat_keys = text end,
+        confirm = function()
+          local text = chat_key_text(form.chat_keys or kshown)
+          form.chat_keys = nil
+          request('CHATKEY|' .. text)
+        end,
+        tip = CHAT_KEY_TIP .. (kfrom ~= '' and (' (' .. kfrom .. ')') or '')})
+    end
     form_table:addEmptyRow(UI.SECTION / 2)
   end
   UI.section(form_table, cols, 'Join with a code')

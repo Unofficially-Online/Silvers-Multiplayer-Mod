@@ -1,7 +1,7 @@
 """Discrete-event model of peer links (roadmap B6) against relay-only protocol 4.
 
-N clients follow lockstep_lookahead.h (protocol 4, window k) and, with a peer window m, the
-peer rules of native_gate_peer.PeerWindow (lockstep_peer.h); the relay is the real
+N clients follow core/net/lookahead.h (protocol 4, window k) and, with a peer window m, the
+peer rules of native_gate_peer.PeerWindow (core/net/peer.h); the relay is the real
 native_gate_relay.Barrier. Each client completes tick c at time E, sends its report (and its
 record to every reachable peer) and starts c+1 on the relay permit or, inside the peer window,
 on all N peer records of c-k. Datagrams take up(slot)/down(slot) seconds to/from the relay and
@@ -105,7 +105,7 @@ class PeerSession:
             return
         self.stopped[slot] = reason
         if reason in (peerlib.STOP_PERMIT_CONFLICT, peerlib.STOP_MISMATCH, peerlib.STOP_EQUIVOCATION) and slot in self.links:
-            # lockstep_peer.h tells the relay before the gate stops, so the others stop at once.
+            # core/net/peer.h tells the relay before the gate stops, so the others stop at once.
             self.to_relay(slot, peerlib.fail_notice(TOKEN, slot, self.completed[slot], reason), peer_address(slot), now)
 
     def hello(self, slot, now):

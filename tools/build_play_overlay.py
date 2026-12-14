@@ -14,10 +14,11 @@ Then: python tools/x4ls.py play --overlay DIR --snapshot SAVE (docs/PLAYTEST.md)
 The plans (--set native_gate_ui_replay_script=...): every canonical op (a fixture, K.CANONICAL) must be in every client's
 plan at the same tick with the same arguments, or nothing is built (tools/dev/native_gate_ui_replay_plans.py).
 
-Periodic saves (--save-every MINUTES, default 10; 0: none): every client saves the world at the same tick boundaries and
-plays on (native_gate_save_every, lockstep_periodic_save.h); x4ls play collects the files in RUN/saves, so a desync an hour
-in can be approached from a save minutes before it. The Windows gate only: off with --mixed-platform (a Linux client would
-not save, and a save has effects on the world that made it), and off unless asked for with --open (not yet run with a join).
+Periodic saves default to 15 minutes. Use --save-every MINUTES to change the interval or 0 to disable them.
+Every client saves the world at the same tick boundaries and plays on (native_gate_save_every,
+session/periodic_save.h). x4ls play collects the files in RUN/saves so a desync can be reproduced from a recent save.
+Mixed-platform sessions disable these saves because the save itself changes the world and only Windows clients would
+save. A session with --open uses periodic saves only when explicitly requested.
 
 Story milestones (a session with --session): each completed mission chapter of a story the session runs
 (tools/dev/native_gate_milestones.py) makes every client save the world at one tick, collected by x4ls play as
@@ -45,14 +46,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DEV = ROOT / 'tools/dev'
 TICK_HZ = 30          # the defaults' native_gate_tick_hz
 WINDOW_START = 40     # the people window's first tick (native_gate_players.py)
-TICK_MAX = 8388607    # pilot window bound (lockstep_pilot_inputs.h PILOT_TICK_MAX)
+TICK_MAX = 8388607    # pilot window bound (players/input/pilot_inputs.h PILOT_TICK_MAX)
 # X4's options and ship configuration menus pause through the Lua global Pause(); a save pauses too and ends the session on
 # that client (x4ls --checkpoint-at). The Lua guard refuses these globals while the session runs (an info line on the first
 # refusal); the menus then work unpaused. The pause test (native_gate_pause_test) shows what an unrefused Pause() does.
 # SaveGame: held; with a session the probe turns a person's save into a save of the session by every client
 # (native_gate_milestones). LoadGame: a load of one client is no part of a session (said once in game).
 PLAY_LUA_BLOCK = ('Pause', 'Unpause', 'SaveGame', 'LoadGame')
-SAVE_EVERY_MINUTES = 10   # --save-every's default (sessions of Windows clients without open slots)
+# Every client waits for the slowest save. Space out those pauses in new Windows sessions without open slots.
+SAVE_EVERY_MINUTES = 15
 # Play mode keeps the world hash in every digest (desyncs are still found) but writes no per-object world pages: a capture
 # is about 120 MB of WORLD_OBJECT rows per client (smoke 8 Nov: 238 of 280 MB after 2 minutes). x4ls triage asks for
 # pages of its window again (native_gate_world_pages_window).
@@ -118,7 +120,7 @@ MIXED_PLATFORM_SETS = ("native_gate_fp_redirect='redirect'", 'native_gate_fp_red
                                                           # the published view cache, a tick of the wreck's drift behind
                                                           # (linux/gate_sound_rng.h; W46 against lx85a, the fighters' scopes 9 / 11 draws)
                        'native_gate_contact_orient=true',  # a Windows default already: contact pairs in the portable order
-                                                          # (linux/gate_contact_orient.h, the five sites of lockstep_contact_orient.h)
+                                                          # (linux/gate_contact_orient.h, the five sites of determinism/physics/contact_orient.h)
                        "native_gate_ui_lazy='key'",       # a Windows default already: the UI's lazy container updates skipped
                                                           # and the simulation's keyed (linux/gate_ui_lazy.h; W82 against lx113a,
                                                           # 22 Nov: a ShipMedium re-planned ten ticks later on Linux, apart at 525)
@@ -132,33 +134,32 @@ MIXED_PLATFORM_SETS = ("native_gate_fp_redirect='redirect'", 'native_gate_fp_red
 # yet, off so that both sides run the same code. Empty from contact_orient's twin (linux/gate_contact_orient.h) to 27 Nov.
 MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux all-ship scope keys ShipSmall and ShipExtraLarge only
                                                                    # (linux/gate_actor_all.h): medium and large ships' draws would part
-                               'native_gate_anim_clock=false',    # no Linux twin of lockstep_anim_clock.h
+                               'native_gate_anim_clock=false',    # no Linux twin of presentation/render/anim_clock.h
                                'native_gate_anim_clock_present=false',  # its switch (a default that needs the clock)
                                'native_gate_anim_clock_rest=false',
-                               'native_gate_anim_load=false',     # no Linux twin of lockstep_anim_load.h
-                               'native_gate_present_rng=false',   # no Linux twin of lockstep_present_rng.h
-                               'native_gate_nav_search=false',    # no Linux twin of lockstep_nav_search.h
-                               'native_gate_hazard_check=false',  # no Linux twin of lockstep_hazard_check.h
-                               'native_gate_seta=false',          # no Linux twin of lockstep_seta.h: the Linux gate keeps speed 1
-                               'native_gate_mission_waypoint=false',  # no Linux twin of lockstep_mission_waypoint.h
-                               'native_gate_engine_event=false',  # no Linux twin of lockstep_engine_event.h
-                               'native_gate_offer_discovery=false',  # no Linux twin of lockstep_offer_discovery.h
-                               'native_gate_shared_chains=false',  # no Linux twin (lockstep_pilot_death.h chains)
-                               'native_gate_shared_groups=false',  # no Linux twin (lockstep_mission_owners.h groups)
-                               'native_gate_conversation_ends=false',  # no Linux twin (lockstep_conversation_owner.h ends)
-                               'native_gate_shared_kinds=false',  # no Linux twin (lockstep_pilot_death.h pvehk_now)
-                               'native_gate_faction_notices=false',  # no Linux twin (lockstep_faction_notices.h)
-                               'native_gate_ship_bodies=false',   # no Linux twin of lockstep_ship_bodies.h
-                               'native_gate_gate_sweep=false',    # no Linux twin of lockstep_gate_sweep.h
-                               'native_gate_area_jobs_defer=false',  # no Linux twin (lockstep_area_jobs.h's deferred area job)
-                               'native_gate_tick_dynamic=false',  # no Linux twin (lockstep_tick_rate.h: the Linux gate keeps one rate)
-                               'native_gate_faction_discover=false',  # no Linux twin (lockstep_faction_present.h fpres_discover)
+                               'native_gate_anim_load=false',     # no Linux twin of presentation/render/anim_load.h
+                               'native_gate_present_rng=false',   # no Linux twin of determinism/random/present_rng.h
+                               'native_gate_nav_search=false',    # no Linux twin of determinism/navigation/nav_search.h
+                               'native_gate_hazard_check=false',  # no Linux twin of determinism/scripts/hazard_check.h
+                               'native_gate_seta=false',          # no Linux twin of session/seta.h: the Linux gate keeps speed 1
+                               'native_gate_mission_waypoint=false',  # no Linux twin of players/missions/mission_waypoint.h
+                               'native_gate_engine_event=false',  # no Linux twin of determinism/scripts/engine_event.h
+                               'native_gate_offer_discovery=false',  # no Linux twin of players/missions/offer_discovery.h
+                               'native_gate_shared_chains=false',  # no Linux twin (players/slots/pilot_death.h chains)
+                               'native_gate_shared_groups=false',  # no Linux twin (players/missions/mission_owners.h groups)
+                               'native_gate_conversation_ends=false',  # no Linux twin (presentation/ui/replay/conversation_owner.h ends)
+                               'native_gate_shared_kinds=false',  # no Linux twin (players/slots/pilot_death.h pvehk_now)
+                               'native_gate_faction_notices=false',  # no Linux twin (players/factions/faction_notices.h)
+                               'native_gate_ship_bodies=false',   # no Linux twin of determinism/attention/ship_bodies.h
+                               'native_gate_gate_sweep=false',    # no Linux twin of determinism/navigation/gate_sweep.h
+                               'native_gate_area_jobs_defer=false',  # no Linux twin (determinism/threads/area_jobs.h's deferred area job)
+                               'native_gate_tick_dynamic=false',  # no Linux twin (core/tick_rate.h: the Linux gate keeps one rate)
+                               'native_gate_faction_discover=false',  # no Linux twin (players/factions/faction_present.h fpres_discover)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
                                'native_gate_path_parallel=false',
                                'native_gate_path_keyed=false',    # in path_parallel's pass; of the simulation
-                               'native_gate_dock_path_group=false',  # in path_parallel's pass; of the simulation
                                # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
                                # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
                                'native_gate_gravidar_overlap=false',
@@ -238,7 +239,7 @@ def save_every_ticks(minutes, mixed_platform, opened):
     return ticks
 
 
-SETA_RULES = ('all', 'majority', 'host', 'off')   # --seta: who has to vote (lockstep_seta.h, docs/SETA.md)
+SETA_RULES = ('all', 'majority', 'host', 'off')   # --seta: who has to vote (session/seta.h, docs/SETA.md)
 
 
 def seta_rule(rule, mixed_platform, sets):

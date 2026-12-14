@@ -1,5 +1,5 @@
 /* Trampolines that replace RCPSS/RSQRTSS by exactly rounded arithmetic; shared by the
- * Windows gate (lockstep_exact_reciprocal.h) and the Linux preload. Original code.
+ * Windows gate (determinism/float/exact_reciprocal.h) and the Linux preload. Original code.
  *   rcpss  d, s  ->  d[0] = 1.0f / s[0]            (DIVSS)
  *   rsqrtss d, s ->  d[0] = 1.0f / sqrt(s[0])      (SQRTSS, then DIVSS)
  * and the approximate length rcp(rsqrt(x)) as what it stands for:
@@ -38,6 +38,11 @@ static const unsigned char xrcp_constants[32]={
     0,0,0,0,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, /* mask: keep lanes 1-3 */
     0,0,0x80,0x3f,0,0,0,0,0,0,0,0,0,0,0,0};                              /* 1.0f in lane 0 */
 
+#endif /* layout */
+
+#ifndef X4_EXACT_RECIPROCAL_FUNCTIONS_H
+#define X4_EXACT_RECIPROCAL_FUNCTIONS_H
+#ifndef X4MP_RUST_PORTABLE_MATH
 static uint64_t xrcp_fnv(const unsigned char *p,size_t n) {
     uint64_t h=0xcbf29ce484222325ULL;for(size_t i=0;i<n;i++) {h^=p[i];h*=0x100000001b3ULL;}return h;
 }
@@ -136,4 +141,22 @@ static int xrcp_emit_window(unsigned char *out,const xrcp_window *w,const unsign
     int32_t b32=(int32_t)back;out[k]=0xe9;memcpy(out+k+1,&b32,4);k+=5;
     *size=k;return 1;
 }
+#else
+#define xrcp_fnv rs_xrcp_fnv
+#define xrcp_decode rs_xrcp_decode
+#define xrcp_rsp_op rs_xrcp_rsp_op
+#define xrcp_rip_op rs_xrcp_rip_op
+#define xrcp_lea_rsp rs_xrcp_lea_rsp
+#define xrcp_emit_exact rs_xrcp_emit_exact
+#define xrcp_emit_window rs_xrcp_emit_window
+uint64_t xrcp_fnv(const unsigned char *p,size_t n);
+int xrcp_decode(const unsigned char *insn,unsigned length,unsigned kind,unsigned *d,unsigned *s);
+unsigned xrcp_rsp_op(unsigned char *p,unsigned op,unsigned reg);
+int xrcp_rip_op(unsigned char *p,unsigned op,unsigned reg,const unsigned char *target,unsigned *n);
+unsigned xrcp_lea_rsp(unsigned char *p,int delta);
+int xrcp_emit_exact(unsigned char *p,unsigned kind,unsigned d,unsigned s,const unsigned char *constants,
+                           unsigned drop,unsigned *n);
+int xrcp_emit_window(unsigned char *out,const xrcp_window *w,const unsigned char *original,
+                            const unsigned char *site,const unsigned char *constants,unsigned drop,unsigned *size);
+#endif /* X4MP_RUST_PORTABLE_MATH */
 #endif

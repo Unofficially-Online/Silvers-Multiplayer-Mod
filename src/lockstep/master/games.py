@@ -118,6 +118,10 @@ class Game:
     host_starts: bool = False  # the host's release starts the game itself (its Start): no automatic start when full
     away: dict = field(default_factory=dict)         # slot -> (step, monotonic time): left for a restart or an error
     removed: dict = field(default_factory=dict)      # ticket -> slot: players the host removed (kick); told so at their polls
+    # A join game (a slot is a slot, the recipe's rejoin slots; sync-4, 13 Dec): these slots are joined again while it
+    # runs by whoever comes with the code, a player that left included (the host's join resync sends its players back
+    # into the running game). An older host sends none: only open slots nobody had are given after the start.
+    rejoin_slots: tuple = ()
     restarting: bool = False  # the host restarts it after a desync (resync '2...'): once ended it is kept and its code
                               # reserved for the restart limits.restart_keep_s (docs/NETPLAY.md "Restart after a desync")
 
@@ -131,7 +135,7 @@ class Game:
         self.stamp += 1
         self.changed.notify_all()
 
-    def free_slot(self, name_key=None):
+    def free_slot(self, name_key=None, want=None):
         """The slot a new player gets now, or None: before the start the slots of the common load first, then the open
         ones (their players join the running game); after the start only open slots nobody has had. A continued game
         (slot_keys) gives a player whose name key is a slot's that slot when it is free (the player's own ship back);
@@ -152,9 +156,17 @@ class Game:
                     return slot
             return None
         if self.state == 'started':
+            back = [slot for slot in self.rejoin_slots if slot not in self.players]   # a join game's: left ones too
+            if want in back:   # a player coming back into the slot it played (the join resync: its own ship)
+                return want
             for slot in self.open_slots:
                 if slot not in taken:
                     return slot
+            if name_key and self.slot_keys:
+                for slot in back:
+                    if self.slot_keys.get(slot) == name_key:
+                        return slot
+            return back[0] if back else None
         return None
 
     def joinable_count(self):
@@ -162,7 +174,8 @@ class Game:
         if self.state == 'lobby':
             return sum(1 for slot in range(1, self.players_max + 1) if slot not in taken)
         if self.state == 'started':
-            return sum(1 for slot in self.open_slots if slot not in taken)
+            return sum(1 for slot in self.open_slots if slot not in taken) + \
+                sum(1 for slot in self.rejoin_slots if slot not in self.players and slot not in self.open_slots)
         return 0
 
 
@@ -246,7 +259,11 @@ def parse_new_game(body):
     host_slot = body.get('host_slot', 1)
     require(is_int(host_slot) and 1 <= host_slot <= players_max, f'host_slot: a slot 1..{players_max}')
     require(host_slot == 1 or not open_slots, 'host_slot: a game with drop-in slots is hosted as slot 1')
-    return {'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
+    rejoin_slots = body.get('rejoin_slots', [])
+    require(isinstance(rejoin_slots, list) and all(is_int(slot) and 1 <= slot <= players_max and slot != host_slot
+                                                   for slot in rejoin_slots) and len(set(rejoin_slots)) == len(rejoin_slots),
+            f'rejoin_slots: slots 1..{players_max} but the host\'s, each once')
+    return {'rejoin_slots': tuple(sorted(rejoin_slots)),'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
             'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot),

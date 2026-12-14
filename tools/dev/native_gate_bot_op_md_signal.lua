@@ -10,7 +10,7 @@
 -- MD: tools.session.slot_signal raises 'x4lan_md_signal' on the galaxy inside slot SLOT's scope with the generation
 -- open (slot 1: X4's own player, no scope), as gm_force raises GmForce. Nothing here reads a client's own UI state.
 --
--- OWNERSHIP (src/native/engine/lockstep_mission_owners.h): the MdSignal instance is a root instance made while the
+-- OWNERSHIP (src/native/engine/players/missions/mission_owners.h): the MdSignal instance is a root instance made while the
 -- generation is open, so it and its children (the coverage and distress library refs) are slot SLOT's in every frame.
 -- What the instance signals is slot SLOT's only as far as the claims reach:
 --   instance  an INSTANTIATING stock cue (subscribe, showcase16, leaks): signal_cue_instantly makes its instance in this

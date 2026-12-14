@@ -5,13 +5,12 @@ Synthetic: the Lua runs under LuaJIT with a mocked world, the report reads made-
 with a scenario is shown by a live run of `action_tests.py run`, not here."""
 import argparse
 import json
-import os
 import re
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
+from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +60,86 @@ def values(table):
     return list(table.values()) if table is not None else []
 
 
+class PassengerMatrixTests(unittest.TestCase):
+    def test_story_walk_targets_the_mission_person_and_sends_the_canonical_ship(self):
+        lua, g = uirep.client()
+        lua.execute(WORLD)
+        lua.execute(r'''
+            tools.env.GetNumMissions=function() return 1 end
+            tools.env.GetMissionDetails=function() return 17 end
+            tools.env.ConvertStringTo64Bit=tonumber
+            tools.env.ConvertStringToLuaID=function(id) return 'lua'..id end
+            tools.C.GetMissionIDObjectiveTarget=function(mid,i) return 100+i end
+            tools.C.GetComponentClass=function(id) return id==100 and 'ship' or 'npc' end
+            tools.env.StartConversationFromMenu=function(menu,id) calls[#calls+1]=menu..':'..id end
+            tools.env.AddUITriggeredEvent=function(screen,name,value)
+              calls[#calls+1]=name..':'..value.ship..':'..value.slot
+            end
+            rows=run({{0,'hyp_bot',2},{1,'mis_talk'}},2)
+        ''')
+        self.assertTrue(g.X4LAN_UI_REPLAY_CORE.CANONICAL.hyp_bot)
+        self.assertEqual(values(g.calls), ['HypBot:ship2:2', 'default:lua101'], values(g.rows))
+
+    def test_elevator_crew_codes_and_carrier_height_stay_separate(self):
+        lua, g = uirep.client()
+        lua.execute(WORLD)
+        lua.execute(r'''
+            pcall(ffi.cdef,'typedef uint64_t UniverseID;')
+            tools.env.AddUITriggeredEvent=function(screen,control,row)
+              calls[#calls+1]=control..':'..row.slot..':'..tostring(row.up)..':'..tostring(row.crew)
+            end
+            rows=run({{1,'elev_ship',8,'d','carrier',300},{2,'elev_ship',4,'d','person',1},
+                      {3,'elev_ship',3,'d','large',2},{4,'elev_ship',5,'d','ship'}},5)
+        ''')
+        self.assertEqual(values(g.calls), ['ElevShip:8:300:nil', 'ElevShip:4:nil:1', 'ElevShip:3:nil:2', 'ElevShip:5:nil:nil'])
+
+    def test_only_the_selected_ships_bridge_is_used_and_the_meeting_tick_is_inclusive(self):
+        lua, g = uirep.client()
+        lua.execute(WORLD)
+        lua.execute(r'''
+            pcall(ffi.cdef,'typedef uint64_t UniverseID;')
+            local K=X4LAN_UI_REPLAY_CORE
+            tools.C.GetPlayerID=function() return 9 end
+            tools.C.GetContextByClass=function(id,cls)
+              if cls=='room' then return 3 end
+              if id==2 then return 21 else return 14 end
+            end
+            tools.C.TransportPlayerToTarget=function(slot) calls[#calls+1]=ffi.string(slot.connection) end
+            tools.transport_targets=function() return {
+              {component=2,class='room',connection='other',name='Bridge'},
+              {component=4,class='room',connection='cockpit',name='Cockpit'},
+              {component=8,class='room',connection='bridge',name='Bridge'}} end
+            bridge=K.hyp_bridge(tools,14,tostring)
+            X4LAN_MISSION_BOT={ship_seat=function(ctx,id) return {position='pilot'} end}
+            seat=K.hyp_bridge(tools,14,tostring)
+            local by=K.script({{0,'tick_at',50}},0,tools)
+            before=by[0][1].call({tick=49})
+            after=by[0][1].call({tick=50})
+        ''')
+        self.assertEqual(values(g.calls), ['bridge'])
+        self.assertIn('result=bridge', g.bridge)
+        self.assertIn('at=seat', g.seat)
+        self.assertNotIn('reached', g.before)
+        self.assertTrue(g.after.endswith('reached'))
+
+    def test_passenger_plans_and_crew_selection(self):
+        import feature_matrix_scenarios
+        at = SimpleNamespace(**{**vars(action_tests), 'SCENARIOS': dict(action_tests.SCENARIOS)})
+        feature_matrix_scenarios.register(at)
+        for name in ('apdock', 'apcrew', 'apcrewl', 'apdocked', 'apdsave', 'apdresume'):
+            with self.subTest(name=name):
+                scenario = at.SCENARIOS[name]
+                parser = argparse.ArgumentParser()
+                scenario.options(parser)
+                plan = scenario.plan(parser.parse_args([]))
+                self.assertEqual(len(plan), len(at.PLAYERS))
+                self.assertTrue(all(any(op[1] == 'chain' for op in client) for client in plan))
+                if name in ('apcrew', 'apcrewl'):
+                    ships = [op for client in plan for op in client if op[1] == 'elev_ship']
+                    self.assertEqual([e[2] for e in ships], list(at.PLAYERS))
+                    self.assertEqual({e[5] for e in ships}, {1 if name == 'apcrew' else 2})
+
+
 class WindowEndTests(unittest.TestCase):
     STOPS = ['NATIVE_GATE STOP slot=p1 completed=12641 reason=1 restored=1 wait_game_delta=0',
              'NATIVE_GATE STOP_NOTICE reason=1 the relay ended the session',
@@ -86,6 +165,25 @@ class WindowEndTests(unittest.TestCase):
 
 
 class ChainTests(unittest.TestCase):
+
+    def test_second_transporter_checks_the_arrival_prompt_before_another_click(self):
+        a = SimpleNamespace(station='01', room='Security Office', next_room="Traders' Corner",
+                            direct=False, calibrate=False, look=False, pad=action_tests.Rooms.PAD)
+        chain = action_tests.Rooms.chain(2, a)
+        self.assertIn(('walk', 'until', '^there', 'walk_trail', 0.5, 7600), chain)
+        a.next_room = None
+        self.assertIn(('walk', 'until', '^there', 'walk_trail', 0.5, 5400), action_tests.Rooms.chain(2, a))
+        a.next_room = "Traders' Corner"
+        self.assertEqual(chain[-4:-2], [('prompt_room', 'op', 'crosshair_look'),
+                                         ('travel_again', 'until', '^there', 'transporter_use', a.next_room, 900)])
+        lua, g = self.client()
+        lua.execute('''
+          tools.env.GetActionInfo=function() return 'Use Transporter Room',false end
+          tools.C.GetCurrentCrosshairMessage=function() return {messageID=10,obstructed=false} end
+          tools.C.GetMessageDetails3=function() return {componentID=303ULL} end
+          rows=run({{0,'crosshair_look'}},1)''')
+        self.assertIn('name=Use Transporter Room comp=303 conn=? whose=- possible=false obstructed=false', values(g.rows)[0])
+
     def client(self):
         lua, g = uirep.client()
         lua.execute('ffi=require("ffi")')
@@ -269,6 +367,81 @@ class ChainTests(unittest.TestCase):
           calls={};rows=run({{0,'guidance_pos','own',1,2,3}},1)''')
         self.assertEqual(values(g.rows), ['0 guidance_pos true via=calls sector=sector5 at=101/2/-47'])
         self.assertEqual(values(g.calls), ['zoneat:sector5:101', 'set:zone1:101/-47'])
+
+    def test_modes_keys_fly_a_course_in_the_pressers_own_sector(self):
+        # The suite moves a player to a sector with no known route back to the starting stations.
+        # Exercise the real plot/read/key chain with each mock ship in a different sector.
+        parser = argparse.ArgumentParser()
+        action_tests.Modes.options(parser)
+        args = parser.parse_args(['--hold', '10'])
+        for k, station in ((2, '0000000000044472'), (8, '000000000003c032'), (1, action_tests.Trade.SELL), (4, None)):
+            with self.subTest(slot=k):
+                steps = action_tests.Modes.chain(k, args)
+                steps = steps[next(i for i, s in enumerate(steps) if s[0] == 'plot'):]
+                lua, g = self.client()
+                g.tools.own_slot = k
+                g.station = station
+                lua.execute('''
+                  local ship,sector=100+tools.own_slot,200+tools.own_slot
+                  local destination=station and 300+tools.own_slot or sector
+                  local target,ap=nil,false
+                  ConvertStringTo64Bit=function(s) return s end
+                  tools.C.GetPlayerOccupiedShipID=function() return ship end
+                  tools.C.GetContextByClass=function(id) assert(id==ship or id==destination);return sector end
+                  tools.C.GetObjectPositionInSector=function(id)
+                    assert(id==ship or id==destination)
+                    return {x=id==ship and ship or ship+45000,y=42,z=-10}
+                  end
+                  tools.menu=function() return nil end
+                  tools.C.GetZoneAt=function(id) assert(id==sector);return sector end
+                  tools.saved_id=function(id) return id==station and destination or 999 end
+                  tools.C.SetGuidance=function(id,offset)
+                    if station then assert(offset.x==0 and offset.y==0 and offset.z==0) end
+                    target=id
+                  end
+                  tools.C.EndGuidance=function() target=nil end
+                  local stale=true
+                  tools.env.GetActiveGuidanceMissionComponent=function()
+                    if stale then stale=false;return 998 end
+                    return target
+                  end
+                  tools.env.IsComponentClass=function(id,class) return id==sector and class=='sector' end
+                  tools.env.GetComponentData=function(_,key) return key=='idcode' and 'ABC-123' or 'sector_macro' end
+                  tools.dock_state=function(id) return {distance=id==station and 45000 or nil} end
+                  tools.C.IsAutoPilotActive=function() return ap end
+                  tools.C.IsFlightAssistActive=function() return true end
+                  tools.env.GetPlayerActivity=function() return 'none' end
+                  gate.pilot_stock_local=function(kind,id,value)
+                    assert(kind=='action' and id==0xb3 and value==0)
+                    calls[#calls+1]=target
+                    ap=target==destination and not ap
+                    return 1
+                  end''')
+                lua.execute('rows=run(%s,800)' % rig.lua([(0, 'chain', 800, steps)]))
+                rows = '\n'.join(values(g.rows))
+                self.assertIn('chain_end ok=true', rows)
+                self.assertEqual(values(g.calls), [(300 if station else 200) + k] * 2)
+                self.assertRegex(rows, r'step=plotted .* guidance=%d .* distance=%d autopilot=false' %
+                                 ((300 if station else 200) + k, 45000 if station else 36055))
+                self.assertRegex(rows, r'step=ap_on .* autopilot=true')
+                self.assertRegex(rows, r'step=ap_held .* autopilot=true')
+                self.assertRegex(rows, r'step=ap_off .* autopilot=false')
+
+    def test_modes_all_eight_slots_have_time_to_fly_and_the_station_comparison_remains_available(self):
+        parser = argparse.ArgumentParser()
+        action_tests.Modes.options(parser)
+        args = parser.parse_args(['--clients', '8'])
+        with mock.patch.object(action_tests, 'PLAYERS', tuple(range(1, 9))):
+            plans = action_tests.full_plan(action_tests.Modes, args)
+            self.assertEqual(len(plans), 8)
+            for plan in plans:
+                start, _, limit, steps = next(e for e in plan if e[1] == 'chain')
+                last = next(e[3] for e in plan if e[1] == 'every' and ('mode_look',) in e[4])
+                self.assertLess(start + limit, last)
+                self.assertIn(('plot', 'op', 'guidance_pos'), [s[:3] for s in steps])
+        args = parser.parse_args(['--no-same-sector-course'])
+        for k, station in ((1, action_tests.Trade.SELL), (2, action_tests.Trade.BUY)):
+            self.assertIn(('plot', 'op', 'guidance_set', station), action_tests.Modes.chain(k, args))
 
     def test_the_course_pos_plan_flies_each_leg_player_2_first(self):
         a = SimpleNamespace(second=2400, legs='abcn', only=None, map_ticks=150)
@@ -1209,8 +1382,6 @@ class ChainTests(unittest.TestCase):
         lua, g = self.client()
         # the chat's ops (perfchat's lines) are the chat file's, as in a session overlay
         lua.execute((Path(__file__).resolve().parents[1] / 'tools' / 'dev' / 'native_gate_chat.lua').read_text(encoding='utf-8'))
-        # ...and the inventory family's (alerts' and personnel's ops), as in a session overlay
-        lua.execute((Path(__file__).resolve().parents[1] / 'tools' / 'dev' / 'native_gate_ui_inventory_core.lua').read_text(encoding='utf-8'))
         for name, scenario in action_tests.SCENARIOS.items():
             s = argparse.ArgumentParser()
             scenario.options(s)
@@ -1260,79 +1431,6 @@ class ChainTests(unittest.TestCase):
         cue = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
         self.assertIn('control="\'Wallet\'"', cue)
         self.assertIn('<reward_player money="(event.param3.$credits)Cr"/>', cue)
-
-    # Own companies (--mode factions): the fleet fixture hands its ships to `player`, slot 1's company there, so player 2's
-    # fleettrade freighter was player 1's and its trade order was refused not_owner on both clients (run ftr2, 10 Dec).
-    def factions(self, scenario, mode='factions', **more):
-        s = argparse.ArgumentParser()
-        scenario.options(s)
-        args = s.parse_args([])
-        args.mode = mode
-        for key, value in more.items():
-            setattr(args, key, value)
-        return action_tests.full_plan(scenario, args)
-
-    def test_factions_hands_each_players_fleet_ship_to_its_own_company(self):
-        ft = action_tests.FleetTrade
-        plans = self.factions(ft)
-        own = [[e for e in plan if e[1] == 'own_slot'] for plan in plans]
-        self.assertEqual(own, [[(20, 'own_slot', ft.SHIPS[2], 2)]] * 2)            # every client's plan, the same tick
-        chains = [e[0] for plan in plans for e in plan if e[1] == 'chain']
-        self.assertLess(20, min(chains))                                          # before any chain step
-        self.assertEqual([e for plan in self.factions(ft, 'coop') for e in plan if e[1] == 'own_slot'], [])   # one company: none
-        # a caller's --set of the fleet replaces the scenario's: only the ships it lists
-        self.assertEqual([e for plan in self.factions(ft, set=["native_gate_ui_replay_fleet={'%s'}" % ft.SHIPS[1]]) for e in plan
-                          if e[1] == 'own_slot'], [])
-        # the other scenarios with fleet ships of player 2 (orders, exchange, the trade loop...) as well
-        for name in ('orders', 'exchange', 'tradeloop', 'storage', 'wing', 'crew', 'personnel'):
-            rows = [e for e in self.factions(action_tests.SCENARIOS[name])[0] if e[1] == 'own_slot']
-            self.assertTrue(rows and all(e[3] == 2 for e in rows), name)
-
-    def test_factions_own_fleet_ships_for_slots_3_and_8(self):
-        class Fleet:
-            name = 'fleet8'
-            SHIPS = {1: '00000000000000a1', 2: '00000000000000a2', 3: '00000000000000a3', 8: '00000000000000a8'}
-            OTHER = {3: '00000000000000ff'}                   # not in the fleet: not the fixture's to hand over
-            sets = ("native_gate_ui_replay_fleet={'%s'}" % "','".join(SHIPS.values()),)
-
-            @staticmethod
-            def options(s):
-                pass
-
-            @staticmethod
-            def watch(a):
-                return []
-
-            @staticmethod
-            def plan(a):
-                return [[(60, 'chain', 100, [])] for k in action_tests.PLAYERS]
-        try:
-            action_tests.set_players(8)
-            plans = self.factions(Fleet, minutes=1)
-        finally:
-            action_tests.set_players(2)
-        rows = [e for e in plans[0] if e[1] == 'own_slot']
-        self.assertEqual(rows, [(20, 'own_slot', Fleet.SHIPS[k], k) for k in (2, 3, 8)])
-        self.assertTrue(all([e for e in plan if e[1] == 'own_slot'] == rows for plan in plans))
-
-    def test_the_own_slot_fixture_hands_a_saved_ship_to_the_company_of_a_slots_ship(self):
-        lua, g = self.client()
-        lua.execute('''tools.env.AddUITriggeredEvent=function(screen,control,v) calls[#calls+1]=screen..':'..control..':'..tostring(v.ship)..':'..tostring(v.like) end
-          rows=run({{20,'own_slot','00000000000a16fe',2},{21,'own_slot','00000000000a16fe',8}},25)''')
-        self.assertEqual(values(g.calls), ['X4LAN_UiReplay:OwnLike:lua00000000000a16fe:ship2', 'X4LAN_UiReplay:OwnLike:lua00000000000a16fe:ship8'])
-        self.assertTrue(lua.eval('X4LAN_UI_REPLAY_CORE.CANONICAL.own_slot'))
-        cue = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
-        self.assertIn('control="\'OwnLike\'"', cue)
-        self.assertIn('<set_owner object="$ship" faction="$like.owner" overridenpc="true"/>', cue)
-        # every scenario's factions plan is one the core takes, its fixtures the same in every client's plan
-        lua.execute((ROOT/'tools/dev/native_gate_chat.lua').read_text(encoding='utf-8'))
-        lua.execute((ROOT/'tools/dev/native_gate_ui_inventory_core.lua').read_text(encoding='utf-8'))
-        for name, scenario in action_tests.SCENARIOS.items():
-            plans = self.factions(scenario)
-            fixtures = [[e for e in plan if lua.eval('X4LAN_UI_REPLAY_CORE.CANONICAL[%r]' % e[1])] for plan in plans]
-            self.assertEqual(fixtures[0], fixtures[1], name)
-            if any(e[1] == 'own_slot' for e in plans[0]):
-                lua.execute('X4LAN_UI_REPLAY_CORE.script(%s,0,tools)' % rig.lua(plans[0]))
 
 
 STOCK_UI = ROOT.parent/'x4-re/gamelua/08/ui/addons'
@@ -1427,66 +1525,6 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(n, 0, text)
         self.assertIn('the fixture paid 50000 Cr at tick 45; then -395.60 Cr at tick 2100, -395.60 Cr at tick 2130, +373.80 Cr at tick 3300, +373.80 Cr at tick 3330', text)
         self.assertIn('the 4 trade calls ran on both clients at the same ticks', text)
-
-    def test_the_research_report_wants_no_notice_no_flash_the_shared_list_and_the_end_on_every_client(self):
-        """research (10 Dec, the owner's two-PC game): player 1 then player 2 at the shared headquarters. Fails on a
-        guard refusal that tells the player (UpdateProduction without quiet=1), on a menu that lost the research from
-        its running list right after Start (the "research complete" flash), on a later player's menu without the
-        earlier research, and on research counts that differ between the clients or did not grow by the starts."""
-        import contextlib
-        import io
-        def steps(k, ware, flash=False, earlier=''):
-            look = 'modules=2 free=true running=%s done=3/20 first=research_a listed=%s'
-            return [('research_begin', 'researched=5 running=0 hqs=1'),
-                    ('research', look % (earlier + ':producing,-:empty' if earlier else '-:empty,-:empty', earlier or '-')),
-                    ('research_go', 'started=%s module=77 time=600 resources=0' % ware),
-                    ('research_now', look % (ware + ':producing', '-' if flash else ware)),
-                    ('research_after', look % (ware + ':producing', ware)), ('research_give', 'wares=' + ware),
-                    ('research_closed', 'shown=false'), ('research_end', 'researched=7 running=0 hqs=1')]
-
-        def run(change=None, notice=False):
-            with tempfile.TemporaryDirectory() as tmp:
-                paths = []
-                for k in (1, 2):
-                    s = steps(k, 'research_%s' % 'xy'[k - 1], earlier='research_x' if k == 2 else '')
-                    lines = rows_of(change(k, s) if change else s, k)
-                    lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
-                    lines += ['[X4LAN] NATIVE_GATE UI_GUARD_REFUSED tick=520 op=UpdateProduction group=build' + ('' if notice and k == 1 else ' quiet=1')]
-                    path = Path(tmp)/('c%d.log' % k)
-                    path.write_text('\n'.join(lines), encoding='utf-8')
-                    paths.append(path)
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    n = action_tests.report(action_tests.Research, paths, None, SimpleNamespace(players='1,2', complete=True, mode='coop'))
-                return n, out.getvalue()
-        n, text = run()
-        self.assertEqual(n, 0, text)
-        self.assertIn("research count per client (before, after; 2 started): {1: (5, 7), 2: (5, 7)}", text)
-        n, text = run(notice=True)
-        self.assertEqual(n, 1, text)
-        self.assertIn("no_notice FAIL player 1's guard refusals that tell the player: {'UpdateProduction (build)': 1}", text)
-        n, text = run(lambda k, s: [(a, b.replace('listed=research_y', 'listed=-')) if a == 'research_now' else (a, b) for a, b in s])
-        self.assertEqual(n, 1, text)
-        self.assertIn("no_flash  FAIL player 2's menu lists research_y as running 10 ticks after Start", text)
-        n, text = run(lambda k, s: [(a, b.replace('research_x:producing,', '')) if a == 'research' else (a, b) for a, b in s])
-        self.assertEqual(n, 1, text)
-        self.assertIn("shared    FAIL player 2's menu before its own Start", text)
-        n, text = run(lambda k, s: [(a, b.replace('researched=7', 'researched=6')) if a == 'research_end' and k == 2 else (a, b) for a, b in s])
-        self.assertEqual(n, 1, text)
-        self.assertIn('completed FAIL research count per client (before, after; 2 started): {1: (5, 7), 2: (5, 6)}', text)
-
-    def test_a_refused_apply_is_no_replayed_call(self):
-        # run ftr2 (10 Dec): slot 2's trade orders refused not_owner on both clients read as replayed calls
-        def refused(k, lines):
-            return [x.replace('slot=2 op=88 result=applied what=AddTradeToShipQueue', 'slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner')
-                    for x in lines]
-        n, text = self.failed(refused)
-        self.assertGreater(n, 0, text)
-        self.assertNotIn('the 4 trade calls ran on both clients at the same ticks', text)
-        with tempfile.TemporaryDirectory() as tmp:
-            c = action_tests.parse(self.logs(tmp, refused)[1])
-        self.assertEqual(c['applied'], [(2100, 1, 'AddTradeToShipQueue'), (3300, 1, 'AddTradeToShipQueue')])
-        self.assertEqual(c['unapplied'], [(2130, 2, 'AddTradeToShipQueue', 'not_owner'), (3330, 2, 'AddTradeToShipQueue', 'not_owner')])
 
     def test_the_interact_report_reads_each_players_own_menu(self):
         import contextlib
@@ -1944,8 +1982,8 @@ class ReportTests(unittest.TestCase):
         import io
         look = 'activity=%s autopilot=%s assist=true tint_skipped=%d sound_skipped=%d'
 
-        def chain(k):
-            base = 100 if k == 1 else 3400
+        def chain(k, lost):
+            base = 100 + (k - 1) * 3300
             rows, t = [], base
             for mode, word in (('travel', 'travel'), ('scan', 'scan'), ('lrs', 'scan_longrange'), ('seta', 'seta')):
                 rows += [(mode, t, '1'), (mode + '_on', t + 10, look % (word, 'false', 0, 0)),
@@ -1954,35 +1992,45 @@ class ReportTests(unittest.TestCase):
                     rows.append(('seta_speed', t + 20, 'activity=seta speed=1.0000 engaged=0 present=3 requests=%d veto=0' % k))
                 t += 300
             rows += [('plotted', t + 100, 'guidance=NLN-075/stidaa distance=9000 autopilot=false'), ('ap', t + 110, '1'),
-                     ('ap_on', t + 120, look % ('none', 'true', 0, 0)), ('ap_key2', t + 270, '1'), ('ap_off', t + 280, look % ('none', 'false', 0, 0))]
+                     ('ap_on', t + 120, look % ('none', 'true', 0, 0)),
+                     ('ap_held', t + 269, 'guidance=123 class=object distance=8500 autopilot=' + ('false' if lost else 'true')),
+                     ('ap_key2', t + 270, '1'), ('ap_off', t + 280, look % ('none', 'false', 0, 0))]
             return rows
 
-        def run(other_look):
+        def run(other_look, lost=None, players=(1, 2)):
             with tempfile.TemporaryDirectory() as tmp:
                 paths = []
-                for k in (1, 2):
+                for k in players:
                     lines = ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=step=%s n=%d at=%d ok=true %s scope=1' %
-                             (t, name, n, t, text) for n, (name, t, text) in enumerate(chain(k), 1)]
+                             (t, name, n, t, text) for n, (name, t, text) in enumerate(chain(k, k == lost), 1)]
                     lines.append('[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=chain ok=true result=chain_end ok=true steps=9/9 scope=1' % (3300 * k))
                     lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=mode_look ok=true result=%s scope=1' % (t, other_look(k, t))
-                              for t in range(100, 6800, 10)]
+                              for t in range(100, 3300 * players[-1] + 200, 10)]
                     lines += ['[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=ship_look ok=true result=ship=%d at=1/2/3' % (t, s) for t in (340, 640) for s in (1, 2)]
                     lines += ['[X4LAN] NATIVE_GATE DIGEST_PARTS tick=%d hash=%d world=aa records=bb inputs=cc rid=dd' % (t, t) for t in (1, 2, 1799, 1800)]
                     path = Path(tmp)/('c%d.log' % k)
                     path.write_text('\n'.join(lines), encoding='utf-8')
                     paths.append(path)
                 out = io.StringIO()
-                with contextlib.redirect_stdout(out):
+                with contextlib.redirect_stdout(out), mock.patch.object(action_tests, 'PLAYERS', players):
                     n = action_tests.report(action_tests.Modes, paths, None, SimpleNamespace(hold=150))
                 return n, out.getvalue()
 
         # fixed: client 2 leaves out player 1's tints (one more after each of player 1's modes), nobody reads the other's modes
-        n, text = run(lambda k, t: look % ('none', 'false', sum(t >= end for end in (270, 570, 870, 1170)) if k == 2 else 0, 0))
+        def quiet(k, t):
+            return look % ('none', 'false', sum(t >= end for end in (270, 570, 870, 1170)) if k != 1 else 0, 0)
+        n, text = run(quiet)
         self.assertEqual(n, 0, text)
         self.assertIn("crosstalk ok   player 1's travel (ticks 100..270): player 2's own HUD reading stayed off", text)
         self.assertIn("tint      ok   player 1's scan: client 2 left out 1 cockpit tints", text)
         self.assertIn("crosstalk ok   player 1's seta (ticks 1000..1170): player 2's own HUD reading stayed off", text)
         self.assertIn('seta      ok   player 2: asked SETA alone, the session kept speed 1 (waiting for the other)', text)
+        # A false reading immediately after key 2 proves nothing when the autopilot was already off.
+        for lost in (2, 8):
+            n, text = run(quiet, lost=lost, players=(1, lost))
+            self.assertEqual(n, 1, text)
+            self.assertIn('autopilot FAIL player %d' % lost, text)
+            self.assertNotIn('autopilot ok   player %d: autopilot off by its key' % lost, text)
         # 0.23.0: player 1's tint ran on client 2, and client 2's HUD read travel while player 1 had it on
         n, text = run(lambda k, t: look % ('travel' if k == 2 and 110 <= t <= 260 else 'none', 'false', 0, 0))
         self.assertIn("crosstalk FAIL player 1's travel (ticks 100..270): player 2's client read activity=travel", text)
@@ -1990,7 +2038,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(n, 5, text)   # crosstalk, and the tint of each of player 1's four modes
 
     def test_the_seta_report_wants_the_rule_the_keys_the_speed_and_six_times_the_game_time(self):
-        """lockstep_seta.h: SETA runs exactly while every present player asks (the gate's masks at each reading), each key
+        """session/seta.h: SETA runs exactly while every present player asks (the gate's masks at each reading), each key
         is answered, 6.0 once the ramp is done, 6/30 s of game time a tick there and 1/30 s at rest, the same reading on
         every client, each phase at 6x (the autopilot's with every autopilot on, far apart in the other clusters), each
         player's own HUD activity following its own request, and the HUD lines said."""
@@ -2472,224 +2520,11 @@ class ReportTests(unittest.TestCase):
             self.assertIn(step, steps)
         self.assertFalse(any(s[2] in ('trade_buy', 'trade_sell') for s in steps if len(s) > 2))
         full = action_tests.full_plan(action_tests.Trade, self.args())
-        for client in full:          # the watch: the same readings at the same ticks in both plans; each client's top bar
-            self.assertEqual([x for x in client if x[1] == 'every'], [(60, 'every', action_tests.DUE_EVERY, 14249, [('trade_due',)]),
-                                                                      (300, 'every', 300, 14249, [('cargo', 'foodrations', 1), ('cargo', 'foodrations', 2)])])
+        for client in full:          # the watch: the same readings at the same ticks in both plans
+            self.assertEqual([x for x in client if x[1] == 'every'], [(300, 'every', 300, 14249, [('cargo', 'foodrations', 1), ('cargo', 'foodrations', 2)])])
         lua, _ = uirep.client()
         self.assertEqual(lua.eval('#' + rig.lua(full)), 2)          # the plan's text is Lua
 
-
-
-class DueReportTests(unittest.TestCase):
-    """The top bar's due from trades after each trade order (fleettrade strict, trade a note), from made-up rows."""
-    @staticmethod
-    def clients(late=0, stale_on=None):
-        # player k's purchase Confirm at 1000 + 2000 * (k - 1), its sale 500 ticks later; each applied 4 ticks after
-        out = {n: {'steps': {}, 'ops': {'trade_due': []}, 'applied': []} for n in (1, 2)}
-        for k in (1, 2):
-            for i, name in enumerate(('buy', 'sell')):
-                click = 1000 + 2000 * (k - 1) + 500 * i
-                out[k]['steps'][name] = [{'tick': click, 'ok': True, 'text': 'lua', 'n': 1, 'at': click}]
-                for n in (1, 2):
-                    out[n]['applied'].append((click + 4, k, 'AddTradeToShipQueue'))
-                    state = 'stale' if stale_on == (n, k, name) else ('shown' if name == 'sell' else 'zero')
-                    out[n]['ops']['trade_due'].append((click + 4 + 2 + late, True, 'due=%s real=0 display=0' % state))
-                    out[n]['ops']['trade_due'].append((click - 2, True, 'due=zero real=0 display=0'))
-        return out
-
-    def run_check(self, clients, strict=True):
-        import contextlib
-        import io
-        action_tests.set_players(2)
-        check = action_tests.Checks()
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            action_tests.due_check(check, clients, SimpleNamespace(), ('buy', 'sell'), strict)
-        return check.failed, out.getvalue()
-
-    def test_the_first_reading_after_each_apply_on_every_client(self):
-        failed, text = self.run_check(self.clients())
-        self.assertEqual(failed, 0, text)
-        self.assertIn('player 2, sell: Confirm at tick 3500, applied at 3504 (4 ticks); the top bar: client 1 2 ticks after the apply: due=shown', text)
-        failed, text = self.run_check(self.clients(late=40))          # the 5-second cache: the display came 42 ticks late
-        self.assertEqual(failed, 4, text)
-        failed, text = self.run_check(self.clients(stale_on=(2, 1, 'sell')))   # client 2 still showed the old sum
-        self.assertEqual(failed, 1, text)
-        self.assertIn('due       FAIL player 1, sell', text)
-        failed, text = self.run_check(self.clients(late=40), strict=False)
-        self.assertEqual(failed, 0, text)
-
-    def test_a_confirm_without_an_apply_is_named(self):
-        clients = self.clients()
-        for n in (1, 2):
-            clients[n]['applied'] = [x for x in clients[n]['applied'] if x[1] != 2]
-        failed, text = self.run_check(clients)
-        self.assertEqual(failed, 2, text)
-        self.assertIn('player 2, buy: no trade order applied after the Confirm (tick 3000)', text)
-
-    def test_a_refused_apply_fails_the_premise_and_is_named(self):
-        # run ftr2 (10 Dec): player 2's orders refused not_owner on both clients counted as "applied at 507", and the
-        # purchase's due=zero (X4 shows no purchase) then read as a pass
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp)/'c.log'
-            path.write_text('[=ERROR=] 26.04 [X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=3004 slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner\n'
-                            '[X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=3504 slot=2 op=88 result=refused what=AddTradeToShipQueue not_owner\n', encoding='utf-8')
-            parsed = action_tests.parse(path)
-        self.assertEqual(parsed['applied'], [])
-        clients = self.clients()
-        for n in (1, 2):
-            clients[n]['applied'] = [x for x in clients[n]['applied'] if x[1] != 2]
-            clients[n]['unapplied'] = parsed['unapplied']
-        failed, text = self.run_check(clients)
-        self.assertEqual(failed, 2, text)
-        self.assertIn('player 2, buy: no trade order applied after the Confirm (tick 3000; refused at tick 3004: not_owner)', text)
-        self.assertIn('player 2, sell: no trade order applied after the Confirm (tick 3500; refused at tick 3504: not_owner)', text)
-
-    def test_the_fleettrade_plan_reads_the_top_bar_on_both_clients(self):
-        plan = action_tests.FleetTrade.plan(SimpleNamespace(credits=50000, ware='foodrations', amount=20, buy_station='a', sell_station='b'))
-        for client in plan:
-            self.assertIn((action_tests.DUE_FROM, 'every', action_tests.DUE_EVERY, 12 * 60 * 30 - 151, [('trade_due',)]), client)
-
-    def test_the_readings_begin_before_any_confirm(self):
-        # fleettrade live (10 Dec): the purchases applied at ticks 187 and 217, before readings that began at 300
-        a = SimpleNamespace(credits=50000, ware='foodrations', amount=20, buy_station='a', sell_station='b')
-        for plan in (action_tests.FleetTrade.plan(a),):          # (trade's plan takes the same due_reads)
-            for client in plan:
-                start = min(e[0] for e in client if e[1] == 'chain')
-                reads = [e[0] for e in client if e[1] == 'every' and e[4] == [('trade_due',)]]
-                self.assertEqual(len(reads), 1)
-                self.assertLessEqual(reads[0], start)          # no Confirm of a chain can come before its start
-        self.assertLess(action_tests.DUE_FROM + action_tests.DUE_EVERY, 187)
-
-    def test_an_apply_before_the_readings_is_named(self):
-        clients = self.clients()
-        for n in (1, 2):
-            clients[n]['steps'] = {name: [dict(r, tick=r['tick'] - 1000 + 20) for r in rows] for name, rows in clients[n]['steps'].items()}
-            clients[n]['applied'] = [(t - 1000 + 20 if k == 1 else t, k, w) for t, k, w in clients[n]['applied']]
-        failed, text = self.run_check(clients)
-        self.assertIn('(the readings begin at tick %d, after this apply)' % action_tests.DUE_FROM, text)
-
-
-class AlertsReportTests(unittest.TestCase):
-    """The alerts and personnel scenarios' reports, from made-up rows."""
-    @staticmethod
-    def client(logbook_after, end='alerts=0 list= owners= logbook_alerts=2'):
-        def row(tick, text):
-            return [{'tick': tick, 'ok': True, 'text': text}]
-        return {'steps': {'seen': row(320, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=0'),
-                          'look_start': row(300, 'alerts=0 list= owners= logbook_alerts=0'),
-                          'look_fired': row(2400, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=%d' % logbook_after),
-                          'unmuted': row(2600, 'alerts=1 list=X4LAN_P2_Alert owners=2 logbook_alerts=2'),
-                          'gone': row(3000, 'alerts=0 list= owners= logbook_alerts=2'), 'look_end': row(3200, end),
-                          'add': row(300, 'alert_add X4LAN_P2_Alert sector=1 sent=true')}, 'ops': {}}
-
-    def run_report(self, scenario, clients):
-        import contextlib
-        import io
-        check = action_tests.Checks()
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            scenario.report(check, clients, SimpleNamespace())
-        return check.failed, out.getvalue()
-
-    def test_a_match_on_every_client_alike_passes(self):
-        failed, text = self.run_report(action_tests.Alerts, {1: self.client(2), 2: self.client(2)})
-        self.assertEqual(failed, 0, text)
-
-    def test_no_match_or_a_client_apart_fails(self):
-        failed, text = self.run_report(action_tests.Alerts, {1: self.client(0), 2: self.client(0)})
-        self.assertEqual(failed, 2, text)                                 # no logbook entry on either client
-        failed, text = self.run_report(action_tests.Alerts, {1: self.client(2), 2: self.client(3)})
-        self.assertEqual(failed, 1, text)                                 # the clients differ
-        self.assertIn('same', text)
-
-    def test_personnel(self):
-        def client(pilot):
-            return {'steps': {'no_captain': [{'tick': 200, 'ok': True, 'text': 'owner=player pilot=0 people=2/3'}],
-                              'captain': [{'tick': 400, 'ok': True, 'text': 'owner=player pilot=%d people=1/3' % pilot}] if pilot else [],
-                              'assign': [{'tick': 300, 'ok': True, 'text': 'pilot_assign seed=77 role=service answer=nil'}]}, 'ops': {}}
-        self.assertEqual(self.run_report(action_tests.Personnel, {1: client(9000), 2: client(9001)})[0], 0)
-        self.assertEqual(self.run_report(action_tests.Personnel, {1: client(9000), 2: client(0)})[0], 1)
-
-class SpeechLanguageTests(unittest.TestCase):
-    """speechlang (the 9 Dec sweep's language path): client 2 runs X4 in German, both players dock in two clusters; the
-    report compares every client's line ends and asks for table hits."""
-    def test_the_plan_and_the_language(self):
-        plan = action_tests.SpeechLanguage.plan(SimpleNamespace())
-        self.assertEqual(len(plan), 2)
-        warps = [f for f in plan[0] if f[1] == 'sector_warp']
-        self.assertEqual(sorted(w[2] for w in warps), [1, 2])
-        self.assertNotEqual(action_tests.DockFeed.PLACES[1][0], action_tests.DockFeed.PLACES[2][0])   # players apart
-        chains = [step for step in plan[1] if step[1] == 'chain']
-        self.assertEqual(chains[0][3][0][3], 'dock_station')
-        self.assertEqual(action_tests.SpeechLanguage.env, {'X4LS_CLIENT_LANGUAGE': '2:49'})
-        self.assertIn(action_tests.SpeechLanguage, action_tests.SCENARIOS.values())
-
-    def report(self, rows1, rows2):
-        with tempfile.TemporaryDirectory() as tmp:
-            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
-            logs[0].write_text('\n'.join(rows1) + '\n', encoding='utf-8')
-            logs[1].write_text('\n'.join(rows2) + '\n', encoding='utf-8')
-            check, notes = action_tests.Checks(), []
-            check.note = lambda name, detail: notes.append((name, detail))
-            action_tests.SpeechLanguage.logs_report(check, logs, SimpleNamespace())
-            return check.failed
-
-    END = ('[X4LAN] NATIVE_GATE SPEECH_END tick=%d speaker=15e29e owner=1 scope=0 caller=0 interrupted=0 state=4 line=1/1 '
-           'clock=0 start=0 duration=%s')
-    STATUS = '[X4LAN] NATIVE_GATE SPEECH_LANGUAGE tick=600 installed=1 on=1 entries=150000 hits=%d misses=0 x4=0 why=-'
-
-    def test_equal_ends_pass(self):
-        rows = [self.END % (700, '3ff8000000000000'), self.STATUS % 3]
-        self.assertFalse(self.report(rows, rows))
-
-    def test_a_german_end_fails(self):
-        self.assertTrue(self.report([self.END % (700, '3ff8000000000000'), self.STATUS % 3],
-                                    [self.END % (712, '4000cccccccccccd'), self.STATUS % 3]))
-
-    def test_no_table_hits_fail(self):
-        rows = [self.END % (700, '3ff8000000000000'), self.STATUS % 0]
-        self.assertTrue(self.report(rows, rows))
-
-
-class TargetReadoutTests(unittest.TestCase):
-    """target_readout (the 16095 split of 9 Dec): player 2 alone steers by mouse and clicks three targets 10 steps apart;
-    the report compares every client's target name requests."""
-    def test_the_plan(self):
-        plan = action_tests.TargetReadout.plan(SimpleNamespace())
-        self.assertEqual(len(plan), 2)
-        one, two = plan[0][0][3], plan[1][0][3]
-        self.assertNotIn('steer', [s[0] for s in one])                     # player 1 leaves its mouse steering off
-        self.assertEqual(two[0], ('steer', 'op', 'steer_set', 1))
-        clicks = [s for s in two if s[0].startswith('target') and s[1] == 'op']
-        self.assertEqual([s[3] for s in clicks], list(action_tests.TargetReadout.TARGETS[2]))
-        gaps = [s for s in two if s[0].startswith('gap')]
-        self.assertTrue(all(s[2] == 10 for s in gaps))
-        self.assertIn(action_tests.TargetReadout, action_tests.SCENARIOS.values())
-
-    def report(self, rows1, rows2):
-        with tempfile.TemporaryDirectory() as tmp:
-            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
-            logs[0].write_text('\n'.join(rows1) + '\n', encoding='utf-8')
-            logs[1].write_text('\n'.join(rows2) + '\n', encoding='utf-8')
-            check, notes = action_tests.Checks(), []
-            check.note = lambda name, detail: notes.append((name, detail))
-            action_tests.TargetReadout.logs_report(check, logs, SimpleNamespace())
-            return check.failed, notes
-
-    def test_one_clients_readouts_fail(self):
-        readout = ('[X4LAN] NATIVE_GATE SPEECH_REQUEST tick=16055 speaker=15e29e line=20102:1131 count=1 owner=2 scope=2 '
-                   'state=0/4 result=1 cue=-')
-        docking = ('[X4LAN] NATIVE_GATE SPEECH_REQUEST tick=16095 speaker=15e29e line=10002:555 count=1 owner=2 scope=2 '
-                   'state=0/4 result=1 cue=-')
-        failed, notes = self.report([docking], [readout, docking])
-        self.assertEqual(failed, 1)
-        self.assertIn('client 2: 1 target name requests', notes[1][1])
-        self.assertIn('no field (older gate)', notes[1][1])
-
-    def test_none_with_the_readout_off_pass(self):
-        status = '[X4LAN] NATIVE_GATE SPEECH_LOCAL tick=%d armed=1 muted=0 convs=0 readout=0/%d/%d'
-        failed, notes = self.report([status % (600, 0, 0)], [status % (600, 3, 3)])
-        self.assertEqual(failed, 0)
-        self.assertIn('readout=0/3/3', notes[1][1])
 
 
 class MapDragTests(unittest.TestCase):
@@ -3060,20 +2895,6 @@ class SyncVerdictTests(unittest.TestCase):
         def note(self, mark, text):
             self.notes.append((mark, text))
 
-    def readings(self, language):
-        action_tests.set_players(2)
-        clients = {1: {'ops': {'target_look': [(300, True, 'id=7 name=Frachter speed=0')]}},
-                   2: {'ops': {'target_look': [(300, True, 'id=7 name=Freighter speed=0')]}}}
-        check = self.Check()
-        env = {k: v for k, v in os.environ.items() if k != 'X4LS_CLIENT_LANGUAGE'}
-        with mock.patch.dict(os.environ, dict(env, **({'X4LS_CLIENT_LANGUAGE': language} if language else {})), clear=True):
-            action_tests.watch_check(check, clients, [('target_look',)])
-        return check.results
-
-    def test_a_name_reading_is_each_clients_own_translation_only_with_two_languages(self):
-        self.assertEqual([(m, ok) for m, ok, _ in self.readings('2:49')], [('readings', True)])
-        self.assertEqual([(m, ok) for m, ok, _ in self.readings(None)], [('readings', False)])
-
     def sync(self, tmp, relay_row, rid_apart=()):
         logs = []
         for k in (1, 2):
@@ -3129,198 +2950,6 @@ class OtherShipMenusReportTests(unittest.TestCase):
                   own_rows='rows=2 greyed=1 main/info:grey')}) if not ok]
         self.assertEqual(failed, ['unchanged', 'own'])
         self.assertIn(action_tests.OtherShipMenus, action_tests.SCENARIOS.values())
-
-
-class OnFootTalkTests(unittest.TestCase):
-    """Scenario onfoottalk and the core ops person_look / person_talk (9 Dec: player 1 could not talk to a story person
-    by a click). Synthetic: a walking player in a station's frame, a person 5 m ahead, the walk and look keys moving the
-    player and its view, a crosshair that names the person when the view is on its chest."""
-    WORLD = r'''
-      pcall(ffi.cdef,'typedef uint64_t UniverseID;')
-      ME={x=0,y=1.7,z=0,yaw=0,pitch=0};HELD={};INJECTED={};CLICKS={};ids={}
-      PERSON={id='1005',x=0,y=0,z=5}
-      local function luaid(d) local u=newproxy(true);ids[u]=d;return u end
-      NPC,FIG=luaid('1005'),luaid('2001')
-      gate={person_look=function(id) return 'npc=1 attention=11 body=1 flags=0x0 nobody_flag=0 anim=1 id='..tostring(id) end}
-      function gate.pilot_stock_inject(kind,id,value)
-        INJECTED[#INJECTED+1]=kind..':'..id..':'..tostring(value)
-        if kind=='state' then HELD[id]=value==1;if id==0x82 and value==1 then CLICKS[#CLICKS+1]='record' end
-        elseif id==0xd then ME.yaw=ME.yaw+value*0.016 elseif id==0xe then ME.pitch=ME.pitch+value*0.014 end
-        return 1
-      end
-      function gate.pilot_stock_local(kind,id,value) if id==0x82 and value==1 then CLICKS[#CLICKS+1]='local' end;return 1 end
-      tools={gate=gate,own_slot=1,foot_figures={[1]=2001ULL},C={},env={}}
-      tools.foot_frame=function(id) return 900ULL end
-      tools.foot_pose=function(k) return {x=ME.x,y=ME.y,z=ME.z} end
-      tools.foot_facing=function() return ME.yaw,{x=ME.x,y=ME.y,z=ME.z} end
-      tools.env.ConvertStringTo64Bit=function(d) return tonumber((tostring(d):gsub('ULL$','')))+0ULL end   -- X4's takes '2001ULL' too
-      tools.env.ConvertIDTo64Bit=function(u) return ids[u]..'ULL' end
-      tools.env.GetNPCs=function(station) return {FIG,NPC} end
-      tools.env.GetComponentData=function(u,key) return ids[u]=='1005' and 'Delilah' or 'Player 1' end
-      tools.env.GetActionInfo=function(id) return 'Talk',true end
-      tools.C.GetPositionalOffset=function(id,station)
-        if tostring(id)=='1005ULL' then return {x=PERSON.x,y=PERSON.y,z=PERSON.z} end
-        return {x=ME.x,y=0,z=ME.z-0.5}
-      end
-      tools.C.CanPlayerCommTarget=function(id) return true end
-      -- the view on the person's chest names it
-      function aimed()
-        local dx,dz=PERSON.x-ME.x,PERSON.z-ME.z
-        local flat=math.sqrt(dx*dx+dz*dz)
-        return math.abs(math.atan2(dx,dz)-ME.yaw)<0.1 and math.abs(ME.pitch-math.atan2(ME.y-(PERSON.y+1.0),flat))<0.03
-      end
-      tools.C.GetCurrentCrosshairMessage=function() return {messageID=aimed() and 77 or 0,obstructed=false} end
-      tools.C.GetMessageDetails3=function(id) return {componentID=1005ULL,messageType=nil,isMissionTarget=true} end
-      -- a tick of the world: the walk keys move the player along its heading, the turn keys turn it
-      function sim()
-        if HELD[26] then ME.x=ME.x+0.1*math.sin(ME.yaw);ME.z=ME.z+0.1*math.cos(ME.yaw) end
-        if HELD[29] then ME.yaw=ME.yaw+0.2333 end
-        if HELD[28] then ME.yaw=ME.yaw-0.2333 end
-      end
-      function run(plan,ticks)
-        local by=X4LAN_UI_REPLAY_CORE.script(plan,0,tools)
-        local rows={}
-        for t=0,ticks do
-          for _,e in ipairs(by[t] or {}) do
-            local ok,result=pcall(e.call)
-            if not (e.quiet and ok and result==nil) then rows[#rows+1]=t..' '..tostring(e.op)..' '..tostring(ok)..' '..tostring(result) end
-          end
-          sim()
-        end
-        return rows
-      end
-    '''
-
-    def client(self):
-        lua, g = uirep.client()
-        lua.execute('ffi=require("ffi")')
-        lua.execute(self.WORLD)
-        return lua, g
-
-    def test_the_nearest_person_is_walked_to_looked_at_and_clicked(self):
-        lua, g = self.client()
-        lua.execute("rows=run({{0,'person_look',8},{5,'person_talk',8,3000}},3000)")
-        rows = values(g.rows)
-        text = '\n'.join(rows)
-        # the read: the person, not the player's own figure, with X4's comm test and the gate's view; the crosshair on nothing
-        self.assertIn('0 person_look true persons people=2 near=1 | Delilah id=1005 d=5.0 at=0.0/0.0/5.0 comm=true npc=1 attention=11 body=1', text)
-        self.assertIn('| crosshair none', text)
-        self.assertNotIn('2001', ' '.join(r for r in rows if 'person_look' in r))
-        self.assertIn('talk_target people=2 near=1 | Delilah id=1005', text)
-        self.assertRegex(text, r'there after=\d+ distance=1\.\d')                       # the walk ends 1.2 m from the person or nearer
-        self.assertIn('talk_faces Delilah', text)
-        aimed = [r for r in rows if 'talk_aimed' in r]
-        self.assertEqual(len(aimed), 1, text[-2000:])
-        self.assertIn('id=77 name=Talk possible=true comp=1005 type=? mission=true obstructed=false', aimed[0])
-        self.assertIn('talk_click local', text)
-        result = [r for r in rows if 'talk_result' in r]
-        self.assertEqual(len(result), 1, text[-2000:])
-        self.assertIn('clicked=local at_click=id=77 name=Talk', result[0])
-        self.assertIn('after=Delilah id=1005', result[0])
-        self.assertEqual(values(g.CLICKS), ['local'])
-        # only walking inputs: forward, the turn keys, the two FP axes; every key let go
-        injected = values(g.INJECTED)
-        self.assertTrue(all(i.split(':')[1] in ('26', '28', '29', '13', '14') for i in injected), injected[:20])
-        self.assertTrue(all(not v for v in dict(g.HELD).values()))
-
-    def test_the_click_follows_the_person_the_crosshair_offers_a_talk_on(self):
-        # the crosshair names another person (1006) with X4's first-person talk offered: that one is clicked, and the
-        # result row follows it, not the person picked first
-        lua, g = self.client()
-        lua.execute("tools.C.GetMessageDetails3=function(id) return {componentID=1006ULL,messageType='firstperson',isMissionTarget=false} end")
-        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
-        text = '\n'.join(values(g.rows))
-        self.assertIn('talk_aimed', text)
-        self.assertIn('id=77 name=Talk possible=true comp=1006 type=firstperson', text)
-        result = [r for r in values(g.rows) if 'talk_result' in r]
-        self.assertEqual(len(result), 1, text[-2000:])
-        self.assertIn('comp=1006', result[0])
-        self.assertIn('after=-', result[0])            # 1006 is not among the people read near: not the first pick's row
-        self.assertEqual(values(g.CLICKS), ['local'])
-        # another component without a first-person talk is not taken: the sweep ends, named
-        lua, g = self.client()
-        lua.execute("tools.C.GetMessageDetails3=function(id) return {componentID=1006ULL,messageType=nil,isMissionTarget=false} end")
-        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
-        text = '\n'.join(values(g.rows))
-        self.assertIn('talk_failed swept=60', text)
-        self.assertEqual(values(g.CLICKS), [])
-
-    def test_aim_only_ends_without_a_click_and_a_person_out_of_sight_fails_named(self):
-        lua, g = self.client()
-        lua.execute("rows=run({{0,'person_talk',8,3000,'aim'}},3000)")
-        text = '\n'.join(values(g.rows))
-        self.assertIn('talk_aimed', text)
-        self.assertNotIn('talk_click', text)
-        self.assertEqual(values(g.CLICKS), [])
-        # nothing ever names the person (no pick body: X4's crosshair passes through it): the sweep ends, named
-        lua, g = self.client()
-        lua.execute("tools.C.GetCurrentCrosshairMessage=function() return {messageID=0,obstructed=false} end")
-        lua.execute("rows=run({{0,'person_talk',8,3000}},3000)")
-        text = '\n'.join(values(g.rows))
-        self.assertIn('talk_failed swept=60 seen=0 (the crosshair never named 1005) Delilah id=1005', text)
-        self.assertEqual(values(g.CLICKS), [])
-        # nobody near: the op waits and says so
-        lua, g = self.client()
-        lua.execute("PERSON.x=30;PERSON.z=30")
-        lua.execute("rows=run({{0,'person_look',8},{1,'person_talk',8,400}},402)")
-        text = '\n'.join(values(g.rows))
-        self.assertIn('persons people=2 near=0 | nearest from=0.0/1.7/0.0 Delilah id=1005 d=42.4 ', text)   # who is where when nobody is near
-        self.assertIn(' | crosshair none', text)
-        self.assertIn('talk waits: nobody near (people=2)', text)
-        self.assertIn('talk_failed out_of_time phase=pick', text)
-
-    def test_the_report_reads_the_talk_and_the_judge(self):
-        def row(tick, op, result):
-            return '[X4LAN] NATIVE_GATE UI_REPLAY_SCRIPT tick=%d op=%s ok=true result=%s scope=0' % (tick, op, result)
-        a = SimpleNamespace(players='1', aim_only=False, metres=10.0, apart=True, room='Security', station=action_tests.OnFootTalk.STATION)
-        steps = [('dock', 'docked after=3'), ('out', 'docked=false room=x'),
-                 ('walk', 'there after=400 d=0.31 at=1.00/0.00/2.00 yaw=0.10 legs=1'), ('arrive', 'room_changed from=436868 to=1536776'),
-                 ('room', 'room=office'),
-                 ('near', 'persons people=3 near=1 | Delilah id=1005 d=2.0 comm=true npc=1 attention=11 body=1'),
-                 ('talk', 'talk_target people=3 near=1 | Delilah id=1005'), ('talk', 'talk_aimed down=12 id=77 name=Talk comp=1005'),
-                 ('talk', 'talk_result clicked=local at_click=id=77 after=-'), ('talked', 'owner=1 since=100 manager=2.0')]
-        with tempfile.TemporaryDirectory() as tmp:
-            clients = {}
-            for k in action_tests.PLAYERS:
-                lines = ['[X4LAN] NATIVE_GATE HEAD_OWN tick=900 installed=1 on=1 mode=on head=1 own=%d why=- judge=1/%d/0 judge_why=-' % (k, 40 * k)]
-                if k == 1:
-                    lines += [row(100 + n, 'chain', 'step=%s n=%d at=%d ok=true %s' % (name, n + 1, 100 + n, text)) for n, (name, text) in enumerate(steps)]
-                    lines.append('[X4LAN] UI_TALK tick=140 person=1005 result=asked')
-                log = Path(tmp)/('c%d.log' % k)
-                log.write_text('\n'.join(lines))
-                clients[k] = action_tests.parse(log)
-            self.assertEqual(clients[2]['judge'], (1, 80, 0))
-            self.assertEqual(clients[1]['talks'], ['UI_TALK tick=140 person=1005 result=asked'])
-            check = action_tests.Checks()
-            import io
-            import contextlib
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                action_tests.OnFootTalk.report(check, clients, a)
-            self.assertEqual(check.failed, 0, out.getvalue())
-            for name in ('judge', 'docked', 'out', 'at_pad', 'travelled', 'near', 'aimed', 'clicked', 'talk', 'talked'):
-                self.assertRegex(out.getvalue(), r'(?m)^%s\s+ok ' % name)
-            # no person's PerformAction: the talk check fails and says why
-            clients[1]['talks'] = []
-            with contextlib.redirect_stdout(io.StringIO()) as out2:
-                check2 = action_tests.Checks()
-                action_tests.OnFootTalk.report(check2, clients, a)
-            self.assertEqual(check2.failed, 1)
-            self.assertIn('no UI_TALK row (no PerformAction for a person)', out2.getvalue())
-
-    def test_the_talker_walks_onto_the_pad_and_checks_the_room_changed(self):
-        # talk5g (9 Dec): the travel from the dock floor moved nobody; X4 carries only who stands on the source pad
-        a = SimpleNamespace(players='1', aim_only=False, metres=10.0, apart=True, room='Security', station=action_tests.OnFootTalk.STATION)
-        names = [s[0] for s in action_tests.OnFootTalk.chain(1, a)]
-        for before, after in (('out', 'guide'), ('guide', 'walk'), ('walk', 'at_pad'), ('mark', 'travel'), ('travel', 'arrive'), ('arrive', 'near')):
-            self.assertLess(names.index(before), names.index(after))
-        walk = dict((s[0], s) for s in action_tests.OnFootTalk.chain(1, a))
-        self.assertEqual(walk['walk'][2:4], ('^there', 'walk_trail'))
-        self.assertEqual(walk['arrive'][1:3], ('poll', '^room_changed'))
-        finds = [e for e in action_tests.OnFootTalk.plan(a)[0] if e[1] == 'transporter_find']
-        self.assertTrue(finds and all(e[2] == 1 for e in finds))
-        a.room = ''
-        self.assertNotIn('walk', [s[0] for s in action_tests.OnFootTalk.chain(1, a)])
 
 
 class CloseTests(unittest.TestCase):
@@ -3393,273 +3022,71 @@ class CloseTests(unittest.TestCase):
         self.assertEqual(kept, stops[1:])
 
 
-class BoardMissionReportTests(unittest.TestCase):
-    """Scenario boardmission (two-player game of 9 Dec: player 2's boarding mission became player 1's active mission):
-    each player's boarding mission is its own active mission on its own client, and on the other client neither listed
-    nor active; client 1's active mission stays as it was through player 2's boarding."""
+class CarrierFixtureTests(unittest.TestCase):
+    """The carrier tests' fixture (13 Dec, door-3): MD ElevUndock got no ship for a carrier elev_ship made (b1 at tick 440,
+    k1 at 940 and 1300), so the carrier is made out of its dock by ElevShip itself (its sixth entry UP)."""
 
-    @staticmethod
-    def clients(then1='n=1 active=100 ids=100', started2='n=2 active=250 ids=200,250'):
-        B = action_tests.BoardMission
+    def plans(self, name, *argv):
+        scenario = action_tests.SCENARIOS[name]
+        parser = argparse.ArgumentParser()
+        scenario.options(parser)
+        return scenario.plan(parser.parse_args(list(argv)))
 
-        def step(text):
-            return [{'tick': 0, 'n': 1, 'at': 0, 'ok': True, 'text': text}]
-        return {
-            1: {'steps': {'mine_before': step('n=1 active=100 ids=100'), 'mine_started': step('n=2 active=300 ids=100,300')},
-                'ops': {'mis_mine': [(100, True, 'n=1 active=100 ids=100'), (B.THEN, True, then1),
-                                     (B.LATE, True, 'n=2 active=300 ids=100,300')]}},
-            2: {'steps': {'mine_before': step('n=1 active=200 ids=200'), 'mine_started': step(started2)},
-                'ops': {'mis_mine': [(100, True, 'n=1 active=200 ids=200'), (B.THEN, True, 'n=2 active=250 ids=200,250'),
-                                     (B.LATE, True, 'n=2 active=250 ids=200,250')]}},
-        }
+    def test_the_carrier_is_made_out_of_its_dock_and_never_undocked_by_id(self):
+        for name in ('carrierboard', 'carrierdock'):
+            plans = self.plans(name)
+            first = [e for e in plans[0] if e[1] == 'elev_ship']
+            self.assertEqual([(e[2], e[5]) for e in first], [(8, 300)], name)
+            self.assertFalse([e for plan in plans for e in plan if e[1] == 'elev_undock'], name)
+            self.assertFalse([e for e in plans[1] if e[1] == 'elev_ship'], name)   # made once, by client 1's plan
 
-    def results(self, clients):
-        out = []
-        action_tests.BoardMission.missions(lambda name, ok, detail: out.append((name, ok, detail)), clients, SimpleNamespace(elsewhere=None))
-        return out
+    def test_the_lua_op_and_the_md_cue_carry_up(self):
+        core = (ROOT / 'tools/dev/native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        self.assertIn("{slot=e[3],station=station,macro=e[5],up=e[6]}", core)
+        md = (ROOT / 'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
+        cue = md[md.index('<cue name="ElevShip"'):]
+        cue = cue[:cue.index('</cue>')]
+        self.assertIn('@event.param3.$up gt 0', cue)
+        self.assertIn('<warp object="$Ship" zone="$Station.zone">', cue)
+        self.assertIn('UI_REPLAY_ELEV_SHIP_OUT', cue)
+        self.assertNotIn('$Ship.isdocked, player.age]', cue.replace('@$Ship.isdocked', ''))
 
-    def test_each_players_boarding_mission_is_its_own_alone(self):
-        out = self.results(self.clients())
-        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', True), ('other', True), ('other', True)], out)
-        self.assertIn("player 2's boarding mission 250 on client 1 at tick %d: not listed, not active (its active mission 100 as before)"
-                      % action_tests.BoardMission.THEN, out[3][2])
-
-    def test_the_fault_of_9_dec_fails_player_2s_mission_on_client_1(self):
-        out = self.results(self.clients(then1='n=2 active=250 ids=100,250'))   # listed and active on client 1
-        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', True), ('other', True), ('other', False)], out)
-        out = self.results(self.clients(then1='n=1 active=0 ids=100'))         # client 1's active mission moved
-        self.assertFalse(out[3][1], out)
-
-    def test_a_boarding_mission_that_did_not_become_its_players_active_one_fails(self):
-        out = self.results(self.clients(started2='n=2 active=200 ids=200,250'))
-        self.assertEqual([(n, ok) for n, ok, _ in out], [('own', True), ('own', False), ('other', True)], out)   # player 1's alone checked on client 2
-
-    def test_the_plan_looks_before_and_after_each_boarding_and_between_them(self):
-        import argparse
-        s = argparse.ArgumentParser()
-        action_tests.BoardMission.options(s)
-        plans = action_tests.full_plan(action_tests.BoardMission, s.parse_args([]))
-        B = action_tests.BoardMission
-        for k, plan in zip((1, 2), plans):
-            looks = sorted(e[0] for e in plan if e[1] == 'mis_mine')
-            self.assertEqual(looks, [100, B.THEN, B.LATE])
-            chain = [e for e in plan if e[1] == 'chain'][0]
-            names = [step[0] for step in chain[3]]
-            self.assertLess(names.index('mine_before'), names.index('board'))
-            self.assertEqual(names[names.index('started') + 1:names.index('started') + 3], ['mine_wait', 'mine_started'])
-            first = chain[0]
-            self.assertTrue((B.THEN > first) if k == 2 else (B.THEN < first < B.LATE))   # THEN: player 2's has started, player 1's not
+    def test_both_players_board_and_walk_the_owners_way_out_and_back(self):
+        plans = self.plans('carrierboard')
+        chains = [e for plan in plans for e in plan if e[1] == 'chain']
+        self.assertEqual(len(chains), 2)
+        for chain in chains:
+            names = [s[0] for s in chain[3]]
+            self.assertLess(names.index('near'), names.index('ask'))
+            walks = [s for s in chain[3] if s[2] == 'walk_ship']
+            self.assertEqual([(s[4], s[5]) for s in walks], [(x, z) for _, x, z in action_tests.CarrierBoard.ROUTE])
+        self.assertEqual(chains[1][3][0], ('turn_wait', 'wait', action_tests.CarrierBoard.TURN))
 
 
-class CommCancelTests(unittest.TestCase):
-    """commcancel (the owner's desyncs of 10 Dec: the interact menu during an NPC's answer): the plan's chains, the two
-    ops it adds (interact_enter, interact_look), and the report on made-up rows: the fix's case passes, the split fails."""
-    def args(self, *argv):
-        s = argparse.ArgumentParser()
-        action_tests.CommCancel.options(s)
-        return s.parse_args(list(argv))
+class ChainPatternTests(unittest.TestCase):
+    """A chain step's PATTERN is a Lua pattern (string.find in the chain, native_gate_ui_replay_core.lua): no alternation.
+    The walk-up talk's wait was '^talk_(result|failed)': it never matched, so a good talk ran out as 'talk:never' and
+    its conversation was never read (feature matrix, 13 Dec)."""
 
-    def names(self, k, a):
-        return [step[0] for step in action_tests.CommCancel.chain(k, a)]
+    def find(self, lua, pattern, text):
+        return lua.eval('function(p, s) return string.find(s, p) ~= nil end')(pattern, text)
 
-    def test_each_variant_is_its_owners_conversation_and_the_others_watch(self):
-        C = action_tests.CommCancel
-        self.assertIn(C, action_tests.SCENARIOS.values())
-        a = self.args()
-        one, two = action_tests.CommCancel.chain(1, a), action_tests.CommCancel.chain(2, a)
-        n1, n2 = self.names(1, a), self.names(2, a)
-        # a: player 1 comms the wharf, asks the way, waits --cut, then the interact menu on its soft target
-        for step in [('a_talk', 'op', 'comm_object', C.STATION), ('a_choice', 'op', 'dialog', 4), ('a_cut', 'wait', 40),
-                     ('a_target', 'op', 'target_named', 'CC1', 'xenon'), ('a_press', 'op', 'interact_enter')]:
-            self.assertIn(step, one)
-        self.assertEqual(n1[n1.index('a_choice'):n1.index('a_press') + 1],
-                         ['a_choice', 'a_sub_wait', 'a_way', 'a_cut', 'a_before', 'a_target', 'a_press'])
-        self.assertLess(n1.index('a_press'), n1.index('a_after'))
-        self.assertLess(n1.index('a_after'), n1.index('a_held'))
-        self.assertEqual(n2[:6], ['settle', 'fixture', 'fixture_wait', 'aimed', 'a_seen', 'a_end'])
-        self.assertIn(('a_end', 'poll', C.FREE, 1, 3000, 'conversation_look'), two)
-        # b: player 2's own, player 1 watches
-        self.assertIn(('b_press', 'op', 'interact_enter'), two)
-        self.assertIn(('b_target', 'op', 'target_named', 'CC2', 'xenon'), two)
-        self.assertLess(n1.index('b_seen'), n1.index('b_end'))
-        # c: player 1 holds its conversation, player 2 presses the interact menu and its map key inside the hold
-        self.assertIn(('c_hold', 'wait', 700), one)
-        self.assertIn(('c_map', 'op', 'input_local', 'action', 0x71, 0), two)
-        for x, y in (('c_seen', 'c_press'), ('c_press', 'c_conv1'), ('c_map', 'c_conv2'), ('c_conv3', 'c_end'), ('c_end', 'd_seen')):
-            self.assertLess(n2.index(x), n2.index(y))
-        # d: the map key, e: Escape, both player 1's during its own answer
-        self.assertIn(('d_press', 'op', 'input_local', 'action', 0x71, 0), one)
-        self.assertIn(('e_press', 'op', 'menu_call', 'TopLevelMenu', 'onCloseElement', 'back', 2), one)
-        self.assertIn(('e_close', 'op', 'menu_call', 'OptionsMenu', 'onCloseElement', 'back'), one)
-        self.assertEqual([x for x in n2 if x.endswith('_seen')], ['a_seen', 'c_seen', 'd_seen', 'e_seen'])
-        # players apart unless --near
-        plan = C.plan(a)
-        self.assertEqual([e[1:3] for e in plan[0] if e[1] == 'sector_warp'], [('sector_warp', 2)])
-        self.assertEqual([e for e in C.plan(self.args('--near'))[0] if e[1] == 'sector_warp'], [])
+    def test_talk_wait_sees_the_talks_end(self):
+        lua, _ = uirep.client()
+        for aim, ends, not_ends in (
+                (False, ['talk_result clicked=local at_click=-', 'talk_failed out_of_time phase=click'],
+                 ['talk_target people=23 near=1', 'talk_aimed down=2 id=1', 'talk_click local', 'talk_faces x', 'talk_steps_back d=1']),
+                (True, ['talk_aimed down=2 id=1', 'talk_failed swept=60 seen=0'],
+                 ['talk_target people=23 near=1', 'talk_faces x', 'talk_steps_back d=1'])):
+            a = SimpleNamespace(station='x', room='Trader', metres=15.0, aim_only=aim, players='1,2', apart=False)
+            step = next(s for s in action_tests.OnFootTalk.chain(1, a) if s[0] == 'talk')
+            self.assertEqual(step[1], 'until')
+            for text in ends:
+                self.assertTrue(self.find(lua, step[2], text), (aim, step[2], text))
+            for text in not_ends:
+                self.assertFalse(self.find(lua, step[2], text), (aim, step[2], text))
 
-    def test_the_way_is_asked_in_the_sub_menu_and_an_owner_waits_after_the_others_variant(self):
-        C = action_tests.CommCancel
-        a = self.args()
-        one, two = C.chain(1, a), C.chain(2, a)
-        n1, n2 = self.names(1, a), self.names(2, a)
-        # "ask the way" opens a sub-menu: the second choice, 90 ticks after the first, starts the answer
-        for k, steps, names in ((1, one, n1), (2, two, n2)):
-            v = 'a' if k == 1 else 'b'
-            self.assertIn((v + '_sub_wait', 'wait', 90), steps)
-            self.assertIn((v + '_way', 'op', 'dialog', C.WAY), steps)
-            self.assertEqual(names.index(v + '_way'), names.index(v + '_choice') + 2)
-        for v in ('d', 'e'):
-            self.assertEqual(n1.index(v + '_way'), n1.index(v + '_choice') + 2)
-        # player 2's own variant b comes after watching player 1's a: it waits LEAD ticks first; no other wait of the kind
-        self.assertIn(('b_lead', 'wait', C.LEAD), two)
-        self.assertEqual(n2[n2.index('a_end') + 1], 'b_lead')
-        self.assertEqual(n2[n2.index('b_lead') + 1], 'b_free')
-        self.assertEqual([x for x in n1 + n2 if x.endswith('_lead')], ['b_lead'])
-        # the first variant of a run and an owner's variant after its own: no wait
-        self.assertEqual([x for x in self.names(2, self.args('--variants', 'b')) if x.endswith('_lead')], [])
-        self.assertEqual([x for x in self.names(1, self.args('--variants', 'a,d')) if x.endswith('_lead')], [])
-        # c and g (player 1 holds a conversation / a hire) never get one, after b neither
-        self.assertEqual([x for x in self.names(1, self.args('--variants', 'b,c')) if x.endswith('_lead')], [])
-        self.assertEqual([x for x in self.names(1, self.args('--variants', 'b,d')) if x.endswith('_lead')], ['d_lead'])
-
-    def test_the_control_is_variant_a_alone(self):
-        a = self.args('--variants', 'a')
-        self.assertEqual([x for x in self.names(1, a) if x.startswith(('b_', 'c_', 'd_', 'e_'))], [])
-        self.assertEqual(self.names(2, a)[-2:], ['a_seen', 'a_end'])
-        self.assertEqual(action_tests.CommCancel.variants(self.args('--variants', 'e,a')), ['a', 'e'])
-        with self.assertRaises(ValueError):
-            action_tests.CommCancel.variants(self.args('--variants', 'a,x'))
-
-    def test_variant_f_hires_and_opens_another_menu_over_the_conversations_menu(self):
-        C = action_tests.CommCancel
-        self.assertEqual(C.variants(self.args()), ['a', 'b', 'c', 'd', 'e'])          # f only when asked
-        a = self.args('--variants', 'f')
-        one, n1 = C.chain(1, a), self.names(1, a)
-        self.assertIn(('f_dock', 'until', '^docked', 'dock_station', action_tests.Crew.WHARF, 9000), one)
-        self.assertIn(('f_choice', 'op', 'dialog', 1), one)
-        self.assertIn(('f_press', 'op', 'menu_open', 'PlayerInfoMenu'), one)
-        for x, y in (('f_talk', 'f_choice'), ('f_choice', 'f_hire'), ('f_hire', 'f_press'), ('f_press', 'f_after'), ('f_after', 'f_held')):
-            self.assertLess(n1.index(x), n1.index(y))
-        self.assertEqual(self.names(2, a)[-2:], ['f_seen', 'f_end'])
-        plan = C.plan(a)
-        self.assertEqual([e for e in plan[0] if e[1] in ('dock_kit', 'wallet')], [(30, 'dock_kit', 1), (40, 'wallet', C.CREDITS)])
-        self.assertEqual([e for e in plan[0] if e[1] in ('dock_kit', 'wallet')], [e for e in plan[1] if e[1] in ('dock_kit', 'wallet')])
-        self.assertEqual([e[2] for e in plan[0] if e[1] == 'chain'], [C.LIMIT + 9000])
-        self.assertEqual(C.length(a), C.minutes + 4)
-        self.assertEqual([e for e in C.plan(self.args())[0] if e[1] in ('dock_kit', 'wallet')], [])
-
-    def test_variant_g_keeps_player_2s_map_through_player_1s_hire_conversation_end(self):
-        C = action_tests.CommCancel
-        a = self.args('--variants', 'g')
-        n1, n2 = self.names(1, a), self.names(2, a)
-        self.assertEqual(n1[n1.index('g_dock'):n1.index('g_hire') + 1][:2], ['g_dock', 'g_settle'])   # docks when f did not
-        self.assertLess(n1.index('g_hire'), n1.index('g_bye'))
-        self.assertIn(('g_press', 'op', 'menu_open', 'MapMenu'), C.chain(2, a))
-        for x, y in (('g_seen', 'g_press'), ('g_press', 'g_open'), ('g_open', 'g_end'), ('g_end', 'g_held')):
-            self.assertLess(n2.index(x), n2.index(y))
-        both = self.args('--variants', 'f,g')
-        self.assertNotIn('g_dock', self.names(1, both))                                     # f docked already
-        self.assertEqual(C.hires(both), ['f', 'g'])
-        self.assertEqual([e[2] for e in C.plan(both)[0] if e[1] == 'chain'], [C.LIMIT + 9000])
-
-    def test_the_cancel_counts(self):
-        C = action_tests.CommCancel
-        self.assertEqual(C.cancel_counts('owner=1 manager=4.1 cancel=1/2/0/7/3:- ends=1'),
-                         {'installed': 1, 'kept': 2, 'refused': 0, 'passed': 7, 'sent': 3})
-        self.assertIsNone(C.cancel_counts('owner=1 manager=4.1 cancel=1/0/0/0:- ends=1')['sent'])     # a build without the send
-        self.assertIsNone(C.cancel_counts('none'))
-
-    def test_the_interact_ops(self):
-        lua, g = ChainTests.client(self)
-        lua.execute('''pressed=0
-          tools.C.EnterInteractMenu=function() pressed=pressed+1 end
-          tools.C.GetSofttarget2=function() return {softtargetID=4242} end
-          MENU={name='InteractMenu'}
-          tools.menu=function(name) return name=='InteractMenu' and MENU or nil end
-          tools.env.Helper={interactMenuActive=false}
-          rows=run({{0,'interact_look'},{1,'interact_enter'},{2,'interact_look'}},3)
-          MENU.shown=true;MENU.componentSlot={component=99}
-          more=run({{0,'interact_look'}},1)
-          MENU.shown=false;tools.env.Helper.interactMenuActive=true
-          last=run({{0,'interact_look'}},1)''')
-        self.assertEqual(values(g.rows), ['0 interact_look true shown=false component=none', '1 interact_enter true pressed target=4242',
-                                          '2 interact_look true shown=false component=none'])
-        self.assertEqual(lua.eval('pressed'), 1)
-        self.assertEqual(values(g.more), ['0 interact_look true shown=true component=99'])
-        self.assertEqual(values(g.last), ['0 interact_look true shown=true component=99'])   # opened from another menu
-
-    STATE = '[X4LAN] NATIVE_GATE UI_MISSIONS_STATE tick=%d missions=8 offers=66 conversation=%s active=1'
-    START = '[X4LAN] NATIVE_GATE SPEECH_START tick=%d speaker=15ed5 owner=%d scope=0 muted=0 state=1 after=4'
-    END = ('[X4LAN] NATIVE_GATE SPEECH_END tick=%d speaker=15ed5 owner=%d scope=0 caller=0 interrupted=%d state=4 line=0/1 '
-           'chain=%s')
-
-    def run_report(self, fixed, pad=''):
-        """Variant a on made-up rows: pressed at 1000; fixed: both clients end the line and the conversation at 1006 and
-        the cancel was sent; else (the owner's split): client 1 at 1000 (X4's own cancel), client 2 when the line ran
-        out, no send on the build."""
-        C = action_tests.CommCancel
-        a = self.args('--variants', 'a')
-
-        def look(text, tick):
-            return {'tick': tick, 'n': 1, 'at': 0, 'ok': True, 'text': text}
-        cancel = ('1/0/0/4/0', '1/0/0/4/1') if fixed else ('1/0/0/4', '1/0/0/4')
-        steps1 = {'a_press': [look('pressed target=4242', 1000)], 'a_open': [look('shown=true component=4242', 1003)],
-                  'a_before': [look('armed=1 owner=1 manager=4.1 cancel=%s:-' % cancel[0], 999)],
-                  'a_held': [look('shown=true component=4242', 1093)],
-                  'a_conv': [look('armed=1 owner=0 since=0 %smanager=1.0 cancel=%s:-' % (pad, cancel[1]), 1093)]}
-        steps2 = {'a_end': [look('armed=1 owner=0 since=0 manager=1.0 cancel=1/0/0/0:-', 1006 if fixed else 1013)]}
-        clients = {1: {'steps': steps1}, 2: {'steps': steps2}}
-        at1, at2 = (1006, 1006) if fixed else (1000, 1013)
-        rows = [[self.START % (960, 1), self.END % (at, 1, cut, chain), self.STATE % (at, '1.0')]
-                for at, cut, chain in ((at1, 1, '1179c55/2d1a/0' if fixed else '55ca1f/1179c55/af3f3d'),
-                                       (at2, 1 if fixed else 0, '1179c55/2d1a/0' if fixed else '564119/14d284a'))]
-        with tempfile.TemporaryDirectory() as tmp:
-            logs = [Path(tmp) / 'c1.log', Path(tmp) / 'c2.log']
-            for path, lines in zip(logs, rows):
-                path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-            check, failed = action_tests.Checks(), []
-            real = check.__call__
-
-            def record(name, ok, detail):
-                if not ok:
-                    failed.append(name)
-                real(name, ok, detail)
-            import contextlib
-            import io
-            with contextlib.redirect_stdout(io.StringIO()):
-                C.report(record, clients, a)
-                C.logs_report(record, logs, a)
-            return failed
-
-    def test_the_fix_passes_and_the_split_fails(self):
-        self.assertEqual(self.run_report(True), [])
-        self.assertEqual(sorted(self.run_report(False)), ['a_cut', 'a_sent', 'a_state'])
-
-    def test_the_conversation_reading_is_judged_whole(self):
-        # a reading whose manager= comes after the report line's 170 characters: still read as ended
-        self.assertEqual(self.run_report(True, 'x=' + 'y' * 300 + ' '), [])
-
-
-class VelMarkTests(unittest.TestCase):
-    """velmark: the flight marker's rows (native_gate_ui_replay_core.lua's hud_boxes chunk, VELOCITY_MARK) read back."""
-
-    @staticmethod
-    def row(f, new, i, g, out, err=None):
-        return ('[=ERROR=] 1.00 [X4LAN] VELOCITY_MARK f=%d new=%d i=%d n=4 x4=%d,0 g=%s,0 out=%s,0 err=%s'
-                % (f, new, i, g, g, out, '-' if err is None else '%s,0' % err))
-
-    def test_rows_and_measure(self):
-        self.assertIn(action_tests.VelMark, action_tests.SCENARIOS.values())
-        self.assertIn('native_gate_hud_marker_rows=60000', action_tests.VelMark.sets)
-        # lead: a step moves 20, the frames between carry it on; the next step's place is met exactly
-        lead = [self.row(1, 1, 0, 100, 100), self.row(2, 0, 1, 100, 100), self.row(3, 1, 0, 120, 120, 20)]
-        lead += [self.row(4, 0, 1, 120, 125), self.row(5, 0, 2, 120, 130), self.row(6, 0, 3, 120, 135), self.row(7, 1, 0, 140, 140, 5)]
-        lead += [self.row(8, 0, 1, 140, 145)]
-        between, moved, steps, err, jump = action_tests.VelMark.measure(action_tests.VelMark.rows(lead))
-        self.assertEqual((between, moved, steps, err, jump), (4, 4, 2, [20.0, 5.0], [20.0, 20.0]))
-        # step (0.26.5): the same frames repeat the step's place
-        step = [self.row(1, 1, 0, 100, 100), self.row(2, 1, 0, 120, 120, 20), self.row(3, 0, 1, 120, 120), self.row(4, 0, 2, 120, 120)]
-        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(step))[:2], (2, 0))
-        # a gap in the frames (the marker off): the next row starts afresh
-        gap = [self.row(1, 1, 0, 100, 100), self.row(5, 1, 0, 300, 300, 200), self.row(6, 0, 1, 300, 300)]
-        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(gap))[:3], (0, 0, 0))
+    def test_no_alternation_in_chain_patterns(self):
+        source = (ROOT / 'tools/dev/action_tests.py').read_text(encoding='utf-8')
+        bad = re.findall(r"'(?:until|poll|try)', '([^']*\|[^']*)'", source)
+        self.assertEqual(bad, [], 'Lua patterns have no alternation')

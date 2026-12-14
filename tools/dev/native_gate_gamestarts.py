@@ -92,7 +92,7 @@ SPACESUIT = re.compile(r'_spacesuit_')
 #               coop: the one player library; factions: slot k's faction's own library (below)
 #   known       (map uncover) both modes: the one shared map. X4 keeps map knowledge for the player faction alone, and
 #               in factions mode client k sees what is known to the player faction as known to its own (the known-to
-#               hook of lockstep_faction_present.h), so a slot's start uncovers its sectors on the map every player has
+#               hook of players/factions/faction_present.h), so a slot's start uncovers its sectors on the map every player has
 #   inventory   both modes: slot k's own player entity P_k (MD does not reach it; the probe adds the wares inside slot
 #               k's scope, native_gate_probe.lua pilot_view.kit_inventory; needs missions per player, the scope's owner)
 #   ship, place a hull with the start's macro and loadout, created at its start position in the session save

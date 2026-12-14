@@ -1,0 +1,216 @@
+//! The gate.ui_missions_* functions the probe and the replay's Lua core call, on the UI thread: arming, a
+//! captured conversation call, a mission event's apply, cue references, the receipt part, the rows, the status.
+use x4::lua::Lua;
+use x4::{Row, float, math};
+
+use super::c_api::{self, EVENT_MAX, OP_CONVERSATION, PLAYER_SLOTS};
+use super::events_verify::verify_event;
+use super::missions_apply::apply_mission;
+use super::missions_arm;
+use super::references_encode::encode_reference;
+use super::references_resolve::{Resolved, resolve_reference};
+use super::rows_write::write_rows_text;
+use super::state::STATE;
+use super::status_write::{write_frame_text, write_state, write_status};
+use super::types::{C_START, REF};
+
+/// gate.ui_missions_frame's buffer (C's `char out[96]`).
+const FRAME_BYTES: usize = 96;
+/// gate.ui_missions_state's buffer (C's `char out[128]`).
+const STATE_BYTES: usize = 128;
+/// gate.ui_missions_status's buffer (C's `char out[512]`).
+const STATUS_BYTES: usize = 512;
+/// gate.ui_missions_rows's buffer (C's `char out[2048]`).
+const ROWS_BYTES: usize = 2048;
+/// gate.ui_missions_run's answer text (C's `char what[128]`).
+const WHAT_BYTES: usize = 128;
+/// The longest decimal ID gate.ui_missions_cue_ref parses (C's `length < 21`).
+const DECIMAL_MAX: usize = 20;
+
+/// gate.ui_missions(): 1, or 0 and the reason. After gate.ui_replay and gate.ui_guard with the families' groups,
+/// before the first step.
+pub fn ui_missions(lua: &mut Lua) -> i32 {
+    let ok = c_api::accept_ui() != 0 && missions_arm::arm(Some(c_api::lua_tonumber));
+    lua.push_flag(ok);
+    if ok {
+        return 1;
+    }
+    lua.push_text(STATE.why.get().bytes().expect("uimis_why"));
+    2
+}
+
+/// gate.ui_missions_push(op, hex): a conversation call the Lua core captured, pushed as an event; 1 or 0.
+/// Slot 1's always; another slot's start, and its owner's other calls, with conversation owners armed.
+pub fn ui_missions_push(lua: &mut Lua) -> i32 {
+    let op = lua.number(1);
+    let text = lua.text(2);
+    let mut data = [0u8; EVENT_MAX];
+    let mut n = 0u32;
+    let mut why = c"ui_conversation";
+    let slot = c_api::capture_slot();
+    let ok = c_api::accept_ui() != 0
+        && c_api::replay_armed() != 0
+        && STATE.armed.is_set()
+        && op == f64::from(OP_CONVERSATION)
+        && (slot == 1 || c_api::conversation_owners() != 0)
+        && text.is_some_and(|text| text.len() <= 2 * EVENT_MAX)
+        && c_api::unhex(text, &mut data, &mut n)
+        && match verify_event(slot, OP_CONVERSATION, &data[..n as usize]) {
+            Ok(()) => true,
+            Err(reason) => {
+                why = reason;
+                false
+            }
+        }
+        && (slot == 1 || data[0] == C_START || c_api::owner_may(slot) != 0);
+    if !ok {
+        if c_api::replay_armed() != 0 {
+            c_api::note_refusal(x4::CText::of(c"conversation"), x4::CText::of(why));
+        }
+        lua.push_number(0.0);
+        return 1;
+    }
+    lua.push_number(f64::from(c_api::push(OP_CONVERSATION, &data[..n as usize])));
+    1
+}
+
+/// gate.ui_missions_run(slot, hex): one mission event in the probe's frame, on every PC. 1 and X4's answer, or
+/// 0 and why nothing ran. A reference that differs, or a bad decode, stops.
+pub fn ui_missions_run(lua: &mut Lua) -> i32 {
+    let slot = lua.number(1);
+    let text = lua.text(2);
+    let mut data = [0u8; EVENT_MAX];
+    let mut n = 0u32;
+    let mut what = [0u8; WHAT_BYTES];
+    what[..7].copy_from_slice(b"refused");
+    let mut r = -1;
+    if c_api::accept_ui() != 0
+        && c_api::replay_armed() != 0
+        && STATE.armed.is_set()
+        && c_api::replaying() != 0
+        && math::isfinite(slot)
+        && math::floor(slot) == slot
+        && slot >= 1.0
+        && slot <= f64::from(PLAYER_SLOTS)
+        && text.is_some()
+        && c_api::unhex(text, &mut data, &mut n)
+    {
+        r = apply_mission(float::to_u32_c(slot), &data[..n as usize], &mut what);
+    }
+    let length = what.iter().position(|&b| b == 0).unwrap_or(WHAT_BYTES);
+    if r < 0 {
+        let mismatch = &what[..length] == b"ref_mismatch";
+        c_api::async_fail(x4::CText::of(if mismatch { c"ui_ref_mismatch" } else { c"ui_missions" }));
+    }
+    lua.push_flag(r > 0);
+    lua.push_text(&what[..length]);
+    2
+}
+
+/// gate.ui_missions_cue_ref(decimal ID): an MD cue's reference in hex, nil when the ID names no cue.
+pub fn ui_missions_cue_ref(lua: &mut Lua) -> i32 {
+    let text = lua.text(1);
+    let id = match text {
+        Some(text) if !text.is_empty() && text.len() <= DECIMAL_MAX => c_api::parse_decimal(text),
+        _ => 0,
+    };
+    let mut reference = [0u8; REF];
+    if c_api::accept_ui() == 0
+        || c_api::replay_armed() == 0
+        || !STATE.armed.is_set()
+        || id == 0
+        || !encode_reference(&mut reference, id)
+    {
+        lua.push_nil();
+        return 1;
+    }
+    let mut hex = [0u8; 2 * REF + 1];
+    c_api::hex(&reference, &mut hex);
+    lua.push_text(&hex[..2 * REF]);
+    1
+}
+
+/// gate.ui_missions_cue_resolve(hex): the decimal ID, or nil and 'gone' (the same on every PC); nil and
+/// 'mismatch' stops the session.
+pub fn ui_missions_cue_resolve(lua: &mut Lua) -> i32 {
+    let text = lua.text(1);
+    let mut reference = [0u8; REF];
+    let mut n = 0u32;
+    let mut id = 0u64;
+    if c_api::accept_ui() == 0
+        || c_api::replay_armed() == 0
+        || !STATE.armed.is_set()
+        || !c_api::unhex(text, &mut reference, &mut n)
+        || n as usize != REF
+    {
+        lua.push_nil();
+        lua.push_text(b"encoding");
+        return 2;
+    }
+    match resolve_reference(&reference, &mut id) {
+        Resolved::Mismatch => {
+            c_api::async_fail(x4::CText::of(c"ui_ref_mismatch"));
+            lua.push_nil();
+            lua.push_text(b"mismatch");
+            2
+        }
+        Resolved::Gone => {
+            c_api::stale_bump();
+            lua.push_nil();
+            lua.push_text(b"gone");
+            2
+        }
+        Resolved::Same => {
+            let mut decimal = [0u8; 24];
+            let m = {
+                let mut row = Row::begin(&mut decimal);
+                row.append_u64(id);
+                row.length()
+            };
+            lua.push_text(&decimal[..m as usize]);
+            1
+        }
+    }
+}
+
+/// Pushes `out`'s first `n` bytes, nil when `n` is 0 (the four text methods' answer).
+fn push_text_or_nil(lua: &mut Lua, out: &[u8], n: i32) -> i32 {
+    if n != 0 {
+        lua.push_text(&out[..n as usize]);
+    } else {
+        lua.push_nil();
+    }
+    1
+}
+
+/// gate.ui_missions_frame(): this step's part of the receipt, nil when not armed.
+pub fn ui_missions_frame(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; FRAME_BYTES];
+    let n = if c_api::accept_ui() != 0 && STATE.armed.is_set() { write_frame_text(&mut out) } else { 0 };
+    push_text_or_nil(lua, &out, n)
+}
+
+/// gate.ui_missions_state(): the managers' counts, a row only (not in the receipt).
+pub fn ui_missions_state(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; STATE_BYTES];
+    let n = if c_api::accept_ui() != 0 && STATE.armed.is_set() {
+        write_state(&mut Row::begin(&mut out))
+    } else {
+        0
+    };
+    push_text_or_nil(lua, &out, n)
+}
+
+/// gate.ui_missions_status(): the status row.
+pub fn ui_missions_status(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; STATUS_BYTES];
+    let n = if c_api::accept_ui() != 0 { write_status(&mut Row::begin(&mut out)) } else { 0 };
+    push_text_or_nil(lua, &out, n)
+}
+
+/// gate.ui_missions_rows(): what the guard's hook captured since the last call, nil when nothing.
+pub fn ui_missions_rows(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; ROWS_BYTES];
+    let n = if c_api::accept_ui() != 0 && STATE.armed.is_set() { write_rows_text(&mut out) } else { 0 };
+    push_text_or_nil(lua, &out, n)
+}

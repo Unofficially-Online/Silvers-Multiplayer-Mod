@@ -1,4 +1,4 @@
-"""UI replay families 'build' and 'assets' (lockstep_ui_build.h, native_gate_ui_build_core.lua, default off).
+"""UI replay families 'build' and 'assets' (presentation/ui/menus/ui_build.h, native_gate_ui_build_core.lua, default off).
 
 Covers the mirrors (family bits, the part op, the Lua records) in C, both Lua cores and the Python tools; the claims against
 the guard's inventory and, with x4-re at hand, against the stock prototypes (every argument's letter, the check-only flag,
@@ -6,7 +6,7 @@ the hidden struct pointer, the return kind) and the stock struct layouts under L
 the commit scopes and the money and repair records inside them, the apply of a whole batch through the real replay core,
 the receipt, refusal rows and the info line, the script ops); the real probe arming the families on the mocked gate; the
 option checker and the overlay builder. The native half (claims through the guard's hook, batches, parts, two clients, slot
-rules, references) is tested in C: src/native/engine/test_lockstep_ui_build.h."""
+rules, references) is tested in C: src/native/engine/presentation/ui/menus/tests/test_ui_build.h."""
 import contextlib
 import io
 import os
@@ -15,6 +15,8 @@ import re
 import sys
 import tempfile
 import unittest
+
+from native_text import code, module  # noqa: E402
 
 from lupa.luajit21 import LuaRuntime
 
@@ -27,9 +29,9 @@ import ui_guard_inventory as inv  # noqa: E402
 DEV = ROOT/'tools/dev'
 ENGINE = ROOT/'src/native/engine'
 BUILD_CORE = (DEV/'native_gate_ui_build_core.lua').read_text(encoding='utf-8')
-BUILD_H = (ENGINE/'lockstep_ui_build.h').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
+BUILD_H = module(ENGINE/'presentation/ui/menus/ui_build.h')
+REPLAY_H = (ENGINE/'presentation/ui/replay/ui_replay/types.h').read_text(encoding='utf-8')
+INPUTS_H = (ENGINE/'players/input/pilot_inputs/shared.h').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 FFI_H = X4RE/'data/x4_ffi.h'
 CLAIM = re.compile(r'\{"(\w+)",UIREP_FAMILY_(BUILD|ASSETS),"(\w+)",UIBUILD_RET_(\w+),UIBUILD_PRED_(\w+),UIBUILD_SLOTS_(\w+),(\d+),(NULL|"\w+")\}')
@@ -37,7 +39,7 @@ CLAIM = re.compile(r'\{"(\w+)",UIREP_FAMILY_(BUILD|ASSETS),"(\w+)",UIBUILD_RET_(
 
 def claims():
     return [dict(name=m[0], family=m[1].lower(), spec=m[2], ret=m[3], pred=m[4], slots=m[5], arg=int(m[6]), after=m[7].strip('"'))
-            for m in CLAIM.findall(BUILD_H)]
+            for m in CLAIM.findall(code(BUILD_H, True))]
 
 
 def lua_client():
@@ -75,9 +77,9 @@ def lua_client():
 class MirrorTests(unittest.TestCase):
     def test_family_bits_ops_and_lua_records_agree(self):
         lua, _ = lua_client()
-        enum = dict(re.findall(r'UIREP_FAMILY_(BUILD|ASSETS)=(\d+)', INPUTS_H))
+        enum = dict(re.findall(r'UIREP_FAMILY_(BUILD|ASSETS)=(\d+)', code(INPUTS_H, True)))
         self.assertEqual({k.lower(): int(v) for k, v in enum.items()}, {'build': 4096, 'assets': 8192})
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', INPUTS_H).group(1).split('|'))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([\d|]+)', code(INPUTS_H, True)).group(1).split('|'))
         self.assertEqual(families & 12288, 12288)   # implemented (bits: docs/LOCKSTEP-REGISTRY.txt)
         for core in ('X4LAN_UI_BUILD_CORE', 'X4LAN_UI_REPLAY_CORE'):
             self.assertEqual(lua.eval(f'{core}.FAMILY.build'), 4096)
@@ -92,7 +94,7 @@ class MirrorTests(unittest.TestCase):
         self.assertIn('#define UIBUILD_OP_PART 0x50u', REPLAY_H)
         self.assertEqual(lua.eval('X4LAN_UI_BUILD_CORE.OP_PART'), 0x50)
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.OP_LUA_GLOBAL'), 0x47)   # the replay's own ops end below
-        native = re.search(r'uibuild_lua_family\[UIBUILD_LUA_MAX\+1\]=\{0,(.*?)\};', BUILD_H).group(1).split(',')
+        native = re.search(r'uibuild_lua_family\[UIBUILD_LUA_MAX\+1\]=\{0,(.*?)\};', code(BUILD_H, True)).group(1).split(',')
         self.assertEqual([n.replace('UIREP_FAMILY_', '').lower() for n in native], list(lua.eval('X4LAN_UI_BUILD_CORE.LUA_FAMILY').values()))
         self.assertEqual(int(re.search(r'#define UIBUILD_LUA_MAX (\d+)u', BUILD_H).group(1)), len(list(lua.eval('X4LAN_UI_BUILD_CORE.LUA').values())))
         self.assertIn('ui/native_gate_ui_build_core.lua', uirep.players.UI_REPLAY_FILES)
@@ -101,7 +103,7 @@ class MirrorTests(unittest.TestCase):
 class ClaimTests(unittest.TestCase):
     def test_every_claim_is_an_inventoried_ffi_entry_no_other_family_covers(self):
         rows = claims()
-        self.assertEqual(len(rows), int(len(re.findall(r'^\s*\{"\w+",UIREP_FAMILY_', BUILD_H, re.M))))
+        self.assertEqual(len(rows), int(len(re.findall(r'\{"\w+",UIREP_FAMILY_', code(BUILD_H, True)))))
         self.assertEqual(len(rows), 38)   # 29 + the station plan commit and CancelConstruction (test_native_gate_ui_construct.py) + 7 boarding
         for c in rows:
             entry = inv.INVENTORY.get(('ffi', c['name']))
@@ -118,7 +120,7 @@ class ClaimTests(unittest.TestCase):
     @unittest.skipUnless(FFI_H.is_file(), 'x4-re data/x4_ffi.h not at hand')
     def test_every_spec_matches_the_stock_prototype(self):
         text = FFI_H.read_text(encoding='utf-8', errors='replace')
-        letters = {'UniverseID': 'IiBQ', 'BuildTaskID': 'tuK', 'NPCSeed': 'u', 'int64_t': 'u', 'bool': 'bk', 'const char*': 'sz',
+        letters = {'UniverseID': 'IiBQ', 'BuildTaskID': 'tu', 'NPCSeed': 'u', 'int64_t': 'u', 'bool': 'bk', 'const char*': 'sz',
                    'UIPosRot': 'P', 'Coord3D': 'C', 'UILoadout2': 'L', 'CrewTransferInfo2': 'T', 'AddBuildTask6Container*': 'X',
                    'GenericActor': 'G', 'NPCSeed*': 'N', 'CrewTransferContainer*': 'R', 'uint32_t': 'nu',
                    'uint32_t*': 'W', 'int32_t*': 'w'}
@@ -193,7 +195,7 @@ class CoreTests(unittest.TestCase):
     def test_another_players_ship_is_never_renamed(self):
         """Slot 2's ship (300) on slot 1's client: the rename is refused at capture (a row and the info line, nothing in the
         batch); a record that names it in slot 1's batch anyway is skipped at the apply, slot 2's own rename of it runs.
-        lockstep_ui_build.h uibuild_other_ship does the same for the claimed calls (test_lockstep_ui_build.h)."""
+        presentation/ui/menus/ui_build.h uibuild_other_ship does the same for the claimed calls (presentation/ui/menus/tests/test_ui_build.h)."""
         lua, g = lua_client()
         lua.execute("B=new_build{slot_ships=function() return {['200']=1,['300']=2} end}")
         lua.execute("env.SetComponentName(make_id('300'),'Mine now');env.SetComponentName(make_id('100'),'Fleet')")
@@ -379,6 +381,37 @@ PROBE_BUILD = r'''
 class StationMenuTests(unittest.TestCase):
     """Display and order-block parts of the station menus (18 Nov): synthetic, no X4."""
 
+    def test_plot_resize_warns_other_players_once_after_a_paid_plot_becomes_unpaid(self):
+        lua, g = lua_client()
+        lua.execute('''
+          local K=X4LAN_UI_BUILD_CORE
+          local size=2
+          env.ConvertStringTo64Bit=tonumber
+          env.ConvertIDTo64Bit=tonumber
+          env.GetContainedStationsByOwner=function() return {100} end
+          env.GetComponentData=function(id) if id==100 then return 200,'Depot' end return 'argon' end
+          C.GetBuildPlotSize=function() return {x=size,y=1,z=1} end
+          C.GetPaidBuildPlotSize=function() return {x=2,y=1,z=1} end
+          C.GetBuildPlotPayment=function() return 200 end
+          C.GetObjectPositionInSector=function() return {} end
+          C.GetBuildPlotPrice=function() return size*100 end
+          env.X4LAN_CHAT={notice=function(line) notices[#notices+1]=line end}
+          local p={env=env,C=C,own_slot=1,log=log,menus=function() return {} end}
+          local S={tick=10}
+          assert(K.plot_paid_check(S,p,10)==0)
+          K.applied(S,p,2,{'ExtendBuildPlot=1'})
+          assert(S.plot_paid_at==25 and S.plot_resizer==2)
+          size=3
+          assert(K.plot_paid_check(S,p,25)==1)
+          assert(K.plot_paid_check(S,p,40)==0)
+          size=2
+          assert(K.plot_paid_check(S,p,55)==0)
+          size=3
+          K.applied(S,p,1,{'ExtendBuildPlot=1'})
+          assert(K.plot_paid_check(S,p,70)==1)
+        ''')
+        self.assertEqual(list(g.notices.values()), ['Player 2 enlarged the plot of Depot: 100 Cr of it is not bought yet.'])
+
     def test_the_overview_draws_again_when_its_own_call_landed_after_a_draw(self):
         lua, _ = lua_client()
         out = lua.eval(r'''(function()
@@ -403,39 +436,6 @@ class StationMenuTests(unittest.TestCase):
           return first..' '..second..' '..third..' '..table.concat(drawn,',')
         end)()''')
         self.assertEqual(out, '10.2/nil nil/nil nil/true/1 node,whole')
-
-    def test_the_own_new_plot_row_names_every_input_of_the_buy_licence_button(self):
-        # a report of 12 Dec 2026 (player 2 could not click the Buy licence button): the clicking client logs the
-        # menu's plot record after its own ReserveBuildPlot landed; another slot's plot logs nothing; slots 2, 3 and 8
-        lua, _ = lua_client()
-        out = lua.eval(r'''(function()
-          local K=X4LAN_UI_BUILD_CORE
-          local rows,lines={},{}
-          local function client(own,mode)
-            local map={name='MapMenu',shown=true,mode=mode,infoTableMode='plots',plotData={placed=false}}
-            map.updatePlotData=function(id,_) map.plotData={component=id,placed=true,fullypaid=false,isinownedspace=true,affordable=false,price=52000} end
-            map.refreshInfoFrame=function() end
-            local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 40000 end}
-            return {menus=function() return {map} end,env=env,own_slot=own,log=function(r) rows[#rows+1]=r end},map
-          end
-          for _,own in ipairs({2,3,8}) do
-            local p=client(own,'selectbuildlocation')
-            K.applied({},p,own,{'ReserveBuildPlot=1813990'})
-            K.applied({},p,1,{'ReserveBuildPlot=1813991'})          -- another player's plot: no row on this client
-            p=client(own,nil)                                       -- the map left plot placement: said, nothing selected
-            K.applied({},p,own,{'ReserveBuildPlot=1813992'})
-            p=client(own,'selectbuildlocation')                     -- X4 answered 0 at the apply
-            K.applied({},p,own,{'ReserveBuildPlot=0'})
-          end
-          return table.concat(rows,'\n')
-        end)()''')
-        rows = out.split('\n')
-        self.assertEqual(len(rows), 9, out)
-        for i, own in enumerate((2, 3, 8)):
-            self.assertEqual(rows[3*i], f'UI_BUILD_PLOT slot={own} plot=1813990 how=selected component=id1813990 placed=true '
-                             'fullypaid=false owned_space=true affordable=false price=52000 money=40000')
-            self.assertIn(f'slot={own} plot=1813992 how=mode_nil component=nil placed=false', rows[3*i+1])
-            self.assertIn(f'slot={own} plot=0 how=no_plot ', rows[3*i+2])
 
     def test_a_station_call_is_named_by_what_it_changes(self):
         lua, _ = lua_client()

@@ -1,9 +1,10 @@
-"""native_gate_render_camera / native_gate_render_motion (lockstep_render_display.h): probe arming after the
+"""native_gate_render_camera / native_gate_render_motion (presentation/render/render_display.h): probe arming after the
 render-only frames, refusals, status and per-frame rows, and the option checker. The display transforms
-themselves are tested in C (test_lockstep_render_display.h); nothing here runs X4."""
+themselves are tested in C (presentation/render/tests/test_render_display.h); nothing here runs X4."""
 from pathlib import Path
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_native_gate_probe as probe
@@ -126,14 +127,14 @@ class RenderDisplayOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(self.BASE+'X4LAN_CONFIG.native_gate_render_camera = true\nX4LAN_CONFIG.native_gate_render_display_rows = true\n'), [])
 
     def test_the_rule_reads_the_gate_and_probe_values(self):
-        source = (ROOT/'src/native/engine/lockstep_render_display.h').read_text()
+        source = module(ROOT/'src/native/engine/presentation/render/render_display.h')
         self.assertIn('#define RDISP_STOP_REASON 183u', source)
         self.assertIn('"extrapolate"', source)
         self.assertIn('"interpolate"', source)
-        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
+        lua = module(ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h')
         for name in ('render_camera', 'render_motion', 'render_display_rows', 'render_display_status', 'render_display_row'):
             self.assertIn('lua_'+name+'(lua_State', lua)
-            self.assertIn('METHOD('+name+')', (ROOT/'src/native/engine/lockstep_gate.c').read_text())
+            self.assertIn('METHOD('+name+')', module(ROOT/'src/native/engine/core/gate.c'))
         self.assertIn("mode=='extrapolate' or mode=='interpolate'", probe.SOURCE)
 
 
@@ -148,7 +149,7 @@ SMOOTH_MOCKS = DISPLAY_MOCKS + """
 
 
 class RenderSmoothProbeTests(unittest.TestCase):
-    """native_gate_render_radar / native_gate_render_shots (lockstep_render_radar.h, lockstep_render_shots.h): armed after
+    """native_gate_render_radar / native_gate_render_shots (presentation/render/render_radar.h, presentation/render/render_shots.h): armed after
     the render stages, before the boot; refusals; the status rows. The stages themselves are tested in C."""
     setUp = probe.SnapshotProbeTests.setUp
     MOTION = "X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_render_motion='interpolate';X4LAN_CONFIG.native_gate_bullet_rng=true;"
@@ -176,7 +177,7 @@ class RenderSmoothProbeTests(unittest.TestCase):
         self.assertEqual(self.order()[3], 'shots:motion')
         self.assertFalse(any(step.startswith('radar:') for step in self.order()))
 
-    def test_the_clock_is_armed_before_the_stages_and_best_is_the_gates_own(self):
+    def test_the_clock_is_armed_before_the_stages_and_gap_is_the_default(self):
         self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='steady';X4LAN_CONFIG.native_gate_render_radar=true")
         self.assertEqual(self.order()[:5], ['rate:30', 'render:60', 'motion:interpolate', 'clock:steady', 'radar:rotate'])
         self.assertTrue(any(line.endswith('RENDER_CLOCK_ARMED mode=steady') for line in self.logs()))
@@ -185,18 +186,13 @@ class RenderSmoothProbeTests(unittest.TestCase):
             self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='%s'" % mode)
             self.assertEqual(self.order()[:4], ['rate:30', 'render:60', 'motion:interpolate', 'clock:' + mode], mode)
             self.assertIn('boot', self.order())
-        # absent: the gate's own ('best' since 9 Dec, lockstep_render_display.h), not asked; 'gap' asked like any other
-        self.setUp()
-        self.start(self.MOTION)
-        self.assertFalse(any(step.startswith('clock:') for step in self.order()))
-        self.assertIn('boot', self.order())
-        for mode in ('gap', 'best'):
+        for gap in ("X4LAN_CONFIG.native_gate_render_clock='gap'", ''):
             self.setUp()
-            self.start(self.MOTION+"X4LAN_CONFIG.native_gate_render_clock='%s'" % mode)
-            self.assertEqual(self.order()[:4], ['rate:30', 'render:60', 'motion:interpolate', 'clock:' + mode], mode)
-            self.assertTrue(any(line.endswith('RENDER_CLOCK_ARMED mode=' + mode) for line in self.logs()), mode)
+            self.start(self.MOTION+gap)
+            self.assertFalse(any(step.startswith('clock:') for step in self.order()), gap)
+            self.assertIn('boot', self.order())
         # test only: one client's own clock (slot 1 here)
-        for test, want in (("X4LAN_CONFIG.native_gate_render_clock_test={1,'gap'}", 'clock:gap'), ("X4LAN_CONFIG.native_gate_render_clock_test={1,'auto'}", 'clock:auto'),
+        for test, want in (("X4LAN_CONFIG.native_gate_render_clock_test={1,'gap'}", None), ("X4LAN_CONFIG.native_gate_render_clock_test={1,'auto'}", 'clock:auto'),
                            ("X4LAN_CONFIG.native_gate_render_clock='gap';X4LAN_CONFIG.native_gate_render_clock_test={1,'steady'}", 'clock:steady')):
             self.setUp()
             self.start(self.MOTION+test)
@@ -270,41 +266,37 @@ class RenderSmoothOptionTests(unittest.TestCase):
         self.assertEqual([f['bits'] for f in found], [['native_gate_render_motion']])
         found = self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_motion = 'interpolate'\nX4LAN_CONFIG.native_gate_render_shots = true\n")
         self.assertEqual([f['bits'] for f in found], [['native_gate_bullet_rng']])
-        for value in ("'gap'", "'steady'", "'smooth'", "'auto'", "'best'"):
+        for value in ("'gap'", "'steady'", "'smooth'", "'auto'"):
             self.assertEqual(self.failures(self.BASE+f'X4LAN_CONFIG.native_gate_render_clock = {value}\n'), [], value)
         self.assertEqual(len(self.failures(self.BASE+"X4LAN_CONFIG.native_gate_render_clock = 'jitter'\n")), 1)
         without = self.BASE.replace('X4LAN_CONFIG.native_gate_render_fps = 60\n', '')
         found = self.failures(without+"X4LAN_CONFIG.native_gate_render_clock = 'steady'\n")
         self.assertEqual([f['bits'] for f in found], [['native_gate_render_fps']])
-        found = self.failures(without+"X4LAN_CONFIG.native_gate_render_clock = 'gap'\n")   # asked of the gate now: needs the frames
-        self.assertEqual([f['bits'] for f in found], [['native_gate_render_fps']])
 
     def test_the_rules_read_the_gate_and_probe_values(self):
-        radar = (ROOT/'src/native/engine/lockstep_render_radar.h').read_text()
-        shots = (ROOT/'src/native/engine/lockstep_render_shots.h').read_text()
+        radar = module(ROOT/'src/native/engine/presentation/render/render_radar.h')
+        shots = module(ROOT/'src/native/engine/presentation/render/render_shots.h')
         self.assertIn('#define RRADAR_STOP_REASON 230u', radar)
         self.assertIn('#define RSHOT_STOP_REASON 231u', shots)
         for word in ('"rotate"', '"observe"'):
             self.assertIn(word, radar)
         for word in ('"lead"', '"motion"', '"probe"'):
             self.assertIn(word, shots)
-        lua = (ROOT/'src/native/engine/lockstep_render_display_lua.h').read_text()
-        gate = (ROOT/'src/native/engine/lockstep_gate.c').read_text()
+        lua = module(ROOT/'src/native/engine/presentation/render/lua/render_display_lua.h')
+        gate = module(ROOT/'src/native/engine/core/gate.c')
         for name in ('render_radar', 'render_radar_status', 'render_shots', 'render_shots_status', 'render_clock'):
             self.assertIn('lua_'+name+'(lua_State', lua)
             self.assertIn('METHOD('+name+')', gate)
-        self.assertIn('rradar_check()) {finish(RRADAR_STOP_REASON)', gate)
-        self.assertIn('rshot_check()) {finish(RSHOT_STOP_REASON)', gate)
+        self.assertIn(code('rradar_check()) {finish(RRADAR_STOP_REASON)'), code(gate))
+        self.assertIn(code('rshot_check()) {finish(RSHOT_STOP_REASON)'), code(gate))
         self.assertIn("mode=='rotate' or mode=='observe'", probe.SOURCE)
         self.assertIn("mode=='lead' or mode=='motion' or mode=='probe'", probe.SOURCE)
-        display = (ROOT/'src/native/engine/lockstep_render_display.h').read_text()
+        display = module(ROOT/'src/native/engine/presentation/render/render_display.h')
         self.assertIn('"gap"', display)
         self.assertIn('"steady"', display)
         self.assertIn('"smooth"', display)
         self.assertIn('"auto"', display)
-        self.assertIn('"best"', display)
-        self.assertIn('static int rdisp_clock_mode=RDISP_CLOCK_BEST,', display)   # the gate's own since 9 Dec
-        self.assertIn("(clock=='gap' or clock=='steady' or clock=='smooth' or clock=='auto' or clock=='best') and cfg.native_gate_render_fps", probe.SOURCE)
+        self.assertIn("(clock=='steady' or clock=='smooth' or clock=='auto') and cfg.native_gate_render_fps", probe.SOURCE)
 
 
 if __name__ == '__main__':

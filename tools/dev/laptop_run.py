@@ -107,7 +107,33 @@ PROFILES = (45850, 45851)
 MARKER = '.laptop-run-tree'
 VENV = 'venv-bench'
 TASK_PREFIX = 'x4mp-laptoprun-'
-SSH_OPTS = ['-o', 'LogLevel=ERROR', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30']
+SSH_OPTS = ['-o', 'LogLevel=ERROR', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=90', '-o', 'ServerAliveInterval=30']
+# The second PC's sshd PENALISES this PC's address when a connection ends before it authenticates (a short ConnectTimeout,
+# a timeout wrapper giving up while the busy PC's banner comes late) and then drops every new connection from here;
+# retries keep the penalty alive (measured by main in its OpenSSH log, 13 Dec 07:4x; RULES-FOR-AGENTS.md, last section):
+# ConnectTimeout >= 90, no wrapper under 120 s, after a refused connection WAIT 5 MINUTES, then one try per 5 minutes.
+SSH_MIN_TIMEOUT, SSH_REFUSED_WAIT, SSH_REFUSED_TRIES = 120, 300, 4
+SSH_REFUSED = ('banner exchange', 'kex_exchange_identification', 'Connection timed out', 'Connection reset',
+               'Connection refused', 'connection abort', 'Connection closed by')
+
+
+def ssh_refused(returncode, stderr):
+    """Whether ssh / scp failed before the connection was made (the command did not run there): exit 255 and a refusal."""
+    return returncode == 255 and any(s in stderr for s in SSH_REFUSED)
+
+
+def run_ssh(cmd, timeout, wait=None):
+    """ssh / scp `cmd` (captured); a refused connection is tried again after SSH_REFUSED_WAIT s (one try per 5 minutes,
+    SSH_REFUSED_TRIES at most); a command that ran is never repeated. Returns the CompletedProcess."""
+    wait = time.sleep if wait is None else wait
+    for attempt in range(SSH_REFUSED_TRIES):
+        p = subprocess.run(cmd, capture_output=True, timeout=max(timeout, SSH_MIN_TIMEOUT))
+        err = p.stderr.decode('utf-8', 'replace')
+        if not ssh_refused(p.returncode, err) or attempt == SSH_REFUSED_TRIES - 1:
+            return p
+        print('%s refused by the second PC (%s): the next try in %d s' % (cmd[0], err.strip()[-90:], SSH_REFUSED_WAIT), flush=True)
+        wait(SSH_REFUSED_WAIT)
+    return p
 # release_check's launcher index of a profile id (profile.ALL_PROFILES order): X4LS_FIRST_PROFILE of client 1
 ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
                 45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
@@ -1050,7 +1076,7 @@ class Remote:
         self.host, self.root = host, root
 
     def ssh(self, command, timeout=600, check=True):
-        p = subprocess.run(['ssh', *SSH_OPTS, self.host, command], capture_output=True, timeout=timeout)
+        p = run_ssh(['ssh', *SSH_OPTS, self.host, command], timeout)
         out = p.stdout.decode('utf-8', 'replace')
         if check and p.returncode:
             raise RuntimeError('ssh %s: exit %d: %s%s' % (command[:80], p.returncode, out[-800:], p.stderr.decode('utf-8', 'replace')[-800:]))
@@ -1076,13 +1102,19 @@ class Remote:
         return json.loads(out[out.find('{'):] if '{' in out else out or 'null')
 
     def put(self, local, remote, recursive=False):
-        cmd = ['scp', *SSH_OPTS, '-q'] + (['-r'] if recursive else []) + [str(local), '%s:%s' % (self.host, scp_path(remote))]
-        subprocess.run(cmd, check=True, timeout=3600)
+        # an upload at 80 Mbit/s at most (RULES-FOR-AGENTS.md, 13 Dec 14:27: the owner's game may share this PC's network)
+        cmd = ['scp', *SSH_OPTS, '-q', '-l', '80000'] + (['-r'] if recursive else []) + [str(local), '%s:%s' % (self.host, scp_path(remote))]
+        p = run_ssh(cmd, 3600)
+        if p.returncode:
+            raise subprocess.CalledProcessError(p.returncode, cmd, p.stdout, p.stderr)
 
     def get(self, remote, local, recursive=False):
         Path(local).parent.mkdir(parents=True, exist_ok=True)
-        cmd = ['scp', *SSH_OPTS, '-q'] + (['-r'] if recursive else []) + ['%s:%s' % (self.host, scp_path(remote)), str(local)]
-        subprocess.run(cmd, check=True, timeout=3600)
+        # a fetch at 80 Mbit/s at most too (RULES-FOR-AGENTS.md, 13 Dec 14:45: fetches are limited like uploads)
+        cmd = ['scp', *SSH_OPTS, '-q', '-l', '80000'] + (['-r'] if recursive else []) + ['%s:%s' % (self.host, scp_path(remote)), str(local)]
+        p = run_ssh(cmd, 3600)
+        if p.returncode:
+            raise subprocess.CalledProcessError(p.returncode, cmd, p.stdout, p.stderr)
 
     def mkdir(self, path):
         self.ps('New-Item -ItemType Directory -Force -Path %s | Out-Null' % ps_literal(path))
@@ -1522,7 +1554,7 @@ class Samplers:
             self.guard_thread.join(20)
 
 
-X4_GAME_TIME_RVA, X4_REAL_TIME_RVA = 0x6b60e38, 0x6b60e40   # X4 9.00's TimerBase doubles (lockstep_gate.c GAME_RVA, REAL_RVA)
+X4_GAME_TIME_RVA, X4_REAL_TIME_RVA = 0x6b60e38, 0x6b60e40   # X4 9.00's TimerBase doubles (core/gate.c GAME_RVA, REAL_RVA)
 
 
 class X4Clock:
@@ -2261,8 +2293,39 @@ class Laptop:
             small = small_files(files, SMALL_MB)
             for rel in small:
                 self.r.get(win(run, rel), target / rel)
+            if getattr(self.args, 'fetch_pack', False):
+                big = [rel for rel in sorted(files) if rel not in set(small)]
+                if self.fetch_packed(run, target, big):
+                    log('run %s: %d MB there: its %d small files fetched and its %d large files packed (gzip) there and fetched' % (
+                        run, mb, len(small), len(big)))
+                    continue
             log('run %s: %d MB there, over --fetch-max-mb %d: its %d files up to %d MB each fetched, the raw logs stay there' % (
                 run, mb, max_mb, len(small), SMALL_MB))
+
+    def fetch_packed(self, run, target, rels, cap_mb=100):
+        """The large files of a run (the clients' raw logs: text, ~10x smaller packed) packed with tar -z THERE into one
+        archive beside the run, the archive fetched (at most cap_mb: the fetch rule of 13 Dec 14:45) and unpacked here;
+        the archive there deleted. False when it could not be made or is too large."""
+        if not rels:
+            return True
+        archive = run.rstrip('\\') + '.big.tgz'
+        names = ' '.join(ps_literal(r.replace('/', '\\')) for r in rels)
+        out = self.r.ps('$a = %s; & tar.exe -czf $a -C %s %s; if ($LASTEXITCODE) { "@@FAIL $LASTEXITCODE" } else { "@@SIZE " + (Get-Item -LiteralPath $a).Length }'
+                        % (ps_literal(archive), ps_literal(run), names), timeout=900, check=False)
+        size = re.search(r'@@SIZE (\d+)', out or '')
+        try:
+            if not size or int(size.group(1)) > cap_mb * 2 ** 20:
+                log('run %s: packed large files %s: not fetched' % (run, 'too large (%d MB)' % (int(size.group(1)) // 2 ** 20) if size else 'failed'))
+                return False
+            local = target.parent / (target.name + '.big.tgz')
+            self.r.get(archive, local)
+            import tarfile
+            with tarfile.open(local, 'r:gz') as t:
+                t.extractall(target, filter='data')
+            local.unlink()
+            return True
+        finally:
+            self.r.ps('Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue' % ps_literal(archive), check=False)
 
     def rescue_logs(self, job_dir):
         """A stopped job's clients' logs into its run folder, before anything uses their profiles again (rescue_script)."""
@@ -2435,6 +2498,8 @@ def main(argv=None):
         p.add_argument('--lock-what', default='')
         p.add_argument('--out', type=Path, help='local folder of fetched jobs (default .local/laptop-runs)')
         p.add_argument('--fetch-max-mb', type=int, default=400)
+        p.add_argument('--fetch-pack', action='store_true', help='a run over --fetch-max-mb: its large files (raw logs) packed '
+                       'there with tar -z and fetched as one archive of at most 100 MB (instead of left there)')
         p.add_argument('--poll-s', type=float, default=45, help='how often the job is looked at there (default 45 s)')
         p.add_argument('--presentmon', help='PresentMon 2 console build there (official GameTechDev release): frames of every X4.exe')
         p.add_argument('--memory-floor-gb', type=float,

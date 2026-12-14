@@ -1,4 +1,4 @@
-"""Generate the gate's per-build table (src/native/engine/lockstep_build_table.h) for a second X4 build.
+"""Generate the gate's per-build table (src/native/engine/x4/build_table.h) for a second X4 build.
 
 The gate's sources name X4 9.00 RVAs. For another build this tool
   1. derives the address map (tools/dev/x4_build_map.py: .text segments from the aligned
@@ -33,10 +33,14 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import x4_build_map as M  # noqa: E402
 import lockstep_linux_map as L  # noqa: E402
+import native_tree as T  # noqa: E402
 
 ENGINE = ROOT / 'src/native/engine'
-HEADER = ENGINE / 'lockstep_build_table.h'
+HEADER = ENGINE / 'x4/build_table.h'
 SUMMARY = ROOT / 'src/lockstep/launcher/x4_builds.py'
+# test files that are no module's test: shared helpers and the rotation library's XML fixtures
+TEST_HELPERS = {'test_fp_attack_scenario.h', 'test_fp_redirect_vectors.h', 'test_wide_snprintf.h',
+                'test_rotation_xml_input.c', 'test_rotation_xml_scope.c'}
 BASE_BUILD = {'name': '9.00', 'number': 611726, 'steam': 23660954}
 
 
@@ -51,15 +55,120 @@ IDENT = re.compile(r'\b[A-Za-z_]\w*\b')
 
 
 def source_files():
-    files = sorted(ENGINE.glob('lockstep_*.h')) + [ENGINE / 'lockstep_gate.c']
-    tests = sorted(ENGINE.glob('test_lockstep_*.h')) + sorted(ENGINE.glob('test_lockstep_*.c')) + \
-        sorted(ENGINE.glob('test_portable_*.c'))
-    return [f for f in files if f.name != HEADER.name], tests
+    files = T.gate_sources()
+    tests = [f for f in T.test_sources(suffixes=('.h', '.c')) if f.name not in TEST_HELPERS]
+    return [f for f in files if f != HEADER], tests
+
+
+FACTS = ENGINE / 'x4/generated/facts.h'
+FACT_LINE = re.compile(r'\s*(?:#define\s+([A-Za-z_]\w*)|static\s+const\s+[\w\s*]+?\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*=)')
+_facts_texts = {}
+
+
+def is_facts(path):
+    path = Path(path)
+    return path.name == 'facts.h' and path.parent.name == 'generated' and path.parent.parent.name == 'x4'
+
+
+def source_text(path):
+    """A source's text; the generated facts (<engine>/x4/generated/facts.h, of this tree or of another, as
+    native_scan_check.py --tree reads a base revision) only as far as the other sources of its tree use them."""
+    path = Path(path)
+    if not is_facts(path):
+        return path.read_text(encoding='utf-8', errors='replace')
+    key = path.resolve()
+    if key not in _facts_texts:
+        engine = path.parents[2]
+        others = T.gate_sources(engine) + [f for f in T.test_sources(engine, suffixes=('.h', '.c')) if f.name not in TEST_HELPERS]
+        used = set()
+        for f in others:
+            if not is_facts(f):
+                used.update(IDENT.findall(STRING.sub('""', COMMENT.sub(' ', f.read_text(encoding='utf-8', errors='replace')))))
+        _facts_texts[key] = used_facts(path.read_text(encoding='utf-8', errors='replace'), used)
+    return _facts_texts[key]
+
+
+def used_facts(text, used):
+    """The generated header with the lines of every fact no other source names blanked (their newlines kept). The
+    header holds every fact the data files name, most of them unused; a fact enters the build table (a pin, a data
+    row) when a module uses it, as when its number stood in the module. `used`: the names the other sources use."""
+    lines = text.split('\n')
+    code = STRING.sub('""', COMMENT.sub(lambda mm: re.sub(r'[^\n]', ' ', mm.group(0)), text)).split('\n')
+    # Each line belongs to the fact its declaration (or the block it opens) defines; the facts a kept fact names are
+    # kept too (a site list's function, a table's count).
+    owner, current, depth = [], None, 0
+    for line in code:
+        m = FACT_LINE.match(line) if depth == 0 else None
+        if m:
+            current = m.group(1) or m.group(2)
+        owner.append(current if depth or m else None)
+        if not line.lstrip().startswith('#'):
+            depth += line.count('{') - line.count('}')
+        if depth <= 0:
+            depth, current = 0, None
+    names = {o for o in owner if o}
+    keep = {n for n in names if n in used}
+    while True:
+        grown = set(keep)
+        for line, o in zip(code, owner):
+            if o in keep:
+                grown.update(n for n in IDENT.findall(line) if n in names)
+        if grown == keep:
+            break
+        keep = grown
+    return '\n'.join(line if (o is None or o in keep) else '' for line, o in zip(lines, owner))
 
 
 def stripped(path):
-    text = COMMENT.sub(lambda mm: re.sub(r'[^\n]', ' ', mm.group(0)), path.read_text(encoding='utf-8', errors='replace'))
+    text = COMMENT.sub(lambda mm: re.sub(r'[^\n]', ' ', mm.group(0)), source_text(path))
     return text
+
+
+SOURCES_LINE = re.compile(r'\* sources (0x[0-9a-f]+-0x[0-9a-f]+(?:,0x[0-9a-f]+-0x[0-9a-f]+)*) sha256 ([0-9a-f]{64})')
+PLACED_LINE = re.compile(r'\* placed in the base sha256 ([0-9a-f]{64})')
+
+
+def data_ranges(image):
+    """The 9.00 image's sections whose RVAs the table maps one by one (not code, not .pdata, .reloc or .rsrc)."""
+    return [(a, b) for n, a, b, _r in image.sections if n not in ('.text', '.pdata', '.reloc', '.rsrc')]
+
+
+def source_inputs(ranges):
+    """The digest of what the table takes from the sources, however they are laid out: their pin hashes, the RVAs
+    they name in X4's data (code RVAs are left out: the code segments map every one), their byte literals, the virtual
+    players' regions and the exact reciprocal windows. tests/test_x4_build_table_sources.py compares it with the one
+    the header records, so a change that needs `--write` cannot land unnoticed."""
+    files, tests = source_files()
+    texts = [stripped(f) for f in files + tests]
+    macros = L.collect_macros(texts)
+    lo, hi = min(a for a, _b in ranges), max(b for _a, b in ranges)
+    data = sorted(v for v in gate_constants(files + tests, macros, lo, hi) if any(a <= v < b for a, b in ranges))
+    shas = sorted({mm.group(1) for t in texts for mm in SHA.finditer(t)})
+    literals = set()
+    for f in files + tests:
+        text = source_text(f)
+        for mm in ESC_BYTES.finditer(text):
+            literals.add(''.join(re.findall(r'\\x([0-9a-fA-F]{2})', mm.group(1))).lower())
+        for mm in ARR_BYTES.finditer(text):
+            literals.add(''.join(f'{int(h, 16):02x}' for h in re.findall(r'0x([0-9a-fA-F]{1,2})', mm.group(1))))
+    body = json.dumps([data, shas, sorted(x for x in literals if len(x) >= 8), byte_ranges(), xrcp_windows()])
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def placed_inputs(pins, literals):
+    """The digest of the sources' pins and byte literals as the base image places them (each pin's hash, RVA and
+    length; each literal's RVA, bytes and strictness): numbers near a hash or a literal choose its place."""
+    body = json.dumps([sorted([sha, a, n] for sha, (a, n, _w) in pins.items()),
+                       sorted({(a, lit.hex(), bool(strict)) for a, lit, _w, strict in literals})])
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def base_inputs(old):
+    """placed_inputs of the sources as they are, on the base image `old` (an x4_build_map.Image)."""
+    files, tests = source_files()
+    macros = L.collect_macros([stripped(f) for f in files + tests])
+    pins, _rest = find_pins(files + tests, old, macros)
+    return placed_inputs(pins, find_byte_literals(files + tests, old, macros))
 
 
 def gate_constants(files, macros, lo, hi):
@@ -95,12 +204,45 @@ def numbers_in(text, macros):
     return out
 
 
+class Statements:
+    """The statements around a place of one stripped source text, the same however the code is laid out in lines
+    (tools/dev/native_format.py breaks long lines): STATEMENTS_BEFORE ';' before the place up to STATEMENTS_AFTER
+    after it (a brace the formatter adds does not count)."""
+
+    def __init__(self, text):
+        self.text = text
+        code = STRING.sub(lambda mm: '"' + ' ' * (len(mm.group(0)) - 2) + '"', text)
+        self.ends = [mm.start() for mm in re.finditer(';', code)]
+        self.starts = [0]
+        for line in text.split('\n'):
+            self.starts.append(self.starts[-1] + len(line) + 1)
+
+    def bounds(self, pos):
+        k = bisect.bisect_left(self.ends, pos)
+        lo = self.ends[k - STATEMENTS_BEFORE - 1] + 1 if k - STATEMENTS_BEFORE - 1 >= 0 else 0
+        hi = self.ends[k + STATEMENTS_AFTER] + 1 if k + STATEMENTS_AFTER < len(self.ends) else len(self.text)
+        return lo, hi
+
+    def around(self, pos):
+        lo, hi = self.bounds(pos)
+        return self.text[lo:hi]
+
+    def around_line(self, i, column=0):
+        return self.around(self.starts[i] + column)
+
+
+STATEMENTS_BEFORE = 6
+STATEMENTS_AFTER = 1
+
+
 def find_pins(files, old, macros):
     """{sha: (rva, length, [file:line])} for every 64-hex string of the sources that hashes a base range
-    named by numbers near it; the rest are returned as not image pins (file hashes, text hashes, ...)."""
+    named by numbers near it (on its lines or in its statements); the rest are returned as not image pins (file
+    hashes, text hashes, ...)."""
     texts = {f: stripped(f) for f in files}
     lines_of = {f: t.split('\n') for f, t in texts.items()}
-    raw_lines = {f: f.read_text(encoding='utf-8', errors='replace').split('\n') for f in files}
+    statements_of = {f: Statements(t) for f, t in texts.items()}
+    raw_lines = {f: source_text(f).split('\n') for f in files}
     uses = collections.defaultdict(list)   # macro name -> [(file, line index)]
     defined = {}
     for f, t in texts.items():
@@ -137,7 +279,7 @@ def find_pins(files, old, macros):
         for i, line in enumerate(lines):
             for mm in SHA.finditer(line):
                 sha = mm.group(1)
-                where = f'{f.name}:{i + 1}'
+                where = f'{T.relative(f)}:{i + 1}'
                 if sha in pins:
                     pins[sha][2].append(where)
                     continue
@@ -147,6 +289,9 @@ def find_pins(files, old, macros):
                     for uf, ui in uses.get(dm.group(1), ()):
                         ul = lines_of[uf]
                         windows += [ul[ui], '\n'.join(ul[max(0, ui - 3):ui + 2]), '\n'.join(ul[max(0, ui - 12):ui + 4])]
+                windows.append(statements_of[f].around_line(i, mm.start()))
+                if dm:
+                    windows += [statements_of[uf].around_line(ui) for uf, ui in uses.get(dm.group(1), ())]
                 hit = attempt(sha, windows)
                 if hit:
                     pins[sha] = (hit[0], hit[1], [where])
@@ -391,7 +536,7 @@ def build(base, build_exe, name, number, steam):
         if q < len(vt_rows):
             cap = min(cap, vt_rows[q][0])
         rows.append((v, extent(r, v, d, cap), d))
-    # 3b. byte ranges a module reads, swaps or guards byte by byte (lockstep_virtual_players.h: the per-player regions of
+    # 3b. byte ranges a module reads, swaps or guards byte by byte (players/slots/virtual_players.h: the per-player regions of
     # X4's globals and their neighbours). The hotfix reordered such globals one by one, so a region of several variables
     # does not move as one: every byte goes with the variable it belongs to, the nearest reference at or below it (its
     # bytes up to it equal when initialized), and these bytes override the rows above.
@@ -426,7 +571,8 @@ def build(base, build_exe, name, number, steam):
     # 4. byte literals the sources compare code against (prologues, calls, RIP-relative loads): the build's bytes where
     # they moved, once proven equivalent.
     byte_rows, byte_problems, byte_notes, bytes_same = [], [], [], 0
-    for a, lit, where, strict in find_byte_literals(files + tests, old, macros):
+    literals = find_byte_literals(files + tests, old, macros)
+    for a, lit, where, strict in literals:
         seg = m.tmap.find(a) if ts <= a < te else None
         if seg is None or m.tmap.find(a + len(lit) - 1) != seg:
             continue
@@ -444,7 +590,7 @@ def build(base, build_exe, name, number, steam):
             continue
         byte_rows.append((a, lit, got, where))
     byte_rows = sorted({(a, lit): (a, lit, got, w) for a, lit, got, w in byte_rows}.values())
-    # 5. the exact reciprocal windows (lockstep_exact_reciprocal_sites.h), pinned by an FNV-1a 64 digest of their bytes:
+    # 5. the exact reciprocal windows (determinism/float/exact_reciprocal_sites.h), pinned by an FNV-1a 64 digest of their bytes:
     # the build's digest of each window once proven equivalent (the trampolines copy the running bytes and re-aim their
     # RIP fields from the window's live address); a window that is not stays 0, so the feature refuses on the build.
     xrcp_rows, xrcp_problems = [], []
@@ -467,22 +613,43 @@ def build(base, build_exe, name, number, steam):
             xrcp_rows.append(0)
             continue
         xrcp_rows.append(fnv1a64(new.img[a + d:a + d + n]))
-    return dict(xrcp_rows=xrcp_rows, xrcp_problems=xrcp_problems, byte_notes=byte_notes, r=r, rows=rows, pins=pin_rows, same=same, other=other, unmapped=unmapped, problems=problems,
+    ranges = data_ranges(old)
+    return dict(inputs=(ranges, source_inputs(ranges), placed_inputs(pins, literals)),
+                xrcp_rows=xrcp_rows, xrcp_problems=xrcp_problems, byte_notes=byte_notes, r=r, rows=rows, pins=pin_rows, same=same, other=other, unmapped=unmapped, problems=problems,
                 pin_problems=pin_problems + byte_problems, text_notes=text_notes, data_rows=data_rows, consts=consts,
                 name=name, number=number, steam=steam, vt_rows=vt_rows, pins_found=pins, byte_rows=byte_rows,
                 bytes_same=bytes_same)
 
 
-VPL_ROW = re.compile(r'\{VPL_BASE_IMAGE,VPL_\w+,0x([0-9a-fA-F]+)u?,0x([0-9a-fA-F]+)u?,"(\w+)"')
+VPL_ROW = re.compile(r'\{\s*VPL_BASE_IMAGE\s*,\s*VPL_\w+\s*,\s*0x([0-9a-fA-F]+)u?\s*,\s*0x([0-9a-fA-F]+)u?\s*,\s*"(\w+)"')
+
+
+def module_text(path, engine=None):
+    """A module's text with its own parts in place, as it read whole: each #include of a file in its parts folder
+    (<dir>/<stem>/ beside <dir>/<stem>.h, or the umbrella's own folder for <dir>/<stem>/<stem>.h) is replaced by
+    that file's text, read the same way (docs/NATIVE-SOURCE-LAYOUT.md; tests/native_text.py module())."""
+    engine = ENGINE if engine is None else engine
+    path = Path(path)
+    rel = path.relative_to(engine)
+    folder = (rel.parent if rel.parent.name == rel.stem else rel.with_suffix('')).as_posix() + '/'
+    out = []
+    for line in path.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True):
+        m = re.match(r'\s*#\s*include\s+"([^"]+)"', line)
+        if m and m.group(1).startswith(folder) and (engine / m.group(1)).exists():
+            text = module_text(engine / m.group(1), engine)
+            out.append(text if text.endswith('\n') else text + '\n')
+        else:
+            out.append(line)
+    return ''.join(out)
 
 
 def byte_ranges():
-    """(9.00 RVA, size, name) of every image region of lockstep_virtual_players.h (gathered and swapped byte by byte;
-    its neighbours only mask its diagnostic guard)."""
-    text = (ENGINE / 'lockstep_virtual_players.h').read_text(encoding='utf-8')
+    """(9.00 RVA, size, name) of every image region of players/slots/virtual_players.h with its parts (gathered and
+    swapped byte by byte; its neighbours only mask its diagnostic guard)."""
+    text = module_text(ENGINE / 'players/slots/virtual_players.h')
     out = [(int(a, 16), int(n, 16), name) for a, n, name in VPL_ROW.findall(text)]
     if not out:
-        raise SystemExit('lockstep_virtual_players.h: no regions read')
+        raise SystemExit('players/slots/virtual_players.h: no regions read')
     return out
 
 
@@ -493,18 +660,18 @@ def fnv1a64(data):
     return h
 
 
-XRCP_ROW = re.compile(r'\{0x([0-9a-fA-F]+)u,(\d+),\d+,0x([0-9a-fA-F]+)ULL,')
+XRCP_ROW = re.compile(r'\{\s*0x([0-9a-fA-F]+)u\s*,\s*(\d+)\s*,\s*\d+\s*,\s*0x([0-9a-fA-F]+)ULL\s*,')
 
 
 def xrcp_windows():
     """(9.00 RVA, length, FNV-1a 64) of every exact reciprocal window, in the order of the sites table."""
-    text = (ENGINE / 'lockstep_exact_reciprocal_sites.h').read_text(encoding='utf-8')
+    text = (ENGINE / 'determinism/float/exact_reciprocal_sites.h').read_text(encoding='utf-8')
     body = text[text.index('xrcp_windows[XRCP_WINDOWS]={'):]
     body = body[:body.index('};')]
     rows = [(int(a, 16), int(n), int(h, 16)) for a, n, h in XRCP_ROW.findall(body)]
     count = int(re.search(r'#define XRCP_WINDOWS (\d+)u', text).group(1))
     if len(rows) != count:
-        raise SystemExit(f'lockstep_exact_reciprocal_sites.h: {len(rows)} windows read, {count} declared')
+        raise SystemExit(f'determinism/float/exact_reciprocal_sites.h: {len(rows)} windows read, {count} declared')
     return rows
 
 
@@ -518,7 +685,7 @@ def find_byte_literals(files, old, macros):
     every place the base image holds it (at most 63; a use names its own place through X4EXPECT)."""
     out = []
     for f in files:
-        text = f.read_text(encoding='utf-8', errors='replace')
+        text = source_text(f)
         lines = text.split('\n')
         lits = [(mm.start(), bytes(int(h, 16) for h in re.findall(r'\\x([0-9a-fA-F]{2})', mm.group(1)))) for mm in ESC_BYTES.finditer(text)]
         lits += [(mm.start(), bytes(int(h, 16) for h in re.findall(r'0x([0-9a-fA-F]{1,2})', mm.group(1)))) for mm in ARR_BYTES.finditer(text)]
@@ -538,7 +705,7 @@ def find_byte_literals(files, old, macros):
                 if hit is not None:
                     break
             if hit is not None:
-                out.append((hit, lit, f'{f.name}:{i + 1}', True))
+                out.append((hit, lit, f'{T.relative(f)}:{i + 1}', True))
                 continue
             if len(lit) < 5:
                 continue
@@ -547,7 +714,7 @@ def find_byte_literals(files, old, macros):
                 places.append(at)
                 at = old.img.find(lit, at + 1)
             if 0 < len(places) < 64:
-                out.extend((a, lit, f'{f.name}:{i + 1}', False) for a in places)
+                out.extend((a, lit, f'{T.relative(f)}:{i + 1}', False) for a in places)
     return out
 
 
@@ -576,12 +743,16 @@ def header(t, base):
     L_ = []
     p = L_.append
     p('/* GENERATED by tools/dev/x4_build_table.py; do not edit. The X4 builds the gate accepts and, for each build')
-    p(' * after 9.00, the map of the 9.00 RVAs the gate names (lockstep_builds.h): segments (9.00 start, 9.00 end, delta)')
+    p(' * after 9.00, the map of the 9.00 RVAs the gate names (x4/builds.h): segments (9.00 start, 9.00 end, delta)')
     p(' * sorted by 9.00 RVA, the same ranges sorted by the build\'s RVA, and the pins whose bytes moved (the build\'s RVA,')
     p(' * length, the 9.00 hash, the build\'s hash). Every pin row was proven equivalent: the same bytes except references')
     p(' * that the map carries (rel32, RIP-relative, image-relative tables, relocated pointers, RVA fields).')
     p(f' * base  {old.path.name} size {old.size} sha256 {old.sha256}')
-    p(f' * build {new.path.name} size {new.size} sha256 {new.sha256} */')
+    p(f' * build {new.path.name} size {new.size} sha256 {new.sha256}')
+    ranges, sources, placed = t['inputs']
+    p(' * What it took from the sources (tests/test_x4_build_table_sources.py fails when they change: run --write):')
+    p(f' * sources {",".join(f"{a:#x}-{b:#x}" for a, b in ranges)} sha256 {sources}')
+    p(f' * placed in the base sha256 {placed} */')
     p('#pragma once')
     p(f'#define X4B1_ROWS {len(rows)}u')
     p(f'#define X4B1_PINS {len(t["pins"])}u')
@@ -671,16 +842,57 @@ def report(t, out):
         p(f'  PROBLEM {x}')
 
 
+def recorded(text=None):
+    """(data ranges, sources digest, placed digest, base sha256) as the header records them, or None."""
+    text = HEADER.read_text(encoding='utf-8') if text is None else text
+    sm, pm, bm = SOURCES_LINE.search(text), PLACED_LINE.search(text), re.search(r'\* base +\S+ size \d+ sha256 ([0-9a-f]{64})', text)
+    if not (sm and pm and bm):
+        return None
+    ranges = [tuple(int(x, 16) for x in r.split('-')) for r in sm.group(1).split(',')]
+    return ranges, sm.group(2), pm.group(1), bm.group(1)
+
+
+def check(base):
+    """What differs between what the sources give the table and what the header was made from (the base image only:
+    the same images and the same inputs make the same table)."""
+    rec = recorded()
+    if rec is None:
+        return ['the header records no sources digest: regenerate it with --write']
+    ranges, sources, placed, base_sha = rec
+    problems = []
+    if source_inputs(ranges) != sources:
+        problems.append('the sources name other pins, data RVAs, byte literals, byte ranges or reciprocal windows '
+                        'than the table was made from')
+    old = M.Image(base)
+    if old.sha256 != base_sha:
+        problems.append(f'{base} is not the base the table was made from ({base_sha[:16]})')
+    elif base_inputs(old) != placed:
+        problems.append('the base image places the sources\' pins or byte literals elsewhere than when the table was made '
+                        '(numbers near a hash or a literal changed)')
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--base', required=True, type=Path)
-    ap.add_argument('--build', required=True, type=Path)
-    ap.add_argument('--name', required=True)
-    ap.add_argument('--number', required=True, type=int)
-    ap.add_argument('--steam', required=True, type=int)
+    ap.add_argument('--build', type=Path)
+    ap.add_argument('--name')
+    ap.add_argument('--number', type=int)
+    ap.add_argument('--steam', type=int)
     ap.add_argument('--report', type=Path)
     ap.add_argument('--write', action='store_true', help='write the header and the launcher summary')
+    ap.add_argument('--check', action='store_true',
+                    help='only compare what the sources give the table with what the header was made from (needs only --base)')
     a = ap.parse_args()
+    if a.check:
+        problems = check(a.base)
+        for x in problems:
+            print(f'build table: {x}; regenerate it (--write) and prove it on both images')
+        if not problems:
+            print('build table: the sources give what the header was made from')
+        return 1 if problems else 0
+    if None in (a.build, a.name, a.number, a.steam):
+        ap.error('--build, --name, --number and --steam are needed without --check')
     t = build(a.base, a.build, a.name, a.number, a.steam)
     out = a.report.open('w', encoding='utf-8') if a.report else sys.stdout
     report(t, out)
@@ -689,7 +901,7 @@ def main():
         HEADER.write_text(header(t, BASE_BUILD), encoding='utf-8', newline='\n')
         rows = summary(t, BASE_BUILD)['builds']
         SUMMARY.write_text('"""GENERATED by tools/dev/x4_build_table.py; do not edit. The X4.exe builds the gate accepts\n'
-                           '(src/native/engine/lockstep_build_table.h holds the same identities and the map of each later\n'
+                           '(src/native/engine/x4/build_table.h holds the same identities and the map of each later\n'
                            'build)."""\nBUILDS = (\n' + ''.join(f'    {r!r},\n' for r in rows) + ')\n',
                            encoding='utf-8', newline='\n')
     print(f'unmapped {len(t["unmapped"])}, pin problems {len(t["pin_problems"])}, problems {len(t["problems"])}, '

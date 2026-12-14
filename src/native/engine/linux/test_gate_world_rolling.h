@@ -11,14 +11,19 @@ static void *rolling_test_find(void *map, uint64_t runtime, unsigned mode, unsig
         *wscen_l->bank_read = 1;
         *wscen_l->bank_write = 0;
     }
-    if (runtime == rolling_missing_runtime) return NULL;
-    if (runtime >= 9001 && runtime <= 9004) return rolling_created_objects[runtime - 9001];
+    if (runtime == rolling_missing_runtime) {
+        return NULL;
+    }
+    if (runtime >= 9001 && runtime <= 9004) {
+        return rolling_created_objects[runtime - 9001];
+    }
     return wt_find(map, runtime, mode, zero);
 }
 static void rolling_expected_roots(unsigned begin, unsigned end, char out[260]) {
     lockstep_sha256_ctx roots[WORLD_HASH_DOMAINS];
-    for (unsigned domain = 0; domain < WORLD_HASH_DOMAINS; ++domain)
+    for (unsigned domain = 0; domain < WORLD_HASH_DOMAINS; ++domain) {
         lockstep_sha256_init(&roots[domain]);
+    }
     for (unsigned index = begin; index < end; ++index) {
         for (unsigned domain = 0; domain < WORLD_HASH_DOMAINS; ++domain) {
             lockstep_sha256_update(&roots[domain], &world_hash_items[index].saved, 8);
@@ -44,8 +49,9 @@ static void test_world_rolling(void) {
     wt_lua();
     wt_reset_identities();
     wscen_build(wt_linux_layout());
-    for (unsigned index = 0; index < WSCEN_IDENTITIES; ++index)
+    for (unsigned index = 0; index < WSCEN_IDENTITIES; ++index) {
         assert(world_identity_record(wscen_saved_runtime[index], wscen_saved[index]));
+    }
     world_identity_sealed = 1;
     free(world_hash_items);
     free(world_hash_changed);
@@ -64,7 +70,8 @@ static void test_world_rolling(void) {
     memcpy(full_roots, world_hash_state + strlen(world_hash_state) - 259, 260);
     assert(!world_hash_capture_rolling(2, 1)); /* mode mixing */
     rolling_reset_counts();
-    assert(!world_hash_capture_rolling(2, 1) && !world_hash_capture_rolling(1, 0) && !world_hash_capture_rolling(1, 18001));
+    assert(!world_hash_capture_rolling(2, 1) && !world_hash_capture_rolling(1, 0) &&
+           !world_hash_capture_rolling(1, 18001));
     world_hash_watch_count = 1;
     assert(!world_hash_capture_rolling(1, 1));
     world_hash_watch_count = 0;
@@ -85,11 +92,14 @@ static void test_world_rolling(void) {
         rolling_expected_roots(begin, end, expected_roots);
         assert(begin == previous_end);
         previous_end = end;
-        if (begin == end) ++empty_slices;
+        if (begin == end) {
+            ++empty_slices;
+        }
         assert(world_hash_capture_rolling(tick, 16));
         assert(!strcmp(expected_roots, world_hash_state + strlen(world_hash_state) - 259));
-        snprintf(expected_prefix, sizeof(expected_prefix), "tick=%u cycle=1 slice=%u slices=16 begin=%u end=%u objects=%u created=0 ",
-                 tick, slice, begin, end, (unsigned)WSCEN_IDENTITIES);
+        snprintf(expected_prefix, sizeof(expected_prefix),
+                 "tick=%u cycle=1 slice=%u slices=16 begin=%u end=%u objects=%u created=0 ", tick, slice,
+                 begin, end, (unsigned)WSCEN_IDENTITIES);
         assert(!strncmp(world_hash_summary, expected_prefix, strlen(expected_prefix)));
         assert(!world_hash_capture_rolling(tick, 16)); /* repeated */
         assert(!world_hash_capture_rolling(tick + 2, 16)); /* skipped */
@@ -108,7 +118,8 @@ static void test_world_rolling(void) {
     char last_summary[768];
     strcpy(last_summary, world_hash_summary);
     *wscen_l->bank_write = *wscen_l->bank_read;
-    assert(!world_hash_capture_rolling(19, 16) && world_hash_tick == last_tick && !strcmp(last_summary, world_hash_summary));
+    assert(!world_hash_capture_rolling(19, 16) && world_hash_tick == last_tick &&
+           !strcmp(last_summary, world_hash_summary));
     *wscen_l->bank_write = 1 - *wscen_l->bank_read;
     /* Reset and put the first object into a single slice with a mismatched ID. */
     rolling_reset_counts();
@@ -149,9 +160,12 @@ static void test_world_rolling(void) {
     created_live_count = 3;
     assert(world_hash_capture_rolling(2, 2) && world_rolling_created == 0 && world_hash_created_count == 0);
     assert(world_hash_capture_rolling(3, 2) && world_rolling_created == 3 && world_hash_created_count == 3);
-    assert(world_hash_created[0].runtime == 9002 && world_hash_created[0].saved == UINT64_C(0x8000000000000001));
-    assert(world_hash_created[1].runtime == 9003 && world_hash_created[1].saved == UINT64_C(0x8000000000000005));
-    assert(world_hash_created[2].runtime == 9001 && world_hash_created[2].saved == UINT64_C(0x8000000000000009));
+    assert(world_hash_created[0].runtime == 9002 &&
+           world_hash_created[0].saved == UINT64_C(0x8000000000000001));
+    assert(world_hash_created[1].runtime == 9003 &&
+           world_hash_created[1].saved == UINT64_C(0x8000000000000005));
+    assert(world_hash_created[2].runtime == 9001 &&
+           world_hash_created[2].saved == UINT64_C(0x8000000000000009));
     created_live[3] = (created_live_t){.runtime = 9004, .created = UINT64_C(0x8000000000000004)};
     created_live_count = 4;
     assert(world_hash_capture_rolling(4, 2) && world_rolling_created == 3);

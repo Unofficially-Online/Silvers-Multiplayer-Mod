@@ -483,7 +483,7 @@ function suit_phases.home(ctx,occupied_id,in_suit)
 end
 
 -- Home from the suit but on foot in the ship (X4 took the suit in and left the player standing): after
--- M.BOT_TRY_READINGS readings the sit-down (GetUp while walking: lockstep_pilot_foot_slots.h), at most
+-- M.BOT_TRY_READINGS readings the sit-down (GetUp while walking: players/on_foot/pilot_foot_slots.h), at most
 -- M.BOT_CLAIM_TRIES times, then the claim is over on foot and the other rules answer again.
 local function homing_on_foot(ctx)
  local state=ctx.state

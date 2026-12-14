@@ -1,0 +1,296 @@
+//! Shield recharge groups, ship words and the reference counts left by a load.
+//! A docked child's group can first appear several ticks after admission.
+
+use x4::Address;
+use x4::data::shield_group::proposed as group;
+use x4::image;
+
+use super::super::objects_reset;
+use super::super::poses_restore::REF_COUNT;
+use super::super::x4_needs::{SHGR_LIST, SHGR_SOURCE_VT};
+use super::records::{SHPW_WORDS, ShgrRecord, ShgrWait, ShpwRecord};
+use super::{Tables, add, c_api, economy_apply, object_at, resolve};
+
+/// Ticks to wait after the first retry.
+pub const SHGR_WAIT: u64 = 216_000;
+/// The child key is already a runtime ID.
+pub const SHGR_RUNTIME: u32 = 1;
+/// Capacity of the shared retry queue.
+pub const SHGR_PENDING: u32 = 4096;
+
+/// A container's nonempty, bounded list of group pointers.
+fn groups(o: Address) -> Option<impl Iterator<Item = Address>> {
+    if o.is_null() {
+        return None;
+    }
+    let [begin, end] = c_api::reader().read::<[usize; 2]>(o.offset(SHGR_LIST))?;
+    let bytes = end.checked_sub(begin)?;
+    if bytes == 0 || bytes % 8 != 0 || bytes / 8 > 4096 {
+        return None;
+    }
+    Some((begin..end).step_by(8).map(Address::new))
+}
+
+/// Read both keys before validating the recharge source embedded in the group.
+fn identify(slot: Address) -> Option<(Address, u64, u32)> {
+    let g = object_at(slot)?;
+    let reader = c_api::reader();
+    let child = reader.read(g.offset(group::CHILD))?;
+    let key = reader.read(g.offset(group::KEY))?;
+    let source = reader.read::<Address>(g.offset(group::RECHARGE_SOURCE))?;
+    (source == image::address(SHGR_SOURCE_VT)).then_some((g, child, key))
+}
+
+/// The first group with both the child's runtime ID and the second key.
+fn find_group(o: Address, child: u64, key: u32) -> Option<Address> {
+    groups(o)?.filter_map(identify).find_map(|(g, id, k)| (id == child && k == key).then_some(g))
+}
+
+/// Read the value and its change time separately and in order.
+fn charge(g: Address) -> Option<(f64, f64)> {
+    let reader = c_api::reader();
+    Some((reader.read(g.offset(group::VALUE))?, reader.read(g.offset(group::CHANGED_TIME))?))
+}
+
+/// Use the runtime ID for a child that has no portable identity yet.
+fn capture_group(container: u64, slot: Address) -> Option<ShgrRecord> {
+    let (g, runtime, key) = identify(slot)?;
+    let portable = c_api::portable_key(runtime);
+    let (ship, pad) = if portable != 0 { (portable, 0) } else { (runtime, SHGR_RUNTIME) };
+    if ship == 0 {
+        return None;
+    }
+    let (value, changed) = charge(g)?;
+    Some(ShgrRecord { container, ship, key, pad, value, changed })
+}
+
+/// Container, child and group key, independent of how the child was identified.
+pub fn shgr_order(a: &ShgrRecord, b: &ShgrRecord) -> i32 {
+    (a.container, a.ship, a.key).cmp(&(b.container, b.ship, b.key)) as i32
+}
+
+/// Include containers under construction by using the resource cache's vtable test.
+pub fn capture_shgr(t: Tables) {
+    let mut cap = 0;
+    for i in 0..t.id_count() {
+        let (runtime, container) = t.id(i);
+        if container == 0 {
+            continue;
+        }
+        let o = c_api::object(runtime);
+        let mut kind = 0;
+        if !economy_apply::container(o, &mut kind) {
+            continue;
+        }
+        let Some(slots) = groups(o) else { continue };
+        for r in slots.filter_map(|slot| capture_group(container, slot)) {
+            if !t.push_shgr(&mut cap, &r) {
+                return;
+            }
+        }
+    }
+    t.finish_shgr();
+}
+
+/// Keep both runtime IDs even if the container lookup failed this time.
+fn defer(container: u64, child: u64, r: &ShgrRecord) {
+    let n = c_api::shgr_nwait.get();
+    if child != 0 && container != 0 && n < SHGR_PENDING {
+        c_api::shgr_nwait.set(n + 1);
+        c_api::set_pending_group(
+            n,
+            ShgrWait { container, child, key: r.key, pad: 0, value: r.value, changed: r.changed },
+        );
+    }
+}
+
+/// Apply both fields to existing groups and queue missing groups for later tick boundaries.
+pub fn admit_shgr(s: Tables, mine: Tables) {
+    for counter in [
+        &c_api::shgr_expired,
+        &c_api::shgr_late_left,
+        &c_api::shgr_late_written,
+        &c_api::shgr_missing,
+        &c_api::shgr_equal,
+        &c_api::shgr_written,
+    ] {
+        counter.set(0);
+    }
+    c_api::shgr_nwait.set(0);
+    c_api::shgr_wait_until.set(0);
+    if c_api::shgr_on.get() == 0 {
+        return;
+    }
+    for r in s.shgr() {
+        let container = c_api::runtime_of(mine, r.container);
+        let o = c_api::object(container);
+        let child = if r.pad & SHGR_RUNTIME != 0 { r.ship } else { c_api::runtime_of(mine, r.ship) };
+        let hit = if child != 0 { find_group(o, child, r.key) } else { None };
+        let Some(g) = hit else {
+            defer(container, child, r);
+            add(&c_api::shgr_missing);
+            continue;
+        };
+        let value = c_api::poke(g.offset(group::VALUE), &r.value.to_ne_bytes());
+        let time = c_api::poke(g.offset(group::CHANGED_TIME), &r.changed.to_ne_bytes());
+        add(if value | time != 0 { &c_api::shgr_written } else { &c_api::shgr_equal });
+    }
+}
+
+/// Retry up to and including the deadline. Only untouched groups may take a late value.
+pub fn shgr_late(completed: u64) {
+    let count = c_api::shgr_nwait.get();
+    if count == 0 {
+        return;
+    }
+    if c_api::shgr_wait_until.get() == 0 {
+        c_api::shgr_wait_until.set(completed.wrapping_add(SHGR_WAIT));
+    }
+    let mut keep = 0;
+    for i in 0..count {
+        let w = c_api::pending_group(i);
+        let Some(g) = find_group(c_api::object(w.container), w.child, w.key) else {
+            if completed < c_api::shgr_wait_until.get() {
+                c_api::set_pending_group(keep, w);
+                keep += 1;
+            } else {
+                add(&c_api::shgr_expired);
+            }
+            continue;
+        };
+        if charge(g) == Some((0.0, 0.0)) {
+            g.offset(group::VALUE).store_plain(w.value);
+            g.offset(group::CHANGED_TIME).store_plain(w.changed);
+            add(&c_api::shgr_late_written);
+        } else {
+            add(&c_api::shgr_late_left);
+        }
+    }
+    c_api::shgr_nwait.set(keep);
+    if keep == 0 {
+        c_api::shgr_wait_until.set(0);
+    }
+}
+
+/// Match the ship classes XS through XL against C's table in its original order.
+fn is_ship(o: Address) -> bool {
+    if o.is_null() {
+        return false;
+    }
+    let Some(vt) = c_api::reader().read::<usize>(o) else { return false };
+    vt >= c_api::image_start() && (0..5).any(|i| vt == image::address(c_api::ship_vtable(i)).value())
+}
+
+/// Ship words are keyed by portable ID alone.
+pub fn shpw_order(a: &ShpwRecord, b: &ShpwRecord) -> i32 {
+    a.portable.cmp(&b.portable) as i32
+}
+
+/// Discard a ship at the first unreadable word.
+fn ship_words(o: Address) -> Option<[u64; SHPW_WORDS]> {
+    let mut words = [0; SHPW_WORDS];
+    for (k, word) in words.iter_mut().enumerate() {
+        *word = c_api::reader().read(o.offset(c_api::ship_offset(k)))?;
+    }
+    Some(words)
+}
+
+/// Capture every complete ship record even when the admission is disabled.
+pub fn capture_shpw(t: Tables) {
+    let mut cap = 0;
+    for i in 0..t.id_count() {
+        let (runtime, portable) = t.id(i);
+        if portable == 0 {
+            continue;
+        }
+        let o = c_api::object(runtime);
+        if !is_ship(o) {
+            continue;
+        }
+        let Some(word) = ship_words(o) else { continue };
+        if !t.push_shpw(&mut cap, &ShpwRecord { portable, word }) {
+            return;
+        }
+    }
+    t.finish_shpw();
+}
+
+/// Restore every selected word and count each changed ship only once.
+pub fn admit_shpw(s: Tables, mine: Tables) {
+    for counter in [&c_api::shpw_missing, &c_api::shpw_equal, &c_api::shpw_written] {
+        counter.set(0);
+    }
+    if c_api::shpw_on.get() == 0 {
+        return;
+    }
+    for r in s.shpw() {
+        let o = resolve(mine, r.portable);
+        if !is_ship(o) {
+            add(&c_api::shpw_missing);
+            continue;
+        }
+        let mut changed = 0;
+        for (k, word) in r.word.iter().enumerate() {
+            if c_api::shpw_mask.get() >> k & 1 != 0 {
+                changed |= c_api::poke(o.offset(c_api::ship_offset(k)), &word.to_ne_bytes());
+            }
+        }
+        add(if changed != 0 { &c_api::shpw_written } else { &c_api::shpw_equal });
+    }
+}
+
+/// RCNT tries every matching ID until an object resolves, including duplicate portable keys.
+fn counted_object(mine: Tables, portable: u64) -> Option<(Address, u32)> {
+    for i in 0..mine.id_count() {
+        let (runtime, key) = mine.id(i);
+        if key != portable {
+            continue;
+        }
+        let o = c_api::object(runtime);
+        if !o.is_null() {
+            if !objects_reset::rcnt_type(o) {
+                return None;
+            }
+            let at = o.offset(REF_COUNT);
+            return Some((o, c_api::reader().read(at)?));
+        }
+    }
+    None
+}
+
+/// Account for kept boot events before lowering an excess of at most four references.
+pub fn admit_rcnt(s: Tables, mine: Tables) {
+    for counter in [
+        &c_api::rcnt_missing,
+        &c_api::rcnt_kept,
+        &c_api::rcnt_equal,
+        &c_api::rcnt_lowered,
+        &c_api::rcnt_held_refs,
+        &c_api::rcnt_held_objects,
+    ] {
+        counter.set(0);
+    }
+    if c_api::rcnt_on.get() == 0 {
+        return;
+    }
+    let now = f64::from_bits(s.game());
+    for r in s.rcnt() {
+        let Some((o, own)) = counted_object(mine, r.portable) else {
+            add(&c_api::rcnt_missing);
+            continue;
+        };
+        let held = c_api::kept_refs(o, now);
+        if held != 0 {
+            add(&c_api::rcnt_held_objects);
+            c_api::rcnt_held_refs.set(c_api::rcnt_held_refs.get().wrapping_add(u64::from(held)));
+        }
+        match own.saturating_sub(held).checked_sub(r.count) {
+            Some(0) => add(&c_api::rcnt_equal),
+            Some(excess @ 1..=4) => {
+                c_api::lower_refs(o.offset(REF_COUNT), excess);
+                add(&c_api::rcnt_lowered);
+            }
+            _ => add(&c_api::rcnt_kept),
+        }
+    }
+}

@@ -1,5 +1,5 @@
 /* The parallel pathing pass's tempzone requests granted in a portable order on the Linux X4 9.00 executable
- * (native_gate_tempzone_order = 'order' or true): the Linux twin of lockstep_tempzone_order.h, whose park, candidate
+ * (native_gate_tempzone_order = 'order' or true): the Linux twin of determinism/navigation/tempzone_order.h, whose park, candidate
  * notes, grant, unpark, rows and status are shared. Included by gate_linux.c only, after gate_path.h and
  * gate_travel_snapshot.h. The mechanism and the Windows evidence are in that header.
  *
@@ -36,43 +36,54 @@
  * blocks, the slot stores, RunPass's test and clear and the region call, with our displacements read as the originals;
  * checked every gate tick (stop reason 144), restored by CAS on stop. */
 #define TZ_OWN_PLATFORM
-#define TZ_FLAG (LX_TZ_FLAG_VA-LX_IMAGE_BASE)
-#define TZ_ZONE (LX_TZ_ZONE_VA-LX_IMAGE_BASE)
-#define TZ_LOCK (LX_TZ_LOCK_VA-LX_IMAGE_BASE)
-#define TZ_VIEW (LX_TZ_VIEW_VA-LX_IMAGE_BASE)
-#define TZ_PATH_CREATE (LX_TZ_PATH_CREATE_RET_VA-LX_IMAGE_BASE)
-#define TZ_PATH_FIND (LX_TZ_PATH_FIND_CALL_VA+5u-LX_IMAGE_BASE)
-#define TZ_SWITCH_CREATE (LX_TZ_SWITCH_CREATE_RET_VA-LX_IMAGE_BASE)
-#define TZ_SWITCH_FIND (LX_TZ_SWITCH_FIND_CALL_VA+5u-LX_IMAGE_BASE)
+#define TZ_FLAG (LX_TZ_FLAG_VA - LX_IMAGE_BASE)
+#define TZ_ZONE (LX_TZ_ZONE_VA - LX_IMAGE_BASE)
+#define TZ_LOCK (LX_TZ_LOCK_VA - LX_IMAGE_BASE)
+#define TZ_VIEW (LX_TZ_VIEW_VA - LX_IMAGE_BASE)
+#define TZ_PATH_CREATE (LX_TZ_PATH_CREATE_RET_VA - LX_IMAGE_BASE)
+#define TZ_PATH_FIND (LX_TZ_PATH_FIND_CALL_VA + 5u - LX_IMAGE_BASE)
+#define TZ_SWITCH_CREATE (LX_TZ_SWITCH_CREATE_RET_VA - LX_IMAGE_BASE)
+#define TZ_SWITCH_FIND (LX_TZ_SWITCH_FIND_CALL_VA + 5u - LX_IMAGE_BASE)
 /* gate_path.h's path_pass_open, as Windows' path_thread_class reads it (warp and tempzone attribution only). */
-enum {PATH_THREAD_NONE,PATH_THREAD_MOVEWORKER,PATH_THREAD_MAIN,PATH_THREAD_PASS,PATH_THREAD_OTHER};
+enum {
+    PATH_THREAD_NONE,
+    PATH_THREAD_MOVEWORKER,
+    PATH_THREAD_MAIN,
+    PATH_THREAD_PASS,
+    PATH_THREAD_OTHER
+};
 static unsigned path_thread_class(void) {
-    DWORD id=GetCurrentThreadId();
-    if(id==ui_thread) return PATH_THREAD_MOVEWORKER;
-    if(id==main_thread) return PATH_THREAD_MAIN;
-    return InterlockedCompareExchange(&path_pass_open,0,0)?PATH_THREAD_PASS:PATH_THREAD_OTHER;
+    DWORD id = GetCurrentThreadId();
+    if (id == ui_thread) {
+        return PATH_THREAD_MOVEWORKER;
+    }
+    if (id == main_thread) {
+        return PATH_THREAD_MAIN;
+    }
+    return InterlockedCompareExchange(&path_pass_open, 0, 0) ? PATH_THREAD_PASS : PATH_THREAD_OTHER;
 }
 static const char *path_thread_name(unsigned c) {
-    static const char *const names[]={"none","moveworker","main","pass","other"};
-    return c<sizeof(names)/sizeof(*names)?names[c]:"?";
+    static const char *const names[] = {"none", "moveworker", "main", "pass", "other"};
+    return c < sizeof(names) / sizeof(*names) ? names[c] : "?";
 }
 /* The engine's XLib::Mutex Lock/Unlock for the slot; a test sets stand-ins. */
-static void (*lxtz_lock)(void *),(*lxtz_unlock)(void *);
-static void lxtz_mutex(void *m,int lock) {
-    void (*f)(void *)=lock?(lxtz_lock?lxtz_lock:(void(*)(void*))(void*)LX(LX_MUTEX_LOCK_VA)):(lxtz_unlock?lxtz_unlock:(void(*)(void*))(void*)LX(LX_MUTEX_UNLOCK_VA));
+static void (*lxtz_lock)(void *), (*lxtz_unlock)(void *);
+static void lxtz_mutex(void *m, int lock) {
+    void (*f)(void *) = lock ? (lxtz_lock ? lxtz_lock : (void (*)(void *))(void *)LX(LX_MUTEX_LOCK_VA))
+                             : (lxtz_unlock ? lxtz_unlock : (void (*)(void *))(void *)LX(LX_MUTEX_UNLOCK_VA));
     f(m);
 }
 #ifndef InterlockedIncrement /* tz_addref's +0x40 (gate_actor_all.h has the same) */
-#define InterlockedIncrement(p) __atomic_add_fetch((p),1,__ATOMIC_SEQ_CST)
+#define InterlockedIncrement(p) __atomic_add_fetch((p), 1, __ATOMIC_SEQ_CST)
 #endif
 #define CRITICAL_SECTION void
-#define EnterCriticalSection(mutex) lxtz_mutex((mutex),1)
-#define LeaveCriticalSection(mutex) lxtz_mutex((mutex),0)
+#define EnterCriticalSection(mutex) lxtz_mutex((mutex), 1)
+#define LeaveCriticalSection(mutex) lxtz_mutex((mutex), 0)
 #define GetLastError() ((DWORD)errno)
-#define SetLastError(e) (errno=(int)(e))
-#define __try if(1)
+#define SetLastError(e) (errno = (int)(e))
+#define __try if (1)
 #define __finally
-#include "lockstep_tempzone_order.h"
+#include "determinism/navigation/tempzone_order.h"
 #undef CRITICAL_SECTION
 #undef EnterCriticalSection
 #undef LeaveCriticalSection
@@ -81,194 +92,371 @@ static void lxtz_mutex(void *m,int lock) {
 #undef __try
 #undef __finally
 /* ---- the native calls ---- */
-typedef int64_t *(*lxtz_find_fn)(int64_t *,void *,const void *,unsigned);
+typedef int64_t *(*lxtz_find_fn)(int64_t *, void *, const void *, unsigned);
 static lxtz_find_fn lxtz_find_target; /* tests only; NULL calls 0x12981b0 */
 /* The query hands the position to the zone builder 0x1143620, which loads it with movaps (0x11436f5): it must be 16-byte
  * aligned, as the request blocks' stack vectors are. A grant passes a candidate's copy (tz_candidate_t.position, 8 mod
  * 16 at odd indices; lx12a: the MoveWorker's #GP at 0x11436f5 at tick 1810 on the client whose winning request was
  * noted second), so every call goes through an aligned copy of the 16 bytes. */
-static int64_t *lxtz_native(void *sector,int64_t *out,const void *position,unsigned char create) {
-    float aligned[4] __attribute__((aligned(16)));memcpy(aligned,position,sizeof(aligned));
-    return (lxtz_find_target?lxtz_find_target:(lxtz_find_fn)(void*)LX(LX_TZ_FIND_VA))(out,sector,aligned,create);
+static int64_t *lxtz_native(void *sector, int64_t *out, const void *position, unsigned char create) {
+    float aligned[4] __attribute__((aligned(16)));
+    memcpy(aligned, position, sizeof(aligned));
+    return (lxtz_find_target ? lxtz_find_target : (lxtz_find_fn)(void *)LX(LX_TZ_FIND_VA))(out, sector,
+                                                                                           aligned, create);
 }
-static tz_find_fn tz_original(void) {return tz_original_override?tz_original_override:lxtz_native;}
+static tz_find_fn tz_original(void) {
+    return tz_original_override ? tz_original_override : lxtz_native;
+}
 static void tz_release_ref(int64_t *ref) {
-    if(tz_release_override) tz_release_override(ref);else ((tz_release_fn)(void*)LX(LX_TZ_RESET_VA))(ref);
+    if (tz_release_override) {
+        tz_release_override(ref);
+    } else {
+        ((tz_release_fn)(void *)LX(LX_TZ_RESET_VA))(ref);
+    }
 }
 static uint32_t tz_site(uintptr_t ret) {
-    return ret>=(uintptr_t)image && ret<(uintptr_t)LX(LXW_IMAGE_END)?(uint32_t)(ret-(uintptr_t)image):0xffffffffu;
+    return ret >= (uintptr_t)image && ret < (uintptr_t)LX(LXW_IMAGE_END) ? (uint32_t)(ret - (uintptr_t)image)
+                                                                         : 0xffffffffu;
 }
 /* native_gate_tempzone_record: not ported (FindZoneAt, the creator and IsClass are not mapped in this executable), so
  * tz_record_arm refuses here and the Linux gate binds no gate.tempzone_record. */
-static int tz_record_platform_synced(void) {return 0;}
-static void tz_record_platform_waits(LONG64 *waits,LONG64 *max_us) {*waits=0;*max_us=0;}
-static tz_create_fn tz_record_platform_create(void) {return NULL;}
-static int tz_record_platform_ready(void) {return 0;}
-static unsigned tz_record_platform_stack(uint32_t *out,unsigned n) {(void)out;(void)n;return 0;}
+static int tz_record_platform_synced(void) {
+    return 0;
+}
+static void tz_record_platform_waits(LONG64 *waits, LONG64 *max_us) {
+    *waits = 0;
+    *max_us = 0;
+}
+static tz_create_fn tz_record_platform_create(void) {
+    return NULL;
+}
+static int tz_record_platform_ready(void) {
+    return 0;
+}
+static unsigned tz_record_platform_stack(uint32_t *out, unsigned n) {
+    (void)out;
+    (void)n;
+    return 0;
+}
 /* The job context for the grant: TLS game time 0, the keyed word; leave restores both. tls is the thread pointer. */
-static void tz_context_enter(tz_context_t *s,unsigned char *tls,uint64_t seed) {
-    const uint64_t zero=0;s->tls=tls;s->seed=s->exit=seed;s->time=s->word=0;
-    double *time=tls?gate_tls_time(tls):NULL;uint64_t *word=tls?gate_tls_rng(tls):NULL;
-    if(!time || !word) {s->tls=NULL;return;}
-    memcpy(&s->time,time,8);memcpy(&s->word,word,8);memcpy(time,&zero,8);memcpy(word,&seed,8);
+static void tz_context_enter(tz_context_t *s, unsigned char *tls, uint64_t seed) {
+    const uint64_t zero = 0;
+    s->tls = tls;
+    s->seed = s->exit = seed;
+    s->time = s->word = 0;
+    double *time = tls ? gate_tls_time(tls) : NULL;
+    uint64_t *word = tls ? gate_tls_rng(tls) : NULL;
+    if (!time || !word) {
+        s->tls = NULL;
+        return;
+    }
+    memcpy(&s->time, time, 8);
+    memcpy(&s->word, word, 8);
+    memcpy(time, &zero, 8);
+    memcpy(word, &seed, 8);
 }
 static void tz_context_leave(tz_context_t *s) {
-    if(!s->tls) return;
-    double *time=gate_tls_time(s->tls);uint64_t *word=gate_tls_rng(s->tls);
-    memcpy(&s->exit,word,8);memcpy(time,&s->time,8);memcpy(word,&s->word,8);
+    if (!s->tls) {
+        return;
+    }
+    double *time = gate_tls_time(s->tls);
+    uint64_t *word = gate_tls_rng(s->tls);
+    memcpy(&s->exit, word, 8);
+    memcpy(time, &s->time, 8);
+    memcpy(word, &s->word, 8);
 }
 /* Entered by jmp from the stub: the return address read is the native caller's. Itanium order. */
-static __attribute__((noinline)) int64_t *lxtz_find(int64_t *out,void *sector,const void *position,unsigned create) {
-    return tz_find_run(tz_original(),(uintptr_t)__builtin_return_address(0),sector,out,position,(unsigned char)create);
+static __attribute__((noinline)) int64_t *lxtz_find(int64_t *out, void *sector, const void *position,
+                                                    unsigned create) {
+    return tz_find_run(tz_original(), (uintptr_t)__builtin_return_address(0), sector, out, position,
+                       (unsigned char)create);
 }
 /* ---- the three redirected calls ---- */
 #define LXTZ_SITES 3u
-typedef struct {const char *name;uint32_t call_va,block_va;} lxtz_site_t;
-static const lxtz_site_t lxtz_sites[LXTZ_SITES]={
-    {"path_find",LX_TZ_PATH_FIND_CALL_VA,LX_TZ_PATH_FIND_CALL_VA&~15u},
-    {"switch_find",LX_TZ_SWITCH_FIND_CALL_VA,LX_TZ_SWITCH_FIND_CALL_VA&~15u},
-    {"other",LX_TZ_OTHER_CALL_VA,LX_TZ_OTHER_CALL_VA&~15u}};
+typedef struct {
+    const char *name;
+    uint32_t call_va, block_va;
+} lxtz_site_t;
+static const lxtz_site_t lxtz_sites[LXTZ_SITES] = {
+        {"path_find", LX_TZ_PATH_FIND_CALL_VA, LX_TZ_PATH_FIND_CALL_VA & ~15u},
+        {"switch_find", LX_TZ_SWITCH_FIND_CALL_VA, LX_TZ_SWITCH_FIND_CALL_VA & ~15u},
+        {"other", LX_TZ_OTHER_CALL_VA, LX_TZ_OTHER_CALL_VA & ~15u}};
 static unsigned char *lxtz_page;
 static unsigned char lxtz_site_done[LXTZ_SITES];
 static int lxtz_patched;
 /* The aligned 16 bytes holding site i's rel32, with the rel32 leading to target. */
-static int lxtz_block(unsigned i,const void *target,unsigned __int128 *out) {
-    const lxtz_site_t *s=&lxtz_sites[i];unsigned at=s->call_va+1-s->block_va;
-    if(at>12u) return 0;
-    unsigned char b[16];memcpy(b,LX(s->block_va),16);
-    int32_t d=(int32_t)((intptr_t)target-(intptr_t)(LX(s->call_va)+5));memcpy(b+at,&d,4);memcpy(out,b,16);
+static int lxtz_block(unsigned i, const void *target, unsigned __int128 *out) {
+    const lxtz_site_t *s = &lxtz_sites[i];
+    unsigned at = s->call_va + 1 - s->block_va;
+    if (at > 12u) {
+        return 0;
+    }
+    unsigned char b[16];
+    memcpy(b, LX(s->block_va), 16);
+    int32_t d = (int32_t)((intptr_t)target - (intptr_t)(LX(s->call_va) + 5));
+    memcpy(b + at, &d, 4);
+    memcpy(out, b, 16);
     return 1;
 }
 /* 0 original, 1 ours, -1 anything else. */
 static int lxtz_site_state(unsigned i) {
-    const lxtz_site_t *s=&lxtz_sites[i];unsigned char op;int32_t d;
-    if(!gate_read_local(LX(s->call_va),&op,1) || op!=0xe8 || !gate_read_local(LX(s->call_va)+1,&d,4)) return -1;
-    unsigned char *to=LX(s->call_va)+5+d;
-    if(to==LX(LX_TZ_FIND_VA)) return 0;
-    if(lxtz_page && to==lxtz_page) return 1;
+    const lxtz_site_t *s = &lxtz_sites[i];
+    unsigned char op;
+    int32_t d;
+    if (!gate_read_local(LX(s->call_va), &op, 1) || op != 0xe8 ||
+        !gate_read_local(LX(s->call_va) + 1, &d, 4)) {
+        return -1;
+    }
+    unsigned char *to = LX(s->call_va) + 5 + d;
+    if (to == LX(LX_TZ_FIND_VA)) {
+        return 0;
+    }
+    if (lxtz_page && to == lxtz_page) {
+        return 1;
+    }
     return -1;
 }
-static int lxtz_swap(unsigned i,const void *from,const void *to) {
-    unsigned __int128 expected,desired;
-    return lxtz_block(i,from,&expected) && lxtz_block(i,to,&desired) && gate_code_swap128(LX(lxtz_sites[i].block_va),expected,desired);
+static int lxtz_swap(unsigned i, const void *from, const void *to) {
+    unsigned __int128 expected, desired;
+    return lxtz_block(i, from, &expected) && lxtz_block(i, to, &desired) &&
+           gate_code_swap128(LX(lxtz_sites[i].block_va), expected, desired);
 }
 /* jmp [rip+0]; abs64 to lxtz_find, one stub for the three sites. */
-static void lxtz_write_stub(unsigned char *p) {void *t=(void*)lxtz_find;p[0]=0xff;p[1]=0x25;memset(p+2,0,4);memcpy(p+6,&t,8);}
+static void lxtz_write_stub(unsigned char *p) {
+    void *t = (void *)lxtz_find;
+    p[0] = 0xff;
+    p[1] = 0x25;
+    memset(p + 2, 0, 4);
+    memcpy(p + 6, &t, 8);
+}
 static int lxtz_stub_ok(void) {
-    if(!lxtz_page) return 0;
-    void *t;memcpy(&t,lxtz_page+6,8);return lxtz_page[0]==0xff && lxtz_page[1]==0x25 && t==(void*)lxtz_find;
+    if (!lxtz_page) {
+        return 0;
+    }
+    void *t;
+    memcpy(&t, lxtz_page + 6, 8);
+    return lxtz_page[0] == 0xff && lxtz_page[1] == 0x25 && t == (void *)lxtz_find;
 }
 static const lx_site *lxtz_site_named(const char *name) {
-    for(unsigned i=0;i<gate_site_count;i++) if(!strcmp(gate_sites[i].name,name)) return &gate_sites[i];
+    for (unsigned i = 0; i < gate_site_count; i++) {
+        if (!strcmp(gate_sites[i].name, name)) {
+            return &gate_sites[i];
+        }
+    }
     return NULL;
 }
 /* The pins, each with a redirected call's displacement read as the original's. */
 static int lxtz_pins(void) {
-    static const char *const names[]={"tempzone_find","tempzone_active","tempzone_view","tempzone_reset","tempzone_addref",
-        "tempzone_path_create","tempzone_path_store","tempzone_path_find","tempzone_switch_create","tempzone_switch_find",
-        "tempzone_switch_store","tempzone_runpass_test","tempzone_runpass_clear","tempzone_region_call"};
-    for(unsigned k=0;k<sizeof(names)/sizeof(*names);k++) {
-        const lx_site *s=lxtz_site_named(names[k]);unsigned char copy[0x400];
-        if(!s || s->length>sizeof(copy) || !gate_read_local(LX(s->va),copy,s->length)) return 0;
-        for(unsigned i=0;i<LXTZ_SITES;i++) {
-            uint32_t c=lxtz_sites[i].call_va;if(c+5<=s->va || c>=s->va+s->length) continue;
-            if(c<s->va || c+5>s->va+s->length || lxtz_site_state(i)<0) return 0;
-            int32_t d=(int32_t)((intptr_t)LX(LX_TZ_FIND_VA)-(intptr_t)(LX(c)+5));memcpy(copy+(c-s->va)+1,&d,4);
+    static const char *const names[] = {
+            "tempzone_find",          "tempzone_active",       "tempzone_view",
+            "tempzone_reset",         "tempzone_addref",       "tempzone_path_create",
+            "tempzone_path_store",    "tempzone_path_find",    "tempzone_switch_create",
+            "tempzone_switch_find",   "tempzone_switch_store", "tempzone_runpass_test",
+            "tempzone_runpass_clear", "tempzone_region_call"};
+    for (unsigned k = 0; k < sizeof(names) / sizeof(*names); k++) {
+        const lx_site *s = lxtz_site_named(names[k]);
+        unsigned char copy[0x400];
+        if (!s || s->length > sizeof(copy) || !gate_read_local(LX(s->va), copy, s->length)) {
+            return 0;
         }
-        if(!hash_ok(copy,s->length,s->sha256)) return 0;
+        for (unsigned i = 0; i < LXTZ_SITES; i++) {
+            uint32_t c = lxtz_sites[i].call_va;
+            if (c + 5 <= s->va || c >= s->va + s->length) {
+                continue;
+            }
+            if (c < s->va || c + 5 > s->va + s->length || lxtz_site_state(i) < 0) {
+                return 0;
+            }
+            int32_t d = (int32_t)((intptr_t)LX(LX_TZ_FIND_VA) - (intptr_t)(LX(c) + 5));
+            memcpy(copy + (c - s->va) + 1, &d, 4);
+        }
+        if (!hash_ok(copy, s->length, s->sha256)) {
+            return 0;
+        }
     }
     return 1;
 }
 static int tz_owned(void) {
-    if(!lxtz_patched) return 1;
-    for(unsigned i=0;i<LXTZ_SITES;i++) if(lxtz_site_state(i)!=1) return 0;
+    if (!lxtz_patched) {
+        return 1;
+    }
+    for (unsigned i = 0; i < LXTZ_SITES; i++) {
+        if (lxtz_site_state(i) != 1) {
+            return 0;
+        }
+    }
     return lxtz_stub_ok();
 }
 /* Before the first admitted frame, on the MoveWorker; needs the pathing join (options&1) and the world identities. */
-static int tz_arm(int mode,unsigned options) {
-    if(tz_installed) return stats.active && mode==tz_mode; /* Identical rerun after a loading-UI reload. */
-    if(mode==TZ_OBSERVE) {tz_stage="observe_unported";return 0;}
-    if(mode!=TZ_ORDER || !stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId()!=ui_thread || !(options&1)) return 0;
-    if(!world_identity_installed) {tz_stage="needs";return 0;}
-    if(!lxtz_pins()) {tz_stage="pins";return 0;}
-    for(unsigned i=0;i<LXTZ_SITES;i++) if(lxtz_site_state(i)!=0) {tz_stage="site";return 0;}
-    if(!lxtz_page) lxtz_page=gate_near_page(LX(LX_TZ_PATH_FIND_CALL_VA));
-    if(!lxtz_page) {tz_stage="page";return 0;}
-    for(unsigned i=0;i<LXTZ_SITES;i++) {
-        intptr_t d=(intptr_t)lxtz_page-(intptr_t)(LX(lxtz_sites[i].call_va)+5);
-        if(d<INT32_MIN || d>INT32_MAX) {tz_stage="page";return 0;}
+static int tz_arm(int mode, unsigned options) {
+    if (tz_installed) {
+        return stats.active && mode == tz_mode; /* Identical rerun after a loading-UI reload. */
     }
-    if(mprotect(lxtz_page,GATE_PAGE,PROT_READ|PROT_WRITE)) {tz_stage="page";return 0;}
-    memset(lxtz_page,0xcc,GATE_PAGE);lxtz_write_stub(lxtz_page);
-    if(mprotect(lxtz_page,GATE_PAGE,PROT_READ|PROT_EXEC)) {tz_stage="page";return 0;}
-    tz_noted=tz_rows=tz_failures=tz_finds=tz_misses=tz_creates=tz_unblocked=tz_other_creates=tz_other_made=tz_other_in_pass=tz_outside=0;
-    tz_passes=tz_blocks=tz_opens=tz_cleared=tz_granted=tz_stored=tz_found=tz_waits=tz_overflow=tz_requests=tz_max=tz_drew=tz_unmapped=tz_gone=0;
-    tz_blocked=tz_open=0;
-    tz_mode=mode;InterlockedExchange(&tz_active,1);
-    for(unsigned i=0;i<LXTZ_SITES;i++) {
-        if(!lxtz_swap(i,LX(LX_TZ_FIND_VA),lxtz_page)) {
-            for(unsigned j=0;j<i;j++) if(lxtz_site_done[j] && lxtz_swap(j,lxtz_page,LX(LX_TZ_FIND_VA))) lxtz_site_done[j]=0;
-            InterlockedExchange(&tz_active,0);tz_stage="entry";return 0;
+    if (mode == TZ_OBSERVE) {
+        tz_stage = "observe_unported";
+        return 0;
+    }
+    if (mode != TZ_ORDER || !stats.active || (boot_mode && boot_phase) || stats.issued ||
+        GetCurrentThreadId() != ui_thread || !(options & 1)) {
+        return 0;
+    }
+    if (!world_identity_installed) {
+        tz_stage = "needs";
+        return 0;
+    }
+    if (!lxtz_pins()) {
+        tz_stage = "pins";
+        return 0;
+    }
+    for (unsigned i = 0; i < LXTZ_SITES; i++) {
+        if (lxtz_site_state(i) != 0) {
+            tz_stage = "site";
+            return 0;
         }
-        lxtz_site_done[i]=1;
     }
-    lxtz_patched=1;tz_installed=1;tz_restored=0;tz_stage="armed";return 1;
+    if (!lxtz_page) {
+        lxtz_page = gate_near_page(LX(LX_TZ_PATH_FIND_CALL_VA));
+    }
+    if (!lxtz_page) {
+        tz_stage = "page";
+        return 0;
+    }
+    for (unsigned i = 0; i < LXTZ_SITES; i++) {
+        intptr_t d = (intptr_t)lxtz_page - (intptr_t)(LX(lxtz_sites[i].call_va) + 5);
+        if (d < INT32_MIN || d > INT32_MAX) {
+            tz_stage = "page";
+            return 0;
+        }
+    }
+    if (mprotect(lxtz_page, GATE_PAGE, PROT_READ | PROT_WRITE)) {
+        tz_stage = "page";
+        return 0;
+    }
+    memset(lxtz_page, 0xcc, GATE_PAGE);
+    lxtz_write_stub(lxtz_page);
+    if (mprotect(lxtz_page, GATE_PAGE, PROT_READ | PROT_EXEC)) {
+        tz_stage = "page";
+        return 0;
+    }
+    tz_noted = tz_rows = tz_failures = tz_finds = tz_misses = tz_creates = tz_unblocked = tz_other_creates =
+            tz_other_made = tz_other_in_pass = tz_outside = 0;
+    tz_passes = tz_blocks = tz_opens = tz_cleared = tz_granted = tz_stored = tz_found = tz_waits =
+            tz_overflow = tz_requests = tz_max = tz_drew = tz_unmapped = tz_gone = 0;
+    tz_blocked = tz_open = 0;
+    tz_mode = mode;
+    InterlockedExchange(&tz_active, 1);
+    for (unsigned i = 0; i < LXTZ_SITES; i++) {
+        if (!lxtz_swap(i, LX(LX_TZ_FIND_VA), lxtz_page)) {
+            for (unsigned j = 0; j < i; j++) {
+                if (lxtz_site_done[j] && lxtz_swap(j, lxtz_page, LX(LX_TZ_FIND_VA))) {
+                    lxtz_site_done[j] = 0;
+                }
+            }
+            InterlockedExchange(&tz_active, 0);
+            tz_stage = "entry";
+            return 0;
+        }
+        lxtz_site_done[i] = 1;
+    }
+    lxtz_patched = 1;
+    tz_installed = 1;
+    tz_restored = 0;
+    tz_stage = "armed";
+    return 1;
 }
-static int tz_after_join(void) {return tz_after_join_with(gate_tls_self());}
+static int tz_after_join(void) {
+    return tz_after_join_with(gate_tls_self());
+}
 /* Main-thread tick check; any failure stops the gate with reason 144. */
 static int tz_check(void) {
-    if(InterlockedCompareExchange64(&tz_failures,0,0)) return 0;
-    const char *why=!tz_owned()?"entry_changed":!lxtz_pins()?"block_changed":NULL;
-    if(why) {tz_stage=why;InterlockedIncrement64(&tz_failures);return 0;}
+    if (InterlockedCompareExchange64(&tz_failures, 0, 0)) {
+        return 0;
+    }
+    const char *why = !tz_owned() ? "entry_changed" : !lxtz_pins() ? "block_changed" : NULL;
+    if (why) {
+        tz_stage = why;
+        InterlockedIncrement64(&tz_failures);
+        return 0;
+    }
     return 1;
 }
 static void tz_restore(void) {
-    InterlockedExchange(&tz_active,0);
+    InterlockedExchange(&tz_active, 0);
     tz_pending_clear(); /* the zones held for a repeated request give their references back, as on Windows */
-    tz_record_clear();tz_record=0;
+    tz_record_clear();
+    tz_record = 0;
     tz_unpark(); /* a slot changed meanwhile stays as it is */
-    if(!tz_installed) return;
-    if(lxtz_patched) {
-        int all=1;
-        for(unsigned i=0;i<LXTZ_SITES;i++) if(lxtz_site_done[i]) {
-            int state=lxtz_site_state(i);
-            if((state==1 && lxtz_swap(i,lxtz_page,LX(LX_TZ_FIND_VA))) || state==0) lxtz_site_done[i]=0;else all=0;
-        }
-        if(!all) return; /* a foreign value stays */
-        lxtz_patched=0;
+    if (!tz_installed) {
+        return;
     }
-    tz_installed=0;tz_restored=1;
+    if (lxtz_patched) {
+        int all = 1;
+        for (unsigned i = 0; i < LXTZ_SITES; i++) {
+            if (lxtz_site_done[i]) {
+                int state = lxtz_site_state(i);
+                if ((state == 1 && lxtz_swap(i, lxtz_page, LX(LX_TZ_FIND_VA))) || state == 0) {
+                    lxtz_site_done[i] = 0;
+                } else {
+                    all = 0;
+                }
+            }
+        }
+        if (!all) {
+            return; /* a foreign value stays */
+        }
+        lxtz_patched = 0;
+    }
+    tz_installed = 0;
+    tz_restored = 1;
 }
 /* gate_path.h's release site: the slot parked for the pass (1), and after the join the slot back and at most one grant. */
 static int lxtz_before_release(void) {
-    if(stats.active && !tz_before_release()) {InterlockedIncrement64(&tz_failures);return 0;}
+    if (stats.active && !tz_before_release()) {
+        InterlockedIncrement64(&tz_failures);
+        return 0;
+    }
     return 1;
 }
 static int lxtz_after_join(void) {
-    if(stats.active && !tz_after_join()) {InterlockedIncrement64(&tz_failures);return 0;}
+    if (stats.active && !tz_after_join()) {
+        InterlockedIncrement64(&tz_failures);
+        return 0;
+    }
     return 1;
 }
 static int lua_tempzone_order(lua_State *L) {
-    size_t length=0;const char *mode=p_lua_tolstring(L,1,&length);
-    int m=mode && length==5 && !memcmp(mode,"order",5)?TZ_ORDER:mode && length==7 && !memcmp(mode,"observe",7)?TZ_OBSERVE:TZ_OFF;
-    p_lua_pushnumber(L,m!=TZ_OFF && tz_arm(m,path_options));return 1;
+    size_t length = 0;
+    const char *mode = p_lua_tolstring(L, 1, &length);
+    int m = mode && length == 5 && !memcmp(mode, "order", 5)     ? TZ_ORDER
+            : mode && length == 7 && !memcmp(mode, "observe", 7) ? TZ_OBSERVE
+                                                                 : TZ_OFF;
+    p_lua_pushnumber(L, m != TZ_OFF && tz_arm(m, path_options));
+    return 1;
 }
 static int lua_tempzone_order_status(lua_State *L) {
-    char out[1536];   /* with the live and record fields: about 1150 characters at the widest values */
-    int n=0;
-    if(accept_ui()) {
-        n=tz_status(out,sizeof(out));
+    char out[1536]; /* with the live and record fields: about 1150 characters at the widest values */
+    int n = 0;
+    if (accept_ui()) {
+        n = tz_status(out, sizeof(out));
     }
-    if(n) {
-        p_lua_pushlstring(L,out,(size_t)n);
-    }
-    else {
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
         p_lua_pushnil(L);
     }
     return 1;
 }
 static int lua_tempzone_order_row(lua_State *L) {
-    double index=p_lua_tonumber(L,1);char out[384];int n=0;
-    if(accept_ui() && isfinite(index) && index>=0 && index<9007199254740992.0 && floor(index)==index) n=tz_row((uint64_t)index,out,sizeof(out));
-    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+    double index = p_lua_tonumber(L, 1);
+    char out[384];
+    int n = 0;
+    if (accept_ui() && isfinite(index) && index >= 0 && index < 9007199254740992.0 && floor(index) == index) {
+        n = tz_row((uint64_t)index, out, sizeof(out));
+    }
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
 }

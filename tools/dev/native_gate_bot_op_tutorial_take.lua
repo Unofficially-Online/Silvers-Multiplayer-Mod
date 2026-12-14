@@ -124,7 +124,7 @@ function M.tutorial_missions(tools)
  return found
 end
 
--- Missions per player (src/native/engine/lockstep_mission_owners.h): the tutorial's tree becomes slot k's, as a
+-- Missions per player (src/native/engine/players/missions/mission_owners.h): the tutorial's tree becomes slot k's, as a
 -- replayed accept makes an offer's tree its slot's. The tutorial's mission is its cue Start (create_mission cue=Start,
 -- the offer's cue too), the root of the whole static tree: claimed for slot k by its runtime ID (gate.mpp_claim, what
 -- the core does for SignalObject(actor, 'accept', offer)), every later frame of Tutorial_Init, the steps, the

@@ -65,10 +65,11 @@ import capstone
 from capstone import x86_const as X
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gen_rust_tables  # noqa: E402
 import lockstep_linux_map as lm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADER = ROOT / 'src/native/engine/lockstep_exact_reciprocal_sites.h'
+HEADER = ROOT / 'src/native/engine/determinism/float/exact_reciprocal_sites.h'
 LINUX_HEADER = ROOT / 'src/native/portable_math/preload/exact_reciprocal_linux_sites.h'
 AGENT_PINS = ROOT / 'src/rust/x4mp-agent/src/pinned.rs'
 KINDS = {'rcpss': 1, 'rsqrtss': 2}
@@ -687,6 +688,8 @@ def main():
         print(f'{header.name} matches ({len(rows)} windows)')
         return
     header.write_text(text, newline='\n')
+    if args.windows:
+        gen_rust_tables.sync(header)
     print(f'{header}: {len(rows)} windows')
     print('\n'.join(text.splitlines()[:3]))
 

@@ -42,7 +42,7 @@ What the interim cannot fix, and stage 2 does:
 - A player object's constructor and import (vfunc568) write globals while +0x230 points at that player: cockpit tint,
   input refresh, first-person refresh, the input counter at 0x38f4e80, universe+0x470. For some the last player
   loaded wins, for others the first. Connecting P_k would also repoint the universe's cameras (0x71a560; the same
-  issue is handled in `lockstep_pilot_foot_body.h`).
+  issue is handled in `players/on_foot/pilot_foot_body.h`).
 - A player's per-frame update runs by walking the world tree, so a P_k that is held but not connected does nothing
   until the take.
 - Only Import and the append touch +0x200. 1129 functions read +0x230; all expect one player, which is fine while it
@@ -103,7 +103,7 @@ actions in slot k's scope can do the wrong thing where they assume the host. Not
 first guess at the rule (to be checked against the stock scripts):
 
 - starts a scene (start_cutscene, show_notification of a call, speak): run in k's scope; the scene is k's
-  (the shown-script rule of `lockstep_mission_owners.h` already presents a tree's claimed script for its slot);
+  (the shown-script rule of `players/missions/mission_owners.h` already presents a tree's claimed script for its slot);
 - gives a reward (reward_player, add_money to player, unlock blueprints/licences): in coop the faction is shared, so
   once for the group, in k's scope; with factions, k's own faction;
 - spawns near "the player" (create_ship / create_object with player.sector or player.entity positions): k's

@@ -1,0 +1,172 @@
+/* Runtime IDs, part: caller table storage, the map's layout, the agreed head, the local lists' swap. */
+
+/* ---- Caller table storage, failures ---- */
+
+static rid_caller_t rid_callers[RID_CALLERS];
+static SRWLOCK rid_callers_lock = SRWLOCK_INIT;
+static unsigned rid_caller_count;
+static int rid_fail(const char *why) {
+    rid_stage = why;
+    InterlockedIncrement64(&rid_failures);
+    return 0;
+}
+/* ---- The map's layout ---- */
+
+static unsigned char *rid_map(void) {
+    return *(unsigned char *volatile *)(X4P(RID_MAP));
+}
+/* The bucket of a 1-based slot and its index in it; NULL when the slot's block does not exist. */
+static unsigned char *rid_bucket(unsigned char *map, uint32_t slot, unsigned *entry) {
+    if (!slot) {
+        return NULL;
+    }
+    const uint32_t index = slot - 1u, block = index >> 20;
+    if (block >= 32u) {
+        return NULL;
+    }
+    unsigned char *base = *(unsigned char *volatile *)(map + RID_F_BLOCKS + block * 8u);
+    if (!base) {
+        return NULL;
+    }
+    const uint32_t low = index & 0xfffffu;
+    *entry = low % 3u;
+    return base + (uint64_t)(low / 3u) * 0x20u;
+}
+static volatile uint64_t *rid_slot(unsigned char *map, uint32_t slot) {
+    unsigned entry;
+    unsigned char *b = rid_bucket(map, slot, &entry);
+    return b ? (volatile uint64_t *)(b + entry * 8u) : NULL;
+}
+static int rid_slot_used(unsigned char *map, uint32_t slot) {
+    unsigned entry;
+    unsigned char *b = rid_bucket(map, slot, &entry);
+    return !b || ((*(volatile uint32_t *)(b + 0x1c) >> (entry * 4u + 16u)) & 1u);
+}
+static uint32_t rid_slot_generation(unsigned char *map, uint32_t slot) {
+    unsigned entry;
+    unsigned char *b = rid_bucket(map, slot, &entry);
+    if (!b) {
+        return 0xffffffffu;
+    }
+    return (*(volatile uint32_t *)(b + 0x18 + (entry >> 1) * 4u) >> ((entry & 1u) * 16u)) & 0xffffu;
+}
+static rid_counts_t rid_counts(unsigned char *map) {
+    rid_counts_t c;
+    memset(&c, 0, sizeof(c));
+    c.inserts = *(volatile uint64_t *)(map + RID_F_INSERTS);
+    c.live = *(volatile uint32_t *)(map + RID_F_LIVE);
+    c.free = *(volatile uint32_t *)(map + RID_F_FREE);
+    c.generation = *(volatile uint32_t *)(map + RID_F_GENERATION);
+    c.head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    c.tail = *(volatile uint32_t *)(map + RID_F_TAIL);
+    return c;
+}
+/* Under the critical section: the ID the next allocation gets (AssignNewID, unless a new block is due first;
+ * free stays far above that). */
+static uint64_t rid_next(unsigned char *map) {
+    const uint32_t head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    return head ? ((uint64_t)(rid_slot_generation(map, head) & 0xffffu) << 25) | head : 0;
+}
+/* ---- Set mode: the agreed head ---- */
+
+/* Under the critical section: head and tail end up identical on every client. 0 with rid_stage set: nothing
+ * changed. */
+static int rid_apply(unsigned char *map, uint32_t base) {
+    const rid_counts_t c = rid_counts(map);
+    const uint32_t last = RID_BLOCK_LAST;
+    rid_stage = "head_past_base";
+    if (!c.head || c.head > base) {
+        return 0;
+    }
+    rid_stage = "block_layout";
+    if (!*(void *volatile *)(map + RID_F_BLOCKS) || *(void *volatile *)(map + RID_F_BLOCK1)) {
+        return 0;
+    }
+    rid_stage = "free_count";
+    if (c.free < last - c.head + 1u) {
+        return 0;
+    }
+    const uint32_t freed = c.free - (last - c.head + 1u);
+    /* The fresh run: every slot unused, generation 0, linked to its neighbours. */
+    rid_stage = "fresh_run";
+    for (uint32_t slot = c.head; slot <= last; slot++) {
+        const volatile uint64_t *p = rid_slot(map, slot);
+        if (!p || rid_slot_used(map, slot) || rid_slot_generation(map, slot)) {
+            return 0;
+        }
+        const uint64_t v = *p;
+        const uint32_t prev = (uint32_t)v, next = (uint32_t)(v >> 32);
+        if (prev != (slot == c.head ? 0u : slot - 1u)) {
+            return 0;
+        }
+        if (slot < last ? next != slot + 1u : (freed ? !next : next != 0u)) {
+            return 0;
+        }
+    }
+    /* Behind it: exactly the slots freed so far. */
+    rid_stage = "freed_run";
+    if (freed ? c.tail == last : c.tail != last) {
+        return 0;
+    }
+    uint32_t at = (uint32_t)(*rid_slot(map, last) >> 32), seen = 0;
+    for (; at && seen <= freed; seen++) {
+        const volatile uint64_t *p = rid_slot(map, at);
+        if (!p || rid_slot_used(map, at)) {
+            return 0;
+        }
+        if (!(uint32_t)(*p >> 32) && at != c.tail) {
+            return 0;
+        }
+        at = (uint32_t)(*p >> 32);
+    }
+    if (seen != freed) {
+        return 0;
+    }
+    volatile uint64_t *first = rid_slot(map, base), *end = rid_slot(map, last);
+    *first &= 0xffffffff00000000ULL; /* no previous slot */
+    *end &= 0xffffffffULL; /* no next slot */
+    *(volatile uint32_t *)(map + RID_F_HEAD) = base;
+    *(volatile uint32_t *)(map + RID_F_TAIL) = last;
+    *(volatile uint32_t *)(map + RID_F_FREE) = last - base + 1u;
+    rid_head_before = c.head;
+    rid_cut = freed;
+    rid_skipped = base - c.head;
+    rid_stage = "set";
+    return 1;
+}
+/* ---- Local lists in and out ---- */
+
+/* Under the critical section: AssignNewID and Remove work on this list until rid_local_out. */
+static void rid_local_in(unsigned char *map, const rid_local_t *list, rid_fields_t *shared) {
+    shared->head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    shared->tail = *(volatile uint32_t *)(map + RID_F_TAIL);
+    shared->free = *(volatile uint32_t *)(map + RID_F_FREE);
+    *(volatile uint32_t *)(map + RID_F_HEAD) = list->head;
+    *(volatile uint32_t *)(map + RID_F_TAIL) = list->tail;
+    *(volatile uint32_t *)(map + RID_F_FREE) = list->free + RID_FREE_MIN;
+}
+static void rid_local_out(unsigned char *map, rid_local_t *list, const rid_fields_t *shared) {
+    list->head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    list->tail = *(volatile uint32_t *)(map + RID_F_TAIL);
+    list->free = *(volatile uint32_t *)(map + RID_F_FREE) - RID_FREE_MIN;
+    *(volatile uint32_t *)(map + RID_F_HEAD) = shared->head;
+    *(volatile uint32_t *)(map + RID_F_TAIL) = shared->tail;
+    *(volatile uint32_t *)(map + RID_F_FREE) = shared->free;
+}
+static rid_local_t *rid_local_of(uint32_t slot) {
+    if (!slot) {
+        return NULL;
+    }
+    const uint32_t block = (slot - 1u) >> 20;
+#ifndef RID_OWN_PLATFORM
+    if (join_ids_built && block == RID_JOIN_BLOCK) {
+        return &join_ids_list;
+    }
+#endif
+    if (!rid_local_built) {
+        return NULL;
+    }
+    return block == RID_LOCAL_UI_BLOCK     ? &rid_local[RID_ROUTE_UI]
+           : block == RID_LOCAL_VIEW_BLOCK ? &rid_local[RID_ROUTE_VIEW]
+                                           : NULL;
+}

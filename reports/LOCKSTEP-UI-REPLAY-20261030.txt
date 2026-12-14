@@ -63,7 +63,7 @@ P3 bridges into scripts: not one action but a door to many. AddUITriggeredEvent,
 Global options in menus (gameoptions: autoroll, aim assist, stop ship in menus, collision assist...) are in the
 stock settings fingerprint already: a difference is a relay desync, not a replay item.
 
-2. THE MECHANISM (lockstep_ui_replay.h, native_gate_ui_replay, default off, stop reason 164)
+2. THE MECHANISM (presentation/ui/replay/ui_replay.h, native_gate_ui_replay, default off, stop reason 164)
 Capture on client k, in the local phases only (UI slot 6, render slot 10 where the HUD's scripts run, the slot 4
 dispatch of presentation ids; simulation code passes through untouched):
   native  a five-byte jump at the entry or block, through a private page near the image, to a C wrapper. The
@@ -133,7 +133,7 @@ Guard: FFI mutators of a family that is armed but not replayed yet return their 
   and similar react for slot 1 only.
 
 5. BUILT (default off, native_gate_ui_replay; files)
-  src/native/engine/lockstep_ui_replay.h, lockstep_ui_replay_lua.h, test_lockstep_ui_replay.h
+  src/native/engine/presentation/ui/replay/ui_replay.h, presentation/ui/replay/ui_replay/ui_replay_lua.h, presentation/ui/replay/tests/test_ui_replay.h
   tools/dev/native_gate_ui_replay_core.lua (Lua half), native_gate_ui_replay.xml (test fleet's owner only)
   tests/test_native_gate_ui_replay.py
   Small edits: the input mux in its three mirrors (kind 0x55), pstk verdicts (0x12f for slots 2+ with travel, 0x5b with
@@ -364,8 +364,8 @@ Guard: FFI mutators of a family that is armed but not replayed yet return their 
       call (p.present(true), then p.present(false)), where a person's click runs. Its UI_REPLAY_SCRIPT row ends in scope=1 (opened)
       or scope=0 (no scope on this client: slot 1's client, or no presentation). The other ops keep the canonical frame that U5b and
       U7 passed with.
-    lockstep_pilot_present.h pres_resume / gate.pilot_present_resume answer 1 when they opened the scope again (C test in
-      test_lockstep_pilot_slots.h: pause, resume, pause, resume inside the UI entry). The probe's own pause and resume are unchanged.
+    players/slots/pilot_present.h pres_resume / gate.pilot_present_resume answer 1 when they opened the scope again (C test in
+      players/slots/tests/test_pilot_slots.h: pause, resume, pause, resume inside the UI entry). The probe's own pause and resume are unchanged.
     The capture in the scope is the one before (pres_open is a local phase), as slot k's event, applied on every client through
     0x3e73f0 in slot k's scope: the record and its replay are unchanged, client 2 now produces one.
   The missile pair [F, save_009 of snapshot capture 005]:
@@ -427,7 +427,7 @@ Guard: FFI mutators of a family that is armed but not replayed yet return their 
     one client at a time (8640, 9400 client 1; 10050, 16520 client 2): equal counts at the end, apart in time; the target family.
   Choice: guidance stays the client's own (section 10: SetGuidance local, the presentation it is). Replayed, the mission manager's one
     active mission would carry slot k's guidance onto every client's HUD; "refuse before the change" does not apply (nothing refused
-    set it). What it runs in the simulation takes local IDs instead: lockstep_guidance_local.h, two rules read by rid_route_of for a
+    set it). What it runs in the simulation takes local IDs instead: determinism/creation/guidance_local.h, two rules read by rid_route_of for a
     stack the route table calls shared, both onto the ui list:
       md     an MD frame of the Guidance script is open on the frame thread (the script RNG's scopes: a cue's actions, its event
              conditions, MD timed checks, Cue_EnterWaiting, the Cue_RaiseCueEvent listeners; the static cue's "Guidance.*" name).

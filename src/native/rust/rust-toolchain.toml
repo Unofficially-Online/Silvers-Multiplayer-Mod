@@ -1,0 +1,6 @@
+# The gate's Rust toolchain: one pinned compiler for local builds and the GitHub runner (docs/NATIVE-RUST.md).
+[toolchain]
+channel = "1.94.1"
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"
+components = ["rustfmt", "clippy"]

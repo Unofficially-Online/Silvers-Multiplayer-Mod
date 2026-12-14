@@ -553,6 +553,7 @@ def main(argv=None):
                                               single_player_mark=args.single_player_mark, display=args.display,
                                               page_preview=args.page_preview, shots=args.shots,
                                               preview_pipe=args.preview_pipe, chat_name=args.chat_name,
+                                              chat_key=getattr(args, 'chat_key', None),
                                               auto_start=args.auto_start))
         print(json.dumps(result, indent=2, default=str))
         return 0 if result['outcome'] in ('played', 'closed', 'preview') else 1

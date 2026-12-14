@@ -1,6 +1,6 @@
 """Gravidar has_scanned contact changes: join GRAVIDAR_POST_ROW lines of two (or more) clients.
 
-native_gate_gravidar_posts (lockstep_gravidar_posts.h) logs one row per
+native_gate_gravidar_posts (determinism/scripts/radar/gravidar_posts.h) logs one row per
 has_scanned post of a keyed Gravidar unit that added or removed contacts: tick,
 unit key, set sizes and the added (plus) and removed (minus) contacts as
 portable keys (s:saved, c:created) or u:runtime/class for objects with neither;
@@ -12,7 +12,7 @@ Rows carry the scan's own inputs (a={...} for the scanning unit, {...} per
 contact, z=- for a contact the scan did not gather). A removed contact that the
 scan gathered within its bound in a near list of a later zone group than a
 wide-list scanner (stations) is a 'late' drop: the scanner was applied before
-that group's pair checks (lockstep_gravidar_wide.h); the group order follows
+that group's pair checks (determinism/scripts/radar/gravidar_wide.h); the group order follows
 zone addresses, so it differs between clients.
 
   python tools/dev/census_gravidar_posts.py <run>            (client1..N/x4lan-debug.txt)

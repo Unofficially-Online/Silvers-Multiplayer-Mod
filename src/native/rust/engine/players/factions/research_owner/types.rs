@@ -1,0 +1,98 @@
+//! Research owner's own numbers: the kinds of a slot's faction, the three uses, the stub page's layout, the ten
+//! sites (from the facts), the list limits and the receipt's hash.
+use x4::data::{player, production_module as module};
+
+/// A slot's faction not known yet (RSCH_UNKNOWN).
+pub const KIND_UNKNOWN: u8 = 0;
+/// A slot with its own faction (RSCH_OWN).
+pub const KIND_OWN: u8 = 1;
+/// A slot of X4's player faction, the shared library (RSCH_SHARED).
+pub const KIND_SHARED: u8 = 2;
+
+/// The use that posts a production event (RSCH_USE_POST).
+pub const USE_POST: u32 = 0;
+/// The use that asks whether an item is known (RSCH_USE_KNOWS).
+pub const USE_KNOWS: u32 = 1;
+/// The use that adds a finished research (RSCH_USE_ADD).
+pub const USE_ADD: u32 = 2;
+/// How many uses there are, each with a stub after the owner question's (RSCH_USES).
+pub const USES: u32 = 3;
+
+/// The last slot (pilot_inputs' PILOT_SLOTS; the Rust name differs, FAQ S30).
+pub const LAST_SLOT: u32 = 8;
+/// The kinds table's length (C's `rsch_kind[PILOT_SLOTS + 1]`).
+pub const KIND_SLOTS: usize = 9;
+/// Bytes of one stub on our page: the owner question's first, then one per use (RSCH_STUB).
+pub const STUB_BYTES: u32 = 32;
+/// Our near page's size (C's VirtualAlloc of 0x1000).
+pub const PAGE_BYTES: usize = 0x1000;
+/// The page's stubs must stay this far inside a rel32's reach of the regions.
+pub const REACH_MARGIN: i64 = 0x100_0000;
+/// The sites in X4's code, each an owner question and the call after it (RSCH_SITES).
+pub const SITE_COUNT: usize = 5;
+/// The library notices (RSCH_NOTICES).
+pub const NOTICE_COUNT: u32 = 5;
+/// Our limit on a list's entries (RSCH_ENTRIES_MAX).
+pub const ENTRIES_MAX: usize = 16384;
+/// A ware's ID text as sw_ware_id_cap writes it (C's `char id[48]`, `rsch_last_ware[48]`).
+pub const WARE_ID_BYTES: usize = 48;
+/// The receipt hash's start (FNV-1a 64 offset basis).
+pub const HASH_BASIS: u64 = 1_469_598_103_934_665_603;
+/// The receipt hash's multiplier (FNV-1a 64 prime).
+pub const HASH_PRIME: u64 = 1_099_511_628_211;
+/// The separator hashed after each ware ID (',').
+pub const HASH_SEPARATOR: u64 = 0x2c;
+/// Bytes of the owner question's call (`call [rax+slot*8]`).
+pub const OWNER_CALL_BYTES: usize = 6;
+/// Bytes of a use's call (`call rel32`).
+pub const USE_CALL_BYTES: usize = 5;
+/// The library's bytes (the blueprints' vector, then the research's).
+pub const LIBRARY_BYTES: usize = player::proposed::LIBRARY_SIZE as usize;
+
+/// One site: the owner question's call, the call after it, that call's target and which use it is.
+#[derive(Clone, Copy)]
+pub struct SitePair {
+    /// 9.00 RVA of the owner question's 6-byte call.
+    pub owner: u32,
+    /// 9.00 RVA of the 5-byte call that takes the universe's player.
+    pub using: u32,
+    /// 9.00 RVA that call reaches.
+    pub target: u32,
+    /// Which use's stub it gets (USE_*).
+    pub kind: u32,
+}
+
+/// The ten sites, as C's rsch_sites: production started, item known, research finished, production finished,
+/// production cancelled.
+pub const SITES: [SitePair; SITE_COUNT] = [
+    SitePair {
+        owner: module::proposed::site::PRODUCTION_STARTED_OWNER_CALL.rva,
+        using: module::site::PRODUCTION_STARTED_PLAYER_CALL.rva,
+        target: module::site::PRODUCTION_STARTED_PLAYER_CALL.target,
+        kind: USE_POST,
+    },
+    SitePair {
+        owner: module::proposed::site::ITEM_KNOWN_OWNER_CALL.rva,
+        using: module::proposed::site::ITEM_KNOWN_PLAYER_CALL.rva,
+        target: module::proposed::site::ITEM_KNOWN_PLAYER_CALL.target,
+        kind: USE_KNOWS,
+    },
+    SitePair {
+        owner: module::proposed::site::RESEARCH_FINISHED_OWNER_CALL.rva,
+        using: module::proposed::site::RESEARCH_FINISHED_PLAYER_CALL.rva,
+        target: module::proposed::site::RESEARCH_FINISHED_PLAYER_CALL.target,
+        kind: USE_ADD,
+    },
+    SitePair {
+        owner: module::proposed::site::PRODUCTION_FINISHED_OWNER_CALL.rva,
+        using: module::site::PRODUCTION_FINISHED_PLAYER_CALL.rva,
+        target: module::site::PRODUCTION_FINISHED_PLAYER_CALL.target,
+        kind: USE_POST,
+    },
+    SitePair {
+        owner: module::proposed::site::PRODUCTION_CANCELLED_OWNER_CALL.rva,
+        using: module::site::PRODUCTION_CANCELLED_PLAYER_CALL.rva,
+        target: module::site::PRODUCTION_CANCELLED_PLAYER_CALL.target,
+        kind: USE_POST,
+    },
+];

@@ -41,8 +41,8 @@ client's local player/camera sector.
 BUILD (coordinator)
 
   ZIG=<path to zig.exe from the engine-patches toolchain>
-  C="$ZIG cc -target x86_64-windows-gnu -mcx16 -std=c11 -O2 -Wall -Wextra -Werror -fms-extensions src/native/engine/portable_rotation.c"
-  $C -shared src/native/engine/lockstep_gate.c -lbcrypt -lws2_32 -o .local/sandbox/x4lan_gate_64.dll
+  C="$ZIG cc -target x86_64-windows-gnu -mcx16 -std=c11 -O2 -Wall -Wextra -Werror -fms-extensions src/native/engine/determinism/float/portable_rotation.c"
+  $C -shared src/native/engine/core/gate.c -lbcrypt -lws2_32 -o .local/sandbox/x4lan_gate_64.dll
   python tools/dev/native_gate_sandbox.py overlay --base .local/census/overlay-PilotB \
       --gate-dll .local/sandbox/x4lan_gate_64.dll --probe tools/dev/native_gate_probe.lua \
       --out .local/census/overlay-Sandbox3
@@ -203,7 +203,7 @@ X4'S OWN CONTROLS (--controls native, DEFAULT OFF)
 Build with --controls native (native_gate_pilot_capture_source = 'native'; a
 table sets it per client). Both clients park at tick 27 as before (the stock
 handoff: flight control off, the Steering model queued, identical on both
-clients); at tick 28 the gate installs src/native/engine/lockstep_pilot_native.h
+clients); at tick 28 the gate installs src/native/engine/players/input/pilot_native.h
 and gives X4's controls back: your key bindings, mouse steering (Shift+Space
 toggles it, cursor offset = turn rate), direct mouse steering, joystick and pad
 axes, the throttle axis, mouse wheel and throttle keys are processed by X4
@@ -272,8 +272,8 @@ clients sit in, is flown by X4's own player control path on every client, not by
 Steering model and not by the assisted mapping. Build with --controls stock
 (native_gate_pilot_stock = true, capture source {'stock','device'}, device
 {false,<device2>}); client 2 keeps the device sampler for slot 2 as in the default
-sandbox. The gate installs src/native/engine/lockstep_pilot_stock.h together with the
-dispatcher, SPACE and cursor entries of lockstep_pilot_native.h in their stock mode;
+sandbox. The gate installs src/native/engine/players/input/pilot_stock.h together with the
+dispatcher, SPACE and cursor entries of players/input/pilot_native.h in their stock mode;
 the authority predicate stays stock (the PlayerController flies the ship).
 - Client 1 (capture): X4 dispatches your input as always, but every control id of
   the replay set (steering and strafe keys and axes, roll, throttle axis,
@@ -353,7 +353,7 @@ Section 16 of reports/LOCKSTEP-VIRTUAL-PLAYERS-RE-20261029.txt. With --stock-slo
 {false,false}) slot 2 flies through X4's own player control path too: client 2 records
 its own stock input for slot 2 exactly as client 1 does for slot 1 (no device
 sampler), and every client runs X4's PlayerController for slot 2's ship with slot 2's
-own player entity and input state (src/native/engine/lockstep_pilot_slots.h, stop
+own player entity and input state (src/native/engine/players/slots/pilot_slots.h, stop
 reason 161). Slot 1 stays the ship both clients sit in; their cameras, HUD and menus
 stay on slot 1 unless --present is given (below).
 - Tick window start-5: slot 2's player is built by X4's own factory (not connected to
@@ -368,7 +368,7 @@ stay on slot 1 unless --present is given (below).
   give the scripted smoke: native_gate_pilot_stock_script = {'demo','demo2'}.
 - Excluded with --stock-slots all: --predict1/--predict2, --script-pilots. --fire record reads
   the trigger of each slot's stock record, --fire script fires on a fixed schedule
-  (lockstep_pilot_fire.h, primary guns, straight ahead).
+  (players/slots/pilot_fire.h, primary guns, straight ahead).
 Refused before tick 1: NATIVE_GATE ERROR ... pilot stock refused: <reason>, a stage or
 a pin table with the RVA (report section 16.2). Stops: 155 for a stock record problem
 (stock_missing_slot when slot 2's record did not arrive), 161 for a slots invariant (PILOT_INPUTS ... slots=failed slots_why=...).
@@ -387,7 +387,7 @@ criteria: report section 16.4 J.
 PRESENTING SLOT K ON CLIENT K (--present, DEFAULT OFF)
 
 With --stock-slots all, --present makes client k's stock camera, HUD and UI present slot
-k's ship as the player (src/native/engine/lockstep_pilot_present.h, stop reason 162;
+k's ship as the player (src/native/engine/players/slots/pilot_present.h, stop reason 162;
 report sections 16.10 and 16.12). X4's own code runs for it in a presentation scope: X4's
 own player takes slot k's identity (its room, ship and control state) for that time, and
 the simulation never sees it. Client 1 stays as X4 presents it.
@@ -401,7 +401,7 @@ the simulation never sees it. Client 1 stays as X4 presents it.
 - The eye: X4's own player keeps its pose in the room, which is slot 1's seat; in the
   scope it is moved to slot k's seat as X4 computes a seat (0x75d110, the ship's UI-anchor
   connection), live and published, so another ship model is seen from its own pilot seat
-  (lockstep_pilot_eye.h; report section 16.22).
+  (players/camera/pilot_eye.h; report section 16.22).
 Status in PILOT_INPUTS: present=stage present_why= present_slot= scopes= ui= render= local=
 refills= skipped= refused= faults= camera_mode= asks=ship/controlled/zone (what X4 answered
 in the scope at the start) hud=mode/moves rng_moved= eye=stage/scopes/poses/lost/dx,dy,dz (stage on, same,
@@ -414,7 +414,7 @@ Pass criteria: report section 16.10 K.
 A SHIP'S DEATH (--death, --respawn TICKS; native_gate_players.py; DEFAULT OFF)
 
 Without --death a stock slot's ship dying ends the session (stop 155 or 161). With it the session goes
-on (src/native/engine/lockstep_pilot_death.h, stop reason 163; report section 16.17):
+on (src/native/engine/players/slots/pilot_death.h, stop reason 163; report section 16.17):
 - The slot is dead from the first pass that sees its hull at zero, the same tick on every client. Its
   records are still consumed and hashed, none is applied; PSTOCK_1 carries the dead mask (|D<hex>),
   PILOT_SHIPS the row /dead. A controller change without a dying ship still stops with 155.

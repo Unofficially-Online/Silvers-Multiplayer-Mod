@@ -1,5 +1,5 @@
 """The radar scan's walk (native_gate_radar_walk): the probe's arming, a refusal and the status row (LuaJIT, mock
-gate: synthetic). The walk is covered by src/native/engine/test_lockstep_radar_walk.h; no X4 runs here."""
+gate: synthetic). The walk is covered by src/native/engine/determinism/scripts/radar/tests/test_radar_walk.h; no X4 runs here."""
 from pathlib import Path
 import sys
 import unittest

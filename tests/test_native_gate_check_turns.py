@@ -1,5 +1,5 @@
 """The gate's check turns (native_gate_check_turns): the probe hands a config's value to the gate and nothing without one
-(LuaJIT, mock gate: synthetic). The turns themselves: src/native/engine/test_lockstep_gate.c test_check_turns."""
+(LuaJIT, mock gate: synthetic). The turns themselves: src/native/engine/core/tests/test_gate.c test_check_turns."""
 from pathlib import Path
 import sys
 import unittest

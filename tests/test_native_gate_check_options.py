@@ -234,31 +234,6 @@ class WarpExitOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_warp_exit = false\n'), [])
 
 
-class DrawWatchOptionTests(unittest.TestCase):
-    ALL = 'X4LAN_CONFIG.native_gate_actor_rng_all = true\n'
-
-    def failures(self, text):
-        return [f['rule'] for f in module.check(text)[1] if 'draw_watch' in f['rule']]
-
-    def test_a_list_of_saved_ids_and_the_all_ship_rng(self):
-        self.assertEqual(self.failures(BASE+self.ALL+"X4LAN_CONFIG.native_gate_draw_watch = {'00000000000ae79c'}\n"), [])
-        self.assertEqual(self.failures(BASE+self.ALL+"X4LAN_CONFIG.native_gate_draw_watch = {'00000000000ae79c','0000000000092d05'}\n"), [])
-        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_draw_watch = {'00000000000ae79c'}\n")), 1)
-        self.assertEqual(len(self.failures(BASE+self.ALL+"X4LAN_CONFIG.native_gate_draw_watch = '00000000000ae79c'\n")), 1)
-        self.assertEqual(len(self.failures(BASE+self.ALL+"X4LAN_CONFIG.native_gate_draw_watch = {'ae79c'}\n")), 1)
-        self.assertEqual(len(self.failures(BASE+self.ALL+"X4LAN_CONFIG.native_gate_draw_watch = {" + ','.join(["'%016x'" % i for i in range(1, 6)]) + "}\n")), 1)
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_draw_watch = nil\n'), [])
-
-    def test_frame_watch_needs_the_seed_and_excludes_the_list(self):
-        seed = "X4LAN_CONFIG.native_gate_seed_rng = true\n"
-        frame = "X4LAN_CONFIG.native_gate_draw_watch_frame = true\n"
-        self.assertEqual(self.failures(BASE+seed+frame), [])
-        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_draw_watch_frame = false\n"), [])
-        self.assertEqual(len(self.failures(BASE+frame)), 1)
-        self.assertEqual(len(self.failures(BASE+seed+"X4LAN_CONFIG.native_gate_draw_watch_frame = 1\n")), 1)
-        self.assertEqual(len(self.failures(BASE+seed+self.ALL+frame+"X4LAN_CONFIG.native_gate_draw_watch = {'00000000000ae79c'}\n")), 1)
-
-
 class ActorRngRowsOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'actor_rng_rows' in f['rule']]
@@ -276,7 +251,7 @@ class NavPlayerOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'nav_player' in f['rule']]
 
-    def test_needs_the_nav_module_cadence_snapshot_and_no_player_observer(self):
+    def test_needs_the_nav_module_cadence_and_snapshot(self):
         ok = BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = true\n'
         self.assertEqual(self.failures(ok), [])
         self.assertEqual(self.failures(ok+'X4LAN_CONFIG.native_gate_nav_probe_init = true\n'), [])
@@ -284,7 +259,6 @@ class NavPlayerOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_nav_rng = true\nX4LAN_CONFIG.native_gate_nav_player = true\n')), 1)
         self.assertEqual(len(self.failures(self.NAV+'X4LAN_CONFIG.native_gate_nav_player = true\n')), 1)
         self.assertEqual(len(self.failures(BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = \'on\'\n')), 1)
-        self.assertEqual(len(self.failures(ok+'X4LAN_CONFIG.native_gate_player_observer = true\n')), 1)
         self.assertEqual(self.failures(BASE+self.NAV+'X4LAN_CONFIG.native_gate_nav_player = false\n'), [])
 
 
@@ -580,11 +554,6 @@ class BuildRngAndUiCargoOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+ids+'X4LAN_CONFIG.native_gate_build_rng = true\n', 'build_rng'), [])
         self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_build_rng = true\n', 'build_rng')), 1)
         self.assertEqual(len(self.failures(BASE+ids+'X4LAN_CONFIG.native_gate_build_rng = \'key\'\n', 'build_rng')), 1)
-        for mode in ("'block'", "'observe'"):
-            self.assertEqual(self.failures(BASE+ids+f'X4LAN_CONFIG.native_gate_ui_cargo = {mode}\n', 'ui_cargo'), [])
-            self.assertEqual(len(self.failures(ids+f'X4LAN_CONFIG.native_gate_ui_cargo = {mode}\n', 'ui_cargo')), 1)
-        self.assertEqual(len(self.failures(BASE+ids+'X4LAN_CONFIG.native_gate_ui_cargo = true\n', 'ui_cargo')), 1)
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_ui_cargo = false\n', 'ui_cargo'), [])
 
 
 class SupplyRowsOptionTests(unittest.TestCase):
@@ -729,33 +698,6 @@ class WarpRngOptionTests(unittest.TestCase):
         self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_warp_rng = false\n'), [])
 
 
-class TransitionRowsOptionTests(unittest.TestCase):
-    def failures(self, text):
-        return [f['rule'] for f in module.check(text)[1] if 'transition_rows' in f['rule']]
-
-    def test_true_needs_the_world_identities_and_snapshot(self):
-        ids = 'X4LAN_CONFIG.native_gate_world_identities = true\n'
-        self.assertEqual(self.failures(BASE+ids+'X4LAN_CONFIG.native_gate_transition_rows = true\n'), [])
-        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_transition_rows = true\n')), 1)
-        self.assertEqual(len(self.failures(BASE+ids+"X4LAN_CONFIG.native_gate_transition_rows = 'all'\n")), 1)
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_transition_rows = false\n'), [])
-
-
-class NavOctreeSitesOptionTests(unittest.TestCase):
-    def failures(self, text):
-        return [f['rule'] for f in module.check(text)[1] if 'nav_octree_sites' in f['rule']]
-
-    def test_true_needs_the_deadline_or_agreed_octrees(self):
-        for mode in ("'deadline'", '"agreed"'):
-            with self.subTest(mode=mode):
-                self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_nav_octree = %s\n' % mode+
-                                               'X4LAN_CONFIG.native_gate_nav_octree_sites = true\n'), [])
-        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_nav_octree = 'sync'\nX4LAN_CONFIG.native_gate_nav_octree_sites = true\n")), 1)
-        self.assertEqual(len(self.failures(BASE+'X4LAN_CONFIG.native_gate_nav_octree_sites = true\n')), 1)
-        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_nav_octree = 'agreed'\nX4LAN_CONFIG.native_gate_nav_octree_sites = 'all'\n")), 1)
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_nav_octree_sites = false\n'), [])
-
-
 class GravidarPostsOptionTests(unittest.TestCase):
     def failures(self, text):
         return [f['rule'] for f in module.check(text)[1] if 'gravidar_posts' in f['rule']]
@@ -870,17 +812,6 @@ class SimulationCameraOptionTests(unittest.TestCase):
         self.assertEqual(len(self.failures(BASE+self.VIEW+join+"X4LAN_CONFIG.native_gate_effect_camera = true\n", key)), 1)
         self.assertEqual(len(self.failures(self.VIEW+join+"X4LAN_CONFIG.native_gate_effect_camera = 'view'\n", key)), 1)
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_effect_camera = false\n", key), [])
-
-    def test_camera_anchor_needs_view_points_and_excludes_the_offset(self):
-        key = 'native_gate_camera_anchor'
-        follow = "X4LAN_CONFIG.native_gate_camera_anchor = {client=2, slot=2}\n"
-        self.assertEqual(self.failures(BASE+self.VIEW+follow, key), [])
-        self.assertEqual(len(self.failures(BASE+follow, key)), 1)
-        self.assertEqual(len(self.failures(BASE+self.VIEW+follow+"X4LAN_CONFIG.native_gate_camera_offset = {client=2, z=1}\n", key)), 1)
-        self.assertEqual(len(self.failures(BASE+self.VIEW+follow+"X4LAN_CONFIG.native_gate_pilot_camera_follow = true\n", key)), 1)
-        own = "X4LAN_CONFIG.native_gate_camera_anchor = 'own'\n"
-        self.assertEqual(self.failures(BASE+self.VIEW+own, key), [])
-        self.assertEqual(len(self.failures(BASE+own, key)), 1)
 
     def test_physics_scenes_need_view_points_a_pass_join_and_snapshot(self):
         key = 'native_gate_physics_scenes'
@@ -1043,18 +974,6 @@ class SimulationCameraOptionTests(unittest.TestCase):
             self.assertEqual(len(self.failures(BASE+stride+watch+"X4LAN_CONFIG.native_gate_world_health_ticks = %s\n" % bad, key)), 1, bad)
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_world_health_ticks = nil\n", key), [])
 
-    def test_health_watch(self):
-        key = 'health_watch'
-        stride = "X4LAN_CONFIG.native_gate_world_hash_stride = 1800\n"
-        watch = "X4LAN_CONFIG.native_gate_world_hash_watch = {'000000000005e121'}\n"
-        on = "X4LAN_CONFIG.native_gate_health_watch = {1801, 3600}\n"
-        self.assertEqual(self.failures(BASE+stride+watch+on, key), [])
-        self.assertEqual(len(self.failures(BASE+watch+on, key)), 1)
-        self.assertEqual(len(self.failures(BASE+stride+on, key)), 1)
-        for bad in ('{0, 600}', '{600, 600}', '{1, 1802}', '{540}', "'540'", 'true'):
-            self.assertEqual(len(self.failures(BASE+stride+watch+"X4LAN_CONFIG.native_gate_health_watch = %s\n" % bad, key)), 1, bad)
-        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_health_watch = nil\n", key), [])
-
     def test_speak_timer_values(self):
         key = 'native_gate_speak_timer'
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_speak_timer = true\n", key), [])
@@ -1141,13 +1060,6 @@ class SimulationCameraOptionTests(unittest.TestCase):
         for bad in ('0', 'true', "'2488'"):
             self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_physics_trace = 2494\nX4LAN_CONFIG.native_gate_physics_trace_from = "+bad+"\n", key)), 1, bad)
         self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_physics_trace_from = nil\n", key), [])
-
-    def test_wreck_watch_needs_the_motion_watch(self):
-        key = 'wreck_watch'
-        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_motion_watch = {'0000000000176ad5'}\nX4LAN_CONFIG.native_gate_wreck_watch = true\n", key), [])
-        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_wreck_watch = true\n", key)), 1)
-        self.assertEqual(len(self.failures(BASE+"X4LAN_CONFIG.native_gate_motion_watch = {'0000000000176ad5'}\nX4LAN_CONFIG.native_gate_wreck_watch = 1\n", key)), 1)
-        self.assertEqual(self.failures(BASE+"X4LAN_CONFIG.native_gate_wreck_watch = false\n", key), [])
 
     def test_mining_xs_and_probe_need_view_points_and_a_pass_join(self):
         join = "X4LAN_CONFIG.native_gate_mass_traffic = 'sync'\n"
@@ -1356,41 +1268,6 @@ class PilotSlotsRoomAttentionOptionTests(unittest.TestCase):
         values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION+
                                                                      'X4LAN_CONFIG.native_gate_pilot_stock = false\n'))
         self.assertIn('native_gate_pilot_slots_room_attention', [key for key, _, _ in report['skipped']])
-
-
-class RoomAttentionPlayer1OptionTests(unittest.TestCase):
-    """native_gate_room_attention_player1 (player 1's room inroom too: playtest row 74): true or false, true only with
-    native_gate_pilot_slots_room_attention; a session default after it."""
-    READY = PilotSlotsRoomAttentionOptionTests.READY+'X4LAN_CONFIG.native_gate_pilot_slots_room_attention = true\n'
-
-    def failures(self, text):
-        return [failure['rule'] for failure in module.check(text)[1] if 'room_attention_player1' in failure['rule']]
-
-    def test_true_with_the_room_attention(self):
-        self.assertEqual(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = true\n'), [])
-        self.assertEqual(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'), [])
-        for value in ('1', "'true'", "'p1'"):
-            with self.subTest(value=value):
-                self.assertEqual(len(self.failures(self.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = %s\n' % value)), 1)
-        text = PilotSlotsRoomAttentionOptionTests.READY+'X4LAN_CONFIG.native_gate_room_attention_player1 = true\n'
-        self.assertEqual(self.failures(text), ['native_gate_room_attention_player1 needs native_gate_pilot_slots_room_attention'])
-        self.assertEqual(self.failures(BASE+'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'), [])
-
-    def test_a_session_default_after_the_room_attention(self):
-        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION))
-        self.assertIn('native_gate_room_attention_player1', report['applied'])
-        self.assertEqual(values['native_gate_room_attention_player1'], 'true')
-        on = dict((key, needs) for key, _, needs, _ in module.defaults.TABLE['on'])
-        self.assertEqual(on['native_gate_room_attention_player1'], ('native_gate_pilot_slots_room_attention',))
-        keys = module.defaults.ON_KEYS
-        self.assertLess(keys.index('native_gate_pilot_slots_room_attention'), keys.index('native_gate_room_attention_player1'))
-        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION+
-                                                                     'X4LAN_CONFIG.native_gate_room_attention_player1 = false\n'))
-        self.assertNotIn('native_gate_room_attention_player1', report['applied'])
-        self.assertIn('native_gate_pilot_slots_room_attention', report['applied'])
-        values, report = module.defaults.apply(module.defaults.parse(SessionDefaultsOptionTests.SESSION+
-                                                                     'X4LAN_CONFIG.native_gate_pilot_slots_room_attention = false\n'))
-        self.assertIn('native_gate_room_attention_player1', [key for key, _, _ in report['skipped']])
 
 
 class PilotPredictOptionTests(unittest.TestCase):

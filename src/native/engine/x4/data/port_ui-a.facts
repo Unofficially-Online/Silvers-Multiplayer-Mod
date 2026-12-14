@@ -1,0 +1,5 @@
+# Facts of the ui-a lane (presentation/ui menus + replay, players/factions), entered by the lane's owner
+# (RESHAPE\FACTS-SELF-SERVICE.md). Proposed until a blind reading finds them right at a use.
+
+class ware_faction_vector
+const illegal_factions_inline_capacity  0x2  status=proposed  -- a ware's illegal-factions vector keeps 2 inline: capacity 2 means its data is the vector itself (X4's illegal test, 0x8fa710)

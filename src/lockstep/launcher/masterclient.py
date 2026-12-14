@@ -269,7 +269,7 @@ class MasterClient:
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
                     direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True,
-                    host_slot=1, continues=None, host_name='', slot_names=None, new_slots=()):
+                    host_slot=1, continues=None, host_name='', slot_names=None, new_slots=(), rejoin_slots=()):
         """{game_id, code, secret, host_ticket, slot} (and host_slot from a master since 7 Dec). gamestart: the session's start, for the public list (a master
         before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
         (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
@@ -307,6 +307,8 @@ class MasterClient:
             body['slot_names'] = {str(slot): str(text) for slot, text in slot_names.items()}
         if new_slots:
             body['new_slots'] = sorted(int(slot) for slot in new_slots)
+        if rejoin_slots:   # a join game (sync-4): joined again while it runs; a master that answers rejoin_slots: 1 takes it
+            body['rejoin_slots'] = sorted(int(slot) for slot in rejoin_slots)
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -409,14 +411,17 @@ class MasterClient:
             raise MasterError('bad_code', 'That is not a join code (8 letters and digits, like K7QX-3FNA).', 0)
         return self._call('GET', f'/codes/{_segment(normalized)}')
 
-    def join(self, game_id, release, code=None, name_key=None, name='', launcher='', beat_s=None):
+    def join(self, game_id, release, code=None, name_key=None, name='', launcher='', beat_s=None, slot=None):
         """{ticket, slot, files: {name: {size, sha256}}}; 409 incompatible / full / started. name_key: the key of this
         player's chat name (savedgames.name_key): a continued game gives it the slot it had, when that one is free.
         name: the chat name itself, shown in every player's lobby (9 Dec; an older master ignores it).
         launcher: this launcher's id (netplay.Flow.launcher_id): a join of it retakes a slot an earlier join of it holds;
         beat_s: its heartbeat period before its ready (a master frees a silent joiner's slot after 3 missed beats);
-        an older master ignores both (lobbyfix-3, 12 Dec)."""
+        an older master ignores both (lobbyfix-3, 12 Dec). slot: the slot this player played in a running join game
+        (the join resync, sync-4): given back when it is free; the answer's late: true says the game runs."""
         body = {'release': release}
+        if slot:
+            body['slot'] = int(slot)
         if launcher:
             body['launcher'] = launcher
         if beat_s:

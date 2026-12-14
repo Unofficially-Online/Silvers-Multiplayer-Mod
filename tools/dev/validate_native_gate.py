@@ -11,30 +11,13 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from native_gate_relay import elapsed_real_equal
 from native_world_evidence import evidence as world_hash_evidence,configured_watches,configured_schema,join_capture_ticks
-from native_world_trace import evidence as world_trace_evidence
-from native_world_queue import evidence as world_queue_evidence
-from native_world_wait import evidence as world_wait_evidence,configured_waits,paired_diagnostics as world_wait_diagnostics
-from native_transition_evidence import configured_evidence as transition_evidence
-from native_world_wait_rng import configured as wait_rng_configured,evidence as wait_rng_evidence,paired_diagnostics as wait_rng_diagnostics,policies as wait_rng_policies
-from native_world_action import configured as action_configured,evidence as action_evidence,paired_diagnostics as action_diagnostics
-from native_world_values import evidence as value_evidence,paired_diagnostics as value_diagnostics,configured as values_configured
-from native_world_position import evidence as position_evidence,paired_diagnostics as position_diagnostics,configured as position_configured
-from native_world_safe_position import evidence as safe_position_evidence,paired_diagnostics as safe_position_diagnostics,configured as safe_position_configured
-from native_world_position_rng import configured as position_rng_configured,prepare as position_rng_prepare,finalize as position_rng_finalize,paired_diagnostics as position_rng_diagnostics
-from native_player_origin import configured_evidence as player_origin_evidence
-from native_world_find_rng import evidence as find_evidence,paired_diagnostics as find_diagnostics,configured as find_configured
-from native_player_getup import evidence as player_getup_evidence,bootstrap_plan as getup_bootstrap_plan
-from native_player_evidence import evidence as player_evidence, observer_evidence as player_observer_evidence, fire_evidence as player_fire_evidence
 from native_management_evidence import evidence as management_evidence
-from native_player_launch_evidence import evidence as player_launch_evidence
 from native_registry_evidence import evidence as registry_evidence,ship_ids,navigation as registry_navigation,navigation_results as registry_navigation_results
-from native_solver_evidence import evidence as solver_evidence
 from native_construction_evidence import evidence as construction_evidence
 from native_creation_rng import bootstrap_agreement as creation_rng_bootstrap
 from native_creation_rng_evidence import evidence as creation_rng_evidence
 from native_registry_creation_evidence import evidence as registry_creation_evidence
 from native_registry_md_evidence import evidence as registry_md_evidence
-from native_request_evidence import evidence as request_evidence
 
 
 def parse_samples(log, slot, errors):
@@ -1030,7 +1013,7 @@ def radar_evidence(log, slot, last_tick, errors):
     return len(rows)
 
 
-# A sampled actor under X4's dock or undock movement controller (lockstep_dock.h; the probe's dockctl= part).
+# A sampled actor under X4's dock or undock movement controller (determinism/flight/dock.h; the probe's dockctl= part).
 DOCKCTL_ROW=re.compile(r':dockctl=(?:DOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01){2}:[0-9a-f]{336}|UNDOCKCTL_1:[0-9a-f]{16}:[0-9a-f]{8}:(?:00|01):[0-9a-f]{192}):attention=\d+/')
 
 
@@ -1166,28 +1149,12 @@ def validate(run, scope):
     world_identity_traces = []
     world_hash_traces = []
     world_hash_coverage = []
-    world_wait_captures = []
-    world_wait_rng_captures = []
-    world_action_captures = []
-    world_value_captures = []
-    world_find_captures = []
-    world_position_captures = []
-    world_safe_position_captures = []
-    world_position_rng_captures = []
-    native_player_results = []
-    native_transition_captures = []
-    native_origin_captures = []
-    native_player_observer_traces = []
     snapshot_fixture_traces = []
-    native_player_fire_traces = []
-    native_player_launch_traces = []
     registry_traces = []
     registry_navigation_traces = []
-    native_solver_traces = []
     registry_md_traces = []
     creation_rng_traces = []
     registry_creation_traces = []
-    native_request_traces = []
     if ticks != list(range(ticks[-1]+1)):
         errors.append('missing ticks')
     for slot in (1, 2):
@@ -1427,36 +1394,7 @@ def validate(run, scope):
                 if not leaders<=active:
                     errors.append(f'player {slot} both controlled leaders did not enter native travel mode')
         command_states = {}
-        player_states={}
-        player_mode=re.search(r'native_gate_player_probe\s*=\s*"([\w-]+)"',config)
-        if 'NATIVE_GATE PLAYER_GETUP_' in log and (not player_mode or player_mode[1]!='agreed-getup'):
-            errors.append(f'player {slot} unexpected GetUp action receipts without exclusive mode')
-        if player_mode:
-            if player_mode[1]=='agreed-getup':player_states,command_states,player_result=player_getup_evidence(log,slot,config,states,errors)
-            else:player_states,command_states,player_result=player_evidence(log,slot,player_mode[1],states,errors)
-            if re.search(r'native_gate_player_observer\s*=\s*true',config):
-                trace,observed=player_observer_evidence(log,slot,player_result['context'],ticks[-1],errors)
-                native_player_observer_traces.append(trace);player_result['observer']=observed
-            if re.search(r'native_gate_player_solver_observer\s*=\s*true',config):
-                trace,observed=solver_evidence(log,slot,player_result['context'],ticks[-1],errors)
-                native_solver_traces.append(trace);player_result['solver']=observed
-            if re.search(r'native_gate_player_request_observer\s*=\s*true',config):
-                trace,observed=request_evidence(log,slot,ticks[-1],errors)
-                native_request_traces.append(trace);player_result['requests']=observed
-            if player_mode[1]=='agreed-fire':
-                trace,observed=player_fire_evidence(log,slot,player_result['context'],ticks[-1],errors)
-                native_player_fire_traces.append(trace);player_result['firing']=observed
-            if re.search(r'native_gate_player_weapon_rng\s*=\s*true',config):
-                trace,observed=player_launch_evidence(log,slot,player_result['context'],ticks[-1],errors)
-                native_player_launch_traces.append(trace);player_result['launch_rng']=observed
-            native_player_results.append(player_result)
         management_states = {}
-        if re.search(r'\bnative_gate_player_transition_queue_evidence\s*=',config):
-            errors.append('single-native queue evidence cannot form a paired fixture')
-        if re.search(r'native_gate_player_transition_observer\s*=\s*true',config):
-            native_transition_captures.append(transition_evidence(log,config,slot,configured_watches(config),errors))
-        if 'native_gate_player_origin_token' in config or 'NATIVE_GATE PLAYER_ORIGIN_' in log:
-            native_origin_captures.append(player_origin_evidence(log,config,slot,errors))
         world_states={}
         world_stride=re.search(r'native_gate_world_hash_stride\s*=\s*(\d+)',config)
         try:world_schema=configured_schema(config)
@@ -1465,89 +1403,6 @@ def validate(run, scope):
             world_states,coverage=world_hash_evidence(log,slot,int(world_stride[1]),ticks[-1],errors,configured_watches(config),
                 bool(re.search(r'native_gate_world_timing_fields\s*=\s*true',config)),world_schema,join_capture_ticks(log,config))
             world_hash_traces.append(world_states);world_hash_coverage.append(coverage)
-        values_enabled=False
-        action_errors=[];action_events=[];value_errors=[];value_events=[]
-        try:values_enabled=values_configured(config)
-        except ValueError as error:errors.append(f'player {slot} typed outputs configuration: {error}')
-        if 'native_gate_world_action_manifest' in config:
-            action_errors=[];action_expected=[];action_events=[];action_coverage={}
-            try:
-                action_expected=action_configured(config)
-                action_events,action_coverage=action_evidence(log,action_expected,action_errors,f'player {slot} world action')
-            except ValueError as error:action_errors.append(f'player {slot} world action configuration: {error}')
-            errors.extend(action_errors)
-            world_action_captures.append(dict(slot=slot,expected=action_expected,events=action_events,coverage=action_coverage,errors=action_errors))
-            if values_enabled:
-                value_errors=[];value_events,value_coverage=value_evidence(log,action_events,value_errors,f'player {slot} world values',parent_coverage=action_coverage)
-                errors.extend(value_errors)
-                world_value_captures.append(dict(slot=slot,actions=action_events,events=value_events,coverage=value_coverage,errors=value_errors,parent_errors=action_errors,expected=action_expected))
-        elif values_enabled:
-            errors.append(f'player {slot} typed outputs lack selected Action configuration')
-        if ('native_gate_world_position' in config or 'NATIVE_GATE WORLD_POSITION' in log) and 'native_gate_world_position_rng_manifest' not in config:
-            position_errors=[];position_capture={'selected_valid':False,'coverage_complete':False,'events':[]}
-            try:
-                if not position_configured(config) or not values_enabled or 'native_gate_world_action_manifest' not in config:
-                    raise ValueError('post-evaluation position capture lacks explicit flag or Action/Values configuration')
-                position_capture=position_evidence(log,action_events,value_events,position_errors,f'player {slot} world position',action_errors+value_errors)
-            except (ValueError,KeyError,TypeError) as error:position_errors.append(f'player {slot} world position configuration/evidence: {error}')
-            errors.extend(position_errors);world_position_captures.append(dict(slot=slot,evidence=position_capture,errors=position_errors))
-        if 'native_gate_world_safe_position' in config or 'NATIVE_GATE WORLD_SAFE_POSITION' in log:
-            safe_errors=[];safe_capture={'selected_valid':False,'coverage_complete':False,'events':[]}
-            try:
-                if not safe_position_configured(config) or not position_configured(config) or not values_enabled or 'native_gate_world_action_manifest' not in config:
-                    raise ValueError('safe position capture lacks explicit flag or Position/Action/Values configuration')
-                safe_capture=safe_position_evidence(log,action_events,value_events,safe_errors,f'player {slot} world safe position',action_errors+value_errors)
-            except (ValueError,KeyError,TypeError) as error:safe_errors.append(f'player {slot} world safe position configuration/evidence: {error}')
-            errors.extend(safe_errors);world_safe_position_captures.append(dict(slot=slot,evidence=safe_capture,errors=safe_errors))
-        if 'native_gate_world_wait_manifest' in config:
-            wait_errors=[];wait_expected=[];wait_events=[];wait_coverage={}
-            rng_configured='native_gate_world_wait_rng_manifest' in config;rng_manifest={}
-            try:
-                wait_expected=configured_waits(config)
-                if rng_configured:rng_manifest=wait_rng_configured(config,wait_expected)
-                wait_events,wait_coverage=world_wait_evidence(log,wait_expected,wait_errors,f'player {slot} world wait',rng_configured=rng_configured,
-                    rng_policies=wait_rng_policies(rng_manifest) if rng_manifest else None)
-            except ValueError as error:wait_errors.append(f'player {slot} world wait configuration: {error}')
-            errors.extend(wait_errors)
-            world_wait_captures.append(dict(slot=slot,expected=wait_expected,events=wait_events,coverage=wait_coverage,errors=wait_errors))
-            if rng_configured:
-                rng_errors=list(wait_errors);rng_evidence={}
-                try:
-                    if not rng_manifest:raise ValueError('policy manifest did not validate before raw interpretation')
-                    rng_evidence=wait_rng_evidence(log,rng_manifest,wait_events,rng_errors,f'player {slot} world Wait RNG')
-                except ValueError as error:rng_errors.append(f'player {slot} world Wait RNG configuration: {error}')
-                errors.extend(e for e in rng_errors if e not in wait_errors)
-                world_wait_rng_captures.append(dict(slot=slot,manifest=rng_manifest,evidence=rng_evidence,errors=rng_errors))
-        elif 'native_gate_world_wait_rng_manifest' in config:
-            errors.append(f'player {slot} Wait RNG experiment lacks read-only observation configuration')
-        if 'native_gate_world_find_rng_manifest' in config:
-            find_errors=[];find_capture={'selected_scope_valid':False,'events':{},'stop':None}
-            try:
-                find_expected=find_configured(config)
-                if not values_enabled or not all(k in config for k in ('native_gate_world_action_manifest','native_gate_world_wait_manifest','native_gate_world_wait_rng_manifest')):
-                    raise ValueError('FindComponent experiment lacks required raw observers')
-                find_capture=find_evidence(log,find_expected,action_events,value_events,wait_events,find_errors,f'player {slot} FindComponent RNG')
-            except (ValueError,KeyError,TypeError) as error:find_errors.append(f'player {slot} FindComponent RNG configuration/evidence: {error}')
-            errors.extend(find_errors);world_find_captures.append(dict(slot=slot,evidence=find_capture,errors=find_errors))
-        if 'native_gate_world_position_rng_manifest' in config or 'NATIVE_GATE WORLD_POSITION_RNG' in log:
-            intervention_errors=[];position_errors=[];intervention_capture={'configured':True,'selected_scope_valid':False,'events':{},'stop':None}
-            position_capture={'selected_valid':False,'coverage_complete':False,'events':[]}
-            try:
-                document=position_rng_configured(config)
-                if document is None or not values_enabled or not all(k in config for k in ('native_gate_world_find_rng_manifest','native_gate_world_wait_manifest','native_gate_world_action_manifest')):
-                    raise ValueError('Position RNG lacks explicit configuration/dependencies')
-                prepared=position_rng_prepare(log,document,find_capture,wait_events,intervention_errors,f'player {slot} Position RNG')
-                position_capture=position_evidence(log,action_events,value_events,position_errors,f'player {slot} world position',action_errors+value_errors,prepared)
-                intervention_capture=position_rng_finalize(prepared,position_capture,intervention_errors,f'player {slot} Position RNG')
-            except (ValueError,KeyError,TypeError) as error:intervention_errors.append(f'player {slot} Position RNG configuration/evidence: {error}')
-            errors.extend(position_errors);errors.extend(intervention_errors)
-            world_position_captures.append(dict(slot=slot,evidence=position_capture,errors=position_errors))
-            world_position_rng_captures.append(dict(slot=slot,evidence=intervention_capture,errors=intervention_errors))
-        if re.search(r'native_gate_world_trace_ticks\s*=\s*\d+',config):
-            motion_trace,_=world_trace_evidence(log,errors,f'player {slot} world motion',configured_watches(config))
-            if 'native_gate_world_queue_trace = true' in config:
-                _,queue_coverage=world_queue_evidence(log,errors,f'player {slot} world queue',motion_trace,configured_watches(config))
-                errors.extend(queue_coverage['provenance_errors'])
         if command_mode:
             if barrier.get('protocol_version') != 2:
                 errors.append(f'player {slot} command transport version missing')
@@ -1607,14 +1462,9 @@ def validate(run, scope):
                 data = 'SNAPSHOT_BYTES_1|'+snapshot[1]
                 manifest=re.search(r'native_gate_snapshot_fixture\s*=\s*\{([^}\r\n]+)\}',config)
                 if manifest:data+='|SNAPSHOT_FIXTURE_1|'+','.join(re.findall(r"['\"]([0-9a-f]{16})['\"]",manifest[1]))
-                if player_mode and player_mode[1]=='agreed-getup':
-                    try:data+='|'+getup_bootstrap_plan(config)
-                    except ValueError as error:errors.append(f'player {slot} GetUp bootstrap: {error}')
                 if creation_rng_suffix:data+='|'+creation_rng_suffix
             if tick in command_states:
                 data += '|'+command_states[tick]
-            if tick in player_states:
-                data += '|'+player_states[tick]
             if tick in management_states:
                 data += '|'+management_states[tick]
             if world_stride and tick:
@@ -1736,37 +1586,6 @@ def validate(run, scope):
         if gravidar_equal is False:errors.append('native radar scan timing/state differs between players')
         if damage_equal is False:errors.append('native damage inputs/results differ between players')
     checked_equal = barrier['verdict'] == 'pass' and not mismatches
-    if native_transition_captures and len(native_transition_captures)!=2:
-        errors.append('native transition observer capture/configuration missing from one player')
-    if len(native_transition_captures)==2 and native_transition_captures[0]['configuration']!=native_transition_captures[1]['configuration']:
-        errors.append('native transition observer configurations differ between players')
-    if native_origin_captures and len(native_origin_captures)!=2:
-        errors.append('native player origin capture/configuration missing from one player')
-    if len(native_origin_captures)==2 and native_origin_captures[0]['configuration']!=native_origin_captures[1]['configuration']:
-        errors.append('native player origin configurations differ between players')
-    if len(native_origin_captures)==2 and (native_origin_captures[0]['stop'] or {}).get('schema')!=(native_origin_captures[1]['stop'] or {}).get('schema'):
-        errors.append('native player origin receipt schemas differ between players')
-    player_observers_equal=native_player_observer_traces[0]==native_player_observer_traces[1] if len(native_player_observer_traces)==2 else None
-    if native_player_observer_traces and (len(native_player_observer_traces)!=2 or not player_observers_equal):
-        errors.append('native player observer context/history differs between players or capture missing')
-    player_fire_equal=native_player_fire_traces[0]==native_player_fire_traces[1] if len(native_player_fire_traces)==2 else None
-    if native_player_fire_traces and (len(native_player_fire_traces)!=2 or not player_fire_equal):
-        errors.append('native player projectile/damage trace differs between players or capture missing')
-    player_launch_equal=native_player_launch_traces[0]==native_player_launch_traces[1] if len(native_player_launch_traces)==2 else None
-    if native_player_launch_traces and (len(native_player_launch_traces)!=2 or not player_launch_equal):
-        errors.append('native player launch RNG/timing differs between players or capture missing')
-    if native_request_traces and (len(native_request_traces)!=2 or native_request_traces[0]!=native_request_traces[1]):
-        errors.append('native raw request/Agent diagnostics differ or capture missing (bank references/padding retained)')
-    if native_solver_traces and (len(native_solver_traces)!=2 or native_solver_traces[0]!=native_solver_traces[1]):
-        errors.append('native player/fixture solver inputs/results/publication differ or capture missing')
-    wait_diagnostics=world_wait_diagnostics(world_wait_captures,barrier.get('verdict')=='pass',errors)
-    wait_rng_result=wait_rng_diagnostics(world_wait_rng_captures,barrier.get('verdict')=='pass',errors)
-    action_result=action_diagnostics(world_action_captures,barrier.get('verdict')=='pass',errors)
-    value_result=value_diagnostics(world_value_captures,barrier.get('verdict')=='pass',errors)
-    find_result=find_diagnostics(world_find_captures,barrier.get('verdict')=='pass',errors)
-    position_result=position_diagnostics(world_position_captures,barrier.get('verdict')=='pass',errors)
-    safe_position_result=safe_position_diagnostics(world_safe_position_captures,barrier.get('verdict')=='pass',errors)
-    position_rng_result=position_rng_diagnostics(world_position_rng_captures,barrier.get('verdict')=='pass',errors)
     session_pass = not errors and checked_equal and session_result.get('verdict') == 'pass' and session_result.get('exit_code') == 0
     return {'evidence_valid': not errors, 'errors': errors, 'scope': scope,
             'registry_md_boundary_traces': registry_md_traces,
@@ -1829,20 +1648,6 @@ def validate(run, scope):
             'snapshot_first_navigation_results_equal': snapshot_results_equal,
             'imported_world_hashes_equal': world_hashes_equal,
             'imported_world_hash_coverage': world_hash_coverage,
-            'native_wait_restore': wait_diagnostics,
-            'native_wait_rng_experiment': wait_rng_result,
-            'native_early_actions': action_result,
-            'native_early_action_values': value_result,
-            'native_selected_find_rng': find_result,
-            'native_selected_position_inputs': position_result,
-            'native_selected_safe_position_inputs': safe_position_result,
-            'native_selected_position_rng': position_rng_result,
-            'native_player_diagnostics': native_player_results,
-            'native_player_transitions': native_transition_captures,
-            'native_player_origins': native_origin_captures,
-            'native_player_observers_equal': player_observers_equal,
-            'native_player_fire_equal': player_fire_equal,
-            'native_player_launch_equal': player_launch_equal,
             'independent_native_players': False,
             'native_damage_calls_per_client': damage_calls,
             'native_damage_equal': damage_equal,

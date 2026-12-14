@@ -4,15 +4,17 @@
 --
 -- What a player sees: the last lines of the session in a small box low on the left of the screen, each sender's name in
 -- the colour of its slot (the players' colours, X4LAN_UI_REPLAY_CORE.PLAYER_PALETTE: the same on the HUD, the radar
--- and the map, colours X4 does not use), every line fading after 12 seconds. The chat key
--- (by default '/', the key left of the right Shift on a US keyboard; X4 9.00 binds no action to it in any default
--- profile, while Enter is X4's interaction key) opens an edit box under the lines with every recent line shown again;
--- Enter sends, Esc closes. While the box is open X4's player controls are off (the box's frame has playerControls false,
+-- and the map, colours X4 does not use), every line fading after 12 seconds. The chat keys
+-- (by default '/' and '\', each by its scan code, labelled as this keyboard's layout types them; X4 9.00 binds no action to
+-- either in any default profile, while Enter is X4's interaction key; M.KEY_NAMES) open an edit box under the lines
+-- with every recent line shown again; Enter sends, Esc closes. While the box is open X4's player controls are off (the box's frame has playerControls false,
 -- as X4's own chat window while typing), so typing neither flies the ship nor triggers X4's keys. It works in flight, on
 -- foot, over X4's menus and the Multiplayer session page (layer 3, X4's chat window layer, drawn over the menus' layers 4
--- to 6, and of view type 'Chat', which a menu that opens does not clear). /me <action> and /name <your name> are commands.
--- The key is read through the gate (gate.ui_key, lockstep_ui_keys.h: X4's UI Lua reaches no user32), in the window that
--- has the focus only. X4's view holds 5 frames: a menu that needs the fifth (live: the map with its question dialog while
+-- to 6, and of view type 'Chat', which a menu that opens does not clear). /me <action>, /name <your name> and /chatkey <key>
+-- are commands.
+-- The key is read through the gate (gate.ui_key, presentation/ui/replay/ui_keys.h: X4's UI Lua reaches no user32), in the window that
+-- has the focus only. The read takes nothing from X4: a chat key the player's own controls bind would ALSO run X4's action,
+-- so the launcher never gives the chat such a key (chatkeys.py: the next free one, said in one start line). X4's view holds 5 frames: a menu that needs the fifth (live: the map with its question dialog while
 -- X4's tutorial hint box shows) takes it from the chat, which comes back when the menu closes (row CHAT_YIELD).
 -- System lines in the same box: a drop-in player's handover ("joined", the same tick on every client), a player that left
 -- (the lobby's list of a netplay session) or was dropped (the relay's drop mask), the session's end on this client.
@@ -27,7 +29,7 @@
 -- Rows (NATIVE_GATE): CHAT_ARMED, CHAT/CHAT_EVENT (the section's), CHAT_LOCAL (a system line of this client only),
 -- CHAT_INPUT (open/send/close), CHAT_SHOWN (the frame displayed), CHAT_FRAME_ERROR, CHAT_DEATH (a death's facts: the
 -- tick the gate saw it, X4's kill method and killer, the cause's tick, the ship, where).
-X4LAN_CHAT_SAVED=X4LAN_CHAT_SAVED or {}   -- ui.xml's savedvariable (storage userdata): the name a player chose with /name
+X4LAN_CHAT_SAVED=X4LAN_CHAT_SAVED or {}   -- ui.xml's savedvariable (storage userdata): the name chosen with /name, keys with /chatkey
 X4LAN_CHAT={SCRIPT_OPS={chat=true,chat_me=true,chat_name=true,chat_open=true,chat_type=true,chat_send=true,chat_close=true,
  chat_look=true,chat_key=true,chat_notice=true}}
 local M=X4LAN_CHAT
@@ -222,7 +224,7 @@ function M.set_name(name)
  X4LAN_CHAT_SAVED.name=name
  return true
 end
--- /flight: this player's own ship drawn by X4's own flight or by the older prediction, in the running game (lockstep_own_solver.h).
+-- /flight: this player's own ship drawn by X4's own flight or by the older prediction, in the running game (determinism/flight/own_solver.h).
 -- '/flight new', '/flight old', or '/flight' for the other one. Nobody else's game changes.
 function M.flight(which)
  local draw=M.gate and M.gate.own_solver_draw
@@ -234,7 +236,7 @@ function M.flight(which)
  M.notice(now==1 and 'Your ship: the new flight. /flight old for the other one.' or 'Your ship: the old flight. /flight new for the other one.')
  return true,'flight'
 end
--- /ahead: the ships around this player drawn ahead as its own ship is (lockstep_render_ahead.h): '/ahead on', '/ahead off', or
+-- /ahead: the ships around this player drawn ahead as its own ship is (presentation/render/render_ahead.h): '/ahead on', '/ahead off', or
 -- '/ahead' for the other one. Nobody else's game changes.
 function M.ahead(which)
  local switch=M.gate and M.gate.render_ahead
@@ -246,11 +248,17 @@ function M.ahead(which)
  return true,'ahead'
 end
 -- /resync: the host's Resync from the chat, as the session page's button (X4LAN_RESYNC_UI of the probe: host only); out
--- of sync, and in sync as well (10 Dec, the owner, stuck by a view bug in a game in sync, asked for /resync to work
--- in a game in sync too: a way out of a stuck game; no second word, the answer says what happens). A second /resync while
+-- of sync, and in sync as well (10 Dec, the owner, stuck by a view bug in a game in sync: "/resync should work even if
+-- the game is in sync": a way out of a stuck game; no second word, the answer says what happens). A second /resync while
 -- one is under way is ignored with a short text. '/resync earlier' takes the launcher's offer of the last earlier save
 -- while X4 refuses the resync's save. Anyone else is told to ask the host. Nothing of it reaches the simulation but the
 -- host's save ask.
+-- A resync under way: what happens now and how long it took so far, in the launcher's words when it gave some (its state's
+-- resync.text, e.g. 'this X4 is leaving the game for its start menu (40 s so far)'), else the short answer.
+function M.under_way(s)
+ local text=type(s)=='table' and type(s.text)=='string' and s.text or ''
+ return text~='' and ('A resync is under way already. '..text) or 'A resync is under way already.'
+end
 function M.resync(rest)
  local rs=X4LAN_RESYNC_UI
  if type(rs)~='table' or type(rs.start)~='function' or type(rs.state)~='function' then
@@ -263,12 +271,12 @@ function M.resync(rest)
  if earlier and not (s.running and type(s.offer)=='table') then
   M.notice('No earlier save is offered now.');return false,'resync'
  elseif not earlier and s.running then
-  M.notice('A resync is under way already.');return false,'resync'
+  M.notice(M.under_way(s));return false,'resync'
  end
  local okc,done,why=pcall(fn or function() return false,'none' end)
  if not okc or not done then
   if okc and why=='host_only' then M.notice('Only the host can resync the game: ask the host to resync.')
-  elseif okc and why=='running' then M.notice('A resync is under way already.')
+  elseif okc and why=='running' then M.notice(M.under_way(s))
   elseif okc and why=='no_resync' then M.notice('This game cannot be resynced from inside it: stop it and continue its '..
    (s.flagged and 'desync save.' or 'last save.'))
   else M.notice('The resync could not start ('..tostring(okc and why or done)..').') end
@@ -278,8 +286,8 @@ function M.resync(rest)
   or 'Resync: the game is saved and restarted for everyone, about 3 minutes.')
  return true,'resync'
 end
--- /restart (10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back
--- a save, no confirm step; host only, it acts on the first typing):
+-- /restart (10 Dec, the owner: "for /restart it should take a save immediately", "for /restart -1 or -2 it should go back
+-- a save", "no confirm step"; host only, it acts on the first typing):
 --   /restart     a running session: the game is saved now and everyone restarts from that save: the resync's own steps
 --                (X4LAN_RESYNC_UI.start('restart'): the save asked of every client at one step, the launcher's RESYNC|restart);
 --                out of sync the host's save is the one continued, as for /resync. A session that cannot save any more
@@ -321,10 +329,7 @@ function M.saves_list(s)
 end
 -- The line every player sees (the host's /me); without the chat's wire (busy, not started) this client's notice alone.
 function M.restart_say(from)
- -- a game that changes in place (native_gate_inplace_left: gate DLL copies left, the probe's mp_menu.inplace_words): X4 stays open
- local inplace=(tonumber(cfg and cfg.native_gate_inplace_left) or 0)>=1
- local text=M.RESTART_ME..from..': '..(inplace and 'X4 stays open and loads the game again by itself' or 'X4 closes and comes back by itself')..
-  ', about 3 minutes.'
+ local text=M.RESTART_ME..from..': X4 closes and comes back by itself, about 3 minutes.'
  local ok=M.started and M.section and not M.ended and M.section.say('me',text,M.name)
  if ok then log('RESTART_SAID text='..K.pct(text)) else M.notice('You restart the game for everyone from '..from..'.','text_warning') end
 end
@@ -402,6 +407,7 @@ function M.submit(text)
  command=command:lower()
  if command=='me' then return M.say('me',rest) end
  if command=='name' or command=='nick' then return M.set_name(rest) end
+ if command=='chatkey' or command=='chatkeys' then return M.chat_key_command(rest) end
  if command=='flight' then return M.flight(rest) end
  if command=='ahead' then return M.ahead(rest) end
  if command=='resync' then return M.resync(rest) end
@@ -409,7 +415,7 @@ function M.submit(text)
  -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
  if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
-  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /chatkey <key> (the key that opens the chat), /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
   return true,'help'
  end
  M.notice('Unknown command /'..command..'. Try /help.')
@@ -525,7 +531,7 @@ local function build(mode)
   row[1].handlers.onTextChanged=function(_,text) if type(text)=='string' then M.draft=text end end
   row[1].handlers.onEditBoxDeactivated=function(_,text,_,confirmed,by_click) M.deactivated(text,confirmed,by_click) end
   local hint=box:addRow(false,{})
-  hint[1]:createText('Enter: send    Esc: close    /me, /name, /help',{font=M.FONT,fontsize=M.FONTSIZE-1,color=Color and Color.text_lowlight or nil})
+  hint[1]:createText('Enter: send    Esc: close    /me, /name, /chatkey, /help',{font=M.FONT,fontsize=M.FONTSIZE-1,color=Color and Color.text_lowlight or nil})
  end
  -- The frame as high as its tables (X4 knows a table's height before it is shown), its bottom where the box sits.
  local height=lines:getVisibleHeight()
@@ -606,7 +612,7 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The chat key
 
--- The keyboard: the gate's gate.ui_key / gate.ui_key_map (lockstep_ui_keys.h: X4's UI Lua reaches only X4.exe's exports
+-- The keyboard: the gate's gate.ui_key / gate.ui_key_map (presentation/ui/replay/ui_keys.h: X4's UI Lua reaches only X4.exe's exports
 -- through ffi.C, never user32), else user32 through ffi.C where a Lua has it (tests), else none (no chat key: the box
 -- opens by the test ops only, said once in the log).
 local function key_map(code,map)
@@ -619,22 +625,175 @@ local function key_map(code,map)
  if ok and type(v)=='number' then return v end
  return nil
 end
--- The virtual key: native_gate_chat.key (a virtual key code, or one character), else the '/' key by its scan code.
-function M.key_code(spec)
- if type(spec)=='number' and spec>=1 and spec<=254 and spec%1==0 then return spec end
- if type(spec)=='string' and #spec==1 then
-  local ok,vk=C_call('VkKeyScanW',spec:byte())
-  if ok and type(vk)=='number' and vk>=0 then return vk%256 end
-  return spec:upper():byte()
- end
- local vk=key_map(M.KEY_SCAN,1)   -- MAPVK_VSC_TO_VK
- if vk and vk>0 then return vk end
- return M.VK_OEM_2
+-- The chat keys (13 Dec, the owner: "some people already have / bound for in game controls and can't use chat"): two by
+-- default, '/' and the key X4 calls INPUT_KEYCODE_BACKSLASH (scan 0x2b, above or left of Enter: US '\', UK and German '#',
+-- French '*', Nordic "'", never a dead key). X4 9.00's default input maps (every profile, pads and sticks included) bind
+-- every F key, Insert/Home/End/Page keys, the grave key and the whole numpad, and none of the punctuation keys below.
+-- A key by name is X4's own keycode name (lower case, without INPUT_KEYCODE_): a scan code (the same physical key on any
+-- layout, as X4's input map names it) or a fixed virtual key. The launcher (src/lockstep/launcher/chatkeys.py) gives
+-- native_gate_chat.keys: the player's choice (--chat-key, the page's Chat key, /chatkey) or the default, with any key the
+-- player's own X4 controls bind swapped for the next free one of M.KEY_ORDER, and native_gate_chat.switched to say so.
+M.KEY_NAMES={slash={scan=0x35},backslash={scan=0x2b},rbracket={scan=0x1b},lbracket={scan=0x1a},semicolon={scan=0x27},
+ apostrophe={scan=0x28},equals={scan=0x0d},minus={scan=0x0c},grave={scan=0x29},oem_102={scan=0x56},comma={scan=0x33},
+ period={scan=0x34},insert={vk=0x2d},home={vk=0x24},['end']={vk=0x23},prior={vk=0x21},next={vk=0x22},pause={vk=0x13},
+ scroll={vk=0x91}}
+for n=1,12 do M.KEY_NAMES['f'..n]={vk=0x6f+n} end
+for n=0,9 do M.KEY_NAMES['numpad'..n]={vk=0x60+n} end
+M.DEFAULT_KEYS={'slash','backslash'}
+M.KEY_ORDER={'slash','backslash','rbracket','lbracket','semicolon','apostrophe','equals','minus'}   -- the switch's order
+-- Virtual keys of the scan codes on a US layout (no keyboard map: tests, a Lua without the gate's export)
+M.US_VK={[0x35]=0xbf,[0x2b]=0xdc,[0x1b]=0xdd,[0x1a]=0xdb,[0x27]=0xba,[0x28]=0xde,[0x0d]=0xbb,[0x0c]=0xbd,[0x29]=0xc0,
+ [0x56]=0xe2,[0x33]=0xbc,[0x34]=0xbe}
+-- The code point of a text of one character (UTF-8), else nil.
+local function one_char(text)
+ local b1,b2,b3=text:byte(1,3)
+ if #text==1 then return b1 end
+ if #text==2 and b1>=0xc2 and b1<0xe0 then return (b1-0xc0)*64+(b2-0x80) end
+ if #text==3 and b1>=0xe0 and b1<0xf0 then return (b1-0xe0)*4096+(b2-0x80)*64+(b3-0x80) end
+ return nil
 end
+-- One key's virtual key: a virtual key code, one character (the key that types it here), or a name of M.KEY_NAMES (or
+-- X4's INPUT_KEYCODE_<NAME>); nil for anything else. No spec: '/' by its scan code.
+function M.key_code(spec)
+ if spec==nil then spec='slash' end
+ if type(spec)=='number' and spec>=1 and spec<=254 and spec%1==0 then return spec end
+ if type(spec)~='string' then return nil end
+ local cp=one_char(spec)
+ if cp then
+  for _,s in pairs(M.KEY_NAMES) do   -- the key of this layout that types it (the gate's map; X4's UI Lua has no user32)
+   if s.scan then
+    local v=key_map(s.scan,1)
+    local c=v and v>0 and key_map(v,2)
+    if c and c>=2^31 then c=c-2^31 end
+    if c==cp then return v end
+   end
+  end
+  local ok,vk=C_call('VkKeyScanW',cp)
+  if ok and type(vk)=='number' and vk>=0 and vk%256~=255 then return vk%256 end
+  if #spec>1 then return nil end
+  for name,s in pairs(M.KEY_NAMES) do   -- the US label of a punctuation key
+   if s.scan and M.US_VK[s.scan] and M.US_CHAR[M.US_VK[s.scan]]==spec then return M.key_code(name) end
+  end
+  if spec:match('%w') then return spec:upper():byte() end
+  return nil
+ end
+ local s=M.KEY_NAMES[spec:lower():gsub('^input_keycode_','')]
+ if not s then return nil end
+ if s.vk then return s.vk end
+ local vk=key_map(s.scan,1)   -- MAPVK_VSC_TO_VK
+ if vk and vk>0 then return vk end
+ return M.US_VK[s.scan]
+end
+M.US_CHAR={[0xbf]='/',[0xdc]='\\',[0xdd]=']',[0xdb]='[',[0xba]=';',[0xde]="'",[0xbb]='=',[0xbd]='-',[0xc0]='`',[0xbc]=',',
+ [0xbe]='.'}
+-- The chat keys: native_gate_chat.keys (a list, or one key), else native_gate_chat.key (one key: the older setting), else
+-- M.DEFAULT_KEYS; unknown and repeated keys left out; at least '/'.
+function M.key_codes(spec)
+ local want=spec.keys
+ if want==nil and spec.key~=nil then want={spec.key} end
+ if want==nil then want=M.DEFAULT_KEYS end
+ if type(want)~='table' then want={want} end
+ local out,seen={},{}
+ for _,k in ipairs(want) do
+  local vk=M.key_code(k)
+  if vk and not seen[vk] then seen[vk]=true;out[#out+1]=vk end
+ end
+ if #out==0 then out[1]=M.key_code('slash') end
+ return out
+end
+local function utf8_char(c)
+ if c<0x80 then return string.char(c) end
+ if c<0x800 then return string.char(0xc0+math.floor(c/64),0x80+c%64) end
+ return string.char(0xe0+math.floor(c/4096),0x80+math.floor(c/64)%64,0x80+c%64)
+end
+local VK_NAMES={[0x2d]='Insert',[0x24]='Home',[0x23]='End',[0x21]='Page Up',[0x22]='Page Down',[0x13]='Pause',
+ [0x91]='Scroll Lock'}
+-- The key's label on this keyboard layout ('/', '#', 'ö', 'F7'), 'the chat key' when there is none.
 function M.key_name(vk)
+ if type(vk)~='number' then return 'the chat key' end
+ if vk>=0x70 and vk<=0x7b then return 'F'..(vk-0x6f) end
+ if vk>=0x60 and vk<=0x69 then return 'Numpad '..(vk-0x60) end
+ if VK_NAMES[vk] then return VK_NAMES[vk] end
  local c=key_map(vk,2)   -- MAPVK_VK_TO_CHAR (a dead key has its top bit set)
- if c and c>32 and c<127 then return string.char(c) end
+ if c and c>=2^31 then c=c-2^31 end
+ if c and c>32 and c~=127 and c<0xd800 then return utf8_char(c) end
+ if c==nil and M.US_CHAR[vk] then return M.US_CHAR[vk] end   -- no keyboard map to ask: the US label
  return 'the chat key'
+end
+function M.set_keys(keys)
+ M.chat_keys=keys
+ M.key=keys[1]
+ M.keys_down={}
+end
+function M.keys_hex()
+ local t={}
+ for _,vk in ipairs(M.chat_keys or {M.key}) do t[#t+1]=string.format('0x%02x',vk) end
+ return table.concat(t,',')
+end
+-- The answer key never equals a chat key (the chat key opens the box).
+M.ANSWER_KEY=0x46            -- 'F'
+function M.fix_answer_key()
+ for _,vk in ipairs(M.chat_keys or {}) do if M.answer_key==vk then M.answer_key=nil end end
+end
+-- X4's action id as words: INPUT_ACTION_TOGGLE_MAP -> 'toggle map'
+function M.action_words(id)
+ local w=tostring(id or ''):gsub('^INPUT_[A-Z]+_',''):gsub('_',' '):lower()
+ return w~='' and w or 'a game action'
+end
+-- The start notice when the launcher changed this player's chat key (native_gate_chat.switched: a list of {key=<name of
+-- the key the player's own controls bind>, action=<X4's action id>}): one line, nil when nothing changed.
+function M.switch_notice(switched)
+ if type(switched)~='table' or #switched==0 then return nil end
+ local parts={}
+ for _,s in ipairs(switched) do
+  if type(s)=='table' then
+   parts[#parts+1]=M.key_name(M.key_code(s.key))..' for '..M.action_words(s.action)
+  end
+ end
+ if #parts==0 then return nil end
+ return 'Your controls use '..table.concat(parts,' and ')..': the chat opens with '..M.keys_text()..' for you.'
+end
+-- A key as /chatkey keeps it: X4's name of the key that types it here ('#' on a German keyboard: backslash), so that the
+-- launcher can check it against the player's own controls (chatkeys.py); else as typed.
+function M.key_spec(typed,vk)
+ local name=tostring(typed):lower():gsub('^input_keycode_','')
+ if M.KEY_NAMES[name] then return name end
+ for _,n in ipairs(M.KEY_ORDER) do if M.key_code(n)==vk then return n end end
+ for n in pairs(M.KEY_NAMES) do if M.key_code(n)==vk then return n end end
+ return typed
+end
+-- /chatkey: show the chat keys, or set them ('/chatkey \', '/chatkey ] F7', '/chatkey default'), kept in this profile.
+function M.chat_key_command(rest)
+ rest=tostring(rest or ''):gsub('^%s+',''):gsub('%s+$','')
+ if rest=='' then
+  M.notice('The chat opens with '..M.keys_text()..'. /chatkey <key> [<key>] to change it, /chatkey default for / and \\.')
+  return true,'chatkey'
+ end
+ if rest:lower()=='default' then
+  X4LAN_CHAT_SAVED.keys=nil
+  M.set_keys(M.key_codes({keys=M.DEFAULT_KEYS}))
+ else
+  local list,keys,seen={},{},{}
+  for k in rest:gmatch('%S+') do
+   local vk=M.key_code(k)
+   if not vk then M.notice('Not a key the chat can use: '..k..'. Try one character, F1 to F12 or a name such as backslash.');return false,'chatkey' end
+   if vk==M.VK_CONTROL or vk==M.VK_MENU or vk==0x0d or vk==0x1b then M.notice('That key is taken by the chat box itself.');return false,'chatkey' end
+   if not seen[vk] then seen[vk]=true;keys[#keys+1]=vk;list[#list+1]=M.key_spec(k,vk) end
+  end
+  X4LAN_CHAT_SAVED.keys=table.concat(list,' ')
+  M.set_keys(keys)
+ end
+ M.answer_key=M.cfg_answer_key
+ M.fix_answer_key()
+ M.notice('The chat opens with '..M.keys_text()..' from now on.')
+ return true,'chatkey'
+end
+-- 'X', 'X or Y', 'X, Y or Z'
+function M.keys_text(keys)
+ local names={}
+ for _,vk in ipairs(keys or M.chat_keys or {M.key}) do names[#names+1]=M.key_name(vk) end
+ if #names<=1 then return names[1] or 'the chat key' end
+ return table.concat(names,', ',1,#names-1)..' or '..names[#names]
 end
 local function focused()
  local f=ffi_lib()
@@ -710,14 +869,20 @@ local function a_menu_open()
 end
 -- Every frame: the key's press (down now and not at the last frame, or tapped between two frames: the low bit) opens the
 -- box, in the window that has the focus, without Ctrl or Alt, when no other edit box takes the keys.
+-- Each chat key the same way (M.chat_keys); a chat key pressed while the box is open types its character there.
 function M.poll_key()
- local s=key_state(M.key)
- local down=s<0 or (s%65536)>=32768
- local tapped=s%2==1
- local was=M.key_down
- M.key_down=down
- if was==nil then return false end   -- the first read only primes the state (an old press's low bit opens nothing)
- if M.input or not ((down and not was) or (tapped and not down and not was)) then return false end
+ M.keys_down=M.keys_down or {}
+ local pressed=false
+ for _,vk in ipairs(M.chat_keys or {M.key}) do
+  local s=key_state(vk)
+  local down=s<0 or (s%65536)>=32768
+  local tapped=s%2==1
+  local was=M.keys_down[vk]
+  M.keys_down[vk]=down
+  -- the first read only primes the state (an old press's low bit opens nothing)
+  if was~=nil and ((down and not was) or (tapped and not down and not was)) then pressed=true end
+ end
+ if M.input or not pressed then return false end
  if not (M.keys or M.key_api=='gate' or focused()) then return false end   -- the gate's read is the foreground's only
  local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
  if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
@@ -728,46 +893,10 @@ function M.poll_key()
  return M.open_input('key')
 end
 
--- The answer key of the target monitor's question (11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed
--- "Press F" on the host and F did nothing: no action reached X4's dispatch, no answer reached the gate). A mission's
--- picture with a question is the simulation's (lockstep_md_media.h): its answer travels as the notification's sequence
--- (RaisePlayerInteractionEvent, captured by the conversation family, raised on every client at the apply). Here the key
--- itself (X4's INPUT_ACTION_EXECUTE_NOTIFICATION, F in every default profile; native_gate_chat.answer_key, false: off)
--- answers the question this client's monitor shows (gate.md_media_question(1): its own player's or everybody's, never
--- another player's hidden call), as X4's key would: in the window that has the focus, no menu open, the chat box shut,
--- without Ctrl or Alt, once per question. When X4's own key works too, the apply raises one answer only (mdv_answer).
--- Row CHAT_ANSWER.
-M.ANSWER_KEY=0x46            -- 'F'
-function M.poll_answer()
- local g=M.gate
- if not M.answer_key or type(g)~='table' or type(g.md_media_question)~='function' then return false end
- local s=key_state(M.answer_key)
- local down=s<0 or (s%65536)>=32768
- local tapped=s%2==1
- local was=M.answer_down
- M.answer_down=down
- if was==nil then return false end   -- the first read only primes the state
- if not ((down and not was) or (tapped and not down and not was)) then return false end
- if M.input or a_menu_open() then return false end   -- typing in the box; a menu's own F (the map's context menu)
- if not (M.keys or M.key_api=='gate' or focused()) then return false end
- local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
- if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
- local ok,id,owner=pcall(g.md_media_question,1)
- id=ok and tonumber(id) or 0
- if id<=0 or id==M.answered then return false end
- local raise=M.raise or RaisePlayerInteractionEvent
- if type(raise)~='function' then log('CHAT_ANSWER id='..id..' ok=false why=no_function');M.answered=id;return false end
- M.answered=id
- local done,err=pcall(raise,id)
- log('CHAT_ANSWER id='..id..' owner='..tostring(tonumber(owner) or '-')..' ok='..tostring(done)..
-  (done and '' or ' why='..K.pct(tostring(err))))
- return done
-end
-
 -- ---------------------------------------------------------------------------------------------------------------------
 -- System lines from the session
 
--- The relay's drop mask (protocol 4: lockstep_lookahead.h's status ' dropped=<hex>'; protocol 5: gate.poll's dropped).
+-- The relay's drop mask (protocol 4: core/net/lookahead.h's status ' dropped=<hex>'; protocol 5: gate.poll's dropped).
 function M.poll_drops()
  local g=M.gate
  if not g then return end
@@ -900,8 +1029,24 @@ function M.desync_line(trouble,now)
  end
  return 'The game went out of step at step '..step..'. Please send a report: Escape, Multiplayer session, Send report.'
 end
+-- (12 Dec, the owner: after the first out-of-sync message, no more chat lines) a real desync is said ONCE in X4, by the
+-- probe's out-of-sync line (mp_menu.oos_notice, which calls M.desync_said); the report's line of the same desync and the
+-- other players' automatic reports of it then stay out of the chat (CHAT_QUIET rows in the log; the session page and the
+-- launcher's page show the report and its code). A split rule's 'apart' verdict means the probe said it.
+function M.desync_said(step)
+ if M.desync_told~=true then log('CHAT_DESYNC_SAID step='..tostring(step)) end
+ M.desync_told=true
+end
+local function quiet(kind,text)
+ log('CHAT_QUIET kind='..kind..' text='..K.pct(text))
+end
 function M.report_news(state)
  local trouble=state.trouble
+ if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told and trouble.verdict=='apart' then
+  M.desync_told=true
+  local line=M.desync_line(trouble,type(getElapsedTime)=='function' and getElapsedTime() or nil)
+  quiet('report',line or ('desync at step '..tostring(trouble.tick)))
+ end
  if type(trouble)=='table' and trouble.kind=='desync' and not M.desync_told then
   local now=type(getElapsedTime)=='function' and getElapsedTime() or nil
   local line=M.desync_line(trouble,now)
@@ -919,8 +1064,9 @@ function M.report_news(state)
    if k and k~=M.slot and not M.reported[k] then
     M.reported[k]=true
     local own=type(trouble)=='table' and (trouble.report=='sent' or trouble.report=='later' or trouble.report=='sending')
-    M.notice(name_of(k)..(own and ' sent a problem report too.' or ' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.'),
-     own and 'text_lowlight' or 'text_warning','report')
+    local text=name_of(k)..(own and ' sent a problem report too.' or ' sent a problem report. Send yours too? Escape, Multiplayer session, Send report.')
+    if own and M.desync_told==true then quiet('report',text)   -- (12 Dec) the same desync's automatic reports: quiet
+    else M.notice(text,own and 'text_lowlight' or 'text_warning','report') end
    end
   end
  end
@@ -1155,10 +1301,10 @@ function M.update()
  end
  if not M.hinted and M.section.applied>0 then
   M.hinted=true
-  if M.hint then M.notice('Press '..M.key_name(M.key)..' to chat with the other players.') end
+  if M.switched_text then M.notice(M.switched_text) end   -- only when this player's key changed (chatkeys.py)
+  if M.hint then M.notice('Press '..M.keys_text()..' to chat with the other players.') end
  end
  M.poll_key()
- M.poll_answer()
  M.poll_foreground()
  if M.frames%M.DROP_FRAMES==0 then
   M.poll_drops()
@@ -1225,11 +1371,25 @@ function M.start(o)
   log('CHAT_NAME_TOLD slot='..o.slot..' name='..K.pct(M.name)..' ok='..tostring(told)..(told and '' or ' why='..tostring(why)))
  end
  M.key_api=key_api()
- M.key=M.key_code(spec.key)
+ -- the launcher's per-player keys (native_gate_chat_keys / _switched, as native_gate_chat_name) under the table's own
+ if spec.keys==nil and spec.key==nil and type(cfg.native_gate_chat_keys)=='table' then
+  spec=setmetatable({keys=cfg.native_gate_chat_keys,switched=spec.switched or cfg.native_gate_chat_switched},{__index=spec})
+ end
+ -- /chatkey's choice (kept in this profile) where no launcher gave the keys (the launcher reads it too: chatkeys.py)
+ local saved=X4LAN_CHAT_SAVED.keys
+ if type(saved)=='string' and saved~='' and spec.keys==nil and spec.key==nil then
+  local list={}
+  for k in saved:gmatch('[^ ]+') do list[#list+1]=k end
+  spec=setmetatable({keys=list},{__index=spec})
+ end
+ M.set_keys(M.key_codes(spec))
  M.answer_key=spec.answer_key~=false and M.key_code(spec.answer_key or M.ANSWER_KEY) or nil
- if M.answer_key==M.key then M.answer_key=nil end   -- the chat key opens the box
+ M.cfg_answer_key=M.answer_key
  M.answer_down,M.answered=nil,nil
- log('CHAT_KEY_API '..M.key_api..' key=0x'..string.format('%02x',M.key)..' name='..K.pct(M.key_name(M.key)))
+ M.fix_answer_key()
+ M.switched_text=M.switch_notice(spec.switched)
+ log('CHAT_KEY_API '..M.key_api..' key=0x'..string.format('%02x',M.key)..' name='..K.pct(M.key_name(M.key))..
+  ' keys='..M.keys_hex()..' names='..K.pct(M.keys_text())..(M.switched_text and ' switched=true' or ''))
  watch_edit_boxes()
  watch_view()
  M.started=true
@@ -1282,7 +1442,7 @@ function M.script_call(e,tools)
    local said={}
    if last then for _,p in ipairs(last.segments) do said[#said+1]=p[1] end end
    -- where the player is (on foot: X4's first person view) and which menus are open, and the stock capture's count of
-   -- recorded inputs (lockstep_pilot_stock.h recorded=): typing in the open box must not add to it
+   -- recorded inputs (players/input/pilot_stock.h recorded=): typing in the open box must not add to it
    local shown={}
    for _,m in ipairs(type(Menus)=='table' and Menus or {}) do if type(m)=='table' and m.shown then shown[#shown+1]=tostring(m.name) end end
    local fp=type(IsFirstPerson)=='function' and select(2,pcall(IsFirstPerson)) or nil

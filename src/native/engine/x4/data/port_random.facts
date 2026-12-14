@@ -1,0 +1,35 @@
+# Lane "random" (determinism/random + determinism/creation): the X4 facts its modules use that no other file has.
+# Format: README.md in this folder. New facts enter as proposed.
+
+class positional
+function construct  0x7429c0  pin=0  status=proposed  -- U::Positional's constructor (RTTI name): the Component constructor, then the Positional vtables; UIElement's first constructor calls it
+function construct_second  0x7426d0  pin=0  status=proposed  -- the second U::Positional constructor: writes the Positional vtables; UIElement's second constructor and the effect, fog, lens flare and stardust objects call it
+
+class scene
+function construct  0x7792f0  pin=0  status=proposed  -- U::Scene's constructor over the first Positional constructor 0x7429c0, then the Scene vtables
+function construct_second  0x7791c0  pin=0  status=proposed  -- U::Scene's constructor over the second Positional constructor 0x7426d0, then the Scene vtables
+
+class x_phys
+function create_sphere_shape_record  0xb82d0  pin=0  status=proposed  -- SMem::Allocate of a 0xe0-byte record and a JPH::SphereShape for it (what the record is: not read)
+function create_box_shape_record  0xb83b0  pin=0  status=proposed  -- the same with a JPH::BoxShape
+
+class npc
+pin move_head  0x6bc420  len=0x40  in=move  status=proposed  -- the first 0x40 bytes of U::NPC::Move (vtable slot 674 of 0x2b38a48): move_rng swaps that entry only while they are the 9.00 bytes
+
+class signal_leak
+pin move_head  0x651310  len=0x40  in=move  status=proposed  -- the first 0x40 bytes of U::SignalLeak::Move (vtable slot 674 of 0x2af7fa8): the same check for the SignalLeak's entry
+
+class character_class
+slot animation_remaining  27  status=proposed  -- XGfx::SCharacterBaseClass slot 27 (0x129fff0): the running animation's remaining time
+slot animation_elapsed  28  status=proposed  -- XGfx::SCharacterBaseClass slot 28 (0x12a0060): the running animation's elapsed time
+pin animation_active_head  0x129ff00  len=0x20  in=animation_active  status=proposed  -- the first 0x20 bytes of slot 26's function (is the animation still active)
+pin animation_remaining_head  0x129fff0  len=0x20  in=animation_remaining  status=proposed  -- the first 0x20 bytes of slot 27's function (remaining time)
+
+class s_character_base_class
+pin elapsed_head  0x12a0060  len=0x20  in=elapsed  status=proposed  -- the first 0x20 bytes of slot 28's function (elapsed time); the same bytes as slot 27's head
+
+class randomized_formation_shape
+pin member_offset_whole  0xe9d680  len=0x14d  status=proposed  -- U::Path::RandomizedFormationShape slot 6 (a member's offset) over its 0x14d bytes as X4 ships them: swarm_seed swaps the REX prefix at 0xe9d689 (imul r9, rcx -> imul r9, r9) only while they hold
+
+class msvc_string
+const capacity  0x18  status=proposed  -- MSVC std::string's capacity (+24): the text sits inline while it is below 16, else a pointer at +0 (macro_arena's id hash reads both)

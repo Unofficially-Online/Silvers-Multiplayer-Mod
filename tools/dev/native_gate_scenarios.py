@@ -36,7 +36,7 @@ OWNED = ('native_gate_missions', 'native_gate_highway', 'native_gate_highway_sup
 MD = {'missions': 'native_gate_missions.xml', 'highway': 'native_gate_highway.xml'}
 # Base options the scenario fixtures refuse (the probe refuses them too).
 REFUSED = {'none': (), 'missions': ('native_gate_player_tour',),
-           'highway': ('native_gate_player_tour', 'native_gate_pilot_inputs', 'native_gate_player_probe', 'native_gate_player_orders')}
+           'highway': ('native_gate_player_tour', 'native_gate_pilot_inputs', 'native_gate_player_orders')}
 # Lines of interest in a client debug log, without the per-client log prefix.
 PAYLOAD = re.compile(r'\[X4LAN\] (NATIVE_GATE (?:MISSION|HIGHWAY|HIGHWAY_TRACE|SCENARIO) .*?)\s*$')
 
@@ -259,7 +259,7 @@ def compare(texts):
 
 # A player session's capture has no fixture (fixture 'none', x4ls new-session since 24 Nov): its Spawn cue makes no
 # ships and leaves the player's ship where the start put it, and the session's play overlay names no fixture, so the
-# gate binds none (native_gate_snapshot_fixture absent: lockstep_snapshot_fixture.h only binds a configured one). The
+# gate binds none (native_gate_snapshot_fixture absent: session/snapshot_fixture.h only binds a configured one). The
 # battle form (census and sandbox overlays) warps the player's ship 100 km up beside six Argon and six Xenon fighters
 # that the play overlay sends at each other: a two-PC game of 24 Nov saw them at the Terran cadet start, the players
 # about 150 km from the start's own place, and player 2 in one of those fighters.
@@ -575,7 +575,7 @@ def rebased_config(base_text, lines):
     values = parse_config(base_text)
     if 'native_gate_snapshot_sha' not in values or 'native_gate_snapshot_fixture' not in values:
         raise ValueError('base overlay needs the snapshot boot and its fixture manifest')
-    for key in ('native_gate_player_origin_token', 'native_gate_player_transition_manifest', 'native_gate_npc_pilot'):
+    for key in ('native_gate_npc_pilot',):
         if key in values:
             raise ValueError(f'base overlay has snapshot-005-specific option {key}; rebuild it for the new snapshot')
     replaced = {LINE.match(line)[1]: line for line in lines}

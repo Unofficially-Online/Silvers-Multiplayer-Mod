@@ -1,0 +1,4 @@
+# 110 columns, as the C sources (RESHAPE rule 7).
+max_width = 110
+use_small_heuristics = "Max"
+

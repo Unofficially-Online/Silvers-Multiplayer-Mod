@@ -1,0 +1,70 @@
+//! What head own keeps. Arming, restore, the sweep and the status on the frame thread; the two hooks run on any
+//! thread X4 makes or drops a head on; counters interlocked.
+use x4::patch::CodePage;
+use x4::{AtomicI64, CText, Cell, Flag};
+
+use super::c_api::{MakeHead, Unlink};
+use super::types::{MODE_OFF, PAGE_BYTES, PATCH_BYTES};
+
+/// The module's state.
+#[repr(C, align(16))]
+pub struct State {
+    /// The head maker's entry jump as written (frame thread at arming; the per-tick check compares it).
+    pub make_patched: Cell<[u8; PATCH_BYTES]>,
+    /// The head drop's entry jump as written (frame thread at arming).
+    pub drop_patched: Cell<[u8; PATCH_BYTES]>,
+    /// Our near page with the two stubs and the trampoline, None before the first arming (frame thread).
+    pub page: Cell<Option<CodePage<PAGE_BYTES>>>,
+    /// Both entry jumps are ours (frame thread).
+    pub installed: Flag,
+    /// MODE_OFF, MODE_ON or MODE_OBSERVE (frame thread; the hooks read it).
+    pub mode: Cell<i32>,
+    /// The last refusal at arming, "-" none (frame thread; the status row).
+    pub why: Cell<CText>,
+    /// Heads X4 asked to make (interlocked).
+    pub asked: AtomicI64,
+    /// Heads let through to X4's maker (interlocked).
+    pub made: AtomicI64,
+    /// Heads for another client's player not made (observe: would not be) (interlocked).
+    pub skipped: AtomicI64,
+    /// At a controller's end, its own head dropped (interlocked).
+    pub dropped: AtomicI64,
+    /// At a controller's end, another player's head kept (observe: would be) (interlocked).
+    pub kept: AtomicI64,
+    /// Drops by X4's own rule, the first head off (interlocked).
+    pub plain: AtomicI64,
+    /// Status reads that found another slot's head on the camera (interlocked).
+    pub foreign: AtomicI64,
+    /// Heads of other slots swept off by the per-tick sweep (interlocked).
+    pub swept: AtomicI64,
+    /// X4's head maker: the trampoline, set at arming (tests: theirs).
+    pub make_original: Cell<Option<MakeHead>>,
+    /// X4's camera unlink, set at arming (tests: theirs).
+    pub unlink: Cell<Option<Unlink>>,
+    /// The cockpit head class's vtable address, 0 before arming (tests: theirs).
+    pub head_vtable: Cell<usize>,
+    /// A C test's own slot for this client, 0: the capture slot's (tests).
+    pub own_test: Cell<u32>,
+}
+
+/// The one state.
+pub static STATE: State = State {
+    make_patched: Cell::new([0; PATCH_BYTES]),
+    drop_patched: Cell::new([0; PATCH_BYTES]),
+    page: Cell::new(None),
+    installed: Flag::new(false),
+    mode: Cell::new(MODE_OFF),
+    why: Cell::new(CText::of(c"-")),
+    asked: AtomicI64::new(0),
+    made: AtomicI64::new(0),
+    skipped: AtomicI64::new(0),
+    dropped: AtomicI64::new(0),
+    kept: AtomicI64::new(0),
+    plain: AtomicI64::new(0),
+    foreign: AtomicI64::new(0),
+    swept: AtomicI64::new(0),
+    make_original: Cell::new(None),
+    unlink: Cell::new(None),
+    head_vtable: Cell::new(0),
+    own_test: Cell::new(0),
+};

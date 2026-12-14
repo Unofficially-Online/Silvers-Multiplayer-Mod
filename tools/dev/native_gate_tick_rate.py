@@ -1,4 +1,4 @@
-"""The dynamic step rate, relay side (src/native/engine/lockstep_tick_rate.h; native_gate_relay.py --tick-dynamic MIN:MAX).
+"""The dynamic step rate, relay side (src/native/engine/core/tick_rate.h; native_gate_relay.py --tick-dynamic MIN:MAX).
 
 The session's step rate (native_gate_tick_hz: dt = 1/hz) changes during play. The relay decides from the load the clients
 report and announces each change as a rate entry (epoch E = 1, 2, ..., first step N, rate H). Every permit carries the
@@ -12,7 +12,8 @@ Load: twice a second each client sends NGLOAD|1|<token>|<slot>|<tick>|<mean busy
 its steps' own work (the period less the pace hold, the permit wait with the extra frames drawn in it, and the midstep), and
 what one more drawn frame takes on it. The rule (RatePolicy; 6 Dec, "pick the fastest it can"): the highest rate at which
 every player's PC still has room for its step and some extra frames, so that the game runs at real time and looks smooth.
-  a step at r Hz   r * (busy + extra frames * frame) of the time; busy without the window's longest step (a hitch is no load)
+  a step at r Hz   r * (busy + extra frames * frame) of the time; busy without the window's longest step (a hitch is no load);
+                   the extra frames below are scaled by FRAMES (13 Dec: 0 by default, the reserve goes to the steps)
   kept             while that is at most KEEP with keep_frames(r): one extra frame a step at 30 Hz and less, half at 40
   down             after DOWN_SETTLE intervals in a row over it: straight to the rate that fits (STEP_DOWN at most)
   up               after UP_SETTLE intervals in a row with room at UP for the higher rate with room_frames(r): one and a half extra
@@ -26,7 +27,7 @@ that cannot read the permits' field (an older release, the Linux gate) never get
 """
 import math
 
-LEAD = 20                 # TRATE_LEAD in lockstep_tick_rate.h: more than the forwarding window (native_gate_adaptive.FORWARD_MAX, 16)
+LEAD = 20                 # TRATE_LEAD in core/tick_rate.h: more than the forwarding window (native_gate_adaptive.FORWARD_MAX, 16)
 LOAD_VERSION = 1
 LOAD_FRESH_S = 3.0        # a slot's load older than this does not count
 KEEP = 0.98              # of a step's time, with keep_frames: above it the rate falls
@@ -43,14 +44,14 @@ STEP_DOWN = 0.35
 STEP_UP = 0.1
 UP_WAIT_S = 5.0
 UP_WAIT_MAX_S = 80.0
-# Back up fast (9 Dec, asked for: the rate back up faster): with room FAST_SHARE above the rate and the session making the rate it
+# Back up fast (9 Dec, the owner: "goes back up faster"): with room FAST_SHARE above the rate and the session making the rate it
 # has, after FAST_SETTLE looks with room and FAST_WAIT of the up wait, straight to the rate every PC has room for. Close to the
 # limit the slow steps above keep it from hunting; an up that did not hold still doubles the wait.
 FAST_SHARE = 1.2
 FAST_SETTLE = 3
 FAST_WAIT = 0.4
 FLIP_S = 20.0            # a step down this soon after a step up takes it back
-# The floor (9 Dec, asked for: no step rate below 25): no rate below FLOOR_HZ unless the session cannot make it:
+# The floor (9 Dec, the owner: "prevent the steps going below 25"): no rate below FLOOR_HZ unless the session cannot make it:
 # for FLOOR_SLOW_S in a row the slowest PC's step took over FLOOR_BUSY_MS (25 a second cannot fit it) or the session made
 # less than BEHIND of the rate; then the range's MIN for FLOOR_HOLD_S at least. A PC that cannot make the rate is no stall
 # storm: every PC waits a little each step and the game runs that much slower than real time; the exception keeps that short.
@@ -62,12 +63,31 @@ PLAN_HZ = 25             # protocol 5: the input window is planned for at least 
 START_STEPS = 100        # the session's first steps (the load's end) are no load
 
 
-def keep_frames(hz):
-    return min(1.0, max(0.5, 60/hz-1))
+def keep_frames(hz, scale=1.0):
+    return scale*min(1.0, max(0.5, 60/hz-1))
 
 
-def room_frames(hz):
-    return min(1.5, max(0.75, 75/hz-1))
+def room_frames(hz, scale=1.0):
+    """Only the reserve shared with keep_frames is scaled: the gap between the two (what keeps the rate from hunting)
+    stays at any scale."""
+    return min(1.5, max(0.75, 75/hz-1))-(1-scale)*keep_frames(hz)
+
+
+# The frame reserve and the gentle rule (13 Dec, pass-3). In the owner's three-client game the steps held 5-6 ms each: the
+# room kept for extra drawn frames that did not fit, and long 25 Hz plateaus. FRAMES scales the extra frames kept and asked
+# for (1.0: the reserve as above; 0.5: half; 0: none, the rate the steps alone fit). The owner (13 Dec, "lets give the
+# reserve to the simulation"): 0 is the session default; in-between pictures are still drawn when a PC has time left
+# after its step (rf_plan in lockstep_render_frames.h), so only a PC at the session's limit loses them; --tick-dynamic-frames
+# 1 brings the old reserve back. GENTLE (on by default, --tick-dynamic-gentle 0 to disable): the owner's game has stall clusters (10-14 a minute, ~72 ms,
+# often two half-second windows in a row), and two heavy windows took the rate down for many seconds; gentle needs
+# GENTLE_DOWN_SETTLE heavy windows in a row (2 s; a lasting load still takes it down, a stall cluster does not), a step
+# down goes to the highest rate that fits at KEEP with the frames kept (not to the midpoint with more frames), and a step
+# up taken back doubles the up wait only to GENTLE_UP_WAIT_MAX_S. Relay only: the rate still reaches every client as an
+# entry of the schedule (epoch, step, rate), so every client, of any release that follows entries, switches dt at the
+# same step.
+FRAMES = 0.0
+GENTLE_DOWN_SETTLE = 4
+GENTLE_UP_WAIT_MAX_S = 20.0
 
 
 def rate_valid(hz, rates):
@@ -127,12 +147,15 @@ class RateSchedule:
 class RatePolicy:
     """When and where the rate moves (module docstring). Pure: fed loads and the session's progress, asked for a decision."""
     def __init__(self, lo, hi, keep=KEEP, up=UP, interval=INTERVAL_S, down_settle=DOWN_SETTLE, up_settle=UP_SETTLE,
-                 settle_s=SETTLE_S, step_down=STEP_DOWN, step_up=STEP_UP, behind=BEHIND, up_wait=UP_WAIT_S, floor=FLOOR_HZ):
+                 settle_s=SETTLE_S, step_down=STEP_DOWN, step_up=STEP_UP, behind=BEHIND, up_wait=UP_WAIT_S, floor=FLOOR_HZ,
+                 frames=FRAMES, gentle=True):
         if not 0 < up <= keep <= 1.5:
             raise ValueError('the step-up share must not lie above the step-down one (0 < up <= keep <= 1.5)')
         if interval <= 0 or settle_s < 0 or down_settle < 1 or up_settle < 1 or not 0 < step_down < 1 or step_up <= 0 or not 0 < behind <= 1:
             raise ValueError('rate policy intervals, settles and steps must be positive')
         self.lo, self.hi = lo, hi
+        self.set_frames(frames)
+        self.gentle = bool(gentle)
         self.keep, self.up, self.interval, self.behind = keep, up, interval, behind
         self.down_settle, self.up_settle, self.settle_s = down_settle, up_settle, settle_s
         self.step_down, self.step_up = step_down, step_up
@@ -149,6 +172,18 @@ class RatePolicy:
         self.floor = floor if floor and lo < floor <= hi else None   # the soft floor (FLOOR_HZ), None: the range's MIN only
         self.slow_since = None                # since when the session cannot make the floor (FLOOR_SLOW_S)
         self.floor_off_until = float('-inf')  # the floor is off (the range's MIN) until then
+
+    def set_frames(self, frames):
+        """The frame reserve's scale (0..1.5; also at run time: the relay's control line 'rate frames F')."""
+        if not 0 <= frames <= 1.5:
+            raise ValueError('the frame reserve scale must lie within 0..1.5')
+        self.frames = float(frames)
+
+    def keep_frames(self, hz):
+        return keep_frames(hz, self.frames)
+
+    def room_frames(self, hz):
+        return room_frames(hz, self.frames)
 
     def load(self, slot, now, tick, busy_us, steps, max_us, hz, frame_us=0):
         step = (busy_us*steps-max_us)/(steps-1) if steps >= 4 and max_us >= busy_us else busy_us
@@ -173,8 +208,8 @@ class RatePolicy:
 
     def slowest(self, rows, hz):
         """(slot, share) of the PC with the least room at hz with the frames to keep."""
-        slot = max(sorted(rows), key=lambda s: self.share(rows[s], hz, keep_frames(hz)))
-        return slot, self.share(rows[slot], hz, keep_frames(hz))
+        slot = max(sorted(rows), key=lambda s: self.share(rows[s], hz, self.keep_frames(hz)))
+        return slot, self.share(rows[slot], hz, self.keep_frames(hz))
 
     def fits(self, rows, hz, frames, most):
         return all(self.share(row, hz, frames) <= most for row in rows.values())
@@ -196,7 +231,7 @@ class RatePolicy:
         rows = self.rows(now, hz, slots)
         slot, share = self.slowest(rows, hz) if rows else (None, None)
         net = math.inf if net_max_hz is None else net_max_hz
-        room = [h for h in rates if h <= hz or (h <= net and self.fits(rows, h, room_frames(h), self.up))] if rows else []
+        room = [h for h in rates if h <= hz or (h <= net and self.fits(rows, h, self.room_frames(h), self.up))] if rows else []
         best = max(room, default=hz)
         behind = measured_hz is not None and measured_hz < self.behind*hz
         least = self.floor_now(now, rows, slot, behind)
@@ -204,20 +239,25 @@ class RatePolicy:
             rates = [h for h in rates if h >= least] or rates[-1:]
         # What holds the rate where it is: a PC ('a', the slot), the connection ('b'), the range's top ('c'); 'd': it rises.
         above = [h for h in rates if h > hz]
-        limit = ('c' if not above else 'a' if rows and not self.fits(rows, above[0], room_frames(above[0]), self.up) else
+        limit = ('c' if not above else 'a' if rows and not self.fits(rows, above[0], self.room_frames(above[0]), self.up) else
                  'b' if behind or above[0] > net else 'd')
         self.last = {'at': round(now, 3), 'hz': hz, 'slot': slot, 'share': round(share, 3) if rows else None, 'limit': limit,
                      'busy_ms': round(rows[slot]['step_us']/1000, 2) if rows else None,
                      'frame_ms': round(rows[slot]['frame_us']/1000, 2) if rows else None, 'room_hz': best if rows else None,
                      'net_hz': round(net, 1) if math.isfinite(net) else None,
-                     'measured_hz': round(measured_hz, 2) if measured_hz is not None else None}
+                     'measured_hz': round(measured_hz, 2) if measured_hz is not None else None,
+                     'frames': self.frames, 'gentle': int(self.gentle)}
         below = [h for h in rates if h < hz]
         heavy = bool(rows) and share > self.keep
         self.down_runs = self.down_runs+1 if heavy else 0
         self.behind_runs = self.behind_runs+1 if behind else 0
-        if below and (self.down_runs >= self.down_settle or self.behind_runs > self.down_settle):
+        settle = max(self.down_settle, GENTLE_DOWN_SETTLE) if self.gentle else self.down_settle
+        if below and (self.down_runs >= settle or self.behind_runs > settle):
             # Straight to the rate that fits (between the frames to keep and those to rise with), at most step_down of it.
-            fit = [h for h in below if rows and self.fits(rows, h, (keep_frames(h)+room_frames(h))/2, (self.keep+self.up)/2)]
+            if self.gentle:   # the highest rate that fits at KEEP with the frames kept
+                fit = [h for h in below if rows and self.fits(rows, h, self.keep_frames(h), self.keep)]
+            else:
+                fit = [h for h in below if rows and self.fits(rows, h, (self.keep_frames(h)+self.room_frames(h))/2, (self.keep+self.up)/2)]
             if heavy:
                 want = max(fit, default=below[0])
             else:
@@ -272,7 +312,7 @@ class RatePolicy:
             self.last_up = now
         else:
             if now-self.last_up <= FLIP_S:    # the last step up did not hold: the next one waits longer
-                self.up_wait = min(UP_WAIT_MAX_S, 2*self.up_wait)
+                self.up_wait = min(GENTLE_UP_WAIT_MAX_S if self.gentle else UP_WAIT_MAX_S, 2*self.up_wait)
             self.last_down, self.last_down_why = now, self.last['why']
         self.down_runs = self.up_runs = self.behind_runs = 0
         self.up_target = None
@@ -283,7 +323,8 @@ class RatePolicy:
     def summary(self):
         return {'min': self.lo, 'max': self.hi, 'keep': self.keep, 'up': self.up, 'interval_s': self.interval,
                 'down_settle': self.down_settle, 'up_settle': self.up_settle, 'settle_s': self.settle_s, 'step_down': self.step_down,
-                'step_up': self.step_up, 'up_wait_s': self.up_wait, 'loads_seen': self.loads_seen, 'last': self.last,
+                'step_up': self.step_up, 'up_wait_s': self.up_wait, 'frames': self.frames, 'gentle': self.gentle,
+                'loads_seen': self.loads_seen, 'last': self.last,
                 'loads': {s: dict(v, at=round(v['at'], 3)) for s, v in sorted(self.loads.items())}}
 
 

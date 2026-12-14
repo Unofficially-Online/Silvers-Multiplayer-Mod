@@ -1,0 +1,3 @@
+# Row fields whose literal value in the old format became a named constant. The plain dump stays byte for byte the
+# same; the widest-value dump prints the conversion's widest value there now (the literal before), so
+# native_status_convert.py compare lets those keys differ in the wide pass only. function	key	constant

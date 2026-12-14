@@ -516,7 +516,7 @@ def milestone_players(milestone, session=None):
 
 
 def milestone_session(kit, milestone, players, open_slots=(), progress=None, log=print, prepare=None, session=None, overlay=None,
-                      keep_flight=False, new_start=None, game=None):
+                      keep_flight=False, new_start=None, game=None, ahead=False):
     """x4ls host --milestone FILE: the session to host made from a milestone save (x4ls continue: every player as saved;
     no X4 runs, the save is used as it is) and kept in the kit's sessions/ by the save's and the gate's hash, so a second
     game from it needs nothing new. Joiners download its three files as any hosted session's and build their overlay from
@@ -541,11 +541,87 @@ def milestone_session(kit, milestone, players, open_slots=(), progress=None, log
         raise KitError(f'a continued game of {players} players has drop-in places 2..{players} only (player 1 loads with it)')
     key = milestone_key(kit, milestone, keep_flight, players if more else None, new_start if more else None, open_slots)
     final = kit.sessions / key
-    if (final / 'overlay' / RECIPE).is_file() and (final / SESSION_SAVE).is_file():
-        files = session_of_overlay(final / 'overlay', final / SESSION_SAVE)
-        if files.recipe.get('gate_dll_sha') == sha256_file(kit.gate_dll) and files.players == players:
-            return files
-        shutil.rmtree(final)
+    form = (players, open_slots, new_start if more else None, bool(keep_flight), session, overlay)
+    with preparing(key, log):
+        made = AHEAD_FORMS.pop(str(final), None)   # made ahead (prepare_ahead): taken only for the very same call
+        if (final / 'overlay' / RECIPE).is_file() and (final / SESSION_SAVE).is_file():
+            files = session_of_overlay(final / 'overlay', final / SESSION_SAVE)
+            if (made is None or made == form) and files.recipe.get('gate_dll_sha') == sha256_file(kit.gate_dll) \
+                    and files.players == players:
+                if made is not None:
+                    log(f'continue: the session made ahead at the save is taken ({key})')
+                return files
+            shutil.rmtree(final)
+        files = make_milestone_session(kit, milestone, players, open_slots, progress, log, prepare, session, overlay,
+                                       keep_flight, new_start, game, more, key, final)
+        if ahead:
+            AHEAD_FORMS[str(final)] = form
+        return files
+
+
+# The resync's continued game prepared ahead (13 Dec, fastsync-1): the host's launcher makes it from the desync save as
+# soon as that save is written, beside its X4's leave to the start menu and the ended round's end, instead of after the
+# next round's CONTINUE (36 and 41 s of the owner's resyncs). One preparation of a key at a time (PREPARING): the
+# CONTINUE that comes while the one made ahead runs waits for it and takes its result. AHEAD_FORMS: the call a session
+# made ahead was made with (its folder -> form); a later call of another form (other drop-in slots: the key does not name
+# them for a continue of the saved players) makes it again, as before.
+PREPARING = {}
+PREPARING_LOCK = threading.Lock()
+AHEAD_FORMS = {}
+AHEAD_SWITCH = 'X4MP_PREPARE_AHEAD'   # '0': the continue prepares after the CONTINUE again (a before / after measurement)
+
+
+def ahead_on():
+    return os.environ.get(AHEAD_SWITCH, '1').strip() != '0'
+
+
+class preparing:
+    """with preparing(key, log): this thread alone prepares `key`; another one's preparation of it is waited for."""
+
+    def __init__(self, key, log=print):
+        self.key, self.log, self.event = key, log, None
+
+    def __enter__(self):
+        said = False
+        while True:
+            with PREPARING_LOCK:
+                running = PREPARING.get(self.key)
+                if running is None:
+                    self.event = PREPARING[self.key] = threading.Event()
+                    return self
+            if not said:
+                self.log('continue: the continued game is being prepared already (ahead, at the save): waited for')
+                said = True
+            running.wait()
+
+    def __exit__(self, *exc):
+        with PREPARING_LOCK:
+            if PREPARING.get(self.key) is self.event:
+                del PREPARING[self.key]
+        self.event.set()
+        return False
+
+
+def prepare_ahead(kit, milestone, players, log=print, game=None, start=threading.Thread):
+    """The session a resync's CONTINUE will ask for (milestone_session with the saved players, no drop-in slots, no new
+    players), made now in a thread. Returns the thread; a failure is only logged (the CONTINUE then makes it itself and
+    says why)."""
+    def run():
+        began = time.monotonic()
+        try:
+            milestone_session(kit, milestone, players, (), None, log, game=game, ahead=True)
+            log(f'resync: the continued game was prepared ahead in {time.monotonic() - began:.1f} s')
+        except (KitError, OSError, ValueError, SystemExit) as error:
+            log(f'resync: the continued game was not prepared ahead ({error}): the continue makes it')
+    worker = start(target=run, name='netkit-prepare-ahead', daemon=True)
+    worker.start()
+    return worker
+
+
+def make_milestone_session(kit, milestone, players, open_slots, progress, log, prepare, session, overlay, keep_flight,
+                           new_start, game, more, key, final):
+    """milestone_session's making of the session (see there), in kit.sessions/<key>.new-<time>, then renamed to final."""
+    from . import milestone as continuing
     kit.sessions.mkdir(parents=True, exist_ok=True)
     work = kit.sessions / f'{key}.new-{int(time.time())}'
     if progress:

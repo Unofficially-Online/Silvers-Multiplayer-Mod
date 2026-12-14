@@ -1,7 +1,7 @@
 -- The places every player's map shows, refreshed on every client alike (native_gate_map_fresh). Pure Lua, no engine calls
--- (LuaJIT-tested through tests/test_native_gate_map_fresh.py); the gate side is src/native/engine/lockstep_map_fresh.h.
+-- (LuaJIT-tested through tests/test_native_gate_map_fresh.py); the gate side is src/native/engine/presentation/ui/map_fresh.h.
 -- X4's map asks X4 to republish the positions in each sector it draws. The simulation reads those published positions, so
--- a request one client makes alone parts the clients (#117): lockstep_map_specs.h refuses it. Here the request travels:
+-- a request one client makes alone parts the clients (#117): presentation/ui/map_specs.h refuses it. Here the request travels:
 -- each client sends the sectors and highways its map and radar draw (changes only), and every client adds X4's own
 -- refresh for all of them at the same tick.
 -- A place ('ref'): its runtime ID, the same on every client (as the UI replay's references), ten hex digits.

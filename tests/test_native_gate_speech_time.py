@@ -1,5 +1,5 @@
 """native_gate_speech_game_time: probe arming, refusal and row drain (LuaJIT, mock gate).
-The routing itself is covered natively in src/native/engine/test_lockstep_speech_time.h."""
+The routing itself is covered natively in src/native/engine/determinism/scripts/npc/tests/test_speech_time.h."""
 from pathlib import Path
 import unittest
 

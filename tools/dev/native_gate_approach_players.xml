@@ -16,7 +16,7 @@
      player k is, the lowest such k, the step's success is signalled through md.X4LAN_ApproachP<k>.Fire. That script is
      player k's by its name (gate.mpp_first(name, k, 1)): its frame runs in player k's scope, so the scene's own first
      actions see player k (player.entity, player.ship), and it is the root of a place tree of player k
-     (lockstep_mission_owners.h): the static cues the success makes fire are player k's until they wait again, so the
+     (players/missions/mission_owners.h): the static cues the success makes fire are player k's until they wait again, so the
      scene's later frames (its cutscene, its lines) are player k's too, as if player k's own place event had started it.
      The same on every client: the players' list, their places and the targets are simulation state. Until the probe
      has named the players, and in a game without the gate, nothing here runs: the stock behaviour.

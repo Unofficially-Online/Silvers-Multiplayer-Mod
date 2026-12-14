@@ -1,0 +1,399 @@
+//! The stop (C's finish(reason)): X4's bytes back module by module in C's fixed order; stats.restored is 0
+//! when any did not come back. The leave note goes first (the connection and the active flag are still
+//! there), then the coverage marks, the timer, the CPU home, the sampler and the census record. With the
+//! portable wire a second stop returns at once: the first owns the restore (finish started, a new epoch,
+//! restoration not yet complete, under its restore lock until the end). The admissions close before the gate
+//! is published inactive; the restores run in ordered tables around the portable wire's lock, the
+//! pathing release's word and the frame word between them; then every module whose bytes are still held marks
+//! the stop unrestored. Every module's call and state is C's, through imports (the locks and exchanges too: C
+//! tests put their own around them); the C comments on the order stay with the table rows.
+use super::{c_api, links_close, sites_swap};
+
+/// One step of the stop, in C's order.
+#[derive(Clone, Copy)]
+enum Step {
+    /// A module's restore (or stop) call.
+    Call(extern "C" fn()),
+    /// A restore that answers whether the module's bytes came back (0: they did not).
+    Answer(extern "C" fn() -> i32),
+    /// A module's state after its restore: non-zero while its bytes are still held.
+    Held(extern "C" fn() -> i32),
+}
+
+/// Before the stop is owned: the coverage marks, the timer, the CPU home, the sampler, the census record.
+const OPENING: &[Step] = &[
+    // first: every coverage mark and page back before any other restore changes a page
+    Step::Call(c_api::cov_unmark_c),
+    Step::Call(c_api::timer_resolution_restore_c),
+    Step::Call(c_api::chome_restore_c),
+    // reads only: the sampler ends before anything is restored under it
+    Step::Call(c_api::sprof_restore_c),
+    // the census record being written (reads the gate's own capture tables only)
+    Step::Call(c_api::world_record_join_c),
+];
+
+/// Admissions closed before the gate is published inactive.
+const ADMISSION: &[Step] = &[
+    Step::Call(c_api::rotation_native_stop_c),
+    // Additive evidence admission closes before native active clears.
+    Step::Call(c_api::registry_creation_stop_c),
+    // No created identity is recorded once STOP has begun.
+    Step::Call(c_api::created_stop_c),
+    // Close admission under the same lock as the first RNG write.
+    Step::Call(c_api::creation_rng_stop_c),
+];
+
+/// Under the portable wire's lock, after the gate is inactive: the frames, the views, the patches.
+const UNDER_LOCK: &[Step] = &[
+    // render-only frames: the slot table, the pass holds and the dt word before all else
+    Step::Call(c_api::rf_restore_c),
+    // midstep frames: no new one; the main loop's wait site back
+    Step::Call(c_api::rmid_restore_c),
+    // a parked host draws again
+    Step::Answer(c_api::park_restore_c),
+    // the UI in the extra frames: nothing new; a pass in progress ends in its __finally
+    Step::Call(c_api::uif_restore_c),
+    // display transforms: nothing new; an open slot 10 call restores in its __finally
+    Step::Call(c_api::rdisp_restore_c),
+    Step::Call(c_api::rradar_restore_c),
+    Step::Call(c_api::rahead_restore_c),
+    Step::Call(c_api::rshot_restore_c),
+    // the radar camera, the bullets and the people on foot likewise
+    Step::Call(c_api::rfoot_restore_c),
+    // the own walk's prediction: nothing drawn any more
+    Step::Call(c_api::fpred_restore_c),
+    Step::Call(c_api::render_rng_restore_c),
+    Step::Call(c_api::view_restore_c),
+    Step::Call(c_api::mt_restore_c),
+    Step::Call(c_api::rc_restore_c),
+    Step::Call(c_api::wfire_restore_c),
+    Step::Call(c_api::erng_restore_c),
+    Step::Call(c_api::eev_restore_c),
+    Step::Call(c_api::brng_restore_c),
+    Step::Call(c_api::hwp_uninstall_c),
+    Step::Call(c_api::dks_uninstall_c),
+    Step::Call(c_api::ptrv_uninstall_c),
+    Step::Call(c_api::sbody_uninstall_c),
+    Step::Call(c_api::gsw_uninstall_c),
+    Step::Call(c_api::tast_uninstall_c),
+    Step::Call(c_api::tboot_uninstall_c),
+    Step::Call(c_api::hudw_uninstall_c),
+    Step::Call(c_api::pbomb_uninstall_c),
+    Step::Call(c_api::animc_uninstall_c),
+    Step::Call(c_api::pcov_uninstall_c),
+    Step::Call(c_api::spr_restore_c),
+    Step::Call(c_api::ul_restore_c),
+    Step::Call(c_api::fitw_restore_c),
+    Step::Call(c_api::ux_restore_c),
+    Step::Call(c_api::udv_restore_c),
+    Step::Call(c_api::spo_restore_c),
+    Step::Call(c_api::nrw_restore_c),
+    Step::Call(c_api::wai_restore_c),
+    Step::Call(c_api::scw_restore_c),
+    Step::Call(c_api::navs_restore_c),
+    Step::Call(c_api::pmath_restore_c),
+    Step::Call(c_api::xrcp_restore_c),
+    Step::Call(c_api::fpenv_restore_c),
+    Step::Call(c_api::pdec_restore_c),
+    Step::Call(c_api::pbud_restore_c),
+    Step::Call(c_api::scf_restore_c),
+    Step::Call(c_api::tsig_restore_c),
+    Step::Call(c_api::phyc_restore_c),
+    Step::Call(c_api::rwalk_restore_c),
+    Step::Call(c_api::txf_restore_c),
+    Step::Call(c_api::wlay_restore_c),
+    Step::Call(c_api::ptf_restore_c),
+    Step::Call(c_api::bpose_restore_c),
+    Step::Call(c_api::nsolv_restore_c),
+    Step::Call(c_api::osolv_restore_c),
+    Step::Call(c_api::sw_restore_c),
+    Step::Call(c_api::ll_restore_c),
+    Step::Call(c_api::oc_restore_c),
+    Step::Call(c_api::po_restore_c),
+    Step::Call(c_api::ma_restore_c),
+    Step::Call(c_api::br_restore_c),
+    Step::Call(c_api::eco_restore_c),
+    Step::Call(c_api::motion_order_restore_c),
+    Step::Call(c_api::st_restore_c),
+    Step::Call(c_api::fr_restore_c),
+    Step::Call(c_api::ptrace_restore_c),
+    Step::Call(c_api::sorder_restore_c),
+    Step::Call(c_api::cplay_restore_c),
+    Step::Call(c_api::prng_uninstall_c),
+    Step::Call(c_api::noct_restore_c),
+    // opens the builds first: a build waiting in a stub runs as natively
+    Step::Call(c_api::nmesh_restore_c),
+];
+
+/// After the portable wire's lock: the hooks, the waits, the script, join and physics sites.
+const AFTER_LOCK: &[Step] = &[
+    Step::Call(c_api::rotation_native_restore_c),
+    // the call site goes back before the claims' slot ships are released
+    Step::Call(c_api::hitn_restore_c),
+    // triggers still ours are cleared
+    Step::Call(c_api::pfire_restore_c),
+    // the attacked-event decision back to X4's
+    Step::Call(c_api::patk_restore_c),
+    // the faction notices' questions and posts back to X4's
+    Step::Call(c_api::fnot_restore_c),
+    Step::Call(c_api::pilot_restore_c),
+    Step::Call(c_api::world_wait_restore_c),
+    // after world_wait_restore: the entry is shared
+    Step::Call(c_api::ai_wait_restore_c),
+    Step::Call(c_api::creation_restore_c),
+    // the Generate entry word; the creation trace never owns it at the same time
+    Step::Call(c_api::spawn_rng_restore_c),
+    Step::Call(c_api::registry_origin_close_c),
+    Step::Call(c_api::registry_md_restore_c),
+    Step::Call(c_api::world_identity_restore_c),
+    Step::Call(c_api::script_rng_restore_c),
+    Step::Call(c_api::md_timed_restore_c),
+    Step::Call(c_api::boot_hold_restore_c),
+    Step::Call(c_api::md_resume_restore_c),
+    Step::Call(c_api::find_order_restore_c),
+    Step::Call(c_api::region_rng_restore_c),
+    // the U::Sector slot
+    Step::Call(c_api::gdl_restore_c),
+    Step::Call(c_api::interrupt_restore_c),
+    Step::Call(c_api::contact_restore_c),
+    Step::Call(c_api::damage_restore_c),
+    Step::Call(c_api::gravidar_restore_c),
+    Step::Call(c_api::gpost_restore_c),
+    Step::Call(c_api::gwide_restore_c),
+    Step::Call(c_api::join_jobinit_restore_c),
+    Step::Call(c_api::join_bootev_restore_c),
+    Step::Call(c_api::join_pcf_restore_c),
+    Step::Call(c_api::join_fmt_restore_c),
+    Step::Call(c_api::join_parse_restore_c),
+    Step::Call(c_api::join_sref_restore_c),
+    Step::Call(c_api::join_ids_restore_c),
+    Step::Call(c_api::attention_restore_c),
+    Step::Call(c_api::mass_restore_c),
+    Step::Call(c_api::death_restore_c),
+    Step::Call(c_api::spl_restore_c),
+    // its sites first: its owner hook sits in md media's action
+    Step::Call(c_api::mfs_restore_c),
+    Step::Call(c_api::mdv_restore_c),
+    Step::Call(c_api::mdp_restore_c),
+    Step::Call(c_api::scl_stop_c),
+    Step::Call(c_api::scm_stop_c),
+    Step::Call(c_api::mdm_restore_c),
+    Step::Call(c_api::speak_timer_restore_c),
+    Step::Call(c_api::cr_restore_c),
+    // the code site first, then the Move wrapper that counts for it
+    Step::Call(c_api::bullet_cadence_restore_c),
+    Step::Call(c_api::bullet_restore_c),
+    Step::Call(c_api::shape_restore_c),
+    Step::Call(c_api::velocity_restore_c),
+    Step::Call(c_api::ss_restore_c),
+    Step::Call(c_api::sopen_restore_c),
+    Step::Call(c_api::mrng_restore_c),
+    Step::Call(c_api::uih_restore_c),
+    Step::Call(c_api::vev_restore_c),
+    Step::Call(c_api::mspec_restore_c),
+    Step::Call(c_api::hown_restore_c),
+    Step::Call(c_api::fpcb_restore_c),
+    Step::Call(c_api::ffig_restore_c),
+    Step::Call(c_api::laud_restore_c),
+    // before the timer whose wrapper calls it
+    Step::Call(c_api::hzc_restore_c),
+    // its sites, and a speed it wrote back to normal
+    Step::Call(c_api::seta_restore_c),
+    Step::Call(c_api::pt_restore_c),
+    Step::Call(c_api::wr_restore_c),
+    Step::Call(c_api::iorder_restore_c),
+    Step::Call(c_api::sinit_restore_c),
+    Step::Call(c_api::corient_restore_c),
+    // before the zone order: its entries hold no state
+    Step::Call(c_api::tzl_restore_c),
+    Step::Call(c_api::tz_restore_c),
+    // the player controller entry first: it counts through the cadence
+    Step::Call(c_api::nav_player_restore_c),
+    // the code sites first, then the Move wrapper that counts for them
+    Step::Call(c_api::nav_cadence_restore_c),
+    Step::Call(c_api::nav_restore_c),
+    Step::Call(c_api::params_restore_c),
+    Step::Call(c_api::weapon_restore_c),
+    Step::Call(c_api::ship_restore_c),
+    Step::Call(c_api::spline_restore_c),
+    Step::Call(c_api::agent_restore_c),
+    Step::Call(c_api::radar_restore_c),
+    Step::Call(c_api::ai_restore_c),
+    Step::Call(c_api::flight_restore_c),
+];
+
+/// After the frame word: the pathing pass's modules, then every module whose bytes are still held.
+const LATE: &[Step] = &[
+    Step::Call(c_api::path_det_restore_c),
+    Step::Held(c_api::path_det_budget_applied_c),
+    Step::Call(c_api::pstamp_restore_c),
+    Step::Call(c_api::ppass_restore_c),
+    Step::Held(c_api::ppass_installed_c),
+    Step::Call(c_api::ppar_restore_c),
+    Step::Held(c_api::ppar_installed_c),
+    Step::Call(c_api::travel_restore_c),
+    Step::Held(c_api::travel_installed_c),
+    Step::Call(c_api::tsnap_restore_c),
+    Step::Held(c_api::tsnap_installed_c),
+    Step::Call(c_api::ai_sched_restore_c),
+    Step::Call(c_api::event_rng_stop_c),
+    Step::Call(c_api::event_order_restore_c),
+    Step::Held(c_api::event_order_installed_c),
+    Step::Call(c_api::created_restore_c),
+    Step::Held(c_api::created_installed_c),
+    Step::Call(c_api::rid_restore_c),
+    Step::Held(c_api::rid_installed_c),
+    Step::Held(c_api::render_rng_installed_c),
+    Step::Held(c_api::bullet_cadence_installed_c),
+    Step::Held(c_api::speak_timer_installed_c),
+    Step::Held(c_api::cr_patched_c),
+    Step::Held(c_api::nav_cadence_installed_c),
+    Step::Held(c_api::nav_player_installed_c),
+    Step::Held(c_api::ss_installed_c),
+    Step::Held(c_api::pt_installed_c),
+    Step::Held(c_api::wr_installed_c),
+    Step::Held(c_api::tz_installed_c),
+    Step::Held(c_api::tzl_installed_c),
+    Step::Held(c_api::gwide_unrestored_c),
+    Step::Held(c_api::gshadow_installed_c),
+    Step::Held(c_api::view_installed_c),
+    Step::Held(c_api::st_any_installed_c),
+    Step::Held(c_api::ptf_installed_c),
+    Step::Held(c_api::solver_any_installed_c),
+    Step::Held(c_api::fr_installed_c),
+    Step::Held(c_api::rmid_installed_c),
+    Step::Held(c_api::mt_installed_c),
+    Step::Held(c_api::rc_installed_c),
+    Step::Held(c_api::wfire_installed_c),
+    Step::Held(c_api::erng_installed_c),
+    Step::Held(c_api::eev_installed_c),
+    Step::Held(c_api::patk_installed_c),
+    Step::Held(c_api::brng_installed_c),
+    Step::Held(c_api::hwp_installed_c),
+    Step::Held(c_api::dks_installed_c),
+    Step::Held(c_api::ptrv_installed_c),
+    Step::Held(c_api::sbody_installed_c),
+    Step::Held(c_api::gsw_installed_c),
+    Step::Held(c_api::tast_installed_c),
+    Step::Held(c_api::hudw_installed_c),
+    Step::Held(c_api::pbomb_installed_c),
+    Step::Held(c_api::animc_installed_c),
+    Step::Held(c_api::prng_installed_c),
+    Step::Held(c_api::pcov_installed_c),
+    Step::Held(c_api::spr_installed_c),
+    Step::Held(c_api::ul_installed_c),
+    Step::Held(c_api::pmath_installed_c),
+    Step::Held(c_api::xrcp_installed_c),
+    Step::Held(c_api::fpenv_installed_c),
+    Step::Held(c_api::pdec_installed_c),
+    Step::Held(c_api::sw_installed_c),
+    Step::Held(c_api::ll_installed_c),
+    Step::Held(c_api::oc_installed_c),
+    Step::Held(c_api::po_installed_c),
+    Step::Held(c_api::ma_installed_c),
+    Step::Held(c_api::br_installed_c),
+    Step::Held(c_api::eco_installed_c),
+    Step::Held(c_api::motion_order_installed_c),
+    Step::Held(c_api::ptrace_installed_c),
+    Step::Held(c_api::sorder_installed_c),
+    Step::Held(c_api::noct_installed_c),
+    Step::Held(c_api::nmesh_installed_c),
+    Step::Held(c_api::cplay_installed_c),
+    Step::Held(c_api::registry_md_unrestored_c),
+    Step::Held(c_api::pilot_unrestored_c),
+    Step::Held(c_api::pres_unrestored_c),
+    Step::Held(c_api::uirep_unrestored_c),
+    Step::Held(c_api::uiguard_unrestored_c),
+    Step::Held(c_api::hitn_installed_c),
+    Step::Held(c_api::script_rng_unrestored_c),
+    Step::Held(c_api::md_timed_unrestored_c),
+    Step::Held(c_api::boot_hold_unrestored_c),
+    Step::Held(c_api::md_resume_unrestored_c),
+    Step::Held(c_api::find_order_unrestored_c),
+    Step::Held(c_api::region_rng_unrestored_c),
+    Step::Held(c_api::gdl_unrestored_c),
+    Step::Held(c_api::spawn_rng_unrestored_c),
+    Step::Held(c_api::ai_wait_unrestored_c),
+    // interrupt_restore owns the shared deadline word
+    Step::Held(c_api::speech_deadline_shared_c),
+    Step::Held(c_api::creation_owned_c),
+    Step::Held(c_api::creation_restore_failures_c),
+    Step::Held(c_api::creation_rng_active_c),
+    Step::Held(c_api::creation_rng_restore_failures_c),
+    Step::Answer(c_api::rotation_native_restored_c),
+];
+
+/// Runs one table in order; an Answer of 0 or a Held non-zero marks the stop unrestored.
+fn run(steps: &[Step]) {
+    for step in steps {
+        match *step {
+            Step::Call(call) => call(),
+            Step::Answer(answer) => {
+                if answer() == 0 {
+                    c_api::stats_unrestored_c();
+                }
+            }
+            Step::Held(held) => {
+                if held() != 0 {
+                    c_api::stats_unrestored_c();
+                }
+            }
+        }
+    }
+}
+
+/// The pathing release's 16-byte word back (swap_path stays C), then the frame word; each no longer installed
+/// once it came back, the frame word's answer being stats.restored.
+fn words_restore() {
+    if c_api::path_installed.get() != 0 {
+        let restored = c_api::path_swap_back_c();
+        c_api::path_restored.set(restored);
+        if restored != 0 {
+            c_api::path_installed.set(0);
+        }
+    }
+    if c_api::installed.get() != 0 {
+        let restored = sites_swap::swap_word(c_api::patched_word_c(), c_api::original_word.get());
+        c_api::stats_restored_set_c(i32::from(restored));
+        if restored {
+            c_api::installed.set(0);
+        }
+    }
+}
+
+/// C's finish: the stop with its reason (kept unless the portable wire's stop already has one).
+pub fn finish(reason: u32) {
+    c_api::leave_tell_c(reason);
+    run(OPENING);
+    let transport_owned = c_api::portable_wire_enabled_c() != 0;
+    c_api::portable_wire_lock_c();
+    if transport_owned && c_api::portable_finish_started_c() != 0 {
+        c_api::portable_wire_unlock_c();
+        return;
+    }
+    if !transport_owned || c_api::stats_active_c() != 0 || c_api::stats_reason_c() == 0 {
+        c_api::stats_reason_set_c(reason);
+    }
+    if transport_owned {
+        // Before inactive is published: no suspended continuation passes before this stop owns restoring.
+        c_api::portable_restore_lock_c();
+        c_api::portable_finish_begin_c();
+        c_api::portable_epoch_next_c();
+        c_api::portable_restore_complete_set_c(0);
+    }
+    run(ADMISSION);
+    c_api::stats_deactivate_c();
+    run(UNDER_LOCK);
+    c_api::portable_wire_unlock_c();
+    run(AFTER_LOCK);
+    words_restore();
+    run(LATE);
+    sites_swap::restore_dt();
+    if c_api::portable_wire_draining_c() == 0 {
+        links_close::close_connection();
+    }
+    if transport_owned {
+        c_api::portable_restore_complete_set_c(1);
+        c_api::portable_restore_unlock_c();
+    }
+}

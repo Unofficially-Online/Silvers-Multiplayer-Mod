@@ -38,10 +38,8 @@ static int economy_rng_enabled;
 static int economy_rng_ever_installed;
 __attribute__((used)) static uintptr_t economy_rng_continuation;
 static const char *economy_rng_stage = "idle";
-static const unsigned char economy_rng_block[16] = {
-    0x2f,0xd0,0x0f,0x87,0x5f,0x11,0x00,0x00,
-    0x48,0xb8,0x2d,0x7f,0x95,0x4c,0x2d,0xf4
-};
+static const unsigned char economy_rng_block[16] = {0x2f, 0xd0, 0x0f, 0x87, 0x5f, 0x11, 0x00, 0x00,
+                                                    0x48, 0xb8, 0x2d, 0x7f, 0x95, 0x4c, 0x2d, 0xf4};
 
 typedef struct {
     uint32_t size;
@@ -55,18 +53,28 @@ static int economy_rng_layout(uint64_t xcr0, uint64_t supported, uint32_t total,
                               const economy_rng_xcomponent components[8]) {
     uint64_t selected = xcr0 & ECONOMY_RNG_VECTOR_MASK;
     if ((xcr0 & ~ECONOMY_RNG_ALLOWED_XCR0) || (xcr0 & ~supported) ||
-        (selected != 3 && selected != 7 && selected != 0xe7) ||
-        total < 576 || total > ECONOMY_RNG_XSTATE_MAX) return 0;
+        (selected != 3 && selected != 7 && selected != 0xe7) || total < 576 ||
+        total > ECONOMY_RNG_XSTATE_MAX) {
+        return 0;
+    }
     for (unsigned index = 2; index < 8; ++index) {
-        if (!(selected & (UINT64_C(1) << index))) continue;
+        if (!(selected & (UINT64_C(1) << index))) {
+            continue;
+        }
         const economy_rng_xcomponent *component = &components[index];
         if (!component->size || component->offset < 576 || (component->flags & 1) ||
-            component->offset > total || component->size > total - component->offset) return 0;
+            component->offset > total || component->size > total - component->offset) {
+            return 0;
+        }
         for (unsigned previous = 2; previous < index; ++previous) {
-            if (!(selected & (UINT64_C(1) << previous))) continue;
+            if (!(selected & (UINT64_C(1) << previous))) {
+                continue;
+            }
             const economy_rng_xcomponent *other = &components[previous];
             if (component->offset < other->offset + other->size &&
-                other->offset < component->offset + component->size) return 0;
+                other->offset < component->offset + component->size) {
+                return 0;
+            }
         }
     }
     return 1;
@@ -84,9 +92,13 @@ static int economy_rng_xstate(void) {
     uint32_t eax, ebx, ecx, edx;
     __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0), "c"(0));
     uint32_t max_leaf = eax;
-    if (max_leaf < 13) return 0;
+    if (max_leaf < 13) {
+        return 0;
+    }
     __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
-    if (!economy_rng_cpu_capable(max_leaf, ecx)) return 0;
+    if (!economy_rng_cpu_capable(max_leaf, ecx)) {
+        return 0;
+    }
     uint32_t low, high;
     __asm__ volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
     economy_rng_xcr0 = ((uint64_t)high << 32) | low;
@@ -95,12 +107,15 @@ static int economy_rng_xstate(void) {
     uint32_t total = ebx;
     economy_rng_xcomponent components[8] = {{0}};
     for (unsigned index = 2; index < 8; ++index) {
-        if (!(economy_rng_xcr0 & (UINT64_C(1) << index))) continue;
-        __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                         : "a"(13), "c"(index));
+        if (!(economy_rng_xcr0 & (UINT64_C(1) << index))) {
+            continue;
+        }
+        __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(13), "c"(index));
         components[index] = (economy_rng_xcomponent){eax, ebx, ecx};
     }
-    if (!economy_rng_layout(economy_rng_xcr0, supported, total, components)) return 0;
+    if (!economy_rng_layout(economy_rng_xcr0, supported, total, components)) {
+        return 0;
+    }
     economy_rng_xstate_mask = (uint32_t)(economy_rng_xcr0 & ECONOMY_RNG_VECTOR_MASK);
     return 1;
 }
@@ -119,7 +134,7 @@ __attribute__((used)) static __thread uint64_t economy_rng_test_tls;
 #else
 #define ECONOMY_RNG_TLS "0xffffffffffffd8e0"
 #endif
-__attribute__((used,noinline)) static economy_rng_choice economy_rng_choose(const void *original_stack) {
+__attribute__((used, noinline)) static economy_rng_choice economy_rng_choose(const void *original_stack) {
     int incoming_errno = errno;
 #ifdef ECONOMY_RNG_CANARY
     economy_rng_canary_clobber();
@@ -131,25 +146,37 @@ __attribute__((used,noinline)) static economy_rng_choice economy_rng_choose(cons
     unsigned phase = 0;
     double last;
     pthread_rwlock_rdlock(&economy_rng_readers);
-    if (!economy_rng_enabled) goto fallback;
+    if (!economy_rng_enabled) {
+        goto fallback;
+    }
     phase = boot_phase;
-    if (!stats.active || !boot_mode || phase == 0 || phase >= 3) goto fallback;
+    if (!stats.active || !boot_mode || phase == 0 || phase >= 3) {
+        goto fallback;
+    }
     reason = 2; /* unreadable import frame or object */
     if (!gate_read_local(original_stack, &object, sizeof(object)) || !object ||
         !gate_read_local((void *)object, &vtable, sizeof(vtable)) ||
         !gate_read_local((void *)(object + LXW_OBJ_RUNTIME), &runtime, sizeof(runtime)) ||
-        !gate_read_local((void *)(object + 0xa70), &last_bits, sizeof(last_bits))) goto fallback;
+        !gate_read_local((void *)(object + 0xa70), &last_bits, sizeof(last_bits))) {
+        goto fallback;
+    }
     memcpy(&last, &last_bits, sizeof(last));
     reason = 3; /* invalid object, runtime or last time */
     const lxw_class *class_info = lxw_class_of(vtable);
-    if (!runtime || !isfinite(last) || !class_info || class_info->family != LXW_FAMILY_NONE || !world_identities)
+    if (!runtime || !isfinite(last) || !class_info || class_info->family != LXW_FAMILY_NONE ||
+        !world_identities) {
         goto fallback;
-    if (!world_identity_sealed) lxw_resolve(1);
+    }
+    if (!world_identity_sealed) {
+        lxw_resolve(1);
+    }
     pthread_mutex_lock(&lxw_insert_lock);
     saved = lxw_identity_probe(runtime);
     pthread_mutex_unlock(&lxw_insert_lock);
     reason = 4; /* no saved identity for this runtime object */
-    if (!saved) goto fallback;
+    if (!saved) {
+        goto fallback;
+    }
     result.word = lockstep_seed(ECONOMY_RNG_DOMAIN, 0, saved, last_bits, 0, 0);
     result.fallback = 0;
     uint64_t draw = result.word * UINT64_C(0x5851f42d4c957f2d) + UINT64_C(0x14057b7ef767814f);
@@ -175,8 +202,8 @@ __attribute__((used,noinline)) static economy_rng_choice economy_rng_choose(cons
     return result;
 fallback:;
     int empty = 0;
-    if (__atomic_compare_exchange_n(&economy_rng_failure_sample_state, &empty, 1, 0,
-                                    __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+    if (__atomic_compare_exchange_n(&economy_rng_failure_sample_state, &empty, 1, 0, __ATOMIC_ACQ_REL,
+                                    __ATOMIC_RELAXED)) {
         economy_rng_failure_object = object;
         economy_rng_failure_class = vtable;
         economy_rng_failure_runtime = runtime;
@@ -198,36 +225,35 @@ fallback:;
  * aligned 4096-byte XSAVE buffer lies below it. Scratch at R12-8..-32 is
  * outside that buffer. The saved RAX/RDX/flags slots are replaced only after
  * the private PCG has produced the original instruction sequence's outputs. */
-__attribute__((naked,used,noinline)) static void economy_rng_entry(void) {
-    __asm__ volatile(
-        "lea -256(%rsp),%rsp\n\t"
-        "pushfq\n\t"
-        "push %rax\n\tpush %rbx\n\tpush %rcx\n\tpush %rdx\n\tpush %rbp\n\t"
-        "push %rsi\n\tpush %rdi\n\tpush %r8\n\tpush %r9\n\tpush %r10\n\t"
-        "push %r11\n\tpush %r12\n\tpush %r13\n\tpush %r14\n\tpush %r15\n\t"
-        "mov %rsp,%r12\n\t"
-        "sub $4096,%rsp\n\ttestb $0,(%rsp)\n\t"
-        "sub $256,%rsp\n\tand $-64,%rsp\n\t"
-        "mov %rsp,%rdi\n\txor %eax,%eax\n\tmov $512,%ecx\n\tcld\n\trep stosq\n\t"
-        "mov economy_rng_xstate_mask(%rip),%eax\n\txor %edx,%edx\n\txsave64 (%rsp)\n\t"
-        "lea 384(%r12),%rdi\n\tcall economy_rng_choose\n\t"
-        "mov %rax,-8(%r12)\n\tmov %rdx,-16(%r12)\n\t"
-        "mov economy_rng_xstate_mask(%rip),%eax\n\txor %edx,%edx\n\txrstor64 (%rsp)\n\t"
-        "mov -8(%r12),%rcx\n\tcmpq $0,-16(%r12)\n\tje 1f\n\t"
-        "mov %fs:" ECONOMY_RNG_TLS ",%rcx\n\t1:\n\t"
-        "pushq 120(%r12)\n\tpopfq\n\t"
-        "movabs $0x5851f42d4c957f2d,%rax\n\t"
-        "pxor %xmm2,%xmm2\n\t"
-        "movabs $0x14057b7ef767814f,%rdx\n\t"
-        "imul %rcx,%rax\n\tadd %rdx,%rax\n\tror $30,%rax\n\t"
-        "pushfq\n\tpopq -24(%r12)\n\t"
-        "cmpq $0,-16(%r12)\n\tje 2f\n\tmov %rax,%fs:" ECONOMY_RNG_TLS "\n\t2:\n\t"
-        "mov %rax,112(%r12)\n\tmov %rdx,88(%r12)\n\tmov -24(%r12),%rax\n\tmov %rax,120(%r12)\n\t"
-        "mov %r12,%rsp\n\t"
-        "pop %r15\n\tpop %r14\n\tpop %r13\n\tpop %r12\n\tpop %r11\n\t"
-        "pop %r10\n\tpop %r9\n\tpop %r8\n\tpop %rdi\n\tpop %rsi\n\t"
-        "pop %rbp\n\tpop %rdx\n\tpop %rcx\n\tpop %rbx\n\tpop %rax\n\t"
-        "popfq\n\tlea 256(%rsp),%rsp\n\tjmp *economy_rng_continuation(%rip)\n\t");
+__attribute__((naked, used, noinline)) static void economy_rng_entry(void) {
+    __asm__ volatile("lea -256(%rsp),%rsp\n\t"
+                     "pushfq\n\t"
+                     "push %rax\n\tpush %rbx\n\tpush %rcx\n\tpush %rdx\n\tpush %rbp\n\t"
+                     "push %rsi\n\tpush %rdi\n\tpush %r8\n\tpush %r9\n\tpush %r10\n\t"
+                     "push %r11\n\tpush %r12\n\tpush %r13\n\tpush %r14\n\tpush %r15\n\t"
+                     "mov %rsp,%r12\n\t"
+                     "sub $4096,%rsp\n\ttestb $0,(%rsp)\n\t"
+                     "sub $256,%rsp\n\tand $-64,%rsp\n\t"
+                     "mov %rsp,%rdi\n\txor %eax,%eax\n\tmov $512,%ecx\n\tcld\n\trep stosq\n\t"
+                     "mov economy_rng_xstate_mask(%rip),%eax\n\txor %edx,%edx\n\txsave64 (%rsp)\n\t"
+                     "lea 384(%r12),%rdi\n\tcall economy_rng_choose\n\t"
+                     "mov %rax,-8(%r12)\n\tmov %rdx,-16(%r12)\n\t"
+                     "mov economy_rng_xstate_mask(%rip),%eax\n\txor %edx,%edx\n\txrstor64 (%rsp)\n\t"
+                     "mov -8(%r12),%rcx\n\tcmpq $0,-16(%r12)\n\tje 1f\n\t"
+                     "mov %fs:" ECONOMY_RNG_TLS ",%rcx\n\t1:\n\t"
+                     "pushq 120(%r12)\n\tpopfq\n\t"
+                     "movabs $0x5851f42d4c957f2d,%rax\n\t"
+                     "pxor %xmm2,%xmm2\n\t"
+                     "movabs $0x14057b7ef767814f,%rdx\n\t"
+                     "imul %rcx,%rax\n\tadd %rdx,%rax\n\tror $30,%rax\n\t"
+                     "pushfq\n\tpopq -24(%r12)\n\t"
+                     "cmpq $0,-16(%r12)\n\tje 2f\n\tmov %rax,%fs:" ECONOMY_RNG_TLS "\n\t2:\n\t"
+                     "mov %rax,112(%r12)\n\tmov %rdx,88(%r12)\n\tmov -24(%r12),%rax\n\tmov %rax,120(%r12)\n\t"
+                     "mov %r12,%rsp\n\t"
+                     "pop %r15\n\tpop %r14\n\tpop %r13\n\tpop %r12\n\tpop %r11\n\t"
+                     "pop %r10\n\tpop %r9\n\tpop %r8\n\tpop %rdi\n\tpop %rsi\n\t"
+                     "pop %rbp\n\tpop %rdx\n\tpop %rcx\n\tpop %rbx\n\tpop %rax\n\t"
+                     "popfq\n\tlea 256(%rsp),%rsp\n\tjmp *economy_rng_continuation(%rip)\n\t");
 }
 
 static void economy_rng_write_stub(unsigned char *page) {
@@ -239,27 +265,33 @@ static void economy_rng_write_stub(unsigned char *page) {
 }
 
 static int economy_rng_owned(void) {
-    if (!economy_rng_installed) return 1;
+    if (!economy_rng_installed) {
+        return 1;
+    }
     unsigned char expected[14], current[14];
     unsigned __int128 patch;
     economy_rng_write_stub(expected);
     return economy_rng_page && gate_read_local(economy_rng_page, current, sizeof(current)) &&
-        !memcmp(expected, current, sizeof(current)) &&
-        gate_read_local(LX(ECONOMY_RNG_SITE), &patch, sizeof(patch)) && patch == economy_rng_patched;
+           !memcmp(expected, current, sizeof(current)) &&
+           gate_read_local(LX(ECONOMY_RNG_SITE), &patch, sizeof(patch)) && patch == economy_rng_patched;
 }
 
 static int economy_rng_pins(void) {
     unsigned char body[0xb3];
-    if (!gate_read_local(LX(0x18412e3u), body, sizeof(body))) return 0;
+    if (!gate_read_local(LX(0x18412e3u), body, sizeof(body))) {
+        return 0;
+    }
     size_t offset = ECONOMY_RNG_SITE - 0x18412e3u;
     if (economy_rng_installed) {
-        if (!economy_rng_owned()) return 0;
+        if (!economy_rng_owned()) {
+            return 0;
+        }
         memcpy(body + offset, economy_rng_block, sizeof(economy_rng_block));
     } else if (memcmp(body + offset, economy_rng_block, sizeof(economy_rng_block))) {
         return 0;
     }
     return hash_ok(body, sizeof(body), "c0aa157d9dd84cc11b389ba5a216f7a7ac167e4f36f8734f83156707400c3a51") &&
-        hash_ok(LX(0x183ed80u), 0x60, "d809929aed79ac4e6223569ff6e6e61a523acca05181cd8ffd2ee9540fc173bb");
+           hash_ok(LX(0x183ed80u), 0x60, "d809929aed79ac4e6223569ff6e6e61a523acca05181cd8ffd2ee9540fc173bb");
 }
 
 #ifdef ECONOMY_RNG_CANARY
@@ -270,24 +302,30 @@ static int economy_rng_swap(unsigned __int128 expected, unsigned __int128 desire
 #ifdef ECONOMY_RNG_CANARY
     int failure = economy_rng_test_swap_failure;
     economy_rng_test_swap_failure = 0;
-    if (failure == 2) return 0;
+    if (failure == 2) {
+        return 0;
+    }
 #endif
     int swapped = gate_code_swap128(LX(ECONOMY_RNG_SITE), expected, desired);
 #ifdef ECONOMY_RNG_CANARY
-    if (failure == 1) return 0;
+    if (failure == 1) {
+        return 0;
+    }
 #endif
     return swapped;
 }
 
 static int economy_rng_arm(void) {
-    if (economy_rng_installed)
-        return stats.active && !__atomic_load_n(&economy_rng_failures, __ATOMIC_RELAXED) && economy_rng_pins();
+    if (economy_rng_installed) {
+        return stats.active && !__atomic_load_n(&economy_rng_failures, __ATOMIC_RELAXED) &&
+               economy_rng_pins();
+    }
     if (economy_rng_ever_installed) {
         economy_rng_stage = "one-shot";
         return 0;
     }
-    if (!stats.active || !boot_mode || boot_phase || stats.issued ||
-        GetCurrentThreadId() != ui_thread || !world_identity_installed) {
+    if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread ||
+        !world_identity_installed) {
         economy_rng_stage = "needs";
         return 0;
     }
@@ -299,7 +337,9 @@ static int economy_rng_arm(void) {
         economy_rng_stage = "pins";
         return 0;
     }
-    if (!economy_rng_page) economy_rng_page = gate_near_page(LX(ECONOMY_RNG_SITE));
+    if (!economy_rng_page) {
+        economy_rng_page = gate_near_page(LX(ECONOMY_RNG_SITE));
+    }
     if (!economy_rng_page) {
         economy_rng_stage = "page";
         return 0;
@@ -373,7 +413,9 @@ static void economy_rng_restore(void) {
     pthread_rwlock_wrlock(&economy_rng_readers);
     economy_rng_enabled = 0;
     pthread_rwlock_unlock(&economy_rng_readers);
-    if (!economy_rng_installed) return;
+    if (!economy_rng_installed) {
+        return;
+    }
     if (economy_rng_owned()) {
         if (economy_rng_swap(economy_rng_patched, economy_rng_original)) {
             economy_rng_installed = 0;
@@ -381,10 +423,11 @@ static void economy_rng_restore(void) {
             economy_rng_cleanup_uncertain = 1;
             unsigned __int128 current;
             if (gate_read_local(LX(ECONOMY_RNG_SITE), &current, sizeof(current)) &&
-                current == economy_rng_original)
+                current == economy_rng_original) {
                 economy_rng_stage = "restore-protection";
-            else
+            } else {
                 economy_rng_stage = "restore-ownership";
+            }
         }
     } else {
         economy_rng_stage = "restore-ownership";
@@ -400,24 +443,36 @@ static int lua_economy_load_rng(lua_State *L) {
 static int lua_economy_load_rng_status(lua_State *L) {
     char out[512];
     int sampled = __atomic_load_n(&economy_rng_failure_sample_state, __ATOMIC_ACQUIRE) == 2;
-    int length = accept_ui() ? snprintf(out, sizeof(out),
-        "installed=%d prepared=%llu fallback=%llu failures=%lld xcr0=%llx mask=%x restored=%d cleanup_uncertain=%d stage=%s "
-        "rows=%llu keyxor=%016llx keysum=%016llx expected_drawxor=%016llx expected_drawsum=%016llx "
-        "failure_reason=%u phase=%u object=%016llx class=%016llx runtime=%016llx last=%016llx",
-        economy_rng_installed, (unsigned long long)__atomic_load_n(&economy_rng_keyed, __ATOMIC_RELAXED),
-        (unsigned long long)__atomic_load_n(&economy_rng_fallback, __ATOMIC_RELAXED),
-        (long long)__atomic_load_n(&economy_rng_failures, __ATOMIC_RELAXED),
-        (unsigned long long)economy_rng_xcr0, economy_rng_xstate_mask,
-        economy_rng_restored, economy_rng_cleanup_uncertain, economy_rng_stage, (unsigned long long)__atomic_load_n(&economy_rng_row_count, __ATOMIC_RELAXED),
-        (unsigned long long)__atomic_load_n(&economy_rng_key_xor, __ATOMIC_RELAXED), (unsigned long long)__atomic_load_n(&economy_rng_key_sum, __ATOMIC_RELAXED),
-        (unsigned long long)__atomic_load_n(&economy_rng_draw_xor, __ATOMIC_RELAXED), (unsigned long long)__atomic_load_n(&economy_rng_draw_sum, __ATOMIC_RELAXED),
-        sampled ? economy_rng_failure_reason : 0, sampled ? economy_rng_failure_phase : 0,
-        (unsigned long long)(sampled ? economy_rng_failure_object : 0),
-        (unsigned long long)(sampled ? economy_rng_failure_class : 0),
-        (unsigned long long)(sampled ? economy_rng_failure_runtime : 0),
-        (unsigned long long)(sampled ? economy_rng_failure_last : 0)) : 0;
-    if (length > 0 && (size_t)length < sizeof(out)) p_lua_pushlstring(L, out, (size_t)length);
-    else p_lua_pushnil(L);
+    int length =
+            accept_ui()
+                    ? snprintf(
+                              out, sizeof(out),
+                              "installed=%d prepared=%llu fallback=%llu failures=%lld xcr0=%llx mask=%x restored=%d cleanup_uncertain=%d stage=%s "
+                              "rows=%llu keyxor=%016llx keysum=%016llx expected_drawxor=%016llx expected_drawsum=%016llx "
+                              "failure_reason=%u phase=%u object=%016llx class=%016llx runtime=%016llx last=%016llx",
+                              economy_rng_installed,
+                              (unsigned long long)__atomic_load_n(&economy_rng_keyed, __ATOMIC_RELAXED),
+                              (unsigned long long)__atomic_load_n(&economy_rng_fallback, __ATOMIC_RELAXED),
+                              (long long)__atomic_load_n(&economy_rng_failures, __ATOMIC_RELAXED),
+                              (unsigned long long)economy_rng_xcr0, economy_rng_xstate_mask,
+                              economy_rng_restored, economy_rng_cleanup_uncertain, economy_rng_stage,
+                              (unsigned long long)__atomic_load_n(&economy_rng_row_count, __ATOMIC_RELAXED),
+                              (unsigned long long)__atomic_load_n(&economy_rng_key_xor, __ATOMIC_RELAXED),
+                              (unsigned long long)__atomic_load_n(&economy_rng_key_sum, __ATOMIC_RELAXED),
+                              (unsigned long long)__atomic_load_n(&economy_rng_draw_xor, __ATOMIC_RELAXED),
+                              (unsigned long long)__atomic_load_n(&economy_rng_draw_sum, __ATOMIC_RELAXED),
+                              sampled ? economy_rng_failure_reason : 0,
+                              sampled ? economy_rng_failure_phase : 0,
+                              (unsigned long long)(sampled ? economy_rng_failure_object : 0),
+                              (unsigned long long)(sampled ? economy_rng_failure_class : 0),
+                              (unsigned long long)(sampled ? economy_rng_failure_runtime : 0),
+                              (unsigned long long)(sampled ? economy_rng_failure_last : 0))
+                    : 0;
+    if (length > 0 && (size_t)length < sizeof(out)) {
+        p_lua_pushlstring(L, out, (size_t)length);
+    } else {
+        p_lua_pushnil(L);
+    }
     return 1;
 }
 
@@ -433,10 +488,14 @@ static int lua_economy_load_rng_row(lua_State *L) {
         return 1;
     }
     char out[160];
-    int length = snprintf(out, sizeof(out), "index=%u saved=%016llx last=%016llx seed=%016llx expected_draw=%016llx",
-        (unsigned)index, (unsigned long long)row->saved_id, (unsigned long long)row->last_bits,
-        (unsigned long long)row->prepared_seed, (unsigned long long)row->expected_draw);
-    if (length > 0 && (size_t)length < sizeof(out)) p_lua_pushlstring(L, out, (size_t)length);
-    else p_lua_pushnil(L);
+    int length = snprintf(
+            out, sizeof(out), "index=%u saved=%016llx last=%016llx seed=%016llx expected_draw=%016llx",
+            (unsigned)index, (unsigned long long)row->saved_id, (unsigned long long)row->last_bits,
+            (unsigned long long)row->prepared_seed, (unsigned long long)row->expected_draw);
+    if (length > 0 && (size_t)length < sizeof(out)) {
+        p_lua_pushlstring(L, out, (size_t)length);
+    } else {
+        p_lua_pushnil(L);
+    }
     return 1;
 }

@@ -252,15 +252,12 @@ Standard width, one column.
   (`download`), Prepare the files (`overlay`), Start X4 with the game (`x4`); every player at the start: Load the game
   (`loading`). A step without a fraction sweeps the bar; `progress.text` (optional) replaces the step's name, for
   example "Uploading the game for the others (31 MB)".
-- `loading`: "Starting the game: you are player 2 of 3." in the status line, then for the last three seconds only
-  "3", "2", "1", then "Loading the game..." (9 Dec: no "The game loads in 28 s"; the launcher has the seconds, X4's UI
-  Lua has no wall clock). Each loading state says the seconds left as `load_in` (a fraction); the page keeps them with
-  X4's clock at their arrival and counts down itself (`load_count_text`; an older launcher's "The game loads in N s:"
-  loses its number the same way).
+- `loading` counts down: "The game loads in 14 s" in the status line and the bar from `progress = {what = 'load',
+  done}` (the launcher has the seconds; X4's UI Lua has no wall clock). Each loading state also says them as
+  `load_in`; the page keeps the last loading line with X4's clock at its arrival and counts its seconds down itself.
 - `session`: no buttons; the page runs the session as now and reads no state any more, so the status line goes on
-  counting down from the last state with `load_in` (4 Dec: it stood still at its last second until the load). The
-  `session` state carries `load_in` too until the load: with a load second a few seconds ahead the `loading` states
-  may fall between two reads. "Starting the game..." until the count.
+  counting the last loading line down to 0 (4 Dec: it stood still at its last second until the load); "Starting the
+  game..." when no loading state came before.
 - The button says what it does: Cancel while preparing or joining, Leave while loading (`CANCEL` both times, as now).
 
 ### Game view: hosting, waiting
@@ -299,8 +296,7 @@ Standard width, one column.
   Since 1 Dec a joiner's `players[].step` replaces Getting ready with its step ("Downloading the game 45% (12 of
   25 MB)", "Building the game files", "Starting X4", "Ready"; "(no progress for N minutes)" in `text_warning` after
   2 minutes), and `away` fills an empty slot with "X4 restarting" or "Join failed: <why>" (`text_error`) for a few
-  minutes (NETPLAY.md "Joiner steps and the host's Start"). Start the game starts the game once everyone is ready (grey text before
-  that; a press then says why under it). A press reads "Starting..." at once and a second press sends nothing.
+  minutes (NETPLAY.md "Joiner steps and the host's Start"). Start the game is enabled once everyone is ready.
 - **Connection** (`network`), one plain line, the details as mouse-over:
   - direct: "Direct connection" (mouse-over: "Your router opened the ports by itself (UPnP)", NAT-PMP, PCP, or "a
     forwarded port");
@@ -466,7 +462,7 @@ Exceptions: the error notice (title and body from the lines), a `notice` the lau
 | hosting | Waiting for players: 1 of 2 ready. / Every player is ready: the game loads in a moment. |
 | joining | Joining K7QX-3FNA... |
 | waiting | Joined Friday coop as player 2. The game loads when every player is ready. (the slot list: "Player 3 · Dan", "This was Cleo's player.", free slots "Ben's player" / "New player" with Take) |
-| loading | Starting the game: you are player 2 of 3. (the last three seconds: 3, 2, 1) |
+| loading | The game loads in 14 s. |
 | session | Starting the game... |
 | restart, error, nohelper | (the notice says it) |
 | choosing | A running game: choose where you start. You join as player 3. |
@@ -492,8 +488,8 @@ phase 2, each optional:
 - `game = {name, start, public, players_max, open = {slots}, address}` in hosting and waiting (built: the master's
   and the LAN host's hosting, a master join's waiting; the LAN address only for a LAN host).
 - `slot`: this PC's slot in waiting and loading too (the session has it already).
-- `load_in`: in loading and session before the load, the seconds to the common load (the page's own countdown: no
-  number before the last three seconds).
+- `load_in`: in loading, the seconds to the common load of the status line (the page's own countdown, also through
+  `session`).
 - `master = 'ok'|'down'|'none'`: whether the X4 Online server answers (idle and browsing).
 - `notice = {level = 'info'|'warning'|'error', text = '...'}`: a note the player must read in any phase (for example
   "No X4 Online server for this release: games on your network, by invite code or by address only.").

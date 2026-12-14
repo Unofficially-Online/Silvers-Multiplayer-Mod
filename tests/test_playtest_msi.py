@@ -78,19 +78,6 @@ def fake_release_kit(folder, python=True):
         release_tools.write_steam_menu = saved_menu
 
 
-def numbers_of(db):
-    view = db.OpenView('SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`')
-    view.Execute(None)
-    out = {}
-    while True:
-        record = view.Fetch()
-        if record is None:
-            break
-        out[record.GetString(1)] = record.GetInteger(2)
-    view.Close()
-    return out
-
-
 class KeepSessions(unittest.TestCase):
     def test_the_upgrades_python_sets_the_host_sessions_aside(self):
         """KeepSessions' own code, run as the installer runs it (the property filled in) on a folder of sessions."""
@@ -233,9 +220,7 @@ class Installer(unittest.TestCase):
         script = base64.b64decode(encoded).decode('utf-16-le')
         self.assertIn("Join-Path (Get-Location).Path 'X4 Online'", script)
         self.assertLess(script.index("'--stop'"), script.index('Stop-Process'))
-        self.assertIn('$_.ExecutablePath.ToLower().StartsWith($k)', script)
-        self.assertNotIn('CommandLine', script)        # 9 Dec: a program that only names the kit in its arguments stays
-        self.assertNotIn('Name=', script)              # ... and nothing is matched by its name (python.exe, bash)
+        self.assertIn("Contains($k+'helper.pyw')", script)
         self.assertTrue(script.endswith('exit 0'))
 
     def test_a_release_kit_becomes_x4_online(self):
@@ -263,8 +248,7 @@ class Installer(unittest.TestCase):
             pythonw = '[INSTALLDIR]python\\pythonw.exe'
             self.assertEqual(sorted(self.rows(db, 'SELECT `Directory_`, `Name`, `Target`, `Arguments` FROM `Shortcut`')),
                              [('DesktopFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw" --play'),   # zero restarts
-                              ('INSTALLDIR', 'X4INST|X4 Online (installed)', pythonw,
-                               '"[INSTALLDIR]helper.pyw" --installed [ProductVersion] --upgrade [OLDPRODUCTS]'),
+                              ('INSTALLDIR', 'X4FIRST|X4 Online (first start)', pythonw, '"[INSTALLDIR]helper.pyw" --play --first'),
                               ('ProgramMenuFolder', 'X4ONFIX|X4 Online (repair Steam Play)', pythonw, '"[INSTALLDIR]helper.pyw" --fix-steam'),
                               ('ProgramMenuFolder', 'X4ONLINE|X4 Online', pythonw, '"[INSTALLDIR]helper.pyw"'),
                               ('ProgramMenuFolder', 'X4ONPLAY|X4 Online (play)', pythonw, '"[INSTALLDIR]helper.pyw" --play'),
@@ -273,22 +257,14 @@ class Installer(unittest.TestCase):
             keep = '"[INSTALLDIR]python\\pythonw.exe" -c "' + msi.KEEP_SESSIONS_CODE + '"'
             self.assertEqual(sorted(self.rows(db, "SELECT `Action`, `Target` FROM `CustomAction` WHERE `Action` <> 'StopRunning'")),
                              [('KeepSessions', keep),
-                              ('ShowInstalled', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]X4 Online (installed).lnk"'),
                               ('StartHelper', '"[WindowsFolder]explorer.exe" "[ProgramMenuFolder]X4 Online.lnk"'),
+                              ('StartPlay', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]X4 Online (first start).lnk"'),
                               ('StopHelper', run + ' --remove'),
                               ('UninstallHelper', run + ' --remove --uninstall --ui [UILevel]')])
             sequence = dict((action, condition) for action, condition in
                             self.rows(db, 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`'))
-            self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['ShowInstalled']),
-                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 2'))
-            # the installer's end: its window for every install with a UI (a double-clicked install is the basic UI,
-            # UILevel 3, as LIMITUI makes it: the old "UILevel > 3" never held), none for a silent one (/qn: 2); the
-            # older last step that opened X4 by itself is gone
-            self.assertNotIn('StartPlay', sequence)
-            self.assertGreater(int(numbers_of(db)['ShowInstalled']), int(numbers_of(db)['StartHelper']))
-            self.assertGreater(int(numbers_of(db)['ShowInstalled']), int(numbers_of(db)['InstallFinalize']))
-            types = dict(self.rows(db, "SELECT `Action`, `Type` FROM `CustomAction`"))
-            self.assertEqual(int(types['ShowInstalled']), 34 | 0xC0)   # started and not waited for: the install ends
+            self.assertEqual((sequence['StopHelper'], sequence['UninstallHelper'], sequence['StartPlay']),
+                             ('REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 'NOT REMOVE AND UILevel > 3'))   # no X4 from a silent install
             # an upgrade sets the installed release's kept host sessions aside before its removal deletes them
             numbers = dict(self.rows(db, 'SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`'))
             self.assertEqual(sequence['KeepSessions'], 'OLDPRODUCTS AND NOT REMOVE')
@@ -315,39 +291,6 @@ class Installer(unittest.TestCase):
             self.assertEqual(self.rows(db, 'SELECT `UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes` FROM `Upgrade`'),
                              [(msi.RELEASE_UPGRADE_CODE, '0.0.0', '', '256')])
             del db
-
-    def test_a_hotfix_replaces_its_release_and_the_next_release_replaces_the_hotfix(self):
-        """0.26.5.1 over 0.26.5 and 0.26.6 over 0.26.5.1. Windows Installer compares the first three fields only (0.26.5.1
-        is 0.26.5 to it), so the hotfix must not rely on a higher version: the Upgrade row finds any installed X4 Online
-        (VersionMin 0.0.0 inclusive, no VersionMax) and each build is a new product (a new ProductCode: a replacement,
-        never a repair or 'another version is installed'). What only an install on a PC shows: that Windows did remove
-        the old product (one entry in Apps, the version 0.26.5.1 there)."""
-        def three(version):   # what Windows Installer compares: the first three fields
-            return tuple(int(part) for part in version.split('.')[:3])
-
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            manifest = fake_release_kit(tmp / 'kit')
-            made = {v: msi.build(tmp / 'kit', tmp / f'x4-online-{v}.msi', version=v) for v in ('0.26.5', '0.26.5.1', '0.26.6')}
-            self.assertEqual(len({m['product'] for m in made.values()}), 3)   # three products, one upgrade code
-            for version, m in made.items():
-                db = msilib.OpenDatabase(m['msi'], msilib.MSIDBOPEN_READONLY)
-                properties = dict(self.rows(db, 'SELECT `Property`, `Value` FROM `Property`'))
-                self.assertEqual((properties['ProductVersion'], properties['ProductCode'], properties['UpgradeCode']),
-                                 (version, m['product'], msi.RELEASE_UPGRADE_CODE))
-                self.assertEqual(properties['ARPCOMMENTS'], f'X4 Online {version}, release ' + manifest['release'])
-                ((code, low, high, attributes, prop),) = self.rows(
-                    db, 'SELECT `UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes`, `ActionProperty` FROM `Upgrade`')
-                self.assertEqual((code, low, high, prop), (msi.RELEASE_UPGRADE_CODE, '0.0.0', '', 'OLDPRODUCTS'))
-                self.assertTrue(int(attributes) & 256)          # VersionMin inclusive
-                self.assertFalse(int(attributes) & 2)           # not OnlyDetect: what it finds is removed
-                numbers = dict(self.rows(db, 'SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`'))
-                self.assertLess(int(numbers['FindRelatedProducts']), int(numbers['RemoveExistingProducts']))
-                del db
-            # the hotfix is the same three fields as its release: only an unbounded row finds it
-            self.assertEqual(three('0.26.5.1'), three('0.26.5'))
-            for installed in ('0.26.5', '0.26.5.1'):   # what 0.26.5.1's and 0.26.6's rows must find: at or above 0.0.0, no top
-                self.assertGreaterEqual(three(installed), three(low))
 
     def test_a_release_kit_is_refused_unless_whole_unchanged_and_private_free(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -424,12 +367,7 @@ class ReleaseVersions(unittest.TestCase):
         self.assertEqual(msi.release_version('v0.22.0'), '0.22.0')
         self.assertEqual(msi.release_version('1.0.07'), '1.0.7')
         self.assertEqual(msi.release_version('255.255.65535'), '255.255.65535')
-        # a hotfix: four fields, the fourth shown (Apps) though Windows Installer compares only three
-        self.assertEqual(msi.release_version('0.26.5.1'), '0.26.5.1')
-        self.assertEqual(msi.release_version('v0.26.5.01'), '0.26.5.1')
-        self.assertEqual(msi.release_version('255.255.65535.65535'), '255.255.65535.65535')
-        for bad in ('0.23', 'rk23', '0.23.0-beta', '256.0.0', '0.256.0', '0.0.65536', '', 'v',
-                    '0.26.5.65536', '0.26.5.1.0', '0.26.5.', '0.26.5.1-pre1'):
+        for bad in ('0.23', 'rk23', '0.23.0-beta', '256.0.0', '0.256.0', '0.0.65536', '', 'v'):
             with self.assertRaises(SystemExit, msg=bad):
                 msi.release_version(bad)
 

@@ -8,7 +8,7 @@ probe's pilot adapter (wire source) and the player orders adapter each owned
 X4LAN_NATIVE_INPUTS exclusively, so humans could not fly by wire and give
 lockstep orders in one session, and hit claims (prediction work) had no slot.
 The prediction agent defined the container in src/native/engine/
-lockstep_hit_claims.h (input_mux_decode/encode); this work is its Lua side.
+determinism/physics/hit_claims.h (input_mux_decode/encode); this work is its Lua side.
 
 FILES
 tools/dev/native_gate_inputs_core.lua  container codec (Lua mirror), hit claim
@@ -22,7 +22,7 @@ build_native_gate_overlay.py, native_gate_sandbox.py, native_gate_players.py
 tests/test_native_gate_inputs.py       (+ updated probe/orders/sandbox/players
                                        tests)
 
-FORMAT (identical to lockstep_hit_claims.h; reasons identical)
+FORMAT (identical to determinism/physics/hit_claims.h; reasons identical)
   ''                       no input
   28 bytes, first 0x01     pilot record v1 alone (legacy form)
   first byte 0x50          player orders v1 alone (legacy form)
@@ -74,7 +74,7 @@ projectile=, target=, point={x,y,z}}}}}, observe tick = tick - back) ride the
 wire; admission decodes them, reconstructs the observe tick as hit_stage does
 (window 8, from tick 2) and folds HITS_1|tick|slot/index/in|out/observe/
 projectile/target/point/carried|refused_far rows (log HIT_CLAIM). It never
-applies a hit: the native staging/resolution of lockstep_hit_claims.h has no
+applies a hit: the native staging/resolution of determinism/physics/hit_claims.h has no
 Lua binding yet. Interface for that adapter: register section 'hits' with its
 own owner tag, apply(tick, inputs) stages the payloads (gate call), proposal
 (tick, budget) returns the claims that fit.

@@ -105,7 +105,7 @@ def file_sha(path):
 
 def renamed_copy(sidecar, sha, save=None):
     """The save of a sidecar whose named file is missing: a renamed copy (10 Dec: the kept saves
-    kept-<date>-t<T>.xml.gz + .json whose sidecar still says file=c1-t<T>.xml.gz). save: the file a continue recorded
+    owner-<date>-t<T>.xml.gz + .json whose sidecar still says file=c1-t<T>.xml.gz). save: the file a continue recorded
     (continued-from.json), else the file with the sidecar's own stem (<stem>.xml.gz, <stem>.xml). Taken only when its
     bytes have the sidecar's sha256: the same save, not just any file. None otherwise."""
     sidecar = Path(sidecar)
@@ -358,7 +358,7 @@ def slot_table(saves, own_name='', now=None, host=True):
 
 
 def slot_line(row):
-    """One slot as the Continue page says it: "Player 2: PlayerTwo, last played 10 Dec 22:40" (you: "Player 1: you (PlayerOne),
+    """One slot as the Continue page says it: "Player 2: Bob, last played 10 Dec 22:40" (you: "Player 1: you (Alice),
     ..."), "Player 3: unknown (an older save)"."""
     name = row.get('name') or ''
     who = (f'you ({name})' if name else 'you') if row.get('own') else (name or 'unknown (an older save)')

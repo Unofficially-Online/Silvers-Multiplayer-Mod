@@ -1,0 +1,17 @@
+//! Body pose: a new physics body's pose, and an NPC's greeting tests, read from the simulation, not the view.
+//! CreateBody's call and the greeting test's two calls of X4's view-cache composition go through stubs on a page
+//! near the image; on the MoveWorker in an admitted step the pose is X4's GetTransformRelativeTo at the thread's
+//! game time ('sim'; in 'sim' the greeting test's view word test also reads the live byte), 'observe' compares
+//! both. On in every session (native_gate_body_pose = 'sim'). Stop reason 181. Diagnostics: BODY_POSE rows.
+//! History: docs/native/history/body_pose.md
+mod c_api;
+mod calls_resolve;
+mod lua_export;
+mod original_view_write;
+mod rows_write;
+mod sites_arm;
+mod state;
+mod status_write;
+mod types;
+
+pub use state::STATE;

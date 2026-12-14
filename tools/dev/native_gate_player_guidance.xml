@@ -4,11 +4,11 @@
 
      X4's guidance (md/guidance.xml) is one player's. A guidance is each client's own in a session: the map's Plot course
      (SetGuidance) and Remove course (EndGuidance) stay local, the script's runtime IDs are the client's own
-     (lockstep_guidance_local.h), and on client k the map's call runs inside client k's presentation scope, where X4's
+     (determinism/creation/guidance_local.h), and on client k the map's call runs inside client k's presentation scope, where X4's
      player object holds player k's state, so X4's own listener hears it and makes the guidance. Two things were player
      1's all the same (a player 2..N's Plot course showed nothing and Shift+A had no target, action tests 19 Nov):
       - the mission the guidance made was not kept as player k's active mission: the gate keeps it now
-        (lockstep_mission_owners.h, 'active');
+        (players/missions/mission_owners.h, 'active');
       - the arrival checks run later, outside that scope, and measured from player 1. Here the guidance notes whose it
         is when it starts or moves ($X4LAN_P: the player 2..N whose own entity controls what "the player" controls in
         that frame; none for player 1 and in a stock game) and the checks measure from that player: from its ship

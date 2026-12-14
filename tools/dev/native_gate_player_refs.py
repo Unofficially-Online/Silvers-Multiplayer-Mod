@@ -81,10 +81,6 @@ MISSION = re.compile(rb'^\s*<mission id="(\d+)"')
 ACTIVE = b' active="1"'
 OFFER = re.compile(rb'^\s*<offer id="(\d+)"')
 OBJ = re.compile(rb'\[0x([0-9a-f]{1,16})\]')
-OPERATION = re.compile(rb'^\s*<operation id="\[0x([0-9a-f]{1,16})\]"([^>]*?)(/?)>')
-ATTACKER = re.compile(rb'^\s*<attacker object="\[0x([0-9a-f]{1,16})\]"')
-BOARDING_SCRIPT = 'Boarding'          # md/boarding.xml: OperationCreated's instance is the operation's mission cue
-BOARDING_VAR = '$Operation'           # ...and holds its operation
 POOLED = ('list', 'table', 'group')
 
 
@@ -135,9 +131,6 @@ class Scan:
         self.base_of = {}             # an instance's sub-cue: its static cue (base=)
         self.strings = {}             # the string pool: id -> text
         self.children = {}            # cue -> its child cues
-        self.cue_operation = {}       # a boarding instance's cue -> the saved number of its operation ($Operation)
-        self.boarding = {}            # a boarding operation's saved number -> (faction, [its attackers' saved numbers])
-        self.objects = {}             # the slots' objects the scan was given ({saved number: (slot, kind)})
         self.line_ending = b'\n'
 
 
@@ -148,6 +141,21 @@ IDLE_STARTS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b|e
 # ...and inside an AI script: those, its end and its values
 AI_STARTS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b|entity id="\[0x|script |mission |offer |/script>|value )')
 BLOCK = 16 << 20
+# sync-4 (13 Dec, the resync's prepare): with SPANS_SWITCH=1 three more kinds of lines pass at C speed. Outside the parts:
+# only a component line of class="player" (a universe has ~440 k component lines, one or a few players'); inside the MD
+# only the lines scan() reads there (its ~0.7 M cues stay, its listeners, params, conditions and events pass); inside an
+# AI script only the values that name an object. Off by default until proven live (the X4MP_COPY_RUNS way).
+SPANS_SWITCH = 'X4MP_SCAN_SPANS'
+IDLE_SPANS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b[^\n>]*class="player"|entity id="\[0x|script |mission |offer )')
+AI_SPANS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b[^\n>]*class="player"|entity id="\[0x|script |mission |offer |/script>|value [^\n]*\[0x)')
+MD_SPANS = re.compile(rb'\n[ \t]*<(?:/md>|script |/script>|library |cue |/cue>|vars>|/vars>|value )')
+MD_SPANS_OUT = re.compile(rb'\n[ \t]*<(?:/md>|script |/script>|library |cue |/cue>|vars>|/vars>)')   # outside <vars>
+
+
+def spans_on(environ=None):
+    import os
+    environ = os.environ if environ is None else environ
+    return str(environ.get(SPANS_SWITCH, '')).strip() == '1'
 
 
 def numbered_lines(save, skip):
@@ -186,10 +194,13 @@ def numbered_lines(save, skip):
                 pos = end - 1
 
 
-def scan(save, objects):
-    """One streaming pass over a save (X4 writes one element per line). objects: {saved number: (slot, kind)}."""
+def scan(save, objects, spans=None):
+    """One streaming pass over a save (X4 writes one element per line). objects: {saved number: (slot, kind)}. spans:
+    the wider C-speed passes (SPANS_SWITCH; None: the switch decides); the same Scan either way."""
+    spans = spans_on() if spans is None else bool(spans)
+    idle, ai_idle, md_idle, md_out = (IDLE_SPANS, AI_SPANS, MD_SPANS, MD_SPANS_OUT) if spans else \
+        (IDLE_STARTS, AI_STARTS, None, None)
     s = Scan()
-    s.objects = dict(objects)
     hits, children = {}, {}           # pool key -> [(path, obj)], pool key -> [(path, child key)]
     pool, ref, index, key = None, None, 0, None
     in_md, script, cues, md_level = False, None, [], False
@@ -200,9 +211,11 @@ def scan(save, objects):
 
     def skip():   # outside the parts whose lines all count only a line that begins one does anything (IDLE_STARTS);
         # in an AI script those and its own end and values (AI_STARTS)
-        if pool is not None or in_md or operation is not None or mission is not None:
+        if in_md and pool is None:
+            return md_idle if in_vars else md_out
+        if pool is not None or operation is not None or mission is not None:
             return None
-        return IDLE_STARTS if ai_script is None else AI_STARTS
+        return idle if ai_script is None else ai_idle
     import contextlib
     with contextlib.closing(numbered_lines(save, skip)) as source:
         for n, line in source:
@@ -314,29 +327,12 @@ def scan(save, objects):
                         continue
                     if not (name and value and cues):
                         continue
-                    if vtype == 'operation' and name == BOARDING_VAR and script == BOARDING_SCRIPT:
-                        s.cue_operation[cues[-1]] = _obj(value)
-                        continue
                     if vtype in POOLED:
                         s.md.append(MdRef(n, cues[-1], name, None, (vtype, value), vtype))
                     elif value.startswith('[0x'):
                         obj = _obj(value)
                         if obj in objects:
                             s.md.append(MdRef(n, cues[-1], name, name, obj, vtype))
-                continue
-            if operation is not None:
-                if text.startswith(b'</operation>'):
-                    operation = None
-                    continue
-                m = ATTACKER.match(text)
-                if m:
-                    s.boarding[operation][1].append(int(m.group(1), 16))
-                continue
-            if text.startswith(b'<operation '):
-                m = OPERATION.match(text)
-                if m and not m.group(3) and b'class="boarding"' in m.group(2):
-                    operation = int(m.group(1), 16)
-                    s.boarding[operation] = (_attrs(m.group(2)).get('faction'), [])
                 continue
             m = COMPONENT.match(text)
             if m:
@@ -427,30 +423,11 @@ def owner(s, cue, table, scripts):
     return None, '-'
 
 
-def boarding_owner(s, cue):
-    """The slot whose boarding a mission nobody owns is, by the operation itself, else None. X4 keeps no maker of an
-    operation; md Boarding's instance (the mission's cue) holds the operation, the save's operation its attackers. A
-    player's boarding is its own as player 1's is in the stock game: the ship that player flies (the save's slot rows)
-    is an attacker, and md Boarding asks for exactly that ship (player.entity.controlled: its pods go when it is within
-    2 km). A save of 9 Dec (0.26.5-pre1, before the operation's instance was claimed for its maker): player 2's
-    operation was nobody's, so player 1's frames ran it, player 2's corvette never sent its marines and the operation
-    stood in its approach for good; its mission was listed for player 1, not player 2. Two slots' ships in one operation
-    (another player's ship is refused at the boarding's capture, so only an older build's) give the lowest slot. Only the
-    player faction's operations; one with no slot's ship (a fleet of NPC pilots) stays nobody's."""
-    op = s.cue_operation.get(cue)
-    faction, attackers = s.boarding.get(op, (None, ()))
-    if op is None or faction != 'player':
-        return None
-    slots = sorted({s.objects[a][0] for a in attackers if s.objects.get(a, (None, None))[1] == 'ship'})
-    return slots[0] if slots else None
-
-
 def mission_owners(s, scripts, first=()):
     """[slot] of the save's missions in the mission manager's order, 0 nobody's: the owner table's, else the script's (a
-    slot's own, or in first: the stock scripts that are player 1's in this session), else a boarding's by its attackers
-    (boarding_owner). The probe checks a load by it and gives a mission nobody owns after the load to its slot."""
+    slot's own, or in first: the stock scripts that are player 1's in this session). The probe checks a load by it."""
     table, names = owner_table(s), dict({name: 1 for name in first}, **scripts)
-    return [owner(s, cue, table, names)[0] or boarding_owner(s, cue) or 0 for cue in s.accepted]
+    return [owner(s, cue, table, names)[0] or 0 for cue in s.accepted]
 
 
 def cue_path(s, cue):
@@ -708,7 +685,7 @@ def plan(s, findings, objects, keep=None, definition=None):
 def active_edit(s, missions):
     """(edits, owner): the copy's edit that takes X4's own active mission away when it is another player's (missions: the
     owners mission_owners() gives, in the same order). X4 saves one active mission, its own player's, and a continue makes it
-    slot 1's. A build before the refusal of another player's mission (lockstep_mission_owners.h mpp_active_keep) could keep
+    slot 1's. A build before the refusal of another player's mission (players/missions/mission_owners.h mpp_active_keep) could keep
     one there: the user's save of 7 Dec held player 2's cadet story as X4's active mission, and after the continue player
     1's HUD led to player 2's satellite. ({}, owner) when it is slot 1's, nobody's or there is none (owner 0)."""
     if s.active is None:

@@ -1,0 +1,115 @@
+//! Where slot 1 is: off its seat, at a control position of a ship (the pilot's seat or a secondary post), in a
+//! ship whose movement controller is X4's docking or undocking one. Simulation state only.
+use x4::Address;
+use x4::data::{component, dock_movement_controller, player, positional, undock_movement_controller};
+
+use super::state::STATE;
+use super::types::{FootState, LAST_SLOT, POST_DEPTH};
+use super::{at, base, c_api, read_pointer};
+
+/// Slot 1 off its seat: X4 skips its PlayerController's update, and slots 2..N update the frame after
+/// (pfoot_walking).
+pub fn walking() -> bool {
+    STATE.armed.is_set() && STATE.state.get() != FootState::SEATED
+}
+
+/// Slot 1 seated somewhere it does not fly from: docked in its seat, or at a secondary post
+/// (pfoot_seated_off_controls).
+pub fn seated_off_controls() -> bool {
+    let state = STATE.state.get();
+    state == FootState::DOCKED || state == FootState::POST
+}
+
+/// X4's player at a control position of `ship`, a parent within POST_DEPTH: `want_pilot` the pilot's seat, else a
+/// secondary post (pfoot_aboard_at).
+pub fn aboard_at(player_object: Address, ship: Address, want_pilot: bool) -> bool {
+    if player_object.is_null() || ship.is_null() || base().is_null() {
+        return false;
+    }
+    let Some(position) = player_object.offset(player::CONTROL_POSITION).read::<i32>() else { return false };
+    let Some(pilot) = at(player::global::CONTROL_POSITION_PILOT.rva).read::<i32>() else { return false };
+    let Some(none) = at(player::global::CONTROL_POSITION_NONE.rva).read::<i32>() else { return false };
+    if position == 0 || position == none || (position == pilot) != want_pilot {
+        return false;
+    }
+    let Some(mut p) = read_pointer(player_object.offset(component::PARENT.offset)) else { return false };
+    let mut depth = 0;
+    while !p.is_null() && depth < POST_DEPTH {
+        if p == ship {
+            return true;
+        }
+        match read_pointer(p.offset(component::PARENT.offset)) {
+            Some(up) if up != p => p = up,
+            _ => break,
+        }
+        depth += 1;
+    }
+    false
+}
+
+/// At a secondary post of `ship` (pfoot_post_aboard).
+pub fn post_aboard(player_object: Address, ship: Address) -> bool {
+    aboard_at(player_object, ship, false)
+}
+
+/// X4's player, or the test's stand-in (pfoot_post_player).
+pub fn post_player() -> Address {
+    c_api::post_player()
+}
+
+/// At a secondary post of another player's ship (slots 2..N, resolved, alive) (pfoot_post_other).
+fn post_other(player_object: Address) -> bool {
+    let mut j = 2;
+    while j <= c_api::slot_count() && j <= LAST_SLOT {
+        if c_api::pilot_resolved(j) != 0
+            && !c_api::pilot_object(j).is_null()
+            && c_api::pilot_dead(j) == 0
+            && post_aboard(player_object, c_api::pilot_object(j))
+        {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+/// A secondary post of `ship` or of another player's ship counts as a post; any other ship's: it walks
+/// (pfoot_at_post).
+pub fn at_post(player_object: Address, ship: Address) -> bool {
+    post_aboard(player_object, ship) || post_other(player_object)
+}
+
+/// The movement controller's vtable of `ship` (+0x200 movement controller, its first word); None unreadable.
+fn controller_vtable(ship: Address) -> Option<Address> {
+    let controller = read_pointer(ship.offset(positional::MOVEMENT_CONTROLLER))?;
+    if controller.is_null() {
+        return None;
+    }
+    read_pointer(controller)
+}
+
+/// The ship's movement controller is X4's docking or undocking one, which took its PlayerController
+/// (pfoot_ship_docks).
+pub fn ship_docks(ship: Address) -> bool {
+    if let Some(answer) = c_api::ship_docks_test(ship) {
+        return answer;
+    }
+    if ship.is_null() || base().is_null() {
+        return false;
+    }
+    let Some(vtable) = controller_vtable(ship) else { return false };
+    vtable == at(dock_movement_controller::global::VTABLE.rva)
+        || vtable == at(undock_movement_controller::global::VTABLE.rva)
+}
+
+/// The ship holds X4's undocking controller; it keeps it after the undocking, as X4's undock routine gives a
+/// PlayerController only to the ship of X4's own player (pfoot_ship_undocks).
+pub fn ship_undocks(ship: Address) -> bool {
+    if STATE.ship_docks_test.get().is_some() {
+        return false;
+    }
+    if ship.is_null() || base().is_null() {
+        return false;
+    }
+    controller_vtable(ship).is_some_and(|vtable| vtable == at(undock_movement_controller::global::VTABLE.rva))
+}

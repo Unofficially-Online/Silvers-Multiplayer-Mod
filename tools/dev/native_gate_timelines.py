@@ -5,7 +5,7 @@ X4 9.00 gives the main game rewards for Timelines scenarios a profile has finish
 (md Story_Research_Abandoned_Ships: claim it and get 5 paint mods, the ship's research and its blueprints), a lockbox for
 the Khaak battle, and sectors that open (md Setup_DLC_Timelines: President's End, the M0 sectors, the epilogue). Those
 are static cues of one game for one profile. In a session nobody's profile reaches X4 (the gate's userdata view keeps
-the Timelines keys out of the canonical store, lockstep_userdata.h), so X4's own cues never fire; this gives every
+the Timelines keys out of the canonical store, session/userdata.h), so X4's own cues never fire; this gives every
 player what X4 would give that player in single player:
 
 - the player's own launcher reads its own ratings (timelines.py) and the probe (native_gate_timelines.lua) tells the
@@ -18,7 +18,7 @@ player what X4 would give that player in single player:
   position near X4's place, held at 33..66 % hull as X4 holds it), watches only its own copies and, when one goes to
   player k's faction, gives player k's rewards: 5 paint mods to player k, the limited blueprint key of a racer, the
   research (visible once player k's faction has its headquarters' research) and the blueprints when it is researched.
-  Its notifications are shown on client k only (lockstep_md_presentation.h: an owned frame's show_notification).
+  Its notifications are shown on client k only (presentation/ui/menus/md_presentation.h: an owned frame's show_notification).
 
 Who gets a copy's rewards: the copy's own player, when the copy goes to that player's faction. X4's cue is
 event_object_changed_owner owner=faction.player: the reward comes when the player's faction gets the ship, whoever

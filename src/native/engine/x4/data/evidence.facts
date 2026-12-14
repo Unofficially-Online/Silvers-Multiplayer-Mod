@@ -1,0 +1,35 @@
+# Facts a person or an audit showed with evidence (the name audit's findings, checks of the atlas): each one's
+# description says what showed it. A section continues the inventory's section of that name.
+
+class selection_table_node
+field weight  0x28  type=i32  -- the node's weight: the pick at 0x475b60 subtracts it, 0 counts as 1 (name audit 35)
+
+class range_tree_node
+field component  0x20  -- the node's Component* key (range tree 0xd2ada0; name audit 24)
+
+class event_queue_node
+field time  0x20  -- the event's time (the queue's tree node; name audit 21)
+field event  0x28  -- the event: 0x99a870 calls its vtable (name audit 21)
+
+class script_event_handler
+field id  0x8  type=u64  -- the UniverseID's id: MD::Cue and AI::AIScriptContext both have ScriptEventHandler at +0 (atlas)
+
+class ai_script_context
+field event_arg1_value  0x38  type=u64  -- the event record's second argument's value, after its type at +0x30 (name audit 26)
+
+class script_action
+slot execute  3  -- Scripts::Action's Execute: ExecState_Run calls (*node+0x18)(node, state, state+0x38) (name audit 28)
+
+class exec_state
+field context_value  0x38  -- the start of the context Value X4 passes to an action's Execute (ExecState_Run passes state+0x38; name audit blind2)
+field context_type  0x38  -- the type tag of the context Value X4 passes to an action's Execute (state+0x38; its data is context_data at +0x40; name audit 30, blind2)
+
+class active_gravidar_unit
+slot is_active  2  -- the unit's IsActive (the inventory had the byte offset 16; name audit, hand-scripts)
+
+class blocking_action
+slot is_blocking  1  -- IsBlocking (the inventory had the byte offset 8; name audit, hand-scripts)
+slot reattach  5  -- Reattach (the inventory had the byte offset 0x28; name audit, hand-scripts)
+
+class navigation_controller
+slot get_transform  6  -- GetTransform (the inventory had the byte offset 48; name audit, hand-scripts)

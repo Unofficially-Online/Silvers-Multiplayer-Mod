@@ -576,6 +576,37 @@ class SessionStart(unittest.TestCase):
         self.assertEqual(result['outcome'], 'failed')
         self.assertIn('slot_not_absent', result['ended'])
 
+    def test_a_kept_x4_plays_the_drop_in_join_with_its_next_dll_copy_only_with_its_switch(self):
+        # sync-4, J2/J3 13 Dec: the join resync's player comes back as a drop-in; its X4 kept from the last round closed
+        # (J2), and played in place in the last session's DLL copy without the switch's prepare (J3: 'join pctl refused')
+        game = FakeGame(self.folder.path / 'game')
+        kit = netkit.Kit(fakes.release_kit(self.folder.path / 'kit'))
+        flow = netplay.Flow(netplay.FlowConfig(kit=kit, release=kit.release), fakes.FakeBackend(self.folder.path / 'work'),
+                            net=fakes.network(None), log=lambda text: None)
+        start = netplay.SessionStart(slot=2, clients=2, relay_host='203.0.113.50', port=47205, token='ef' * 16,
+                                     arm_at=1700000000, overlay=self.overlay, snapshot=self.snapshot, mode='direct', late=True)
+        for switch, in_place, prepared in (('', False, 0), ('1', True, 1)):
+            game.again, game.held, runs, prepares, extras = True, 0, [], [], []
+            game.open = lambda: not game.held
+            with mock.patch('lockstep.launcher.hotjoin.hot_join', lambda options, log: runs.append(options.running) or
+                            extras.append(options.config_extra) or {'outcome': 'played'}), \
+                    mock.patch.object(netlobby, 'InPlaceJoin', lambda lobby_game, flow: 'in-place'), \
+                    mock.patch.object(netlobby, 'inplace_prepare', lambda *a: prepares.append(a[2]) or 1), \
+                    mock.patch.object(netlobby.session, 'x4_running', lambda: False), \
+                    mock.patch.dict(netlobby.os.environ, {"X4MP_INPLACE_JOIN": switch}):
+                netlobby.late_join(self.options, flow, game, start, lambda text: None)
+            self.assertEqual((runs[0] == 'in-place', len(prepares)), (in_place, prepared), switch)
+            self.assertIn('native_gate_again = ', extras[-1])   # the joiner's config has the host's in-place switches
+
+    def test_a_kept_x4s_drop_in_is_monitored_from_its_new_rows(self):
+        # sync-4, J5 14 Dec: the kept X4's log held the last session's 'ended (resync)' row: the drop-in ended at once
+        from types import SimpleNamespace
+        game = SimpleNamespace(view=None, profile_id=45855, proc=None, lane=1, log_path=self.folder.path / 'x4ls-c1.log')
+        game.log_path.write_text('RESYNC_END_SEEN slot=2 where=-\n', encoding='utf-8')
+        for again, expected in ((True, game.log_path.stat().st_size), (False, None)):
+            game.again = again
+            self.assertEqual(netlobby.InPlaceJoin(game, None).log_from, expected)
+
 
 class CommandLines(unittest.TestCase):
     def run_x4ls(self, argv):

@@ -31,12 +31,12 @@
 -- presentation scope, where X4's player is this client's player and GetPlayerOccupiedShipID this player's ship); it
 -- decides from this client's own course and lists, which only a person's call may do. Its calls:
 --   SetGuidance, EndGuidance   a course is its client's own and is not captured: what X4's Guidance script makes for it
---                              takes local runtime IDs (lockstep_guidance_local.h, native_gate_guidance_local, a session
+--                              takes local runtime IDs (determinism/creation/guidance_local.h, native_gate_guidance_local, a session
 --                              default). For players 2..N the course becomes player k's active mission on client k
---                              (lockstep_mission_owners.h 'active', 21 Nov) and native_gate_player_guidance.xml measures
+--                              (players/missions/mission_owners.h 'active', 21 Nov) and native_gate_player_guidance.xml measures
 --                              its arrival from player k's ship, so Shift+A has the course as its target there too.
 --   ToggleAutoPilot, StartAutoPilot, StopAutoPilot
---                              the autopilot family (lockstep_ui_replay.h, 0x72bf20 start / 0x72bb10 stop): captured,
+--                              the autopilot family (presentation/ui/replay/ui_replay.h, 0x72bf20 start / 0x72bb10 stop): captured,
 --                              the target resolved on this client from its own course and carried with the event,
 --                              applied in this player's scope on every client.
 --   StartPlayerActivity('travel')  the travel family (0x9fd120): captured as the J key is.

@@ -5,7 +5,7 @@
      X4's generic missions manager (md/genericmissions.xml) offers at most $SectorLimit (7) generic missions per sector,
      counted over every offer and mission it tracks ($MissionCues). In a session each player's own selection runs for
      that player (player 1's outside every slot scope, player k's inside slot k's scope: MD SlotOffers,
-     tools/dev/native_gate_ui_replay.xml), and the gate gives what it makes to that player (lockstep_mission_owners.h).
+     tools/dev/native_gate_ui_replay.xml), and the gate gives what it makes to that player (players/missions/mission_owners.h).
      The limit stayed the sector's: two players in one sector shared its seven, and a session's first sector, full from
      the save, gave player 2 none (live 1 Dec 2026, mission_sweep.py offers: 18 offers of the save, gms=8 limit=7, no
      new offer for either player). Here each tracked mission notes whose selection made it ($X4LAN_Owner: the player

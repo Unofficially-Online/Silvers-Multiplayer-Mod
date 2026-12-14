@@ -1,0 +1,154 @@
+/* Pilot stock, part: cursor steering and the guns' aim from the replayed record, inside X4's own calls. */
+
+/* ---- Cursor steering ---- */
+
+/* X4's cursor steering in stock mode, every client, inside this frame's PlayerController update: X4's body
+ * runs (the capturing client keeps its outputs for the record), then the update reads this tick's replayed
+ * values (zero before the first replayed record). With adaptive mouse steering the body asks the ship's
+ * steering mode and the player's axis toggle: a client of slot 2..N gets its own slot's for the call. */
+static void pfresh_note(void *controller); /* players/input/pilot_fresh.h */
+static void pstk_cursor_run(void *controller, unsigned scope) {
+    volatile unsigned char *flight = PNAT_U8(PNAT_FLIGHT);
+    unsigned char was = *flight;
+    int window = pstk_capturing && pstk_local_active == 1 && !was && !scope;
+    if (window) {
+        *flight = 1;
+    }
+    unsigned char *player = NULL, mode = 0, toggle = 0, mode_was = 0, toggle_was = 0;
+    const int own = pstk_capturing && pstk_capture_slot >= 2 && !scope &&
+                    pslot_bank_u8(pstk_capture_slot, PSTK_STEER_MODE, &mode) &&
+                    (player = pnat_player()) != NULL &&
+                    read_local(player + PSTK_STEER_TOGGLE, &toggle_was, 1);
+    if (own) {
+        pstk_steer_own(pstk_capture_slot, &mode, &toggle);
+        mode_was = *PNAT_U8(PSTK_STEER_MODE);
+        *PNAT_U8(PSTK_STEER_MODE) = mode;
+        player[PSTK_STEER_TOGGLE] = toggle;
+        if (mode != mode_was || toggle != toggle_was) {
+            InterlockedIncrement64(&pstk_cursor_own);
+        }
+    }
+    __try {
+        pnat_fn.cursor_original(controller);
+    } __finally {
+        if (window) {
+            *flight = was;
+        }
+        if (own) {
+            *PNAT_U8(PSTK_STEER_MODE) = mode_was;
+            player[PSTK_STEER_TOGGLE] = toggle_was;
+        }
+    }
+}
+static void pstk_cursor(void *controller) {
+    InterlockedIncrement64(&pstk_cursor_calls);
+    unsigned scope = pstk_scope_slot;
+    pstk_cursor_run(controller, scope);
+    if (!scope) {
+        pfresh_note(controller);
+    }
+    volatile float *out = PNAT_F32(0x2f4b738);
+    /* The local device: in the canonical update, with the focus only (else neutral); with no canonical update
+     * this tick (slot 1 walking or between ships), in this client's own slot's scope. */
+    if (pstk_capturing && (!scope || (scope == pstk_capture_slot && !pstk_cursor_live_set))) {
+        const int focused = pstk_focused();
+        for (unsigned i = 0; i < 3; i++) {
+            pstk_cursor_live[i] = focused ? out[i] : 0.0f;
+        }
+        pstk_cursor_live_set = 1;
+        itime_mark(ITIME_MOUSE, stats.issued);
+        if (!focused) {
+            InterlockedIncrement64(&pstk_cursor_unfocused);
+        }
+    }
+    int replay;
+    const float *source;
+    if (scope >= 2) {
+        const pstk_slot_frame *f = &pstk_slot_frames[scope - 1];
+        replay = f->tick && f->tick == stats.issued && (f->r.flags & PSTK_FLAG_CURSOR);
+        source = f->r.cursor;
+    } else {
+        replay = pstk_cursor_tick && pstk_cursor_tick == stats.issued;
+        source = pstk_cursor_replay;
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        out[i] = replay ? source[i] : 0.0f;
+    }
+}
+
+/* ---- The guns' aim ---- */
+
+/* PlayerShootController's aim (vtable slot 21) on every client, from the first pass to stop+1: X4's call runs
+ * on this tick's replayed aim (or the neutral one) and the four camera fields are put back after it. A call
+ * from another thread (a presentation reader) or inside a slot scope gets X4's own result, counted. */
+static unsigned char pstk_aim(void *controller, float *first, float *second, void *space, void *weapon,
+                              void *transform, float a7, float a8, unsigned char a9, unsigned char a10,
+                              unsigned char a11, unsigned char a12, unsigned char a13) {
+    InterlockedIncrement64(&pstk_aim_calls);
+    if (!InterlockedCompareExchange(&pstk_aim_on, 0, 0)) {
+        return pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12,
+                           a13);
+    }
+    if (GetCurrentThreadId() != ui_thread) {
+        InterlockedIncrement64(&pstk_aim_foreign);
+        return pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12,
+                           a13);
+    }
+    if (pstk_scope_slot) {
+        InterlockedIncrement64(&pstk_aim_scoped);
+        return pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12,
+                           a13);
+    }
+    unsigned char *player = pnat_player(), *ship = pstk_ship_of(player),
+                  *zone = player && pstk_fn.zone ? pstk_fn.zone(player) : NULL;
+    volatile unsigned char *input = NULL;
+    if (!read_local(X4B(pnat_base, PNAT_INPUT), (void *)&input, 8) || !player || !ship || !zone || !input ||
+        !pstk_fn.transform) {
+        /* A dying or dead slot 1: X4's player may be between ships. */
+        int dying = pilot_slots[0].dead;
+        double hull = 1.0;
+        if (!dying && pdeath_armed && pilot_slots[0].found) {
+            dying = read_local(pilot_slots[0].found + PDEATH_HULL, &hull, 8) &&
+                    fabs(hull) < PDEATH_HULL_EPSILON;
+        }
+        /* Slot 1 off its seat (pilot_foot): no ship of the player's to aim from; X4's own answer, counted. */
+        if (!dying && pfoot_walking()) {
+            InterlockedIncrement64(&pfoot_aim_off_seat);
+            return pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12,
+                               a13);
+        }
+        if (!dying) {
+            pstk_async_fail("stock_aim_resolve");
+        }
+        return pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12,
+                           a13);
+    }
+    float p[3] = {0.0f, 0.0f, PSTK_AIM_NEUTRAL}, t[16], q[4] = {0.0f, 0.0f, 0.0f, 0.0f}, valid = 1.0f,
+          saved_distance = 0.0f;
+    unsigned char steer = 0;
+    if (pstk_aim_tick && pstk_aim_tick == stats.issued && pstk_aim_valid_replay) {
+        memcpy(p, pstk_aim_replay, sizeof(p));
+        steer = pstk_aim_steer_replay & 1u;
+    } else {
+        InterlockedIncrement64(&pstk_aim_neutral);
+    }
+    pstk_identity(t);
+    pstk_fn.transform(ship, t, zone, 0);
+    pstk_apply(t, p, q);
+    unsigned char saved_point[16], saved_picked[8], saved_steer = input[0x9053];
+    memcpy(saved_point, player + 0x6c60, 16);
+    memcpy(&saved_distance, player + 0x6c80, 4);
+    memcpy(saved_picked, player + 0x6c88, 8);
+    memcpy(player + 0x6c60, q, 16);
+    memcpy(player + 0x6c80, &valid, 4);
+    memcpy(player + 0x6c88, &player, 8);
+    input[0x9053] = steer;
+    unsigned char result =
+            pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12, a13);
+    memcpy(player + 0x6c60, saved_point, 16);
+    memcpy(player + 0x6c80, &saved_distance, 4);
+    memcpy(player + 0x6c88, saved_picked, 8);
+    input[0x9053] = saved_steer;
+    InterlockedIncrement64(&pstk_aim_replaced);
+    return result;
+}

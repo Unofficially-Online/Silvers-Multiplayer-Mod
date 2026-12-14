@@ -34,7 +34,7 @@ def build(zig, out):
     subprocess.run([compiler_path(zig), 'cc', *FLAGS, str(ENGINE / 'linux/gate_linux.c'), *MONOCYPHER_SOURCES,
                     '-ldl', '-lpthread', '-o', str(module)], check=True)
     # The relay's wire crypto for a Linux relay host (tools/dev/native_gate_crypto.py, ctypes).
-    subprocess.run([compiler_path(zig), 'cc', *FLAGS, str(ENGINE / 'lockstep_wire_crypto_lib.c'), *MONOCYPHER_SOURCES,
+    subprocess.run([compiler_path(zig), 'cc', *FLAGS, str(ENGINE / 'core/net/wire_crypto_lib.c'), *MONOCYPHER_SOURCES,
                     '-o', str(out / 'libx4mp_wire_crypto.so')], check=True)
     return module
 

@@ -9,7 +9,7 @@ For roadmap B6 (direct input links, agent X4-Multiplayer-p2p) and B8 (encryption
   unsolicited UDP, so a direct path has to be made first, and for some router pairs it cannot be made at all.
   Built:
   - A client module in C, sans-IO core plus a winsock/BSD socket layer, written to drop into both gates (it compiles inside the
-    Windows lockstep_gate.c and the Linux gate_linux.c translation units with their flags [M]). It answers, per peer slot, the
+    Windows core/gate.c and the Linux gate_linux.c translation units with their flags [M]). It answers, per peer slot, the
     question B6 asks: DIRECT (with the address to send to, from the module's socket, and the round trip), RELAY ("unreachable, use
     the relay") or PENDING (still trying; use the relay meanwhile).
   - Port mapping: PCP, then NAT-PMP, then UPnP IGD, with lease, renewal at half the lease, release, and handling of refusal,
@@ -25,18 +25,18 @@ For roadmap B6 (direct input links, agent X4-Multiplayer-p2p) and B8 (encryption
   RELAY in 1.1-1.35 s without spending a punching window; a port mapping on one side makes those pairs direct too.
 
 1. FILES
-  src/native/engine/lockstep_nat.h          sans-IO core: NGNAT codec (HMAC-SHA256), classification, rendezvous client, candidates,
+  src/native/engine/core/net/nat.h          sans-IO core: NGNAT codec (HMAC-SHA256), classification, rendezvous client, candidates,
                                             probing, nonce confirmation, keep-alives, decisions. Portable C11, no OS calls.
-  src/native/engine/lockstep_nat_portmap.h  sans-IO PCP MAP / NAT-PMP / UPnP IGD (SSDP, description, SOAP) encoders and parsers.
-  src/native/engine/lockstep_nat_net.h      Windows/Linux sockets: nat_link (the API for B6) and the blocking port mapping.
-  src/native/engine/lockstep_sha256.h       include guard added (was included once per unit so far); otherwise unchanged.
-  src/native/engine/test_lockstep_nat.c     C unit tests (RFC 4231 HMAC vectors, codecs, PCP/NAT-PMP/UPnP, core refusals).
-  src/native/engine/test_lockstep_nat_tool.c  test tool: driver (simulation), link (real sockets), portmap (loopback fakes only).
+  src/native/engine/core/net/nat_portmap.h  sans-IO PCP MAP / NAT-PMP / UPnP IGD (SSDP, description, SOAP) encoders and parsers.
+  src/native/engine/core/net/nat_net.h      Windows/Linux sockets: nat_link (the API for B6) and the blocking port mapping.
+  src/native/engine/core/sha256.h       include guard added (was included once per unit so far); otherwise unchanged.
+  src/native/engine/core/net/tests/test_nat.c     C unit tests (RFC 4231 HMAC vectors, codecs, PCP/NAT-PMP/UPnP, core refusals).
+  src/native/engine/core/net/tests/test_nat_tool.c  test tool: driver (simulation), link (real sockets), portmap (loopback fakes only).
   tools/dev/native_gate_rendezvous.py       NGNAT/1 server (sans-IO class + two-socket loop + standalone CLI); wire spec in docstring.
   tools/dev/native_gate_relay.py            new opt-in --rendezvous-port P (default 0 = off): starts the rendezvous thread on P, P+1.
   tools/dev/nat_sim.py                      NAT/network simulation driving the C core.
   tools/dev/nat_fake_gateway.py             loopback PCP/NAT-PMP server and UPnP IGD (SSDP + HTTP/SOAP) with refusal modes.
-  tools/dev/build_native_gate.py            --test also builds and runs test_lockstep_nat.c.
+  tools/dev/build_native_gate.py            --test also builds and runs core/net/tests/test_nat.c.
   tests/test_nat_rendezvous.py, tests/test_nat_traversal.py.
   Nothing is wired into the gates' Lua API yet: B6 owns the links and decides where the calls go (section 10).
 
@@ -92,7 +92,7 @@ For roadmap B6 (direct input links, agent X4-Multiplayer-p2p) and B8 (encryption
   A path lost because both NATs re-mapped: detected 30 s after the last answer, direct again 1.2 s later. Idle cost of a direct
   pair: 238 datagrams in 10 minutes for both clients together, 57 of them to the relay.
 
-4. PORT MAPPING (lockstep_nat_net.h nat_portmap_*, blocking, bounded; call from a worker thread before opening the link)
+4. PORT MAPPING (core/net/nat_net.h nat_portmap_*, blocking, bounded; call from a worker thread before opening the link)
   Order: PCP MAP (RFC 6887; a 12-byte random nonce, client address as seen towards the gateway) -> NAT-PMP (RFC 6886) only when
   the gateway answers PCP with "unsupported version" -> UPnP IGD (SSDP search, description, WANIPConnection:2/1 or
   WANPPPConnection:1, GetExternalIPAddress, AddPortMapping). Each UDP exchange retransmits with doubling intervals inside its
@@ -180,8 +180,8 @@ For roadmap B6 (direct input links, agent X4-Multiplayer-p2p) and B8 (encryption
   Preconditions: the user agrees; the VPS firewall allows UDP P and P+1 for the rendezvous and the tool's link port (the
   coordinator's decision; nothing here opens ports); a fresh 32-hex token; no X4 needed. Addresses below are placeholders; keep
   real addresses out of committed evidence.
-  L0 Build: here `zig cc -target x86_64-windows-gnu ... src/native/engine/test_lockstep_nat_tool.c -lbcrypt -lws2_32`; on the VPS
-     `cc -std=gnu11 -O2 src/native/engine/test_lockstep_nat_tool.c -o nat_tool` (or the Zig Linux target).
+  L0 Build: here `zig cc -target x86_64-windows-gnu ... src/native/engine/core/net/tests/test_nat_tool.c -lbcrypt -lws2_32`; on the VPS
+     `cc -std=gnu11 -O2 src/native/engine/core/net/tests/test_nat_tool.c -o nat_tool` (or the Zig Linux target).
   L1 Relay with rendezvous on the VPS: `python3 tools/dev/native_gate_relay.py --bind <VPS> --allow-from <HOME_PUBLIC>,<VPS>
      --port 47000 --rendezvous-port 47010 --token <T> --ticks 100000 --report /tmp/nat-live.json` (or the standalone
      native_gate_rendezvous.py --bind <VPS> --allow-from ... --port 47010 --token <T>).
@@ -204,7 +204,7 @@ For roadmap B6 (direct input links, agent X4-Multiplayer-p2p) and B8 (encryption
      a 300 s lease, then --renew and --release, and a check in the router UI that the mapping is gone afterwards.
 
 10. INTEGRATION FOR B6 (the direct input links)
-  #include "lockstep_nat_net.h" in lockstep_gate.c / gate_linux.c (checked to compile there). Per session, on the thread that owns
+  #include "core/net/nat_net.h" in core/gate.c / gate_linux.c (checked to compile there). Per session, on the thread that owns
   the links:
     nat_config c; nat_config_defaults(&c); c.slot=..; c.clients=..; strcpy(c.token, session token); c.server[0]={relay ip, P};
     c.server[1]={relay ip, P+1}; c.mapped = portmap external (optional); c.share_lan = player choice;

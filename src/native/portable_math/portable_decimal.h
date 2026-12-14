@@ -22,13 +22,19 @@
 #ifndef X4_PORTABLE_DECIMAL_H
 #define X4_PORTABLE_DECIMAL_H
 
+/* Keep both sets of symbols linkable when other modules select Rust. */
+#ifdef X4MP_RUST_PORTABLE_MATH
+#define x4pd_parse64 rs_x4pd_parse64
+#define x4pd_parse32 rs_x4pd_parse32
+#endif
+
 #ifndef X4PD_API
 #define X4PD_API
 #endif
 
 X4PD_API double x4pd_parse64(const char *text, unsigned char separator, const char **end,
                              unsigned char *error, double fallback);
-X4PD_API float x4pd_parse32(const char *text, unsigned char separator, const char **end,
-                            unsigned char *error, float fallback);
+X4PD_API float x4pd_parse32(const char *text, unsigned char separator, const char **end, unsigned char *error,
+                            float fallback);
 
 #endif

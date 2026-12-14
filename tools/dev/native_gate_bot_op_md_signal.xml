@@ -4,7 +4,7 @@
      thread, an emergent mission or a tutorial whose only way in the playbooks show is a cue can be begun as the game
      begins it. The op is canonical: every client signals player.galaxy with 'x4lan_md_signal' at the same tick inside the
      scope of the player under test with the generation open (core S.slot_signal, as gm_force raises GmForce), so this
-     instance is a root instance claimed for that player's slot (src/native/engine/lockstep_mission_owners.h): its frames,
+     instance is a root instance claimed for that player's slot (src/native/engine/players/missions/mission_owners.h): its frames,
      its children (the coverage and distress refs) and `player` in them are that player's. What it signals is that
      slot's only as far as the claims reach. An INSTANTIATING stock cue (subscribe, showcase16, leaks) makes its instance
      in this frame with the generation open, so the instance is claimed for the slot and all its later frames and

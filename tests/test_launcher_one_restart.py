@@ -81,8 +81,13 @@ class QuietLobbyGame(netlobby.LobbyGame):
         self.files = lobby.overlay_files(form.overlay) if listed else []
         return FakeProc(next(self.pids))
 
+    @property
+    def log_path(self):
+        return self.view / self.log_name
+
     def wait_start_menu(self):
-        pass
+        # The join now waits for the page after the menu. Keep the fake game's log in its own view.
+        self.log_path.write_bytes(b'[X4LAN] LOBBY READY\n')
 
     def stage(self, snapshot):
         self.staged.append(Path(snapshot))

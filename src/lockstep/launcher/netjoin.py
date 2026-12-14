@@ -38,6 +38,11 @@ CHECK_IN_WAIT_S = 60          # direct mode: the host's lobby takes the check-in
 # minute later loaded the right game). A large save on a slow line takes several minutes.
 UPLOAD_WAIT_S = 600
 UPLOAD_EVERY_S = 5
+# The round after a resync (13 Dec, fastsync-1): the host opens and uploads the continued game a minute or two after the
+# press, and every second the joiner waits past it is a second of the resync: it asks every RESYNC_EVERY_S for the first
+# RESYNC_FAST_S of each wait, then at the slower pace above.
+RESYNC_EVERY_S = 1
+RESYNC_FAST_S = 180
 LOOP_S = 0.2
 # A new player of a continued game given a returning player's place (a master before the add-player rule): it leaves that
 # place at once and asks again every PLACE_EVERY_S, at most PLACE_WAIT_S, until a new player's place is free (the returning
@@ -274,14 +279,23 @@ class JoinJob(netplay.Job):
         if not 1 <= game['slot'] <= files.players:
             raise netplay.JobFailed(f'The master server gave slot {game["slot"]}, which this session does not have.')
         game['open'] = tuple(sorted(int(slot) for slot in files.recipe.get('open') or ()))
-        game['late'] = game['slot'] in game['open']   # a drop-in slot: joined while the game runs (hotjoin)
+        # a drop-in slot: joined while the game runs (hotjoin); a join game's slot taken again while it runs (the master
+        # says late: the join resync's player coming back, sync-4)
+        game['late'] = game['slot'] in game['open'] or (joined.get('late') is True and bool(files.recipe.get('rejoin')))
         from . import nethost
         game['new_rows'] = nethost.new_slot_rows(files)   # a continued game's new players: their starts (add-player 3)
         return master, game, files
 
+    def poll_every(self, began, slow):
+        """The wait between two asks of a join: RESYNC_EVERY_S in the first RESYNC_FAST_S of a round after a resync."""
+        if self.rejoining() is not None and time.monotonic() - began < RESYNC_FAST_S:
+            return RESYNC_EVERY_S
+        return slow
+
     def look_up(self, master, code, game_id, listed):
         errors = netplay.master_error_types(self.net)
         self.show('joining', f'Looking up {code}...' if code else 'Looking up the game...')
+        began = time.monotonic()
         while True:
             try:
                 if code:
@@ -296,9 +310,10 @@ class JoinJob(netplay.Job):
             old = waiting[0] if waiting else ''
             if waiting and code and (info is None or (old and str((info or {}).get('game_id')) == old)):
                 # the round after a restart: the host is still preparing the continued game (or the old one is not gone)
+                every = self.poll_every(began, HOST_OPEN_EVERY_S)
                 self.show('joining', 'Restarting after the desync: waiting for the host to open the continued game...',
-                          f'Asking again every {HOST_OPEN_EVERY_S} s, for at most {int(waiting[1] - time.monotonic())} s more.')
-                self.sleep(HOST_OPEN_EVERY_S)
+                          f'Asking again every {every} s, for at most {int(waiting[1] - time.monotonic())} s more.')
+                self.sleep(every)
                 continue
             break
         stale = self.rejoin_game_id()
@@ -345,6 +360,9 @@ class JoinJob(netplay.Job):
                 launcher = self.flow.launcher_id()
                 if launcher:   # an earlier join of this launcher that died half-way gives its slot back (lobbyfix-3)
                     extra.update(launcher=launcher, beat_s=JOIN_BEAT_S)
+                kept = self.kept_slot()
+                if kept:   # the join resync: back into the host's running game, in the slot this player played
+                    extra['slot'] = kept
                 joined = master.join(game_id, self.config.release, code=code, **extra)
             except errors as error:
                 full = joined_full_line(error)
@@ -361,10 +379,11 @@ class JoinJob(netplay.Job):
             if whole and not stale:
                 if attempt > 1:
                     self.flow.log(f'netplay: the host\'s session is uploaded: joined after {int(time.monotonic() - began)} s')
-                return {'ticket': ticket, 'slot': slot, 'files': files}
+                return {'ticket': ticket, 'slot': slot, 'files': files, 'late': (joined or {}).get('late') is True}
             self.leave({'master': master, 'game_id': game_id, 'ticket': ticket})
             waited = time.monotonic() - began
-            if attempt == 1 or int(waited) % 30 < UPLOAD_EVERY_S:
+            every = self.poll_every(began, UPLOAD_EVERY_S)
+            if attempt == 1 or int(waited) % 30 < every:
                 self.flow.log(f'netplay: the host\'s session is not uploaded yet ({int(waited)} s'
                               + (', the game names the session of the round before' if stale else
                                  f', {sum(isinstance(files.get(name), dict) for name in netkit.SESSION_FILES)} of '
@@ -375,9 +394,14 @@ class JoinJob(netplay.Job):
                                         'whether its upload failed.')
             left = max(1, int((UPLOAD_WAIT_S - waited) // 60) + 1)
             self.show('joining', 'Waiting for the host\'s save: the host is still uploading the game...',
-                      f'Asking again every {UPLOAD_EVERY_S} s, for at most {left} more minute{"s" if left != 1 else ""}. '
+                      f'Asking again every {every} s, for at most {left} more minute{"s" if left != 1 else ""}. '
                       'Cancel stops waiting.')
-            self.sleep(UPLOAD_EVERY_S)
+            self.sleep(every)
+
+    def kept_slot(self):
+        """The round after a join resync (rejoin.next_info): the slot this player played in the host's kept game, else 0."""
+        info = getattr(self.config, 'rejoin', None)
+        return int(info.get('kept_slot') or 0) if isinstance(info, dict) and info.get('kept') else 0
 
     def rejoin_game_id(self):
         """The round after a restart after a desync: the id of the game the round before played ('' otherwise)."""

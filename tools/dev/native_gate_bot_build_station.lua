@@ -7,7 +7,7 @@
 -- the map:
 --   plan     the modules (M.build_compose at the places of M.build_places) through the build core's op 'plan' (the
 --            station menu's confirm, a record the build family replays on every client: native_gate_ui_build_core.lua
---            K.script, lockstep_ui_construct.h), after the station's equipment level for new modules
+--            K.script, presentation/ui/menus/ui_construct.h), after the station's equipment level for new modules
 --            (SetStationModuleLoadoutLevel, the menu's dropdown) when turrets or shields are asked. A plan that has
 --            not landed after M.BOT_BUILD_PLAN_WAIT readings (refused at the capture, or no valid task at the apply)
 --            is tried again at the next grid pitch (M.BOT_BUILD_PITCHES).
@@ -138,7 +138,7 @@ local function send_plan(ctx,plan,composed)
  local parts={'build station plan modules='..held..'/'..#composed.modules,'pitch='..pitch,'try='..plan.tries}
  if #composed.equipment>0 then
   -- the menu's dropdown before the modules are added: whether X4 fits the modules' turrets and shields from it
-  -- when the plan carries no loadout is to be seen live (lockstep_ui_construct.h writes no loadout for a text plan)
+  -- when the plan carries no loadout is to be seen live (presentation/ui/menus/ui_construct.h writes no loadout for a text plan)
   local levelled=M.build_call(ctx.C,'SetStationModuleLoadoutLevel',ctx.target,M.BOT_BUILD_LOADOUT_LEVEL)
   parts[#parts+1]='loadout='..(levelled and M.BOT_BUILD_LOADOUT_LEVEL or 'error')..':'..M.build_list(composed.equipment)
  end

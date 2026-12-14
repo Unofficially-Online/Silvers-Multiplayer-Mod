@@ -60,7 +60,7 @@ when a placement object reaches `nearby`). So two clients that hold one region a
 and an expensive picture of one world: they compute two worlds, and the global layer sees the difference at once.
 
 The gate today makes attention a function of a shared view point set (every player's ship on every client,
-`lockstep_view_points.h`), so every client simulates every player's bubble: n occupied sectors mean n physics scenes
+`determinism/attention/view_points/view_points.h`), so every client simulates every player's bubble: n occupied sectors mean n physics scenes
 stepped one after the other on the MoveWorker, n stand-in cameras, n traffic areas.
 
 ## 2. What was measured before (cited, not rerun)
@@ -184,7 +184,7 @@ events, section 1); then every low-attention ship of the universe moved differen
 at shared scheduling that every agent passes through rather than at anything a correction of the two regions could
 reach. The likeliest channel is the pathing pass: with the session default `native_gate_path_budget=100` each batch
 gives its first 100 agents from a round-robin cursor a full update and the rest a cheap one
-(`lockstep_path_budget.h`), so a region whose agents differ changes batch membership and cursors, and other agents
+(`determinism/navigation/path_budget.h`), so a region whose agents differ changes batch membership and cursors, and other agents
 everywhere get their full update on other ticks. Its receipts parted at 420 (PATH_DETERMINISM: 9,900 against 9,896
 agents, another walk and order), as did the navigation cadence. The census difference of those ships is motion only, as
 that mechanism predicts; it is not proven by an A/B run here. The economy and the
@@ -228,12 +228,12 @@ own seeded RNG stream; agent IDs are `(id, type, rank)` tuples, unique per rank 
 | rank | a player's PC | a headless X4 (the VPS runs GPU-free Linux X4) | every PC simulates everything (one "rank") |
 | owned space | the sectors its player is in | a set of sectors per server | - |
 | agents | every component in the owned sectors | the same | ~440,000 saved components, ~535,000 census objects in a played save [M] |
-| ghost | the other owners' sectors, run at low attention locally and corrected from their owner | every sector not owned by that server; on a player PC everything but what it presents | the H1 proxy table: published poses compared, nothing written (`lockstep_hybrid.h`) |
+| ghost | the other owners' sectors, run at low attention locally and corrected from their owner | every sector not owned by that server; on a player PC everything but what it presents | the H1 proxy table: published poses compared, nothing written (`determinism/attention/hybrid.h`) |
 | buffer width | bounded interaction radius | the same | **none**: MD, trade, find searches, faction directors read any object in any sector in the same step |
 | migration | ownership handoff at a gate, accelerator or superhighway, object state packaged like the hot-join package | the same between servers | hot join: X4's whole-game save plus a side table of 98 sections the loader drops, ~19,400 lines (`lockstep_join*.h`, `native_gate_join*.py`); no per-object or per-sector save exists |
 | `synchronize()` | the tick barrier plus corrections as inputs | server-to-server and server-to-PC state streams | the relay's per-tick barrier; inputs only |
 | per-rank RNG | per-owner streams | per-server streams | every engine draw keyed by tick and stable object identity (`*_rng.h`), stronger than per rank; the exception is the per-frame natural word, drawn in walk order |
-| agent IDs | per-owner ID ranges | per-server ranges | one FIFO allocator for components, listeners, shapes, controllers (96 callers); the gate makes it a shared counter and keeps two local blocks (30 view, 31 UI) for client-only work (`lockstep_runtime_ids.h`) |
+| agent IDs | per-owner ID ranges | per-server ranges | one FIFO allocator for components, listeners, shapes, controllers (96 callers); the gate makes it a shared counter and keeps two local blocks (30 view, 31 UI) for client-only work (`determinism/creation/runtime_ids.h`) |
 
 Where X4 breaks the pattern:
 
@@ -255,7 +255,7 @@ Where X4 breaks the pattern:
 4. **Global MD scripts.** MD state is one global cue tree; the faction managers, mission directors and subscription
    directors are nobody's and react to attention changes (section 1). Fed per client, they part at the first event.
 5. **The shared runtime-ID allocator.** A creation on one client only moves every later ID on that client for good
-   (`lockstep_runtime_ids.h`: "nothing here repairs that"). An owner creates what its ghosts never do (bodies' shapes,
+   (`determinism/creation/runtime_ids.h`: "nothing here repairs that"). An owner creates what its ghosts never do (bodies' shapes,
    projectiles, effects, NPCs from `npc_instantiation`, mass traffic). Per-owner ID ranges are possible in principle (the
    map has 32 blocks of 2^20 slots, two already local), but every object visible to shared code needs the same ID on
    every client, and X4 orders and hashes by ID.
@@ -275,11 +275,11 @@ and what would keep those reads identical:
 |---|---|---|---|
 | RNG streams | the keyed streams draw per (tick, object identity, call site): a draw inside a region moves no stream outside it [S, `*_rng.h`] | already region-scoped by construction; the per-frame natural word (walk-order draws, e.g. random impulses above `nearby`) needs a word per region | yes (the region RNG and script RNG scopes are the pattern) |
 | Runtime IDs | every creation anywhere takes the next shared ID | allocations of a region's own work from a per-region block (as blocks 30/31 for view and UI work); an object that leaves the region or is seen by shared code needs one ID on every client, so its creation has to be an input | partly (the local-list mechanism); not for objects that cross |
-| Created identities (portable keys) | keyed by parent, type, macro and a per-key ordinal per tick [S, `lockstep_world_created.h`] | already region-independent | yes |
+| Created identities (portable keys) | keyed by parent, type, macro and a per-key ordinal per tick [S, `determinism/creation/world_created.h`] | already region-independent | yes |
 | Event queue and AI schedule | events and wakes of a region interleave with the outside's; delivery is keyed [S] | per-region filters on delivery; the events themselves differ between owner and ghost | yes for ordering, no for content |
 | MD (missions, stories, faction and subscription directors, NPC instantiation) | yes: cue conditions read object properties anywhere, and 18 base MD files listen to attention changes | every read of a region served from the owner's published state on every client, the owner included; attention events of regions withheld or fed as inputs | **no**: MD expressions read engine fields directly |
 | Economy (trade offers, station cargo and money, faction money) | traders anywhere query stations anywhere; a region's ships trade on owner-decided ticks | trades of a region's ships published as inputs; station bookkeeping kept shared | no hook for the query side |
-| Factions (relations, war, police) | kills and scans in a region change relations | the owner's kills and scans as inputs | partly (Gravidar applies are hooked, `lockstep_ai_schedule.h`) |
+| Factions (relations, war, police) | kills and scans in a region change relations | the owner's kills and scans as inputs | partly (Gravidar applies are hooked, `determinism/scripts/radar/gravidar_round_robin.h`) |
 | Job engine (spawn quotas) | quotas count ships universe-wide | counts from published membership | no |
 | Census and digest | the census can split its roots by region (H1 does) | outside roots compared by the relay, region roots between owner and ghosts for corrections | yes (H1) |
 
@@ -297,7 +297,7 @@ point 1): this is the variant's central open problem, not an implementation deta
 
 **Seams: gates, accelerators, superhighways.** A gate jump is a discrete engine event: the ship enters the gate's
 trigger, the gate's pass posts `EnteredGateEvent`, then a `WarpEvent` that the MoveWorker delivers a pass later moves
-the ship into the destination gate's zone [F, `lockstep_pilot_transit.h`]. That is the natural point to migrate one
+the ship into the destination gate's zone [F, `players/slots/pilot_transit.h`]. That is the natural point to migrate one
 object: its state at the warp is small and well defined (destination zone, pose, speed, orders), and the receiver
 would raise it to high attention in its own region. A superhighway is a zone of its own between two sectors (during the
 trip the ship's zone is the highway, as the test op `place` reports it [S], moved by `Highway::Move` [F, attention
@@ -354,7 +354,7 @@ local simulation fights the stream.
 
 **Latency.** The player's own ship lives on the server: every input takes a round trip before its effect is real (the
 VPS is ~20-40 ms from a European home link [I]), so the own ship needs local prediction and correction. X4 has no rewind,
-so a misprediction can only be corrected forward (the same limit `lockstep_own_predict.h` works within for lockstep's
+so a misprediction can only be corrected forward (the same limit `presentation/render/own_predict.h` works within for lockstep's
 input delay). Shots and hits are server-side: a hit seen on the shooter's screen is a prediction.
 
 **Cost.** Server: U + its owned bubbles' H, with no GPU. The only number from this VPS is a two-client census run under
@@ -466,7 +466,7 @@ tick = U + n x H, with U every client's universe at low attention plus the gate,
 more occupied sector. Sharding can only remove (n - 1) x H per PC and leaves U. These keep every world identical:
 
 1. **Step the physics scenes of different sectors in parallel.** Each occupied sector has its own Jolt scene
-   (`lockstep_view_scenes.h`), and the scenes are stepped one after the other on the MoveWorker. Scenes of different
+   (`determinism/attention/view_scenes.h`), and the scenes are stepped one after the other on the MoveWorker. Scenes of different
    sectors share no bodies; stepping them on worker threads with each scene's contact callbacks buffered and applied in
    scene order after the join keeps determinism by construction (attention study 6c). Its gain is the physics share of
    H: small in a quiet bubble (physics was 0.2 ms of the frame in the 1 Nov sampler), large in a battle. Measure the
@@ -503,5 +503,5 @@ Each is measured with this branch's `mask2`/`base` pair (H) and `release_check.p
   removes the raw logs and saves.
 - `tools/dev/attn_split_census.py`: each differing object of two clients' census records by region (the players'
   sectors, the rest) and class, per capture, and the footprint.
-- The switches the runs use are all existing and default off: `native_gate_hybrid` (`lockstep_hybrid.h`, H1, stop 187),
+- The switches the runs use are all existing and default off: `native_gate_hybrid` (`determinism/attention/hybrid.h`, H1, stop 187),
   `native_gate_view_points_mask`, `native_gate_sample_profile`. No gate change: the DLL is rk18/rk19's c7c7ece3.

@@ -10,7 +10,7 @@ static void lockstep_sha256_test_cpuid(unsigned *max_leaf, unsigned *leaf1_ecx, 
     *max_leaf = mock_max_leaf; *leaf1_ecx = mock_leaf1_ecx; *leaf7_ebx = mock_leaf7_ebx;
 }
 #endif
-#include "lockstep_sha256.h"
+#include "core/sha256.h"
 
 static int hash_input(int hardware, size_t chunk, size_t offset) {
     size_t length = 0, capacity = 4096;

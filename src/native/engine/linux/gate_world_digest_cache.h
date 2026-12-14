@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../lockstep_sha256.h"
+#include "core/sha256.h"
 
 #define WORLD_DIGEST_CACHE_SLOTS 16384u
 #define WORLD_DIGEST_CACHE_MAX_INPUT 128u
@@ -53,9 +53,8 @@ static inline size_t world_digest_cache_slot(const unsigned char *input, size_t 
         memcpy(&middle, input + (length - width) / 2, width);
         memcpy(&last, input + length - width, width);
     }
-    uint64_t hash = (uint64_t)length ^ first ^
-                    ((middle << 21) | (middle >> 43)) ^
-                    ((last << 42) | (last >> 22));
+    uint64_t hash =
+            (uint64_t)length ^ first ^ ((middle << 21) | (middle >> 43)) ^ ((last << 42) | (last >> 22));
     hash ^= hash >> 33;
     hash *= UINT64_C(0xff51afd7ed558ccd);
     hash ^= hash >> 33;
@@ -66,8 +65,8 @@ static inline size_t world_digest_cache_slot(const unsigned char *input, size_t 
 
 /* input must be readable for length bytes. NULL is accepted only for an
  * empty input. Allocation failure is remembered and always hashes directly. */
-static inline void world_digest_cache_hash(world_digest_cache *cache, const void *input,
-                                           size_t length, unsigned char digest[32]) {
+static inline void world_digest_cache_hash(world_digest_cache *cache, const void *input, size_t length,
+                                           unsigned char digest[32]) {
     static const unsigned char empty = 0;
     const unsigned char *bytes = length ? (const unsigned char *)input : &empty;
     if (length > WORLD_DIGEST_CACHE_MAX_INPUT) {
@@ -93,7 +92,9 @@ static inline void world_digest_cache_hash(world_digest_cache *cache, const void
     ++cache->misses;
     unsigned char computed[32];
     lockstep_sha256(bytes, length, computed);
-    if (length) memmove(entry->input, bytes, length);
+    if (length) {
+        memmove(entry->input, bytes, length);
+    }
     memcpy(entry->digest, computed, 32);
     entry->length = length;
     entry->occupied = 1;

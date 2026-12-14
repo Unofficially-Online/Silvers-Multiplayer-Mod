@@ -8,7 +8,8 @@ static void *path_transform_observer_test_native_call(void *from, float *matrix,
     matrix[0] = 3.0f;
     return matrix;
 }
-static void path_transform_observer_test_live_call(void *from, float *matrix, double time, void *to, unsigned flag) {
+static void path_transform_observer_test_live_call(void *from, float *matrix, double time, void *to,
+                                                   unsigned flag) {
     (void)from;
     (void)to;
     assert(time == 17.0 && flag == 0 && matrix[0] == 1.0f);
@@ -24,13 +25,20 @@ static void test_path_transform_observer(void) {
     unsigned char from[0x208] = {0}, to[0x208] = {0}, controller[16] = {0}, manager[0x400] = {0};
     const lxw_class *object_class = NULL, *movement_class = NULL, *nav_class = NULL;
     for (unsigned i = 0; i < LXW_CLASS_COUNT; ++i) {
-        if (!object_class && lxw_classes[i].family == LXW_FAMILY_NONE && (lxw_classes[i].flags & 4u)) object_class = &lxw_classes[i];
-        if (!movement_class && lxw_classes[i].family == LXW_FAMILY_STATIC) movement_class = &lxw_classes[i];
-        if (!nav_class && lxw_classes[i].family == LXW_FAMILY_NAV) nav_class = &lxw_classes[i];
+        if (!object_class && lxw_classes[i].family == LXW_FAMILY_NONE && (lxw_classes[i].flags & 4u)) {
+            object_class = &lxw_classes[i];
+        }
+        if (!movement_class && lxw_classes[i].family == LXW_FAMILY_STATIC) {
+            movement_class = &lxw_classes[i];
+        }
+        if (!nav_class && lxw_classes[i].family == LXW_FAMILY_NAV) {
+            nav_class = &lxw_classes[i];
+        }
     }
     assert(object_class && movement_class && nav_class);
     void *object_vtable = LX(object_class->linux_vtable), *movement_vtable = LX(movement_class->linux_vtable);
-    void *nav_vtable = LX(nav_class->linux_vtable), *target = to, *controller_ptr = controller, *manager_ptr = manager;
+    void *nav_vtable = LX(nav_class->linux_vtable), *target = to, *controller_ptr = controller,
+         *manager_ptr = manager;
     memcpy(from, &object_vtable, 8);
     memcpy(from + LXW_OBJ_PARENT, &target, 8);
     memcpy(from + LXW_OBJ_CONTROLLER, &controller_ptr, 8);
@@ -72,15 +80,20 @@ static void test_path_transform_observer(void) {
     memcpy(tls + GATE_TLS_LINUX_RNG, &original_rng, 8);
     memcpy(tls + GATE_TLS_LINUX_VIEW, &original_view, 4);
     float matrix[16] = {1.0f};
-    assert(path_transform_observer_call(0, from, matrix, to, 0) == matrix && path_transform_observer_test_native_calls == 1 && !path_transform_observer_test_live_calls);
+    assert(path_transform_observer_call(0, from, matrix, to, 0) == matrix &&
+           path_transform_observer_test_native_calls == 1 && !path_transform_observer_test_live_calls);
     int entered = path_transform_observer_scope_enter();
     assert(entered);
     matrix[0] = 1.0f;
     assert(path_transform_observer_call(0, from, matrix, to, 0) == matrix && matrix[0] == 3.0f);
-    assert(path_transform_observer_test_native_calls == 2 && path_transform_observer_test_live_calls == 1 && path_transform_observer_row_count == 1);
-    assert(path_transform_observer_rows[0].from_id == 0x111 && path_transform_observer_rows[0].to_id == 0x222 && path_transform_observer_rows[0].live[0] == 4.0f);
-    assert(!memcmp(tls + GATE_TLS_LINUX_TIME, &original_time, 8) && !memcmp(tls + GATE_TLS_LINUX_PREVIOUS_TIME, &original_previous, 8));
-    assert(!memcmp(tls + GATE_TLS_LINUX_RNG, &original_rng, 8) && !memcmp(tls + GATE_TLS_LINUX_VIEW, &original_view, 4));
+    assert(path_transform_observer_test_native_calls == 2 && path_transform_observer_test_live_calls == 1 &&
+           path_transform_observer_row_count == 1);
+    assert(path_transform_observer_rows[0].from_id == 0x111 &&
+           path_transform_observer_rows[0].to_id == 0x222 && path_transform_observer_rows[0].live[0] == 4.0f);
+    assert(!memcmp(tls + GATE_TLS_LINUX_TIME, &original_time, 8) &&
+           !memcmp(tls + GATE_TLS_LINUX_PREVIOUS_TIME, &original_previous, 8));
+    assert(!memcmp(tls + GATE_TLS_LINUX_RNG, &original_rng, 8) &&
+           !memcmp(tls + GATE_TLS_LINUX_VIEW, &original_view, 4));
     memcpy(controller, &nav_vtable, 8);
     matrix[0] = 1.0f;
     path_transform_observer_call(0, from, matrix, to, 0);

@@ -207,7 +207,7 @@ log line on any mismatch:
   two): kinds 3 and 5, SQRTSS r,s, the copy, then r[0] = 1/r[0], so c[0] =
   sqrt(s[0]) and r keeps the one-by-one value; run on the installed code of all
   8, c equals SQRTSS bit for bit, and Set's length equals the canonical one of
-  src/native/engine/lockstep_spline_length.h.
+  src/native/engine/determinism/float/spline_length.h.
   Windows has no such copy; its 18 RCPSS e,d are chains as well since then (4.2).
 X4MP_PORTABLE_MATH_LOG receives "X4MP_PORTABLE_MATH ACTIVE version=1
 kat=06e026f4169223c1 symbols=28 decimal=<0|1> exact_reciprocal=<n>/1185
@@ -292,7 +292,7 @@ Not caused by the FP modules (PROOF, from the census logs):
   one FP boot gives p = 0.10. So the FP keys are not needed for it, but a timing effect
   on its rate is not excluded: FP runs take about 2 s longer, which moves the race.
 
-Cause: the asset loader race of lockstep_shape_order.h (the mass is summed over the
+Cause: the asset loader race of determinism/physics/shape_order.h (the mass is summed over the
 second body's compound children, whose order depends on whether a collision file had
 finished when the body was built). INFERENCE for the child order, which these logs
 do not show, supported by stock-J2b client 1 (no FP key): five different values on

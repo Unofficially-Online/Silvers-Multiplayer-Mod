@@ -29,13 +29,13 @@
      The ship computer's hazard and atmosphere warnings for every player (#88, 28 Nov). BettyNotifications keeps the time
      of its last "Danger! Hazardous region detected." (and "Danger! Entering atmosphere.") on its script's root cue, one
      time for the one player of a stock game, and stays silent for a minute (five seconds) after it. With every player's
-     signal handed to it in that player's scope (lockstep_pilot_death.h, the computer's player signals), one player's
+     signal handed to it in that player's scope (players/slots/pilot_death.h, the computer's player signals), one player's
      warning silenced the next player's for that minute. Here each player's own time is kept on its own entity
      (player.entity is that player in its scope), with the stock rule and the stock cooldowns.
 
      A kill's reward for the player who earned it (3 Dec, a player 2's kill of a criminal ship in 0.25.1). IllegalActivity
      answers a player's kill of an enemy of a police faction or of a protective station: AccumulateRewards (in the
-     killer's scope: its notice frame, lockstep_mission_owners.h) books the reward on the rewarding NPC and signals
+     killer's scope: its notice frame, players/missions/mission_owners.h) books the reward on the rewarding NPC and signals
      ReputationTriggerStart, whose timed ReputationTrigger thanks the player 45 s later (the NPC's call and lines, use case
      $IllegalActivity_Station_Defended) and pays the bounty and the relation bonus (IllegalActivityReward). The trigger's
      frames are nobody's: the thanks went to player 1 (its call on player 1's monitor, its voice by the same-sector

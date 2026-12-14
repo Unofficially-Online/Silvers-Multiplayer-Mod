@@ -192,7 +192,7 @@ class NativeBarrierTests(unittest.TestCase):
                 self.assertFalse(module.elapsed_real_equal([s+36000+off for s in starts], starts, tick, hz))
 
     def test_seta_steps_pass_and_the_real_step_still_catches_another_rate(self):
-        """SETA (lockstep_seta.h): a step advances the game time by dt * speed, speed 1..6, the real time by dt. The relay
+        """SETA (session/seta.h): a step advances the game time by dt * speed, speed 1..6, the real time by dt. The relay
         takes any such game step (the ramp's too) as long as every client's game time is equal; above 6x, below 1x or a
         real step of another rate stops the session."""
         for relative in (False, True):

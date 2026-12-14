@@ -14,10 +14,10 @@ measured from tick 600 on.
 
 - **Saved-ID lookups (84 ms a tick).** Every tick, the UI replay's fleet receipt asked `pilot_reverse` about each of the 20
   fleet ships. Each call walked the whole identity table: 4,194,304 entries, 64 MB. The table now builds a sorted index
-  of (saved, runtime) pairs when it is sealed (`lockstep_world_identity.h`), so a lookup is a binary search. The 20
+  of (saved, runtime) pairs when it is sealed (`determinism/creation/world_identity.h`), so a lookup is a binary search. The 20
   lookups now take 0.2-0.5 ms a tick (`rp_fleet_us` 223 us mean in async3).
 - **Nav helper builds inside ticks (141 s of the run).** With 'sync', X4's interior nav mesh builds ran inside the gate's
-  join. Builds of the wharf station took 0.4-14.8 s each. With 'async' (`lockstep_nav_mesh.h`), the build's snapshot (the
+  join. Builds of the wharf station took 0.4-14.8 s each. With 'async' (`determinism/navigation/nav_mesh.h`), the build's snapshot (the
   gather, at most 0.3 ms) runs inside the join T. The rest runs on X4's cache thread, and the result is published at the
   join T+K, with K from a deterministic estimate (`native_gate_nav_mesh_model`). Queued rebuilds of the same station are
   merged, and a merged rebuild builds only the tiles near the members' boxes. With 'async', 114 builds ran with 0 stalls.
@@ -43,7 +43,7 @@ The rest of the step: universe_update 9.9 ms, UI 5.9 ms (the probe 1.4), positio
 zone_move 2.4, ai_director 2.0, physics and Jolt 1.4.
 
 The remaining spikes are about 50 alternating ticks of ~345 ms while the fleet approaches. All of that time is in
-`sum_post_routes_us`, the SPLINE_PHASE drain (`scw_phase_drain`, `lockstep_spline_calc_watch.h`). Over the 60 ticks to
+`sum_post_routes_us`, the SPLINE_PHASE drain (`scw_phase_drain`, `diagnostics/watches/spline_calc_watch.h`). Over the 60 ticks to
 2,580 the drain averaged 49 ms a tick. In the drain, the main thread waits until X4's single calculator thread has
 emptied both of its queues: spline route requests, and the steering model's async dock path jobs (0xecc6f0). Each dock
 path job sweeps a query sphere through the world and searches the nav graph, at up to three radii. Twenty ships that
@@ -79,7 +79,7 @@ serialisation that the gate's determinism needs. Overlapping them with the frame
 ## The route drain measured (27 Nov, run q1b)
 
 The take as above (wlapse to tick 7,240, a pair on one PC) with `native_gate_route_queue_watch={1,7300}`
-(`lockstep_spline_calc_watch.h`): a ROUTE_QUEUE row for each phase point that found work, and a ROUTE_JOB row for each
+(`diagnostics/watches/spline_calc_watch.h`): a ROUTE_QUEUE row for each phase point that found work, and a ROUTE_JOB row for each
 job. The watch costs nothing measurable: 22.58 ticks/s, step p50 41.9 ms, p90 47.0, p99 64.8, max 361 (wharf5: 22.65,
 41.6, 47.7, 63.2, 357). In sync to the end (the one-tick mismatches at 4,257 and 4,260 that every wharf take since sync1
 shows), the four census captures equal.
@@ -108,7 +108,7 @@ And the limit is a determinism hazard of its own: in q1b both clients timed out 
 
 ## Nav graph searches measured (27 Nov, runs nw1, nt1, ng1)
 
-`native_gate_nav_search='observe'` with `native_gate_nav_search_watch` (`lockstep_nav_search.h`): X4's clock as in stock,
+`native_gate_nav_search='observe'` with `native_gate_nav_search_watch` (`determinism/navigation/nav_search.h`): X4's clock as in stock,
 and a NAV_SEARCH row a search with its caller, its steps (the nodes its A* loop took), how it ended and whether it found a
 path. Three scenes, two clients each, all in sync; every search off the frame thread (the calculator's) had the same steps
 and outcome on both clients.
@@ -128,7 +128,7 @@ another (not between their clients), so a take's spikes come and go from run to 
 
 ## The fix: the nav graph search by a count of its steps (`native_gate_nav_search='steps'`)
 
-`lockstep_nav_search.h`: the search's two counter reads (its start, 0x108f44b, and every step, 0x108f4ab) go to the
+`determinism/navigation/nav_search.h`: the search's two counter reads (its start, 0x108f44b, and every step, 0x108f4ab) go to the
 gate (their `call [rip+disp32]` points at slots on the gate's page). At the start the thread's step count is reset and its
 budget set from the search's limit: 100,000 steps a second of limit, 10,000 for the 0.1 s callers, 1,000 for 0xa32ff0's
 0.01 s. Each step answers "no time passed" within the budget and "an age past any limit" beyond it, so X4's own
@@ -205,14 +205,14 @@ Where the difference goes (ms a step, both clients alike unless said; sampler sy
 
 X4's UI step (slot 6, UI::CUIController::Move) runs once per step on the MoveWorker, inside the step: no drawn frame between
 two steps runs it (the render-only and midstep frames run slot 10; the map and fullscreen menus get an extra pass only while
-shown, lockstep_ui_frames.h). The one double is the target system's scene, which the HUD boxes update again in every drawn
+shown, presentation/ui/ui_frames.h). The one double is the target system's scene, which the HUD boxes update again in every drawn
 frame (hbox_commit): 0.36-0.5 ms a step. The UI's parts (wp2c, docked): Anark scene updates 6.2-6.4, the Lua frame scripts
 1.5-2.6 (of it our probe's FFI 0.4-0.6 and X4's target system 0.05-0.6), the message pump with the HUD's visibility data
 0.3-1.4.
 
 ## Shown widget frames: what the UI's +5 ms was (runs wp6, wp7, wp8, pc1)
 
-The scene watch (`native_gate_anark_watch=true`, lockstep_anark_watch.h: X4's two Anark update loops timed per scene and
+The scene watch (`native_gate_anark_watch=true`, diagnostics/watches/anark_watch.h: X4's two Anark update loops timed per scene and
 per presentation, by the presentation's file name) names the UI's cost. With nothing on the screen but the HUD, 2.2-2.7 ms
 a step: X4's Lua widget presentation (widget_fullscreen.bgf, the presentation only) 1.1-1.5, the target system 0.3 to 1.0
 (more on the client whose player is near the wharf), the crosshair and monitors 0.2 each. Every shown frame of X4's widget
@@ -227,14 +227,14 @@ at tick ~6650; wp3d's sampler shows the same rise (UI 2.4 to 9.3 ms a step) at t
 wp8 (a read-only look at X4's help queue every 300 ticks, `hint_look`) names it: md/tutorial_global.xml checks from game
 time 2400 s every 11-12 s whether player.ship is within 8 km of a build storage (NearBuildStorage, a hint
 about docking at a build storage, 15 s) or of a wharf (NearShipyardHint, a near-a-wharf hint, two pages and no timeout:
-it stays until it is closed). Both are cues nobody owns, so lockstep_md_presentation.h let them show on every client: on
+it stays until it is closed). Both are cues nobody owns, so presentation/ui/menus/md_presentation.h let them show on every client: on
 client 2, its player a cluster away, the wharf hint stayed up to the end, +4.7-5.0 ms a step, and a player there has no
 reason to close a hint about somebody else. The user's games (player 1 at the Mars wharf for long stretches) had the same
 cue. Our own chat box was the other frame on by default: up 15 s after every line, system lines included ("Press / to
 chat", every change of the input delay), on every client.
 
 The fixes (both on by default):
-- `native_gate_help_per_player` (lockstep_md_presentation.h): the help family (show_help, show_help_multi,
+- `native_gate_help_per_player` (presentation/ui/menus/md_presentation.h): the help family (show_help, show_help_multi,
   show_help_overlay, remove_help_overlay, remove_help) of a frame nobody owns runs on the client of the slot whose call
   scope is open, else on slot 1's (MD's player is slot 1's entity); skipped elsewhere, as an owned frame's help already
   is. Presentation only: the UI's help queue.
@@ -277,7 +277,7 @@ Deflate level 1 is in (native_gate_save_level, the files' XFL byte 4) and the ha
 X4's own save call took 1.82-1.99 s on the host, whose step was late by just that, and the other PC about 0.9 s more: the
 stop is X4's save on the slower PC. Of it, X4's single deflate thread is the larger part (zlib level 1 on that save's 381 MB
 XML: 1.43 s on one thread) and building the XML the rest. `native_gate_save_gzip` (opt-in) has X4 write the XML raw and
-the save's job gzip it on several threads off the step (lockstep_periodic_save.h); on the second test PC, two clients on
+the save's job gzip it on several threads off the step (session/periodic_save.h); on the second test PC, two clients on
 one disk, it made the stop longer (3.44-3.49 s against 3.07-3.08 s at level 1) and both clients stalled 4.3 s ten seconds
 later while the XML was read, gzipped and deleted, so level 1 stays the default. A raw 381 MB write takes 0.25 s on a
 desktop SSD; on a hard disk (150-200 MB/s) about 2-2.5 s, longer than the deflate.

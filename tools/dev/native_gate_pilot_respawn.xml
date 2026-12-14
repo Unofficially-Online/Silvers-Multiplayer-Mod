@@ -81,7 +81,7 @@
      <!-- Its equipment, as X4's eject builds its own player's suit (0x70efd0): a loadout made by 0x509fd0, the function
           generate_loadout with a ware table calls (0xc2891b), of the player's suit wares, and the suit created with it.
           The suit macro and the wares are slot k's own player's, read by the gate with X4's own functions on every
-          client at the same tick and handed over by the probe (gate.pilot_suit_wares; lockstep_pilot_death.h
+          client at the same tick and handed over by the probe (gate.pilot_suit_wares; players/slots/pilot_death.h
           psuit_wares): the wares of its inventory tagged equipment (suit engines, lasers, repair laser, bomb launcher)
           and its suit macro's built-in engine, with their counts. The loadout as the eject asks for it: the player's
           faction (the slot's ship's owner), quantity and quality level 1, no variation. Without the gate's answer the

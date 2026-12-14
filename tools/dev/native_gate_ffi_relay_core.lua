@@ -1,4 +1,4 @@
--- Relayed UI FFI calls (lockstep_ui_exports.h): codec of the input section 'ffi' (kind 0x58). Pure Lua,
+-- Relayed UI FFI calls (presentation/ui/replay/ui_exports.h): codec of the input section 'ffi' (kind 0x58). Pure Lua,
 -- no engine calls (LuaJIT-tested through tests/test_native_gate_ffi_relay.py).
 -- Payload: version 1, then records, each: length u8 | export index u16 le | the arguments in the order of
 -- the export's kind string: U portable key, 8 bytes le (0: none); q 8 bytes; i 4; b 1; f 4; d 8 (little

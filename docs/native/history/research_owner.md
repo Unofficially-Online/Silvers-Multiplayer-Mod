@@ -1,0 +1,95 @@
+# Research owner: history
+
+What was found, and why the code is the way it is. The module: `players/factions/research_owner.h`. Newest last.
+
+## 16 Nov 2026: the decision
+
+In coop the group shares one headquarters and what it researched. In factions mode each player's faction has its own
+headquarters, and its research is that faction's alone. Blueprints go with research: X4's research add itself gives
+the blueprints a research unlocks (0x7220f0 calls the blueprint add), so the two lists have one owner.
+
+## Where X4 keeps the library (9.00)
+
+X4 keeps what "the player" knows in two vectors of U::Player, side by side:
+
+| List | Offset | Entry | Walked by | Added by |
+|---|---|---|---|---|
+| blueprints | +0x7320 {begin, end, capacity} | 0x40 bytes, the ware first | Player's find 0x721c00 | 0x720e30 |
+| research | +0x7338 | 0x38 bytes, the ware first | Player::HasResearched 0x7224a0 | 0x154840 (the research module's finish, MD's add_research, the AddResearch export) |
+
+Player's import and export read and write them as `<blueprints>` and `<research>` of that player's component. Every
+stock slot k has its own U::Player (pilot slots), saved with the session, so slot k's player's vectors are where slot
+k's faction's library is.
+
+## Exchanging the lists for a scope
+
+X4 code reaches the vectors through whichever player it has: the universe's singleton. That is slot k's player
+inside slot k's scope, and X4's own player (player 1) everywhere else: client k's menus and a replayed click run on
+player 1, which takes slot k's identity for the call. The right library is put there for the length of that scope by
+exchanging the 48 bytes of the two pairs of vectors (player 1 with player k), and exchanged back when it closes.
+Nothing is copied: a list that grows inside the scope goes back to its owner as it is.
+
+- Slot k has its own faction (factions mode): in client k's presentation scope (its menus) and in a replayed call's
+  faction scope (the trade family: its StartResearch, its LearnBlueprint) player 1 shows player k's library. Slot k's
+  own scope (its missions, its plot's add_research) has player k with its own already.
+- Slot k is of X4's player faction (coop): in slot k's own scope player k shows player 1's library, so its missions
+  read and add to the one shared library. Menus and replayed calls have player 1 with it already.
+
+## A production module credits its owner
+
+A production module's update (ProductionModule::Step 0x761720) asks four times for the module's owner (vtable slot
+708, +0x1620) and goes on only when that is g_PlayerFaction, each time with the universe's player:
+
+- posts U::ProductionStartedEvent on it (0x7624bf),
+- asks it whether the item is known (0x762592),
+- adds a finished research to it (0x762aac; another owner's research is dropped),
+- posts U::ProductionFinishedEvent on it (0x762e9f).
+
+An item taken out of its queue (0x7639d0) asks the same way and posts U::ProductionCancelledEvent (0x763d3f). MD hears
+`event_player_production_started/_finished/_cancelled` and, from the add, `event_player_research_unlocked`, which the
+headquarters plot waits for.
+
+For a module of a slot's own faction the owner call answers g_PlayerFaction, and the call that follows is given that
+slot's player in place of the universe's. The events are player k's (X4's delivery brings a slot's player's events to
+its own missions inside its scope), the question reads its library, and the add runs on player k inside slot k's scope
+where one can be opened, as an add_research of its own mission would. X4's own add, events and notice; only the
+player differs.
+
+The first form (16 Nov) exchanged the lists and added on player 1: the right list, but the unlock event was player
+1's, heard by player 1's plot and not by the owner's.
+
+Install order: the use sites first. With only an owner question in, a slot's module would reach X4's call with X4's
+own player. Restore order: the owner questions first; a use site without its question only passes on.
+
+## Library notices stay the faction's
+
+The scripts nobody owns hear every player (the shared listeners' forward): what slot k's player is told is also
+handed to player 1's listeners of the world's scripts. For notices about a library that is slot k's faction's alone
+that is wrong: the stock research stories, the diplomacy script, the notifications and the tutorials take "the
+player researched X" or "the player got blueprint Y" as the one player faction's and act on player 1's headquarters
+and list (the embassy room, a story's next step, a notice on player 1's screen). So an event of these five types on
+the player of a slot with an own faction goes to that slot's own cues only:
+
+| Event | GetType (vtable slot 1) | Type |
+|---|---|---|
+| PlayerResearchAddedEvent (research unlocked) | 0x9745c0 | 0x164 |
+| ProductionStartedEvent | 0x974020 | 0x175 |
+| ProductionFinishedEvent | 0x974030 | 0x172 |
+| ProductionCancelledEvent | 0x974060 | 0x171 |
+| PlayerBlueprintAddedEvent | 0x9745d0 | 0x151 |
+
+In coop nothing changes: the library is one and its notices are posted on X4's own player. The types are read from
+X4's own getters (`mov eax, type; ret`) and checked at arm; a getter that reads otherwise leaves the forwarding as it
+was.
+
+## Receipt
+
+`RSCH_2:<slot>=<research count>.<hash>/<blueprint count>.<hash>;...` (FNV-1a over the ware IDs in order), once any
+slot from 2 on has anything; none before, so a session without a library per faction has no part. It joins the pilot
+receipt through the inventory family.
+
+## Fail closed
+
+The code regions are pinned by SHA-256 and the ten call sites by their bytes (each use site's rel32 must reach its
+expected target). A refused arming leaves X4 as it is and the status says why; the probe then stops the session,
+since research would otherwise silently go to nobody.

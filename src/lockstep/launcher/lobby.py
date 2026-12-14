@@ -35,7 +35,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import extension, game, instance, priority, profile, session, steam, timelines
+from . import chatkeys, extension, game, instance, priority, profile, session, steam, timelines
 
 LOBBY_LUA = session.ROOT / 'tools/dev/native_gate_lobby.lua'
 LOBBY_UI = 'ui/native_gate_lobby.lua'
@@ -90,6 +90,7 @@ class LobbyOptions:
     milestone_overlay: Path | None = None   # ...and a folder with its play recipe (host --overlay-recipe)
     milestone_keep_flight: bool = False     # ...its ships flying as saved (host --keep-flight; default: at rest)
     chat_name: str | None = None            # this player's chat name (--chat-name): its slot in a continued game
+    chat_key: str | None = None             # the keys that open this player's chat (--chat-key; chatkeys.py)
     display: int | None = None      # netplay: the X4 window goes to this monitor when it opens (as x4ls play --display)
     page_preview: Path | None = None   # test: the page alone shows these states in turn, no flow, no network (netlobby)
     shots: Path | None = None          # ... and a picture of the window per state goes into this folder
@@ -146,11 +147,12 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
 
 
 def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
-                   chat_name=None, timelines='', hosted_rows=False, host_slot=1):
+                   chat_name=None, timelines='', hosted_rows=False, host_slot=1, chat_keys=''):
     """config.lua of the session: what x4ls play/join install for this client, and the lobby's mark that it is on.
     adaptive: the relay's window is planned from measured round trips (None: session.adaptive_window of the overlay, as
     a relay on a player's PC decides it; the master's relay says so in its start).
     chat_name: this player's name in the chat (x4ls lobby --chat-name; without it the name the profile kept).
+    chat_keys: this player's chat key lines (chatkeys.session_lines: its own keys, keys its controls bind swapped).
     timelines: this player's own Timelines progress (timelines.own_line: a player path reads its own profile).
     hosted_rows: a release's hosted game, with the thinner log (session.log_rows_line).
     host_slot: the slot of the PC that hosts, when it is not 1 (a continued game hosted by its player K: the probe's
@@ -158,6 +160,7 @@ def session_config(overlay, files, slot, port, token, clients, profile_id, arm_a
     if adaptive is None:
         adaptive = session.adaptive_window(overlay)
     name = f'X4LAN_CONFIG.native_gate_chat_name = {lua_string(chat_name)}\n' if chat_name else ''
+    name += chat_keys or ''
     if type(host_slot) is int and 2 <= host_slot <= clients:
         name += f'X4LAN_CONFIG.native_gate_host_slot = {host_slot}\n'
     return (extension.config_text(overlay, slot, port, token, clients, profile_id=profile_id,
@@ -1012,7 +1015,7 @@ def lobby_run(o: LobbyOptions, log=print):
 
         show('starting', 'Starting...')
         profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot,
-                        own=own_settings(o), game=view)   # a person's start: their own window, graphics, sound and controls
+                        own=own_settings(o))   # a person's start: their own window, graphics, sound and controls
         if profile.last_note:
             log(f'lobby: {profile.last_note}')
         if o.steam_fix:
@@ -1175,7 +1178,8 @@ def lobby_run(o: LobbyOptions, log=print):
         elif peer:
             peer[0].sock.close()
         text = session_config(o.overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host,
-                              timelines=timelines.own_line(log))
+                              timelines=timelines.own_line(log),
+                              chat_keys=chatkeys.session_lines(o.chat_key or '', profile.profile_dir(profile_id), log=log))
         write_atomic(target / 'ui/config.lua', text)
         installed = run_dir / f'client{o.lane}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)

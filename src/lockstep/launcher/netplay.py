@@ -143,7 +143,7 @@ def clean_name(text):
 
 COMPANY_FIELDS = {'company=shared': 'coop', 'company=own': 'factions'}   # HOST's last field: the session's mode
 COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
-SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (lockstep_seta.h, docs/SETA.md)
+SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (session/seta.h, docs/SETA.md)
 SETA_FIELDS = {f'seta={rule}': rule for rule in SETA_RULES}
 
 
@@ -270,12 +270,14 @@ def parse_request(text):
         return Request('KICK', slot=int(kick.group(1)))
     if text.startswith('NAME|'):   # the page's "Your name" (names-1): the name kept for this install; empty: Steam's
         return Request('NAME', text=text[5:])
-    allow = re.fullmatch(r'ALLOW\|([1-8])', text)   # the host lets a player take another's company (factions, names-1)
-    if allow:
-        return Request('ALLOW', slot=int(allow.group(1)))
+    if text.startswith('CHATKEY|'):   # the page's "Chat key" (chatkeys.py): the keys kept for this install; empty: / and \
+        return Request('CHATKEY', text=text[8:])
     move = re.fullmatch(r'MOVE\|([1-8])\|([1-8])', text)   # the host's Move: the joiner of slot 1 into slot 2 (swap; slotui-1)
     if move:
         return Request('MOVE', slot=int(move.group(1)), to=int(move.group(2)))
+    allow = re.fullmatch(r'ALLOW\|([1-8])', text)   # the host lets a player take another's company (factions, names-1)
+    if allow:
+        return Request('ALLOW', slot=int(allow.group(1)))
     take = re.fullmatch(r'SLOT\|([1-8])', text)   # a joiner's "Take this slot" before the start (slot select, 9 Dec)
     if take:
         return Request('SLOT', slot=int(take.group(1)))
@@ -360,6 +362,8 @@ def request_text(request):
         return f'MOVE|{request.slot}|{request.to}'
     if request.kind == 'NAME':
         return f'NAME|{request.text}'
+    if request.kind == 'CHATKEY':
+        return f'CHATKEY|{request.text}'
     if request.kind == 'ALLOW':
         return f'ALLOW|{request.slot}'
     if request.kind == 'RESYNC':
@@ -705,13 +709,16 @@ RESTART_KINDS = ('host', 'join', 'continue', 'alone')
 # The common load (9 Dec: no "The game loads in 28 s" any more, the last three seconds only). A player is ready only
 # once its X4 shows the Multiplayer page (PAGE_UP_WAIT_S at most after its X4 reached the start menu; the page comes
 # some 10-20 s after it): what the old fixed wait (load_wait, 30 s) was for. Once every player says so, the host sets
-# the load second LOAD_LEAD_S ahead, rounded up to a whole second (4-5 s): the start reaches a joiner (half a round
+# the load second LOAD_LEAD_S ahead, rounded up to a whole second (2-3 s): the start reaches a joiner (half a round
 # trip, 0.2 s at 400 ms), its launcher writes the session's config (two 0.2 s polls), and its page reads the state
 # 'session' (every 20 frames, through the helper's pipe every 40: 1.3 s at 30 frames a second): about 2 s at worst,
 # 2 s to spare for the clocks of two PCs. A game with a player that did not say its page is up (an older launcher, a
 # page that never came) keeps the long wait: its config may be written before its page (the player would see X4's own
-# menu until the load).
-LOAD_LEAD_S = 4
+# menu until the load). 13 Dec (fastsync-1): 2 s (2-3 s), was 4 (4-5 s): a player whose config comes after the second
+# loads at once when it comes (the probe waits only while the second is ahead), the first common step waits for the
+# last player's load anyway (tens of seconds after it), and a PC whose clock is behind loads that much later, never
+# earlier than its config: the spare bought nothing but seconds of every load.
+LOAD_LEAD_S = 2
 PAGE_UP_WAIT_S = 60
 COUNTDOWN_S = 3      # the page and the progress window show 3, 2, 1 for the last seconds; before that, no number
 
@@ -1371,7 +1378,7 @@ HOST_RECORD_WORDS = {'desync': 'desync', 'stop': 'its game stopped', 'crash': 'i
 
 
 def host_record_line(row):
-    """The host's page line of a record that arrived: 'From Brightwater: desync at step 16,200, 1.2 MB'."""
+    """The host's page line of a record that arrived: 'From Bravo2Wing: desync at step 16,200, 1.2 MB'."""
     who = clean_name(row.get('name') or '') or f'Player {row.get("slot")}'
     what = HOST_RECORD_WORDS.get(row.get('kind'), str(row.get('kind')))
     if isinstance(row.get('tick'), int):
@@ -1425,6 +1432,7 @@ class Flow:
         self.host_starts = hoststarts.Starts(self.read_host_starts, log).start(self.show_host_starts)
         self.idle()
         self.show_player_name()
+        self.show_chat_keys()
         threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
 
     # the player's name (playername.py, names-1): the page's "Your name" row and NAME|<text>
@@ -1453,6 +1461,26 @@ class Flow:
             return
         self.show_player_name()
         threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
+
+    # the keys that open this player's chat (chatkeys.py): the page's "Chat key" row and CHATKEY|<text>
+    def show_chat_keys(self):
+        read = getattr(self.backend, 'chat_keys_view', None)
+        try:
+            view = read() if callable(read) else None
+        except (OSError, ValueError, SystemExit):
+            view = None
+        if view:
+            self.state.stick(chat_keys=view)
+
+    def set_chat_keys(self, text):
+        """Keep the page's chat keys for this install ('' goes back to / and \\) and show them."""
+        from . import chatkeys
+        try:
+            chatkeys.set_page_keys(text)
+        except OSError as error:
+            self.log(f'netplay: the chat keys could not be kept: {error}')
+            return
+        self.show_chat_keys()
 
     # saved games (savedgames.py): the page's "Continue a game", and the name a continued game matches its slots by
     def chat_name(self):
@@ -1589,6 +1617,9 @@ class Flow:
             return
         if request.kind == 'NAME':   # any time: it counts from the next game on
             self.set_player_name(request.text)
+            return
+        if request.kind == 'CHATKEY':   # any time: it counts from the next game on
+            self.set_chat_keys(request.text)
             return
         if request.kind == 'FIREWALL':
             # Windows' elevation prompt waits for the player: not in the thread that answers the page (a Steam-started
@@ -1998,6 +2029,10 @@ class Flow:
         job = self.desync_job
         if job is not None and job.codes and 'report' not in fields:
             fields = {'report': 'sent', 'code': job.codes[0], **fields}
+        elif job is not None and 'report' not in fields and job.state in ('waiting', 'part1', 'later'):
+            # (12 Dec) the split rule's verdict while part 1 is made: the report is still being sent (the owner's page and
+            # chat asked "Please send a report" for a report already on its way)
+            fields = {'report': 'sending' if job.state != 'later' else 'later', **fields}
         out.update({k: v for k, v in fields.items() if k != 'tick'})
         verdict = getattr(self, 'desync_verdict', '')
         if verdict in ('healed', 'apart'):
@@ -2382,6 +2417,7 @@ class Flow:
             import traceback
             self.log(f'netplay: the desync report failed: {type(error).__name__}: {error}\n' + traceback.format_exc()[-1500:])
             if job.state in ('waiting', 'part1'):
+                job.state = 'off'
                 self.state.stick(trouble=self.trouble_fields(tick=job.tick))
         finally:
             job.idle.set()

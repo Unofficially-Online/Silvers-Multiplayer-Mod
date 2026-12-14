@@ -15,10 +15,11 @@ def main() -> int:
     parser.add_argument("--sanitize", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    source = root / "src/native/engine/test_rotation_xml_input.c"
+    source = root / "src/native/engine/determinism/float/tests/test_rotation_xml_input.c"
     with tempfile.TemporaryDirectory(prefix="x4mp-rotation-xml-") as temp:
         output = Path(temp) / ("test.exe" if os.name == "nt" else "test")
-        command = [args.compiler, *args.compiler_arg, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        command = [args.compiler, *args.compiler_arg, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+                   "-I", str(root / "src/native/engine")]
         if args.sanitize:
             command.append("-fsanitize=address,undefined")
         subprocess.run([*command, str(source), "-o", str(output)], cwd=root, check=True)

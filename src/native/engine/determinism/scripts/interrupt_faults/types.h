@@ -1,0 +1,35 @@
+/* Interrupt faults, types: the fault sites and the ring's size, shared by the C module and its Rust shell
+ * (determinism/scripts/interrupt_faults.h). */
+
+#ifndef LOCKSTEP_INTERRUPT_FAULTS_TYPES_H
+#define LOCKSTEP_INTERRUPT_FAULTS_TYPES_H
+
+enum {
+    IFAULT_THREAD,
+    IFAULT_READ,
+    IFAULT_END,
+    IFAULT_UNWIND,
+    IFAULT_EVENT_UNWIND,
+    IFAULT_STEP_RNG,
+    IFAULT_STEP_READ,
+    IFAULT_STEP_AFTER,
+    IFAULT_STEP_UNWIND,
+    IFAULT_ACTION_RNG,
+    IFAULT_ACTION_DEPTH,
+    IFAULT_ACTION_FRAME,
+    IFAULT_ACTION_READ,
+    IFAULT_ACTION_AFTER,
+    IFAULT_ACTION_UNWIND,
+    IFAULT_NPC_RNG,
+    IFAULT_NPC_NAME,
+    IFAULT_NPC_DEPTH,
+    IFAULT_NPC_FRAME,
+    IFAULT_NPC_READ,
+    IFAULT_NPC_AFTER,
+    IFAULT_NPC_UNWIND,
+    IFAULT_SITES
+};
+#define IFAULT_ROWS_PER_SITE 4u
+#define IFAULT_RING (IFAULT_SITES * IFAULT_ROWS_PER_SITE)
+
+#endif

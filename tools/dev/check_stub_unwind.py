@@ -1,4 +1,4 @@
-"""List every call on the gate's stub pages whose return address has no unwind entry (lockstep_unwind.h).
+"""List every call on the gate's stub pages whose return address has no unwind entry (x4/unwind.h).
 
 A session with native_gate_unwind_audit=true writes, at tick 300, every committed private executable region of the X4
 process (the stub pages near the image, the thunk page; regions above 1 MB left out) as UNWIND_AUDIT rows: the bytes and,

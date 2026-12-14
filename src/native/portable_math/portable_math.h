@@ -34,6 +34,55 @@
  * to install when a build returns anything else (miscompiled or changed code). */
 #define X4PM_KAT_EXPECTED UINT64_C(0x06e026f4169223c1)
 
+/* Keep both sets of symbols linkable when other modules select Rust. */
+#ifdef X4MP_RUST_PORTABLE_MATH
+#define x4pm_sin rs_x4pm_sin
+#define x4pm_cos rs_x4pm_cos
+#define x4pm_tan rs_x4pm_tan
+#define x4pm_sincos rs_x4pm_sincos
+#define x4pm_asin rs_x4pm_asin
+#define x4pm_acos rs_x4pm_acos
+#define x4pm_atan rs_x4pm_atan
+#define x4pm_atan2 rs_x4pm_atan2
+#define x4pm_exp rs_x4pm_exp
+#define x4pm_exp2 rs_x4pm_exp2
+#define x4pm_expm1 rs_x4pm_expm1
+#define x4pm_log rs_x4pm_log
+#define x4pm_log2 rs_x4pm_log2
+#define x4pm_log10 rs_x4pm_log10
+#define x4pm_log1p rs_x4pm_log1p
+#define x4pm_pow rs_x4pm_pow
+#define x4pm_fmod rs_x4pm_fmod
+#define x4pm_hypot rs_x4pm_hypot
+#define x4pm_cbrt rs_x4pm_cbrt
+#define x4pm_sinh rs_x4pm_sinh
+#define x4pm_cosh rs_x4pm_cosh
+#define x4pm_tanh rs_x4pm_tanh
+#define x4pm_sinf rs_x4pm_sinf
+#define x4pm_cosf rs_x4pm_cosf
+#define x4pm_tanf rs_x4pm_tanf
+#define x4pm_sincosf rs_x4pm_sincosf
+#define x4pm_asinf rs_x4pm_asinf
+#define x4pm_acosf rs_x4pm_acosf
+#define x4pm_atanf rs_x4pm_atanf
+#define x4pm_atan2f rs_x4pm_atan2f
+#define x4pm_expf rs_x4pm_expf
+#define x4pm_exp2f rs_x4pm_exp2f
+#define x4pm_expm1f rs_x4pm_expm1f
+#define x4pm_logf rs_x4pm_logf
+#define x4pm_log2f rs_x4pm_log2f
+#define x4pm_log10f rs_x4pm_log10f
+#define x4pm_log1pf rs_x4pm_log1pf
+#define x4pm_powf rs_x4pm_powf
+#define x4pm_fmodf rs_x4pm_fmodf
+#define x4pm_hypotf rs_x4pm_hypotf
+#define x4pm_cbrtf rs_x4pm_cbrtf
+#define x4pm_sinhf rs_x4pm_sinhf
+#define x4pm_coshf rs_x4pm_coshf
+#define x4pm_tanhf rs_x4pm_tanhf
+#define x4pm_kat rs_x4pm_kat
+#endif
+
 #ifndef X4PM_API
 #define X4PM_API
 #endif

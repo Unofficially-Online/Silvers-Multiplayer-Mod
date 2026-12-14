@@ -1,7 +1,7 @@
--- UI replay family 'inventory', Lua half (native_gate_ui_replay lists it, bit 524288; src/native/engine/lockstep_ui_replay.h
+-- UI replay family 'inventory', Lua half (native_gate_ui_replay lists it, bit 524288; src/native/engine/presentation/ui/replay/ui_replay.h
 -- UIINV_OP; docs/LOCKSTEP-REGISTRY.txt). A player's inventory is the player entity's, and every slot has its own player
 -- entity: X4's inventory functions take "the player" from the universe's player singleton (AddInventory(nil, ...) reads
--- Universe+0x230), which slot k's scope sets to slot k's player on every client (lockstep_pilot_slots.h, entered here with
+-- Universe+0x230), which slot k's scope sets to slot k's player on every client (players/slots/pilot_slots.h, entered here with
 -- gate.mpp_scope as the missions' calls are). So each player has an inventory of their own, and this family makes the
 -- stock menus' changes of it events of the client's slot:
 --   capture  a click on a stock button that changes the inventory (K.SCOPES) is a scope: the inventory and money calls
@@ -17,12 +17,12 @@
 --            in factions mode), between the check and the wares.
 --   exports  what a stock button calls through FFI inside a scope (AddPlayerMoney, LearnBlueprint, StartResearch,
 --            ClearProductionItems, the terraforming start and abort) is recorded by the native half, which claims those
---            guard entries (lockstep_ui_inventory.h: gate.ui_inventory_scope opens and closes the recording, the close
+--            guard entries (players/inventory/ui_inventory.h: gate.ui_inventory_scope opens and closes the recording, the close
 --            answers the calls); outside a scope the guard refuses them as before. So the blueprint and licence
 --            trader's Confirm, the research menu's start and cancel and the terraforming menu's start and abort are one
 --            event each; they change the player faction's library, research and money: every slot in coop, slot 1 in
 --            factions mode. Research is the exception when research belongs to a faction (p.research_own:
---            lockstep_research_owner.h, native_gate_research_per_faction): a slot with its own faction starts and
+--            players/factions/research_owner.h, native_gate_research_per_faction): a slot with its own faction starts and
 --            cancels research at its own faction's research module, in its faction scope, where the gate puts that
 --            faction's research list in place.
 --   deals    a station's ware reservations have a Cancel button (Helper.buttonCancelTrade, the station configuration's
@@ -30,7 +30,7 @@
 --            event names the deal by what every client sees of it: the container, the ship that reserved, the ware, the
 --            amount and the direction; the apply finds that reservation in its own list and cancels it (gone: skipped).
 --   drop     the inventory menu's Drop is an FFI export (DropInventory): the native half claims it in the UI guard's hook
---            and makes the kind 3 event there (lockstep_ui_inventory.h); the apply checks the amounts and calls the
+--            and makes the kind 3 event there (players/inventory/ui_inventory.h); the apply checks the amounts and calls the
 --            export for the slot's player inside its scope.
 --   reads    client k's menus read "the player's" inventory in the presentation scope, whose player singleton stays slot
 --            1's entity (live inv1: client 2's menu read answered slot 1's amounts). On a client of slots 2..N the two
@@ -41,7 +41,7 @@
 --            everyone: with the family each new entry of a client is an event (kind 10, once per entry and client in a
 --            session) and every client adds it, so what one player has seen is known to all, as the one library of a
 --            coop game. Quiet: no info line, a refused push is tried again with the next call.
---   join     slot k's player entity is the gate's own (lockstep_pilot_slots.h: built by X4's factory, never part of the
+--   join     slot k's player entity is the gate's own (players/slots/pilot_slots.h: built by X4's factory, never part of the
 --            component tree), so no save holds its inventory and a joiner builds an empty one. The saver's inventories
 --            of slots 2..N at its save tick ride the join package as this family's state (S.join_state, the join
 --            core's provider 'inventory'); the joiner gives each of its new player entities what the session's holds as
@@ -55,60 +55,15 @@
 --            button's "is there room"), run at once on the client that asks, as X4's own; the planning copy is this
 --            client's until the menu's SetVirtualCargoMode(false) (the trade family's event) frees it everywhere. A
 --            real cargo or ammunition change from a menu stays refused.
---   alerts   the player information's Alerts (kind 12). X4 keeps them on its player (Player+0x8a6b8, saved with the
---            player) and the SIMULATION matches them: an object entering or leaving the live view (Object vfunc 375-377 ->
---            0x73f360 -> 0x73e7b0) that fits an alert posts a PlayerAlertEvent at once (0x73e6c0), md/notifications.xml's
---            PlayerAlert cue (instantiate="true") hears it and its instance takes a shared runtime ID; an unmute posts the
---            same way (0x73eeb0). The menu's FFI calls (AddPlayerAlert2, UpdatePlayerAlert2, RemovePlayerAlert,
---            MutePlayerAlert, UnmutePlayerAlert) changed the list of the client that clicked only, so its first match split
---            the games. Now each change is one event of the clicking slot and every client makes it on X4's own list
---            (the universe's player, no slot scope): one list for the session, saved with the player as before, matched
---            alike on every client. The capture wraps the menu's Confirm and Remove buttons and its mute icons (the alert
---            rows of createEmpire), never X4's calls; the apply checks that the alert at the index is still the one the
---            player saw (its name) and does nothing otherwise, on every client alike. Every player sees and edits the
---            session's alerts; a match notifies on every client (the notice frame is nobody's) until the owner's-client
---            notice (state/alerts-1.md, engine plan). S.alert_owners keeps which slot made each alert, the same on every
---            client (join state part 'A:'; gate.player_alert_owners when the gate has it). Needs the gate's kinds 12/13
---            (gate.ui_inventory_kinds): without them a change is refused here and nothing runs anywhere.
---   assign   the personnel page's "assign as pilot" of a crew member on a ship without a pilot (kind 13):
---            menu.buttonPersonnelReplacePilot's CreateNPCFromPerson + SetEntityToPost + SignalObject('npc_state_reinit')
---            are one event (ship, the person's seed, the post); every client makes the NPC and sets it to the post at the
---            apply, in the slot's faction scope, on a ship of the slot's faction only. With an old pilot the stock button
---            runs as it is (its SignalObjectWithNPCSeed is the missions family's).
 --   receipt  on a tick with an apply: slot, kind, result and the amounts the click left behind, read in the slot's scope.
 -- Pure Lua; the engine is injected.
 X4LAN_UI_INVENTORY_CORE={}
 local K=X4LAN_UI_INVENTORY_CORE
 local function pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
-K.FAMILY=524288   -- lockstep_pilot_inputs.h UIREP_FAMILY_INVENTORY
-K.OP=0x90         -- lockstep_ui_replay.h UIINV_OP: one click of this family
-K.KIND={craft=1,trade=2,drop=3,purchase=4,research=5,research_cancel=6,terraform=7,terraform_abort=8,trade_part=9,known=10,cancel_deal=11,
- alert=12,assign=13}   -- the event's first byte
-K.KIND_NAME={'craft','trade','drop','purchase','research','research_cancel','terraform','terraform_abort','trade_part','known','cancel_deal',
- 'alert','assign'}   -- (UIINV_KINDS; 3 is captured natively)
--- Player alerts and personnel (above). An alert event that is longer than one goes in parts: kind, part head
--- (X4LAN_UI_REPLAY_CORE.PART_FIRST / PART_MORE / PART_LAST), at most ALERT_PART bytes of the call (kind + head + 158 = 160,
--- the longest event a client queues). Texts travel as pieces of at most 64 characters (the codec's string), ALERT_TEXT
--- characters in all per field; ALERT_SPACES places.
-K.ALERT_PART,K.ALERT_TEXT,K.ALERT_SPACES,K.ALERT_INTERVAL_MAX=158,192,16,86400
-K.ALERT_ACTIONS={add=true,update=true,remove=true,mute=true,unmute=true}
--- The event's fields (one letter each: the event is short): i interval (s), r repeats, m muted, s the places (IDs), and
--- the texts as pieces: X4's field of each.
-K.ALERT_FIELD={c='objectclass',o='objectowner',p='objectpurpose',d='objectidcode',n='name',t='message',u='soundid'}
-K.ALERT_TEXTS={'c','o','p','d','n','t','u'}
-K.ALERT_MENU='PlayerInfoMenu'
-K.ALERT_BUTTONS={buttonPlayerAlertConfirm='confirm',buttonPlayerAlertRemove='remove',createEmpire='rows',buttonPersonnelReplacePilot='assign'}
--- The stock declarations these calls need (the same text again is no error; the menu's own cdef comes first in a game).
-K.ALERT_CDEF={'typedef uint64_t UniverseID;','typedef uint64_t NPCSeed;','typedef struct { uint32_t numspaces; } PlayerAlertCounts;',
- [[typedef struct { size_t index; double interval; bool repeats; bool muted; uint32_t numspaces; UniverseID* spaceids;
- const char* objectclass; const char* objectpurpose; const char* objectidcode; const char* objectowner; const char* name;
- const char* message; const char* soundid; } PlayerAlertInfo2;]],
- 'void AddPlayerAlert2(PlayerAlertInfo2 alert);','void UpdatePlayerAlert2(PlayerAlertInfo2 uialert);','void RemovePlayerAlert(size_t index);',
- 'void MutePlayerAlert(size_t index);','void UnmutePlayerAlert(size_t index, bool silent);','uint32_t GetNumPlayerAlerts(void);',
- 'uint32_t GetPlayerAlertCounts(PlayerAlertCounts* result, uint32_t resultlen);','uint32_t GetPlayerAlerts2(PlayerAlertInfo2* result, uint32_t resultlen);',
- 'UniverseID CreateNPCFromPerson(NPCSeed person, UniverseID controllableid);','bool SetEntityToPost(UniverseID controllableid, UniverseID entityid, const char* postid);',
- 'bool CanControllableHaveControlEntity(UniverseID controllableid, const char* postid);'}
-K.ASSIGN_POST='aipilot'   -- the stock button's post for a ship without a pilot
+K.FAMILY=524288   -- players/input/pilot_inputs.h UIREP_FAMILY_INVENTORY
+K.OP=0x90         -- presentation/ui/replay/ui_replay.h UIINV_OP: one click of this family
+K.KIND={craft=1,trade=2,drop=3,purchase=4,research=5,research_cancel=6,terraform=7,terraform_abort=8,trade_part=9,known=10,cancel_deal=11}   -- the event's first byte
+K.KIND_NAME={'craft','trade','drop','purchase','research','research_cancel','terraform','terraform_abort','trade_part','known','cancel_deal'}   -- (UIINV_KINDS; 3 is captured natively)
 K.KNOWN_MAX=5000         -- encyclopedia entries one client sends in a session
 -- A trade of many different wares does not fit one event: the wares beyond the first K.TRADE_WARES travel ahead in
 -- trade_part events, which change nothing: every client keeps them for the slot until the trade event that names their
@@ -125,15 +80,6 @@ K.SCOPES={
  TerraformingMenu={buttonStartProject='terraform',buttonAbortProject='terraform_abort'},
  StationConfigurationMenu={buttonCancelTrade='cancel_deal'},   -- a ware reservation's Cancel
 }
--- The research menu while this client's own Start or Cancel is on its way (captured, not applied yet): the stock click
--- marks the module itself and asks for a redraw, but X4's StartResearch / ClearProductionItems run only at the apply, a
--- few steps later. In between the menu's onUpdate (every 0.1 s) read the module as it still was: after a Start "empty",
--- which it takes for a research that has ended (the tech drops out of its running list, its node shows 100 % until its
--- redraw 2 s later: the owner's "research complete" flash, two-PC game of 10 Dec); after a Cancel "producing" (the
--- research back on). So that menu's onUpdate waits while such a click is on its way (K.RESEARCH_HOLD seconds at most) and
--- redraws from the world once it ran: the click's own picture stays until then, as in single player.
-K.RESEARCH_MENU='ResearchMenu'
-K.RESEARCH_HOLD=5
 -- The menus whose redraw (refreshInfoFrame) a scope leaves to their own onUpdate (their 'refresh' field, as the stock does
 -- after a slider): the player information's inventory page reads OnlineGetUserItems, which X4 refuses under a frame of ours.
 K.DEFER_REDRAW={PlayerInfoMenu=true}
@@ -143,11 +89,11 @@ K.HELPER_SCOPES={buttonCancelTrade='cancel_deal'}
 -- factions mode slots 2+ are refused before the click runs.
 K.PLAYER_FACTION={purchase=true,research=true,research_cancel=true,terraform=true,terraform_abort=true,cancel_deal=true}
 -- ...except these when research belongs to a faction (p.research_own): each player faction has its own library (its
--- research and blueprints: lockstep_research_owner.h) and its own account, and holds its own licences. So in factions mode
+-- research and blueprints: players/factions/research_owner.h) and its own account, and holds its own licences. So in factions mode
 -- a slot buys blueprints and licences for its own company (the purchase runs in its faction scope, the licences are
 -- added to its own faction), starts and cancels its own research.
 K.RESEARCH={research=true,research_cancel=true,purchase=true}
--- The FFI exports the native half records inside a scope, with their arguments (lockstep_ui_inventory.h uiinv_calls: I a
+-- The FFI exports the native half records inside a scope, with their arguments (players/inventory/ui_inventory.h uiinv_calls: I a
 -- UniverseID, s a string, q an int64, Q a 64-bit ID that is no component (kept as its decimal text), b a bool).
 K.FFI={AddPlayerMoney='q',LearnBlueprint='s',StartResearch='sI',ClearProductionItems='I',StartTerraformingProject='Is',
  AbortActiveTerraformingProject='I',CancelPlayerInvolvedTradeDeal='IQb'}
@@ -193,8 +139,7 @@ K.NOTICE_TICKS=90
 function K.session(p)
  local gate,C,env,log,R=p.gate,p.C,p.env,p.log,p.replay
  local core=assert(X4LAN_UI_REPLAY_CORE,'ui inventory: the replay core first')
- local S={captured=0,applied=0,skipped=0,refused=0,scopes=0,wrapped={},rows={},tick=0,reads=0,read_failures=0,known=0,known_applied=0,virtual=0,
-  research_held=0,research_until=0,research_waits=0,research_redraws=0}
+ local S={captured=0,applied=0,skipped=0,refused=0,scopes=0,wrapped={},rows={},tick=0,reads=0,read_failures=0,known=0,known_applied=0,virtual=0}
  local own_slot=p.own_slot or 1
  -- Stock functions, once per Lua state: the replay core's when it keeps them (the trade family wraps the money globals),
  -- else the global as it is now.
@@ -213,6 +158,9 @@ function K.session(p)
  local function refuse(what,why)
   S.refused=S.refused+1
   log('UI_INVENTORY_REFUSED tick='..S.tick..' what='..tostring(what)..' why='..tostring(why))
+  -- too many at once (13 Dec, the owner's seven blueprints): the replay's line for length, which says what to do
+  local reason=tostring(why)
+  if R.tell_length and core.LENGTH_WHY[reason] then return R.tell_length('inventory',what) end
   if p.notify and (not notice_at or S.tick-notice_at>=K.NOTICE_TICKS) then
    notice_at=S.tick
    pcall(p.notify,'Multiplayer: '..tostring(what)..' ('..tostring(why)..') is not shared yet - nothing happened.')
@@ -290,7 +238,7 @@ function K.session(p)
   end
  end
  local function push(kind,args,n,what,quiet)
-  local hex,why=core.encode_call(args,n,R.ctx)
+  local hex,why=core.encode_call(args,n,R.ctx,core.EVENT_FIT-1)
   if hex and gate.ui_replay_push(K.OP,string.format('%02x',K.KIND[kind])..hex)==1 then
    S.captured=S.captured+1
    if not quiet then log('UI_INVENTORY_CAPTURED kind='..kind..' what='..tostring(what)) end
@@ -453,211 +401,13 @@ function K.session(p)
    if rows==nil then lost=why or 'lost' else recorded_exports(rows,done.calls) end
   end
   if lost then refuse(what,'exports_'..tostring(lost))   -- a call the record could not hold: nothing of the click is sent
-  elseif results[1] then
-   local sent=finish[kind](done.calls)
-   -- the research menu waits for its own click's apply (K.RESEARCH_HOLD)
-   if sent==true and (kind=='research' or kind=='research_cancel') and type(menu)=='table' and menu.name==K.RESEARCH_MENU and env.getElapsedTime then
-    S.research_held=S.research_held+1
-    S.research_until=env.getElapsedTime()+K.RESEARCH_HOLD
-   end
-  else log('UI_INVENTORY_SCOPE_ERROR what='..what..' error='..tostring(results[2])) end
+  elseif results[1] then finish[kind](done.calls) else log('UI_INVENTORY_SCOPE_ERROR what='..what..' error='..tostring(results[2])) end
   if not results[1] then error(results[2],0) end
   return unpack(results,2,results.n)
- end
- -- ---- player alerts and personnel (kinds 12, 13): the capture ----
- -- The stock menu declared them first in a game (its file loads with the UI); a type is declared here only when it is
- -- not known yet (a typedef of a struct again would be another type), the functions again are no error.
- for _,line in ipairs(K.ALERT_CDEF) do
-  local name=line:match('}%s*([%w_]+);%s*$') or line:match('^typedef [%w_ ]+ ([%w_]+);$')
-  if not (name and pcall(p.ffi.typeof,name)) then pcall(p.ffi.cdef,line) end
- end
- S.alert_owners={}   -- X4's alert index + 1 -> the slot that made it (0: from the save, nobody's), alike on every client
- local function owners_text()
-  local out={}
-  for i=1,#S.alert_owners do out[i]=tostring(S.alert_owners[i]) end
-  return table.concat(out,',')
- end
- -- The gate takes these kinds (an older gate stops a session at an event of a kind it does not know: refuse them here).
- local function kind_known(kind)
-  local n=gate.ui_inventory_kinds and tonumber(gate.ui_inventory_kinds()) or 0
-  return n>=K.KIND[kind]
- end
- -- A text as it is up to 64 characters (the codec's string), else as pieces of 64; nil when it is longer than K.ALERT_TEXT.
- local function pieces(text)
-  text=tostring(text or '')
-  if #text>K.ALERT_TEXT then return nil end
-  if #text<=64 then return text end
-  local out={}
-  for at=1,#text,64 do out[#out+1]=text:sub(at,at+63) end
-  return out
- end
- local function joined(t)
-  if type(t)=='string' then return t end
-  if type(t)~='table' then return nil end
-  for i=1,#t do if type(t[i])~='string' then return nil end end
-  return table.concat(t)
- end
- -- The kind's event, in parts when it is longer than one (K.ALERT_PART).
- local function push_parted(kind,args,n,what)
-  local hex,why=core.encode_call(args,n,R.ctx,core.PART_DATA*core.PARTS_MAX)
-  if not hex then return refuse(what,why) end
-  local tag=string.format('%02x',K.KIND[kind])
-  if #hex/2<=K.ALERT_PART+1 then
-   if gate.ui_replay_push(K.OP,tag..hex)~=1 then return refuse(what,'native') end
-  else
-   local size=2*K.ALERT_PART
-   for at=1,#hex,size do
-    local head=at+size>#hex and core.PART_LAST or at==1 and core.PART_FIRST or core.PART_MORE
-    if gate.ui_replay_push(K.OP,tag..string.format('%02x',head)..hex:sub(at,at+size-1))~=1 then return refuse(what,'native') end
-   end
-  end
-  S.captured=S.captured+1
-  log('UI_INVENTORY_CAPTURED kind='..kind..' what='..tostring(what))
-  return true
- end
- -- The menu's list entry at X4's index (the rows it drew), or nil.
- local function drawn_alert(menu,index)
-  for _,entry in ipairs(type(menu.playeralerts)=='table' and menu.playeralerts or {}) do
-   if type(entry)=='table' and entry.index~=nil and tonumber(entry.index)==tonumber(index) then return entry end
-  end
- end
- -- The menu's edited alert as the event's fields; nil and why when it does not travel.
- local function alert_fields(e)
-  local function words(list)
-   local out={}
-   for _,w in ipairs(type(list)=='table' and list or {}) do out[#out+1]=tostring(w) end
-   return table.concat(out,' ')
-  end
-  local spaces={}
-  for i,space in ipairs(type(e.spaces)=='table' and e.spaces or {}) do
-   if i>K.ALERT_SPACES then return nil,'spaces' end
-   spaces[i]=space
-  end
-  local f={i=tonumber(e.interval) or 0,r=e.repeats==true,m=e.muted==true,s=spaces,
-   c=pieces(words(e.objectclasses)),o=pieces(words(e.objectowners)),p=pieces(e.objectpurpose),d=pieces(e.objectidcode),
-   n=pieces(e.name),t=pieces(e.message),u=pieces(e.soundid)}
-  for _,key in ipairs(K.ALERT_TEXTS) do if not f[key] then return nil,'text' end end
-  return f
- end
- -- A refresh the menu makes itself (its onUpdate): X4's restricted functions under a frame of ours (K.DEFER_REDRAW).
- local function redraw_later(menu,data)
-  if type(menu)~='table' or not env.getElapsedTime then return end
-  menu.refreshdata=data
-  menu.refresh=env.getElapsedTime()-1
- end
- local function alert_allowed(what,kind)
-  if own_slot~=1 and not p.mpp then refuse(what,'needs_missions_per_player');return false end
-  if not kind_known(kind) then refuse(what,'needs_gate_kinds');return false end
-  return true
- end
- -- One change of the list: {action, X4's index (0 for an add), the alert's name the player saw there, fields or nil}.
- local function push_alert(menu,action,index,seen,fields)
-  return push_parted('alert',{action,index,seen,fields},4,'alert '..action..' '..tostring(index))
- end
- -- Scripted changes (native_gate_ui_replay_script: alert_add, alert_mute, ...): as the buttons, without the menu. e: the
- -- menu's edited alert for an add or an update. True when sent.
- function S.alert_script(action,index,seen,e)
-  local what='script.alert_'..tostring(action)
-  if not alert_allowed(what,'alert') then return false end
-  local fields
-  if e then
-   local why
-   fields,why=alert_fields(e)
-   if not fields then refuse(what,why);return false end
-  end
-  return push_alert(nil,action,index,seen,fields)==true
- end
- local alert_wrap={}
- function alert_wrap.confirm(menu,orig,...)
-  local e=menu.editedPlayerAlert
-  if not local_phase() or type(e)~='table' then return orig(...) end
-  local what=K.ALERT_MENU..'.buttonPlayerAlertConfirm'
-  if not alert_allowed(what,'alert') then return end
-  local fields,why=alert_fields(e)
-  if not fields then return refuse(what,why) end
-  local action,index,seen='add',0,''
-  if e.index~=nil then
-   local entry=drawn_alert(menu,e.index)
-   action,index,seen='update',tonumber(e.index),entry and tostring(entry.name) or ''
-  end
-  if not push_alert(menu,action,index,seen,fields) then return end
-  -- what the stock button does after X4's call (the list itself changes at the apply, on every client)
-  if action=='add' then e.index=#(menu.playeralerts or {})+1 end
-  if type(menu.empireData)=='table' and type(menu.empireData.mode)=='table' then menu.empireData.mode[3]=e;menu.empireData.mode[4]=nil end
-  redraw_later(menu)
- end
- function alert_wrap.remove(menu,orig,...)
-  local e=menu.editedPlayerAlert
-  if not local_phase() or type(e)~='table' or e.index==nil then return orig(...) end
-  local what=K.ALERT_MENU..'.buttonPlayerAlertRemove'
-  if not alert_allowed(what,'alert') then return end
-  local entry=drawn_alert(menu,e.index)
-  if not push_alert(menu,'remove',tonumber(e.index),entry and tostring(entry.name) or '',nil) then return end
-  menu.editedPlayerAlert={}
-  if type(menu.empireData)=='table' and type(menu.empireData.mode)=='table' then menu.empireData.mode[4]=nil end
-  redraw_later(menu)
- end
- -- The alert rows' mute icons are closures of the page (createEmpire): after the page is made, each such row's icon
- -- handler becomes ours (the stock one stays for outside a person's UI).
- function alert_wrap.rows(menu,orig,frame,...)
-  -- a frame of ours stays under the stock function: X4's restricted functions answer the cover's value (core.held)
-  local held=core.held(env,orig,frame,...)
-  if not held[1] then error(held[2],0) end
-  local results=pack(unpack(held,2,held.n))
-  if type(frame)~='table' or type(frame.content)~='table' then return unpack(results,1,results.n) end
-  for _,widget in ipairs(frame.content) do
-   for _,row in ipairs(type(widget)=='table' and type(widget.rows)=='table' and widget.rows or {}) do
-    local data=type(row)=='table' and row.rowdata
-    local entry=type(data)=='table' and data[2]=='playeralert' and type(data[3])=='table' and data[3]
-    local cell=entry and entry.index~=nil and row[3]
-    local stock_click=type(cell)=='table' and type(cell.handlers)=='table' and cell.handlers.onClick
-    if stock_click then
-     cell.handlers.onClick=function(...)
-      if not local_phase() then return stock_click(...) end
-      local what=K.ALERT_MENU..'.mute'
-      if not alert_allowed(what,'alert') then return end
-      if push_alert(menu,entry.muted and 'unmute' or 'mute',tonumber(entry.index),tostring(entry.name),nil) then redraw_later(menu) end
-     end
-     S.alert_icons=(S.alert_icons or 0)+1
-    end
-   end
-  end
-  return unpack(results,1,results.n)
- end
- -- "Assign as pilot" of a crew member on a ship without a pilot: one event (ship, seed, post).
- function alert_wrap.assign(menu,orig,ship,oldpilot,person,...)
-  if not local_phase() or oldpilot~=nil or ship==nil or person==nil then return orig(ship,oldpilot,person,...) end
-  local what=K.ALERT_MENU..'.buttonPersonnelReplacePilot'
-  if not alert_allowed(what,'assign') then return false end
-  if not C.CanControllableHaveControlEntity(ship,K.ASSIGN_POST) then return false end
-  local seed=decimal(person)
-  if not seed:match('^%d+$') then return refuse(what,'seed') or false end
-  if not push_parted('assign',{ship,seed,K.ASSIGN_POST},3,'assign '..seed) then return false end
-  if type(menu.empireData)=='table' then menu.empireData.init=true end
-  if type(menu.closeContextMenu)=='function' then pcall(menu.closeContextMenu) end
-  if env.getElapsedTime then menu.refresh=env.getElapsedTime()+2;menu.refreshdata='reinitempire' end
- end
- local function wrap_alerts(menu)
-  if S.wrapped.alerts then return end
-  S.wrapped.alerts=true
-  local count=0
-  menu.x4lan_inventory_stock=menu.x4lan_inventory_stock or {}
-  for name,how in pairs(K.ALERT_BUTTONS) do
-   local orig=menu.x4lan_inventory_stock[name] or menu[name]
-   if type(orig)=='function' then
-    menu.x4lan_inventory_stock[name]=orig
-    menu[name]=function(...) return alert_wrap[how](menu,orig,...) end
-    count=count+1
-   end
-  end
-  log('UI_INVENTORY_SCOPES menu='..menu.name..' alerts='..count)
  end
  -- The stock menus' buttons, wrapped once each menu exists (the rows look them up when they are drawn). The stock function
  -- stays with its menu, so a later session of the same Lua state wraps it and not the earlier session's wrapper.
  local function wrap_menus()
-  for _,menu in ipairs(p.menus and p.menus() or {}) do
-   if type(menu)=='table' and menu.name==K.ALERT_MENU then wrap_alerts(menu) end
-  end
   for _,menu in ipairs(p.menus and p.menus() or {}) do
    local names=type(menu)=='table' and K.SCOPES[menu.name]
    if names and not S.wrapped[menu.name] then
@@ -672,22 +422,6 @@ function K.session(p)
       menu[name]=function(...) return S.with_scope(menu,kind,what,orig,...) end
       count=count+1
      end
-    end
-    -- The research menu's onUpdate waits while this client's own Start / Cancel is on its way (K.RESEARCH_HOLD). Helper
-    -- looks the field up at every call (helper.lua's update handler), so the wrapper is what runs.
-    local update=menu.x4lan_inventory_stock.onUpdate or menu.onUpdate
-    if menu.name==K.RESEARCH_MENU and type(update)=='function' and env.getElapsedTime then
-     menu.x4lan_inventory_stock.onUpdate=update
-     menu.onUpdate=function(...)
-      if S.research_held>0 then
-       if env.getElapsedTime()<S.research_until then S.research_waits=S.research_waits+1;return end
-       log('UI_INVENTORY_RESEARCH_HOLD tick='..S.tick..' released=cap held='..S.research_held)
-       S.research_held=0
-       menu.refresh=env.getElapsedTime()
-      end
-      return update(...)
-     end
-     count=count+1
     end
     log('UI_INVENTORY_SCOPES menu='..menu.name..' functions='..count)
    end
@@ -766,10 +500,6 @@ function K.session(p)
     if #wares>0 then parts[#parts+1]=slot..':'..table.concat(wares,',') end
    end
   end
-  -- the alerts' makers (display only; X4's list itself is in the save)
-  for _,k in ipairs(S.alert_owners or {}) do
-   if k~=0 then parts[#parts+1]='A:'..owners_text();break end
-  end
   return table.concat(parts,';')
  end
  -- The joiner: what each slot's player holds in the session, given as soon as this client has that player entity.
@@ -802,11 +532,6 @@ function K.session(p)
    local wares={}
    for ware,amount in list:gmatch('([%w_]+)%*(%d+)') do wares[#wares+1]=ware;wares[#wares+1]=tonumber(amount) end
    pending[tonumber(slot)]=wares;slots=slots+1
-  end
-  local owners=tostring(text):match('A:([%d,]*)')
-  if owners then
-   S.alert_owners={}
-   for k in owners:gmatch('%d+') do S.alert_owners[#S.alert_owners+1]=tonumber(k) end
   end
   log('UI_INVENTORY_JOIN_STATE slots='..slots..' text='..tostring(text):sub(1,160))
   S.join_give()
@@ -949,20 +674,10 @@ function K.session(p)
    return true,mode..'s='..(mode=='licence' and (n-3)/2 or n-3)..' money='..tostring(money)
   end,p.research_own)
  end
- -- A module's production state as every client reads it at the apply ('-' unread).
- local function module_state(id)
-  local ok,data=pcall(env.GetProductionModuleData,id)
-  return ok and type(data)=='table' and data.state or '-'
- end
  local function run_research(slot,args,n)
   if n~=2 or type(args[1])~='string' or args[2]==nil then return false,'arguments' end
   return player_faction(slot,function()
    if not owned(args[2]) then return false,'not_owner' end
-   -- The stock menu offers a free module only, but two players' menus offer the same one: a Start of the shared
-   -- headquarters' last free module by two players in the same second. X4's StartResearch puts the ware on the module
-   -- whatever it holds, so the second would end the first one's research: it is skipped instead, alike everywhere.
-   local state=module_state(args[2])
-   if state~='empty' and state~='-' then return false,'busy_'..tostring(state) end
    C.StartResearch(args[1],args[2])
    return true,args[1]
   end,p.research_own)
@@ -1016,150 +731,14 @@ function K.session(p)
    return false,'deal_gone'
   end)
  end
- -- ---- player alerts and personnel: the apply (every client, canonical: X4's own player's list) ----
- local function owners_changed()
-  if gate.player_alert_owners then pcall(gate.player_alert_owners,owners_text()) end
- end
- -- X4's list now: {index (0-based), name, muted} per alert.
- local function alert_list()
-  local n=tonumber(C.GetNumPlayerAlerts()) or 0
-  local out={}
-  if n<1 then return out end
-  local counts=p.ffi.new('PlayerAlertCounts[?]',n)
-  n=tonumber(C.GetPlayerAlertCounts(counts,n)) or 0
-  local buf=p.ffi.new('PlayerAlertInfo2[?]',n)
-  local keep={}
-  for i=0,n-1 do
-   local m=tonumber(counts[i].numspaces) or 0
-   keep[i+1]=p.ffi.new('UniverseID[?]',math.max(m,1))
-   buf[i].numspaces=m;buf[i].spaceids=keep[i+1]
-  end
-  n=tonumber(C.GetPlayerAlerts2(buf,n)) or 0
-  for i=0,n-1 do
-   out[#out+1]={index=tonumber(buf[i].index),name=buf[i].name~=nil and p.ffi.string(buf[i].name) or '',muted=buf[i].muted==true}
-  end
-  return out
- end
- -- The owners follow X4's list: one per alert, the save's alerts nobody's.
- local function owners_fit(count)
-  while #S.alert_owners<count do S.alert_owners[#S.alert_owners+1]=0 end
-  while #S.alert_owners>count do S.alert_owners[#S.alert_owners]=nil end
- end
- local function fields_ok(f)
-  if type(f)~='table' or type(f.i)~='number' or f.i<0 or f.i>K.ALERT_INTERVAL_MAX or type(f.r)~='boolean'
-   or type(f.m)~='boolean' or type(f.s)~='table' or #f.s>K.ALERT_SPACES then return false end
-  for _,key in ipairs(K.ALERT_TEXTS) do
-   local text=joined(f[key])
-   if not text or #text>K.ALERT_TEXT then return false end
-  end
-  return true
- end
- local function alert_struct(f,index)
-  local a=p.ffi.new('PlayerAlertInfo2')
-  local keep={}
-  a.index=index or 0;a.interval=f.i;a.repeats=f.r;a.muted=f.m
-  a.numspaces=#f.s
-  keep.spaces=p.ffi.new('UniverseID[?]',math.max(#f.s,1))
-  for i,space in ipairs(f.s) do keep.spaces[i-1]=type(space)=='string' and env.ConvertStringTo64Bit(space) or space end
-  a.spaceids=keep.spaces
-  for key,field in pairs(K.ALERT_FIELD) do
-   local text=joined(f[key])
-   keep[field]=p.ffi.new('char[?]',#text+1,text)
-   a[field]=keep[field]
-  end
-  return a,keep
- end
- local function alerts_redraw()
-  for _,menu in ipairs(p.menus and p.menus() or {}) do
-   if type(menu)=='table' and menu.name==K.ALERT_MENU and menu.infoFrame and not menu.refresh then redraw_later(menu,menu.refreshdata) end
-  end
- end
- local function run_alert(slot,args,n)
-  local action,index,seen,f=args[1],args[2],args[3],args[4]
-  if n~=4 or not K.ALERT_ACTIONS[action] or type(index)~='number' or index%1~=0 or index<0 or type(seen)~='string' then return false,'arguments' end
-  if (action=='add' or action=='update') and not fields_ok(f) then return false,'arguments' end
-  local list=alert_list()
-  owners_fit(#list)
-  local entry
-  if action~='add' then
-   entry=list[index+1]
-   -- the alert the player saw at that index: another change came first (an earlier event of any slot), nothing runs
-   if not entry or entry.index~=index or entry.name~=seen then return false,'alert_moved' end
-  end
-  local ok,err=pcall(function()
-   if action=='add' then
-    local a,keep=alert_struct(f,0)
-    C.AddPlayerAlert2(a);local _=keep
-   elseif action=='update' then
-    local a,keep=alert_struct(f,index)
-    C.UpdatePlayerAlert2(a);local _=keep
-   elseif action=='remove' then C.RemovePlayerAlert(index)
-   elseif action=='mute' then C.MutePlayerAlert(index)
-   else C.UnmutePlayerAlert(index,false) end
-  end)
-  if not ok then return false,'error:'..tostring(err) end
-  local after=#alert_list()
-  if action=='add' and after==#list+1 then S.alert_owners[after]=slot
-  elseif action=='remove' and after==#list-1 then table.remove(S.alert_owners,index+1) end
-  owners_fit(after)
-  owners_changed()
-  alerts_redraw()
-  return true,action..' '..(action=='add' and after-1 or index)..' alerts='..after
- end
- -- A crew member made the pilot of a ship of the slot's faction (coop: the player faction; factions: its own company).
- local function run_assign(slot,args,n)
-  local ship,seed,post=args[1],args[2],args[3]
-  if n~=3 or ship==nil or type(seed)~='string' or not seed:match('^%d+$') or type(post)~='string' or not post:match('^[%w_]+$') then return false,'arguments' end
-  return player_faction(slot,function()
-   if not owned(ship) then return false,'not_owner' end
-   if not C.CanControllableHaveControlEntity(ship,post) then return false,'no_post' end
-   local npc=C.CreateNPCFromPerson(env.ConvertStringTo64Bit(seed),ship)
-   if npc==nil or tonumber(npc)==0 then return false,'no_person' end
-   if not C.SetEntityToPost(ship,npc,post) then return false,'x4_refused:'..post end
-   local signal=(env.X4LAN_UI_REPLAY_STOCK or {}).SignalObject or env.SignalObject
-   signal(env.ConvertStringTo64Bit(decimal(npc)),'npc_state_reinit')
-   alerts_redraw()
-   return true,post..' '..seed
-  end,true)
- end
- S.alert_list=alert_list
  local run={run_craft,run_trade,run_drop,run_purchase,run_research,run_research_cancel,run_terraform,run_terraform_abort,run_trade_part,run_known,
-  run_cancel_deal,run_alert,run_assign}
- local PARTED={[K.KIND.alert]=true,[K.KIND.assign]=true}   -- kinds whose events may come in parts
- local parts={}
+  run_cancel_deal}
  local QUIET_KIND={[10]=true}   -- applied without a row of its own (hundreds in a session); the status counts them
- -- A research Start / Cancel of any slot ran (or was skipped): this client's own click no longer holds its research menu,
- -- and an open research menu is drawn again from the world (its stock redraw, by its own onUpdate after this frame), so
- -- every player sees every player's research and the module it took at once; an expanded node stays expanded.
- local function research_applied(slot)
-  if slot==own_slot and S.research_held>0 then S.research_held=S.research_held-1 end
-  if not env.getElapsedTime then return end
-  for _,menu in ipairs(p.menus and p.menus() or {}) do
-   if type(menu)=='table' and menu.name==K.RESEARCH_MENU and menu.frame and menu.researchmodules then
-    local node=menu.expandedNode
-    local data=type(node)=='table' and type(node.customdata)=='table' and node.customdata.data
-    if not menu.restoreNodeTech and type(data)=='table' and type(data.techdata)=='table' then menu.restoreNodeTech=data.techdata.tech end
-    menu.refresh=env.getElapsedTime()
-    S.research_redraws=S.research_redraws+1
-   end
-  end
- end
  R.ops[K.OP]=function(slot,hex,tick)
   S.join_give()   -- a joiner's catch-up comes before any event of the family
   local kind=tonumber(hex:sub(1,2),16) or 0
   if not run[kind] then gate.ui_replay_fail('ui_inventory_op');return false,'kind' end
-  local body=hex:sub(3)
-  if PARTED[kind] then
-   local whole,why=core.join_call(parts,slot,body)
-   if not whole then
-    if why=='part' then return true,K.KIND_NAME[kind]..' part' end
-    S.skipped=S.skipped+1
-    S.rows[#S.rows+1]=slot..':'..K.KIND_NAME[kind]..':'..plain(why)
-    return false,K.KIND_NAME[kind]..' '..tostring(why)
-   end
-   body=whole
-  end
-  local args,n=core.decode_call(body,R.ctx)
+  local args,n=core.decode_call(hex:sub(3),R.ctx)
   if not args then
    if n=='mismatch' then gate.ui_replay_fail('ui_ref_mismatch') elseif n~='gone' then gate.ui_replay_fail('ui_lua_decode') end
    S.skipped=S.skipped+1
@@ -1169,7 +748,6 @@ function K.session(p)
   S.applying=true
   local ok,what=run[kind](slot,args,n)
   S.applying=false
-  if kind==K.KIND.research or kind==K.KIND.research_cancel then research_applied(slot) end
   if QUIET_KIND[kind] and ok then return ok,K.KIND_NAME[kind]..' '..tostring(what) end
   if ok then S.applied=S.applied+1 else S.skipped=S.skipped+1 end
   S.rows[#S.rows+1]=slot..':'..K.KIND_NAME[kind]..':'..(ok and 'ran' or 'skipped')..':'..plain(what)
@@ -1183,7 +761,7 @@ function K.session(p)
   S.join_give()
   wrap_menus()
   if tick%600==0 then
-   log('UI_INVENTORY_STATUS tick='..tick..' captured='..S.captured..' applied='..S.applied..' skipped='..S.skipped..' refused='..S.refused..' scopes='..S.scopes..' reads='..S.reads..'/'..S.read_failures..' known='..S.known..'/'..S.known_applied..' virtual='..S.virtual..' research_menu='..S.research_held..'/'..S.research_waits..'/'..S.research_redraws..
+   log('UI_INVENTORY_STATUS tick='..tick..' captured='..S.captured..' applied='..S.applied..' skipped='..S.skipped..' refused='..S.refused..' scopes='..S.scopes..' reads='..S.reads..'/'..S.read_failures..' known='..S.known..'/'..S.known_applied..' virtual='..S.virtual..
     ' '..tostring(gate.ui_inventory_status and gate.ui_inventory_status() or '-'))
   end
   -- Research per faction: the lists' part, once a slot from 2 on has one (the gate answers nil before).
@@ -1211,12 +789,12 @@ function K.session(p)
  S.hq_lists=0   -- lists of the own faction's headquarters given to this client's menus (wrap_menus)
  -- This client's own faction, as X4 names it: the player faction, or the slot's own in factions mode.
  -- Inside this client's presentation scope with its own faction in the player faction's place
- -- (lockstep_faction_present.h) that faction is the one named "player".
+ -- (players/factions/faction_present.h) that faction is the one named "player".
  function S.own_faction()
   if gate.faction_present_open and gate.faction_present_open()==1 then return 'player' end
   return p.factions and own_slot~=1 and 'x4lan_player'..own_slot or 'player'
  end
- -- fn inside this client's faction view (lockstep_ui_faction.h: X4's player faction is this client's own for the call, as
+ -- fn inside this client's faction view (players/factions/ui_faction.h: X4's player faction is this client's own for the call, as
  -- for its wrapped menus); without the faction family, or for the player faction itself, fn as it is.
  function S.own_view(fn)
   local opened=gate.ui_faction_view and gate.ui_faction_view(1)
@@ -1245,35 +823,8 @@ end
 --   {tick,'inv_join_state',slots} / {tick,'inv_join_give',text}  test only, canonical (every client's plan, the same tick):
 --                                     the saver's join state as it would ride a package, and a joiner's catch-up from
 --                                     such a text (what the slots' players lack of it is added, on every client alike)
---   {tick,'alert_add',NAME,SECTOR,CLASSES[,INTERVAL]}  the Alerts page's Confirm of a new alert: NAME, watching SECTOR (a
---                                     sector macro, or a slot number: that slot's ship's sector now) for the classes in the
---                                     text CLASSES ('ship_s ship_m'), any owner; kind 12
---   {tick,'alert_mute',NAME} / {tick,'alert_unmute',NAME} / {tick,'alert_remove',NAME}  the alert of that name (X4's list)
---   {tick,'alert_look'}               read only, this client: X4's list (name[:muted],...), the makers, the logbook's alerts
---   {tick,'pilot_assign',SHIP[,ROLE]}  the personnel page's "assign as pilot" of SHIP's first crew member (of ROLE) on a
---                                     ship without a pilot (SHIP: a slot number or a saved ID); kind 13
 K.SCRIPT_OPS={inv_craft=true,inv_trade=true,inv_drop=true,inv_blueprints=true,inv_research=true,inv_research_cancel=true,inv_research_seen=true,inv_research_hqs=true,vcargo=true,
- vcargo_mode=true,inv_join_state=true,inv_join_give=true,alert_add=true,alert_mute=true,alert_unmute=true,alert_remove=true,alert_look=true,pilot_assign=true}
--- A sector's ID: by its macro (every cluster's sectors, as the map lists them), or a slot's ship's sector now.
-function K.script_sector(tools,which)
- local env=tools.env
- local function id64(lua) return env.ConvertStringTo64Bit((tostring(env.ConvertIDTo64Bit(lua)):gsub('U?LL$',''))) end
- if type(which)=='number' then
-  local ok,sector=pcall(env.GetComponentData,tools.slot_lua(which),'sectorid')
-  if ok and sector then return id64(sector) end
-  return nil,'no_sector'
- end
- local want=tostring(which):lower()
- local ok,found=pcall(function()
-  for _,cluster in ipairs(env.GetClusters(true) or {}) do
-   for _,sector in ipairs(env.GetSectors(cluster) or {}) do
-    if tostring(env.GetComponentData(sector,'macro')):lower()==want then return id64(sector) end
-   end
-  end
- end)
- if ok and found then return found end
- return nil,ok and 'no_sector' or 'error'
-end
+ vcargo_mode=true,inv_join_state=true,inv_join_give=true}
 -- The first research module of a faction's headquarters, as the stock research menu finds its own (GetHQs, then
 -- GetResearchModules); nil and the reason without one. The declarations are the stock menu's (the same text again is no error).
 -- [F 9.00] GetNumHQs 0x19b700 counts a faction's headquarters of the player kind only when that faction is g_PlayerFaction
@@ -1382,39 +933,6 @@ function K.script_call(e,tools)
    local out={}
    for i=3,#e do out[#out+1]=tostring(e[i])..'='..tostring(tools.C.HasResearched(e[i])) end
    return 'research_seen '..table.concat(out,' ') end
- end
- -- Player alerts and pilot assignment (kinds 12, 13), as the player information menu's buttons are pressed.
- if op=='alert_add' then return function(S)
-   local I=assert(S.inventory,'ui replay script: the inventory family is off')
-   local sector,why=K.script_sector(tools,e[4])
-   if not sector then return 'alert_add refused='..tostring(why) end
-   local classes={}
-   for class in tostring(e[5] or ''):gmatch('[%w_]+') do classes[#classes+1]=class end
-   local sent=I.alert_script('add',0,'',{name=e[3],message=e[3]..' seen',soundid='',interval=e[6] or 60,repeats=true,muted=false,
-    spaces={sector},objectclasses=classes,objectowners={},objectpurpose='',objectidcode=''})
-   return 'alert_add '..tostring(e[3])..' sector='..(tostring(sector):gsub('ULL$',''))..' sent='..tostring(sent) end
- end
- if op=='alert_mute' or op=='alert_unmute' or op=='alert_remove' then return function(S)
-   local I=assert(S.inventory,'ui replay script: the inventory family is off')
-   for _,a in ipairs(I.alert_list()) do
-    if a.name==e[3] then return op..' '..e[3]..' sent='..tostring(I.alert_script(op:sub(7),a.index,a.name,nil)) end
-   end
-   return op..' '..tostring(e[3])..' not_found' end
- end
- if op=='alert_look' then return function(S)
-   local I=assert(S.inventory,'ui replay script: the inventory family is off')
-   local out={}
-   for _,a in ipairs(I.alert_list()) do out[#out+1]=a.name..(a.muted and ':muted' or '') end
-   local ok,logbook=pcall(tools.env.GetNumLogbook,'alerts')
-   return 'alerts='..#out..' list='..table.concat(out,',')..' owners='..table.concat(I.alert_owners,',')..' logbook_alerts='..tostring(ok and logbook or '-') end
- end
- if op=='pilot_assign' then return function()
-   local menu=tools.menu and tools.menu(K.ALERT_MENU)
-   if not menu or type(menu.buttonPersonnelReplacePilot)~='function' then return 'pilot_assign no_menu' end
-   local person=tools.ship_people(e[3],e[4])[1]
-   if not person then return 'pilot_assign nobody' end
-   local answer=menu.buttonPersonnelReplacePilot(tools.ship_id(e[3]),nil,person.seed)
-   return 'pilot_assign seed='..(tostring(person.seed):gsub('U?LL$',''))..' role='..tostring(person.role)..' answer='..tostring(answer) end
  end
  error('unknown ui inventory script op '..tostring(op))
 end

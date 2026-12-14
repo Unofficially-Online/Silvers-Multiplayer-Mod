@@ -37,6 +37,10 @@ def add_netplay_options(parser, with_port=True):
     parser.add_argument('--chat-name', default=None, metavar='NAME',
                         help="this player's name in the chat (default: the one kept in the multiplayer profile); a continued "
                              'game gives each returning player the slot of its name')
+    parser.add_argument('--chat-key', default=None, metavar='KEY[,KEY]',
+                        help="the keys that open this player's chat: one character, F1..F12 or X4's key name such as backslash "
+                             "(default: the page's Chat key, a /chatkey kept in the profile, else / and \\; a key this player's own "
+                             'X4 controls bind is swapped for a free one, said in one start line)')
     if with_port:
         parser.add_argument('--port', type=int, default=netplay.RELAY_UDP_PORT,
                             help="the relay's UDP port when hosting; the lobby listens on TCP port + 1")
@@ -241,7 +245,8 @@ def lobby_options(args, width, height, request):
                               milestone_session=getattr(args, 'milestone_session', None),
                               milestone_overlay=getattr(args, 'milestone_overlay', None),
                               milestone_keep_flight=getattr(args, 'milestone_keep_flight', False),
-                              chat_name=getattr(args, 'chat_name', None), auto_start=True,
+                              chat_name=getattr(args, 'chat_name', None), chat_key=getattr(args, 'chat_key', None),
+                              auto_start=True,
                               relay_only=bool(getattr(args, 'relay_only', False)),
                               dropin_direct=bool(getattr(args, 'drop_in_direct', False)),
                               start_after=getattr(args, 'start_after', 0) or 0)

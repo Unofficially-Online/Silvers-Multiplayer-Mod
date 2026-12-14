@@ -1,0 +1,26 @@
+//! Render-only presentation, camera banks, motion clocks and display diagnostics.
+mod attachments_follow;
+mod banks_read;
+mod blocks_apply;
+mod c_api;
+mod camera_apply;
+mod camera_sample;
+mod chain_compute;
+mod clock_compute;
+mod control_arm;
+mod frame_draw;
+mod frame_sample;
+mod items_sample;
+mod lua_export;
+mod others_follow;
+mod pace_measure;
+mod pace_write;
+mod pins_verify;
+mod pose_compute;
+mod ship_follow;
+mod state;
+mod status_write;
+mod types;
+mod wide_sample;
+mod wide_write;
+mod x4_needs;

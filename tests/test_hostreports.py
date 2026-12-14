@@ -124,7 +124,7 @@ class HostRecordsCase(FlowCase):
         host, host_backend = self.player(1, 'Silver', host=True)
         self.lobby = Lobby(host.host_inbox, self.logs.append)
         self.addCleanup(self.lobby.close)
-        two, b2 = self.player(2, 'Brightwater', self.lobby.port)
+        two, b2 = self.player(2, 'Bravo2Wing', self.lobby.port)
         three, b3 = self.player(3, 'Mara', self.lobby.port)
         return (host, host_backend), (two, b2), (three, b3)
 
@@ -144,7 +144,7 @@ class ThreePlayers(HostRecordsCase):
         self.assertEqual(len(events), 1, events)
         name, files = next(iter(events.items()))
         self.assertTrue(name.endswith('-desync-step5000'), name)
-        self.assertEqual(files, ['slot1-Silver.zip', 'slot2-Brightwater.zip', 'slot3-Mara.zip'])
+        self.assertEqual(files, ['slot1-Silver.zip', 'slot2-Bravo2Wing.zip', 'slot3-Mara.zip'])
         three_zip = hb.run / 'reports' / name / 'slot3-Mara.zip'
         inside = members(three_zip)
         self.assertIn('live/client3/x4lan-census-t3600.txt', inside)       # the census records around the step
@@ -156,14 +156,14 @@ class ThreePlayers(HostRecordsCase):
         # the host's page lists what arrived (not its own)
         rows = self.fields(host)['host_reports']['rows']
         self.assertEqual(len(rows), 2)
-        self.assertEqual(sorted(row.split(',')[0] for row in rows), ['From Brightwater: desync at step 5', 'From Mara: desync at step 5'])
+        self.assertEqual(sorted(row.split(',')[0] for row in rows), ['From Bravo2Wing: desync at step 5', 'From Mara: desync at step 5'])
         self.assertEqual(self.fields(host)['host_reports']['folder'], str(hb.run / 'reports'))
         self.assertTrue(wait_for(lambda: not list(two.host_outbox.folder.glob('*.zip'))))   # sent, gone from the outbox
         # Send report on the host: everyone's records go along to the developers
         host.request('REPORT|0|desync|')
         self.assertTrue(wait_for(lambda: self.master.more))
         files = self.master.more[-1]['files']
-        self.assertTrue([item for item in files if item.startswith('players/') and item.endswith('slot2-Brightwater.zip')],
+        self.assertTrue([item for item in files if item.startswith('players/') and item.endswith('slot2-Bravo2Wing.zip')],
                         files)
 
     def test_a_stopped_players_record_arrives_while_the_game_goes_on(self):
@@ -173,7 +173,7 @@ class ThreePlayers(HostRecordsCase):
         two.game_over({'outcome': 'played', 'stopped': {'client2': 161}}, b2.run)
         self.assertTrue(wait_for(lambda: any('-stop-player2' in name for name in self.events(hb))), self.logs[-12:])
         name = next(name for name in self.events(hb) if '-stop-player2' in name)
-        record = hb.run / 'reports' / name / 'slot2-Brightwater.zip'
+        record = hb.run / 'reports' / name / 'slot2-Bravo2Wing.zip'
         inside = members(record)
         self.assertIn('runs/20261203-130000-lobby2/launcher.log', inside)
         rows = [item for item in inside if item.endswith('.rows.log.xz')]
@@ -217,21 +217,21 @@ class ThreePlayers(HostRecordsCase):
         self.assertIn('your game\'s logs', hostreports.HOST_LINE)
 
     def test_no_user_name_leaves_the_pc(self):
-        env = {'USERNAME': 'Bravo', 'USERPROFILE': 'C:\\Users\\Bravo', 'COMPUTERNAME': 'BRAVO-PC'}
+        env = {'USERNAME': 'Bravo2', 'USERPROFILE': 'C:\\Users\\Bravo2', 'COMPUTERNAME': 'BRAVO2-PC'}
         with mock.patch.dict(os.environ, env):
             (host, hb), (two, b2), (_three, _b3) = self.game()
             with open(b2.log, 'a', encoding='utf-8') as out:
-                out.write('[=ERROR=] [X4LAN] NATIVE_GATE STOP reason=161 path=C:\\Users\\Bravo\\Documents\\x4 pc=BRAVO-PC\n')
-            write(b2.run / 'launcher.log', 'lobby: C:\\Users\\Bravo\\AppData\\Local\\X4 Online on BRAVO-PC\n')
+                out.write('[=ERROR=] [X4LAN] NATIVE_GATE STOP reason=161 path=C:\\Users\\Bravo2\\Documents\\x4 pc=BRAVO2-PC\n')
+            write(b2.run / 'launcher.log', 'lobby: C:\\Users\\Bravo2\\AppData\\Local\\X4 Online on BRAVO2-PC\n')
             two.client_line(2, SYNC_OUT)
-            self.assertTrue(wait_for(lambda: any('slot2-Brightwater.zip' in f for f in self.events(hb).values())))
-        name = next(name for name, files in self.events(hb).items() if 'slot2-Brightwater.zip' in files)
-        with zipfile.ZipFile(hb.run / 'reports' / name / 'slot2-Brightwater.zip') as archive:
+            self.assertTrue(wait_for(lambda: any('slot2-Bravo2Wing.zip' in f for f in self.events(hb).values())))
+        name = next(name for name, files in self.events(hb).items() if 'slot2-Bravo2Wing.zip' in files)
+        with zipfile.ZipFile(hb.run / 'reports' / name / 'slot2-Bravo2Wing.zip') as archive:
             for item in archive.namelist():
                 data = archive.read(item)
-                self.assertNotIn(b'Bravo\\', data, item)
-                self.assertNotIn(b'BRAVO-PC', data, item)
-                self.assertNotRegex(data.decode('utf-8', 'replace'), r'(?i)(?<![A-Za-z])bravo(?![A-Za-z])', item)
+                self.assertNotIn(b'Bravo2\\', data, item)
+                self.assertNotIn(b'BRAVO2-PC', data, item)
+                self.assertNotRegex(data.decode('utf-8', 'replace'), r'(?i)(?<![A-Za-z])bravo2(?![A-Za-z])', item)
 
 
 class Reader(HostRecordsCase):
@@ -261,7 +261,7 @@ class Reader(HostRecordsCase):
         self.assertRegex(text, r'0*72b')                # the census names the planted object
         table = text[text.index('-- speed per player:'):]
         self.assertRegex(table, r'\n  3 +Mara +54\.0 +1 +54\.0 +9\.5')
-        self.assertRegex(table, r'\n  2 +Brightwater +2\.0 +0 +- +- +1 ')
+        self.assertRegex(table, r'\n  2 +Bravo2Wing +2\.0 +0 +- +- +1 ')
         self.assertTrue((folder / 'unpacked' / 'slot3-Mara' / 'report.json').is_file())
 
 class HostileSenders(unittest.TestCase):
@@ -388,9 +388,9 @@ class HostileSenders(unittest.TestCase):
 
 class Lines(unittest.TestCase):
     def test_the_hosts_page_line(self):
-        self.assertEqual(netplay.host_record_line({'name': 'Brightwater', 'slot': 3, 'kind': 'desync', 'tick': 16200,
+        self.assertEqual(netplay.host_record_line({'name': 'Bravo2Wing', 'slot': 3, 'kind': 'desync', 'tick': 16200,
                                                     'bytes': int(1.2 * (1 << 20))}),
-                         'From Brightwater: desync at step 16,200, 1.2 MB')
+                         'From Bravo2Wing: desync at step 16,200, 1.2 MB')
         self.assertEqual(netplay.host_record_line({'name': '', 'slot': 2, 'kind': 'stop', 'tick': None, 'bytes': 0}),
                          'From Player 2: its game stopped, 0.0 MB')
 

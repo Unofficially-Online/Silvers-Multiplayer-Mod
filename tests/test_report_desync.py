@@ -28,7 +28,7 @@ ROOTS = ('a' * 64, 'b' * 64, 'c' * 64, 'd' * 64)
 
 
 def census_text(tick, rows, state_roots=ROOTS):
-    """A census record as the gate writes it (lockstep_world_hash.h world_record_row): fixed-width rows."""
+    """A census record as the gate writes it (session/world_hash.h world_record_row): fixed-width rows."""
     head = (f'WORLD_RECORD_1 tick={tick} objects=1000 changed={len(rows)} rows={len(rows)} '
             f'state=WORLD_IMPORTED_2:{tick}:1000:{":".join(state_roots)}\n')
     body = ''.join(f'{saved:016x} 02b66080 00000005 {parent:016x} ' + ' '.join(h * 16 for h in hashes) + '\n'

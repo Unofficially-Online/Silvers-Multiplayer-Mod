@@ -18,7 +18,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 GATE = ROOT / '.local/native-lockstep/build/x4lan_gate_64.dll'
-SOAK_ARGS = ['--play-mode', '--drop', 'native_gate_camera_anchor', '--set', 'native_gate_event_rng_play_rows=true',
+SOAK_ARGS = ['--play-mode', '--set', 'native_gate_event_rng_play_rows=true',
              '--sandbox-arg=--device1=none', '--sandbox-arg=--device2=none']
 
 

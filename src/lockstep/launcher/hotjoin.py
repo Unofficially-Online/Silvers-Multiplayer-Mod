@@ -280,6 +280,7 @@ class HotJoinOptions:
     same_pc: bool = False  # test: the host runs on this PC too (session.JoinOptions.same_pc)
     display: int | None = None   # the joiner's window: as session.JoinOptions
     own_settings: object = None  # the joiner's X4 takes the player's own settings (session.JoinOptions.own_settings)
+    config_extra: str = ''       # more lines of the joiner's config (a lobby game's in-place switches: session.JoinOptions)
     focus: bool = True
     never_focus: bool = False
     tile_skip: int = 0
@@ -570,7 +571,8 @@ def early_join(o, slot, recipe, log=print):
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
                                             never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window,
-                                            client_hook=o.client_hook, own_settings=o.own_settings), log)
+                                            client_hook=o.client_hook, own_settings=o.own_settings,
+                                            config_extra=o.config_extra), log)
 
 
 def session_window(host, port, token, slot, window, runs, log=print):
@@ -661,4 +663,5 @@ def hot_join(o, log=print):
                                             steam_fix=o.steam_fix, timeout=o.timeout, close_when_over=o.close_when_over,
                                             player_closes=o.player_closes, tick_hz=None, run_dir=folder, same_pc=o.same_pc, display=o.display, focus=o.focus,
                                             never_focus=o.never_focus, tile_skip=o.tile_skip, window=o.window,
-                                            client_hook=o.client_hook, own_settings=o.own_settings), log)
+                                            client_hook=o.client_hook, own_settings=o.own_settings,
+                                            config_extra=o.config_extra), log)

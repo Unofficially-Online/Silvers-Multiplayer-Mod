@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HEADERS = {
     # name, header, prefix of the defines, stack drop of the recipe
-    'windows': (ROOT / 'src/native/engine/lockstep_exact_reciprocal_sites.h', 'XRCP', 16),
+    'windows': (ROOT / 'src/native/engine/determinism/float/exact_reciprocal_sites.h', 'XRCP', 16),
     'linux': (ROOT / 'src/native/portable_math/preload/exact_reciprocal_linux_sites.h', 'XRCP_LINUX', 144),
 }
 ROW = re.compile(r'^    \{0x([0-9a-f]+)u,(\d+),(\d+),0x([0-9a-f]{16})ULL,\{((?:\{\d+,\d+,\d+,\d+\},?)+)\}\},$', re.M)

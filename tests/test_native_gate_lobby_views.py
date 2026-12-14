@@ -1293,8 +1293,8 @@ class SessionPage(unittest.TestCase):
             self.assertEqual(ui.resync_text(lua.eval(state))[0], text)
 
     def test_the_hosts_restart_from_the_last_save_asked_once_and_on_the_ended_page(self):
-        """10 Dec, the owner's ask: a /restart-like command for the times a game
-        breaks. The host's session page has Restart from the last save (the newest save of the game, named with its time;
+        """10 Dec, the owner: "can we have a similar /restart like command for situations like last time where the game
+        breaks". The host's session page has Restart from the last save (the newest save of the game, named with its time;
         asked once: progress since then is lost); a player has none; the ended page says who can restart, and the host's
         button there restarts at once."""
         def page(slot, state_lua, end=None):
@@ -1465,12 +1465,12 @@ class ReportViews(unittest.TestCase):
         lua, g = self.start()
         state = ("{stamp = 1, phase = 'idle', lines = {}, report_host = {on = true, text = 'Your logs go to the host.'}, "
                  "host_reports = {count = 2, folder = 'C:/runs/game/reports', rows = {"
-                 "'From Brightwater: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'}}}")
+                 "'From Bravo2Wing: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'}}}")
         drawn = self.show(lua, g, state)
         self.clean(g)
         texts = drawn.texts()
         for text in ('Send problem data to the host', 'Your logs go to the host.', "Players' logs: 2 arrived",
-                     'From Brightwater: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'):
+                     'From Bravo2Wing: desync at step 16,200, 1.2 MB', 'From Mara: its game stopped, 0.4 MB'):
             self.assertIn(text, texts)
         drawn.press('On')
         drawn.press('Open folder')

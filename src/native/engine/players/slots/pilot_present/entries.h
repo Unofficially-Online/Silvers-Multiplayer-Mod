@@ -1,0 +1,142 @@
+/* Pilot present, part: X4's presentation calls that open the scope: the UI move, the render, a module's own
+ * call, the camera's view-bank refill and pick, and the probe's own frame. */
+
+/* ---- The UI's move (VBI slot 6) ---- */
+
+static int ophud_enter(void);
+static void ophud_leave(void);
+static int ophud_in_ui; /* presentation/ui/own_predict_hud.h: the HUD on the displayed camera */
+static void pres_ui_move(void *self) {
+    ophud_in_ui = 1;
+    /* before the scope, as slot 10 orders them: the poses, the camera bank, then the presentation */
+    ophud_enter();
+    if (!pres_enter()) {
+        __try {
+            pres_fn.ui_move(self);
+        } __finally {
+            ophud_leave();
+            ophud_in_ui = 0;
+        }
+        pstk_settings_after_ui();
+        return;
+    }
+    InterlockedIncrement64(&pres_ui);
+    /* the HUD's zone scanners on this slot's zone, before X4's UI move (pilot_hud_zone.h) */
+    phz_scope_pass();
+    /* a gate this slot's ship passed: X4's cockpit effect of the player (pilot_transit.h) */
+    ptran_scope_pass();
+    __try {
+        pres_fn.ui_move(self);
+        pres_leave();
+        pres_paused = 0;
+    } __except (pres_fault_filter(GetExceptionInformation(), "ui")) {
+        pres_fault_stop();
+        /* The fault skipped X4's LeaveCriticalSection at the bottom of the entry. */
+        CRITICAL_SECTION *lock = (CRITICAL_SECTION *)((unsigned char *)self + PRES_UI_LOCK);
+        if (lock->OwningThread == (HANDLE)(uintptr_t)GetCurrentThreadId()) {
+            LeaveCriticalSection(lock);
+        }
+    }
+    ophud_leave();
+    ophud_in_ui = 0;
+    pstk_settings_after_ui();
+}
+
+/* ---- The render (VBI slot 10) and a module's own call ---- */
+
+static void hbox_frame(void); /* presentation/ui/hud_boxes.h: the HUD's boxes to this frame's projections */
+/* render_smooth.h: what this call draws against the previous one (a diagnostic, reads only) */
+static void rsm_frame(void);
+static void pres_render_call(render_rng_fn original, void *self) {
+    if (!pres_enter()) {
+        hbox_frame();
+        rsm_frame();
+        original(self);
+        return;
+    }
+    InterlockedIncrement64(&pres_render);
+    __try {
+        hbox_frame();
+        rsm_frame();
+        original(self);
+        pres_leave();
+    } __except (pres_fault_filter(GetExceptionInformation(), "render")) {
+        pres_fault_stop();
+    }
+}
+static int pres_local_enter(void) {
+    if (!pres_enter()) {
+        return 0;
+    }
+    InterlockedIncrement64(&pres_local);
+    return 1;
+}
+static void pres_local_leave(int entered) {
+    if (entered) {
+        pres_leave();
+    }
+}
+
+/* ---- The camera's view-bank refill and pick ---- */
+
+static void pres_refill_call(void *camera) {
+    if (camera != (void *)pres_camera || !pres_enter()) {
+        pres_fn.refill(camera);
+        return;
+    }
+    InterlockedIncrement64(&pres_refills);
+    __try {
+        pres_fn.refill(camera);
+        pres_leave();
+    } __except (pres_fault_filter(GetExceptionInformation(), "refill")) {
+        pres_fault_stop();
+    }
+}
+/* The click's pick was asked for: taken over from X4's own call, in the scope that is open. */
+static void pres_click_take(void *player) {
+    uint32_t asked = 0;
+    if (!pres_fn.click || !read_local(X4B(pnat_base, PRES_CLICK_ASKED), &asked, 4) || !asked) {
+        return;
+    }
+    *(volatile uint32_t *)(X4B(pnat_base, PRES_CLICK_ASKED)) = 0; /* as 9fe5e3 does before its call */
+    InterlockedIncrement64(&pres_clicks);
+    pres_fn.click(player);
+}
+/* foot_figure.h: the own figure the picks pass, right before they run */
+static void ffig_pick_refresh(void);
+static void pres_pick_call(void *player) {
+    ffig_pick_refresh();
+    if (!pres_enter()) {
+        pres_fn.pick(player);
+        return;
+    }
+    InterlockedIncrement64(&pres_picks);
+    __try {
+        pres_fn.pick(player);
+        pres_click_take(player);
+        pres_leave();
+    } __except (pres_fault_filter(GetExceptionInformation(), "pick")) {
+        pres_fault_stop();
+    }
+}
+
+/* ---- The probe's own frame ---- */
+
+/* gate.pilot_present_pause / resume: the probe's own frame runs canonical inside slot 6. The resume
+ * answers 1 when it opened the scope again: the UI replay's scripted clicks run in it as a person's
+ * would, then pause once more. */
+static int pres_pause(void) {
+    if (!pres_open || GetCurrentThreadId() != ui_thread) {
+        return 0;
+    }
+    pres_leave();
+    pres_paused = 1;
+    return 1;
+}
+static int pres_resume(void) {
+    if (pres_paused && !pres_open) {
+        pres_paused = 0;
+        return pres_enter();
+    }
+    return 0;
+}

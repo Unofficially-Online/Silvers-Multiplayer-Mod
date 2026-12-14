@@ -27,7 +27,7 @@ Then x4ls play as for any session (or x4ls host --milestone for netplay). No X4 
 
 What cannot be kept (the gate's own state, not in an X4 save; rebuilt as said):
   - the slots' player objects 2..N themselves: new ones at the take, as in every session, seated in their saved ships
-    (one on foot stands at its saved place, one in its suit is in it: lockstep_pilot_start.h); their inventory, research and blueprints come back, their
+    (one on foot stands at its saved place, one in its suit is in it: players/slots/pilot_start.h); their inventory, research and blueprints come back, their
     encyclopedia and map knowledge of their own (coop shares the player faction's anyway) and the values scripts kept on
     them do not. What a script kept OF them points at nothing after the load: the stories' library steps that watch
     the player's object (md.LIB_Generic.ApproachObject_Handler's default player.entity: "fly to the wreck") keep it.
@@ -75,7 +75,7 @@ FRESH_SCRIPTS = (b'X4LAN_PlayerIdentity',)
 MD_SCRIPT = re.compile(rb'^\s*<script id="\d+" name="([A-Za-z0-9_]+)"(/?)>')
 # A ship a player flew keeps X4's player movement in the save (<movement ... class="player">: its PlayerController, made
 # again at the load). For slots 2..N the gate makes that controller itself at the take and refuses a ship that has one
-# (lockstep_pilot_slots.h pslot_seat_ship: ship_controlled, stop 161; live rk8 continue 24 Nov, both clients at tick 35).
+# (players/slots/pilot_slots.h pslot_seat_ship: ship_controlled, stop 161; live rk8 continue 24 Nov, both clients at tick 35).
 # So only X4's own player's ship keeps it: every other one leaves the copy without a movement element, as an unpiloted
 # hull of a session save has none (it starts at rest; its place is its <offset>).
 PLAYER_MOVEMENT = re.compile(rb'^\s*<movement\b[^>]*\bclass="player"[^>]*?(/?)>')
@@ -308,6 +308,140 @@ class _Sink:
             self.held = None
 
 
+RUNS_SWITCH = 'X4MP_COPY_RUNS'   # '1': one_player's copy by spans (_Source.span); off by default until proven live (batch rule)
+EMPTY_CONNECTIONS = re.compile(rb'^[^\S\n]*<connections>\s*\n[^\S\n]*</connections>', re.M)
+RUN_BLOCK = 16 << 20
+
+
+def runs_on():
+    return os.environ.get(RUNS_SWITCH, '0').strip() == '1'
+
+
+class _Source:
+    """A save's text (a binary file) line by line (line(): with its line end; None at the end) or as spans of whole lines
+    (span()), read in blocks of RUN_BLOCK."""
+
+    def __init__(self, raw, block=None):
+        self.raw, self.block = raw, block or RUN_BLOCK
+        self.buf, self.pos, self.end, self.eof = b'', 0, 0, False   # end: past the last whole line read so far
+
+    def _more(self):
+        while self.pos >= self.end:
+            if self.eof:
+                return False
+            data = self.raw.read(self.block)
+            rest = self.buf[self.pos:]
+            if not data:   # the file's last piece without a line end is a line
+                self.eof = True
+                self.buf, self.pos, self.end = rest, 0, len(rest)
+            else:
+                self.buf, self.pos = rest + data, 0
+                self.end = self.buf.rfind(b'\n') + 1
+        return True
+
+    def whole(self):
+        """Past the last line with its line end read so far: a run never takes the file's last line without one (line()
+        does, as a line)."""
+        return self.buf.rfind(b'\n', self.pos, self.end) + 1 or self.pos if self.eof else self.end
+
+    def line(self):
+        if not self._more():
+            return None
+        nl = self.buf.find(b'\n', self.pos, self.end)
+        stop = self.end if nl < 0 else nl + 1
+        line, self.pos = self.buf[self.pos:stop], stop
+        return line
+
+    def span(self, stack, resting, keep, lines_left=None):
+        """(text, lines): the whole lines from here that one_player's copy only copies, the component lines inside taken as its
+        line loop takes them while nothing is open (each '<component' pushed on stack, each '</component>' popped). It
+        ends before the next line the line loop must see: one of SPAN_STARTS but a component (REST_SPAN_STARTS while a ship at
+        rest is on the stack), another player object than keep, an engine (its travel lines), a '<script id=' anywhere in a
+        line, an empty <connections> pair; never after a <connections> line; at most lines_left lines."""
+        if (lines_left is not None and lines_left <= 0) or not self._more():
+            return b'', 0
+        buf, pos, end = self.buf, self.pos, self.whole()
+        in_rest = sum(1 for _, sid in stack if sid in resting) if resting else 0
+        at, lines, stop = pos, 0, None
+        while stop is None:
+            # the expressions start with the line end before a line (a literal: C speed); a line at the buffer's start
+            # has none, so the first one is tried there on its own
+            starts = REST_SPAN_STARTS if in_rest else SPAN_STARTS
+            m = starts.match(b'\n' + buf[at:buf.find(b'\n', at, end) + 1 or end]) if at == 0 else None
+            if m is not None:
+                p = 0
+            else:
+                m = starts.search(buf, at - 1 if at else 0, end)
+                p = m.start() + 1 if m else end
+            cut = buf.find(b'<script id=', at, p)
+            if cut < 0 and not in_rest and buf.find(b'</connections>', at, p) >= 0:
+                e = EMPTY_CONNECTIONS.search(buf, at, p)
+                cut = e.start() if e else -1
+            if cut >= 0:
+                p, m = buf.rfind(b'\n', at, cut) + 1 or at, None
+                stop = p
+            more = buf.count(b'\n', at, p)
+            if lines_left is not None and lines + more > lines_left:
+                stop = at
+                for _ in range(lines_left - lines):
+                    stop = buf.find(b'\n', stop) + 1
+                lines = lines_left
+                break
+            lines += more
+            if m is None or m.group(1) is None:   # the end of what is read, or a line the line loop looks at
+                stop = p
+                break
+            nl = buf.find(b'\n', p, end)
+            q = end if nl < 0 else nl + 1
+            if lines_left is not None and lines + 1 > lines_left:
+                stop = p
+                break
+            line = buf[p:q]
+            text = line.strip()
+            if m.group(1):   # '</component'
+                if text.startswith(b'</component>') and stack:
+                    if stack.pop()[1] in resting:
+                        in_rest -= 1
+            else:
+                c = COMPONENT.match(line)
+                if c:
+                    kind = ident = None   # _attrs(...).get('class') / .get('id'): the last of each, decoded alone
+                    for k, v in ATTR.findall(c.group(1)):
+                        if k == b'class':
+                            kind = v
+                        elif k == b'id':
+                            ident = v
+                    kind = None if kind is None else kind.decode('utf-8', 'replace')
+                    if kind == 'engine' or (kind == 'player' and _saved(None if ident is None else ident.decode('utf-8', 'replace')) != keep):
+                        stop = p
+                        break
+                    if not text.endswith(b'/>'):
+                        sid = _saved(None if ident is None else ident.decode('utf-8', 'replace'))
+                        stack.append((kind, sid))
+                        if sid in resting:
+                            in_rest += 1
+            lines += 1
+            at = q
+        if stop > pos:   # never after a <connections> line (_Sink: the line loop holds it for an empty pair)
+            last = buf.rfind(b'\n', pos, stop - 1) + 1 or pos
+            if buf[last:stop].strip() == b'<connections>':
+                stop, lines = last, lines - 1
+        if stop <= pos:
+            return b'', 0
+        self.pos = stop
+        return buf[pos:stop], lines
+
+
+# The line starts one_player's copy looks at while nothing is open (a superset: a line that matches goes through the line
+# loop, which copies it unchanged when no branch takes it; _Source.span takes the component lines itself): components,
+# movements, scripts (figures_off: '<script id=' in the line, checked over the whole span as well), an engine's travel,
+# boosts, sounds, autopilots. Inside a ship at rest the connections as well (its travel effect objects; _Sink's
+# <connections> held). Each starts with the line end before the line: a literal, so the search runs at C speed.
+SPAN_STARTS = re.compile(rb'\n[^\S\n]*<(?:(/?)component\b|movement\b|script id=|travel\b|boost |sound |autopilot )')
+REST_SPAN_STARTS = re.compile(rb'\n[^\S\n]*<(?:(/?)component\b|movement\b|script id=|travel\b|boost |sound |autopilot '
+                              rb'|/?connections?\b)')
+
+
 def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     """Copies a session's save with X4's own player only; returns (kept saved ID, {removed saved ID: state}). keep: the
     saved ID of X4's own player; else the one player object with a name (the game start names X4's own player, the gate's
@@ -368,118 +502,140 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     removed, stack, taking, fresh, moving = {}, [], None, False, False
     still, blank, dropping, drop_close, pending, connection = None, None, 0, False, None, None
     number = 0
-    with gz_lines(save) as source, gz_writer(out) as target:
+    runs = runs_on()
+    with gz_lines(save) as raw, gz_writer(out) as target:
         sink = _Sink(target) if resting else target
-        for line in figures_off(source):
-            number += 1
-            text = line.strip()
-            if fresh:
-                fresh = not text.startswith(b'</script>')
-                continue
-            if moving:
-                moving = not text.startswith(b'</movement>')
-                continue
-            if blank is not None:   # inside a velocity, acceleration or path written empty
-                if text.startswith(blank):
-                    blank = None
-                continue
-            if dropping:   # inside a travel effect object left out
-                if text.startswith(b'<component') and not text.endswith(b'/>'):
-                    dropping += 1
-                elif text.startswith(b'</component>'):
-                    dropping -= 1
-                    drop_close = connection if not dropping else False
-                continue
-            if drop_close:   # ...and the connection it sat in (one component per connection; else it stays)
-                held, drop_close = drop_close, False
-                if text.startswith(b'</connection>'):
+        source, figures = _Source(raw), _Figures()
+        while True:
+            # Whole runs of lines this loop only copies, written as they are at C speed (13 Dec, fastsync-3: 26 of a
+            # resync's 45 s prepare were this loop's 8 M lines): only while nothing is open (every state below idle, not
+            # in an engine), up to the next line any branch below looks at but a component's (_Source.span: it takes those
+            # as this loop does) and never over an edit's line.
+            if runs and not (fresh or moving or dropping or drop_close or taking is not None or blank is not None
+                             or pending is not None or still is not None) and figures.idle() \
+                    and (not resting or sink.held is None) and not (stack and stack[-1][0] == 'engine'):
+                run, count = source.span(stack, resting, keep, min(edits) - number - 1 if edits else None)
+                if count:
+                    target.write(run)
+                    number += count
                     continue
-                sink.write(held)
-            if pending is not None:   # a connection of a resting ship: left out with the travel effect object it holds
-                held, pending = pending, None
-                m = COMPONENT.match(line)
-                a = _attrs(m.group(1)) if m else {}
-                if a.get('class') == 'effectobject' and 'travel' in (a.get('macro') or ''):
-                    counts['effects'] += 1
-                    connection = held
-                    if text.endswith(b'/>'):
-                        drop_close = connection
-                    else:
-                        dropping = 1
+            got, done = source.line(), False
+            if got is None:   # the end: a <vars> still held goes out as it is (figures_off)
+                got, figures.held, done = figures.held or (), None, True
+            else:
+                got = figures.feed(got)
+            for line in got:
+                number += 1
+                text = line.strip()
+                if fresh:
+                    fresh = not text.startswith(b'</script>')
                     continue
-                sink.write(held)
-            if still is not None:   # the movement of a resting ship
-                if text.startswith(b'</movement>'):
-                    still = None
-                else:
-                    tag = next((t for t in still if text.startswith(b'<' + t + b'>') or text.startswith(b'<' + t + b' ')), None)
-                    if tag is not None:
-                        if not text.endswith(b'/>'):
-                            blank = b'</' + tag + b'>'
-                            counts['still'] += 1
-                        sink.write(_indent(line) + b'<' + tag + b'/>' + _ending(line))
+                if moving:
+                    moving = not text.startswith(b'</movement>')
+                    continue
+                if blank is not None:   # inside a velocity, acceleration or path written empty
+                    if text.startswith(blank):
+                        blank = None
+                    continue
+                if dropping:   # inside a travel effect object left out
+                    if text.startswith(b'<component') and not text.endswith(b'/>'):
+                        dropping += 1
+                    elif text.startswith(b'</component>'):
+                        dropping -= 1
+                        drop_close = connection if not dropping else False
+                    continue
+                if drop_close:   # ...and the connection it sat in (one component per connection; else it stays)
+                    held, drop_close = drop_close, False
+                    if text.startswith(b'</connection>'):
                         continue
-            if text.startswith(b'<movement'):
-                movement = PLAYER_MOVEMENT.match(line)
-                if movement and stack and _vessel(stack[-1][0]) and stack[-1][1] != own_vessel:
-                    moving = not movement.group(1)
+                    sink.write(held)
+                if pending is not None:   # a connection of a resting ship: left out with the travel effect object it holds
+                    held, pending = pending, None
+                    m = COMPONENT.match(line)
+                    a = _attrs(m.group(1)) if m else {}
+                    if a.get('class') == 'effectobject' and 'travel' in (a.get('macro') or ''):
+                        counts['effects'] += 1
+                        connection = held
+                        if text.endswith(b'/>'):
+                            drop_close = connection
+                        else:
+                            dropping = 1
+                        continue
+                    sink.write(held)
+                if still is not None:   # the movement of a resting ship
+                    if text.startswith(b'</movement>'):
+                        still = None
+                    else:
+                        tag = next((t for t in still if text.startswith(b'<' + t + b'>') or text.startswith(b'<' + t + b' ')), None)
+                        if tag is not None:
+                            if not text.endswith(b'/>'):
+                                blank = b'</' + tag + b'>'
+                                counts['still'] += 1
+                            sink.write(_indent(line) + b'<' + tag + b'/>' + _ending(line))
+                            continue
+                if text.startswith(b'<movement'):
+                    movement = PLAYER_MOVEMENT.match(line)
+                    if movement and stack and _vessel(stack[-1][0]) and stack[-1][1] != own_vessel:
+                        moving = not movement.group(1)
+                        continue
+                    if resting_ship(stack) and taking is None and not text.endswith(b'/>'):
+                        still = REST_ELEMENTS + ((b'targetpoints',) if movement else ())
+                        sink.write(line)
+                        continue
+                if resting and taking is None and stack:
+                    if resting_ship(stack) and text.startswith(b'<boost ') and text.endswith(b'/>'):
+                        counts['boost'] += 1
+                        sink.write(_indent(line) + b'<boost/>' + _ending(line))
+                        continue
+                    if resting_ship(stack) and text.startswith(b'<sound ') and b' travel=' in text:
+                        rest_of = TRAVEL_ATTR.sub(b'', text)
+                        if rest_of != b'<sound/>':
+                            sink.write(_indent(line) + rest_of + _ending(line))
+                        continue
+                    if stack[-1][0] == 'engine' and TRAVEL.match(line) and ship_of(stack) in resting:
+                        counts['travel'] += 1
+                        continue
+                    if text.startswith(b'<connection ') and not text.endswith(b'/>') and ship_of(stack) in resting:
+                        pending = line
+                        continue
+                    if stack[-1] == ('player', keep) and text.startswith(b'<autopilot ') and b' target=' in text:
+                        counts['autopilot'] += 1
+                        sink.write(_indent(line) + TARGET_ATTR.sub(b'', text) + _ending(line))
+                        continue
+                script = MD_SCRIPT.match(line) if text.startswith(b'<script id=') else None
+                if script and script.group(1) in FRESH_SCRIPTS:
+                    fresh = not script.group(2)
                     continue
-                if resting_ship(stack) and taking is None and not text.endswith(b'/>'):
-                    still = REST_ELEMENTS + ((b'targetpoints',) if movement else ())
-                    sink.write(line)
+                if taking is not None:
+                    taking['lines'].append(line)
+                    if text.startswith(b'<component ') and not text.endswith(b'/>'):
+                        taking['depth'] += 1
+                    elif text.startswith(b'</component>'):
+                        taking['depth'] -= 1
+                        if not taking['depth']:
+                            removed[taking['id']] = dict(player_state(taking['lines']), ship=taking['ship'], home=homes.get(taking['id']))
+                            taking = None
                     continue
-            if resting and taking is None and stack:
-                if resting_ship(stack) and text.startswith(b'<boost ') and text.endswith(b'/>'):
-                    counts['boost'] += 1
-                    sink.write(_indent(line) + b'<boost/>' + _ending(line))
+                m = COMPONENT.match(line)
+                if m:
+                    a = _attrs(m.group(1))
+                    if a.get('class') == 'player' and _saved(a.get('id')) != keep:
+                        ship = next((s for c, s in reversed(stack) if (c or '').startswith('ship_')), None)
+                        taking = {'id': _saved(a.get('id')), 'ship': ship, 'depth': 0 if text.endswith(b'/>') else 1, 'lines': [line]}
+                        if not taking['depth']:
+                            removed[taking['id']] = dict(player_state(taking['lines']), ship=ship, home=homes.get(taking['id']))
+                            taking = None
+                        continue
+                    if not text.endswith(b'/>'):
+                        stack.append((a.get('class'), _saved(a.get('id'))))
+                elif text.startswith(b'</component>') and stack:
+                    stack.pop()
+                if number in edits:
+                    sink.write(refs.rewrite(line, edits.pop(number)))
                     continue
-                if resting_ship(stack) and text.startswith(b'<sound ') and b' travel=' in text:
-                    rest_of = TRAVEL_ATTR.sub(b'', text)
-                    if rest_of != b'<sound/>':
-                        sink.write(_indent(line) + rest_of + _ending(line))
-                    continue
-                if stack[-1][0] == 'engine' and TRAVEL.match(line) and ship_of(stack) in resting:
-                    counts['travel'] += 1
-                    continue
-                if text.startswith(b'<connection ') and not text.endswith(b'/>') and ship_of(stack) in resting:
-                    pending = line
-                    continue
-                if stack[-1] == ('player', keep) and text.startswith(b'<autopilot ') and b' target=' in text:
-                    counts['autopilot'] += 1
-                    sink.write(_indent(line) + TARGET_ATTR.sub(b'', text) + _ending(line))
-                    continue
-            script = MD_SCRIPT.match(line) if text.startswith(b'<script id=') else None
-            if script and script.group(1) in FRESH_SCRIPTS:
-                fresh = not script.group(2)
-                continue
-            if taking is not None:
-                taking['lines'].append(line)
-                if text.startswith(b'<component ') and not text.endswith(b'/>'):
-                    taking['depth'] += 1
-                elif text.startswith(b'</component>'):
-                    taking['depth'] -= 1
-                    if not taking['depth']:
-                        removed[taking['id']] = dict(player_state(taking['lines']), ship=taking['ship'], home=homes.get(taking['id']))
-                        taking = None
-                continue
-            m = COMPONENT.match(line)
-            if m:
-                a = _attrs(m.group(1))
-                if a.get('class') == 'player' and _saved(a.get('id')) != keep:
-                    ship = next((s for c, s in reversed(stack) if (c or '').startswith('ship_')), None)
-                    taking = {'id': _saved(a.get('id')), 'ship': ship, 'depth': 0 if text.endswith(b'/>') else 1, 'lines': [line]}
-                    if not taking['depth']:
-                        removed[taking['id']] = dict(player_state(taking['lines']), ship=ship, home=homes.get(taking['id']))
-                        taking = None
-                    continue
-                if not text.endswith(b'/>'):
-                    stack.append((a.get('class'), _saved(a.get('id'))))
-            elif text.startswith(b'</component>') and stack:
-                stack.pop()
-            if number in edits:
-                sink.write(refs.rewrite(line, edits.pop(number)))
-                continue
-            sink.write(line)
+                sink.write(line)
+            if done:
+                break
         if resting:
             sink.close()
     if edits:
@@ -504,28 +660,41 @@ def figures_off(lines):
     heard 'player 2 walks' and stood a second and third Player 2 in player 1's cockpit (live 6 Dec, one more per continue).
     Without its $slot no signal is an instance's, and without its $walks its next step takes the figure out of the room:
     the script's own way. One line out per line in."""
-    inside, held = False, None
+    figures = _Figures()
     for line in lines:
-        if not inside:
+        yield from figures.feed(line)
+    yield from figures.held or ()
+
+
+class _Figures:
+    """figures_off line by line: feed(line) gives the lines that go out now (none while a <vars> of the script is held).
+    idle(): outside the script, nothing held (a line goes out as it came, unless it opens the script)."""
+
+    def __init__(self):
+        self.inside, self.held = False, None
+
+    def idle(self):
+        return not self.inside and self.held is None
+
+    def feed(self, line):
+        if not self.inside:
             m = MD_SCRIPT.match(line) if b'<script id=' in line else None
-            inside = bool(m) and m.group(1).decode() == FOOT_SCRIPT and not m.group(2)
-            yield line
-            continue
+            self.inside = bool(m) and m.group(1).decode() == FOOT_SCRIPT and not m.group(2)
+            return (line,)
         text = line.strip()
-        if held is not None:
-            held.append(line)
-            if text == b'</vars>':
-                figure = FOOT_VARS <= {_figure_vars(one) for one in held}
-                for one in held:
-                    yield re.sub(rb'\s+value="[^"]*"', b'', one) if figure and _figure_vars(one) in ('$slot', '$walks') else one
-                held = None
-            continue
+        if self.held is not None:
+            self.held.append(line)
+            if text != b'</vars>':
+                return ()
+            held, self.held = self.held, None
+            figure = FOOT_VARS <= {_figure_vars(one) for one in held}
+            return [re.sub(rb'\s+value="[^"]*"', b'', one) if figure and _figure_vars(one) in ('$slot', '$walks') else one
+                    for one in held]
         if text == b'<vars>':
-            held = [line]
-            continue
-        inside = not text.startswith(b'</script>')
-        yield line
-    yield from held or ()
+            self.held = [line]
+            return ()
+        self.inside = not text.startswith(b'</script>')
+        return (line,)
 
 
 def foot_places(save, seated=()):
@@ -785,7 +954,7 @@ def continue_session(sidecar, first, save, header, removed, components, places=N
     return out, slots_state
 
 
-# New players of a continued game (add-player, 9 Dec: a third player joins a game saved by two). A save of N players is
+# New players of a continued game (add-player, 9 Dec: "can a third player join a 2 player save?"). A save of N players is
 # continued by N+k (at most 8): slots N+1..N+k are LATE slots. The save has no ship for them, so every PC makes each one's
 # hull at the same early tick of the session (the generated MD of native_gate_session_start.late_hulls_md: the start's own
 # ship and loadout at the start's place, a fixed seed, no safe-position search, as the capture makes a fresh game's hulls)

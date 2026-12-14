@@ -13,7 +13,8 @@ static void inline_test_job(void *payload, void *scratch) {
     memcpy(&previous, INLINE_TLS + GATE_TLS_LINUX_PREVIOUS_TIME, 8);
     memcpy(&rng, INLINE_TLS + GATE_TLS_LINUX_RNG, 8);
     memcpy(&view, INLINE_TLS + GATE_TLS_LINUX_VIEW, 4);
-    assert(!time && !previous && !view && rng == lockstep_seed(LXT_INLINE_DOMAIN, stats.issued, inline_test_jobs + 1, 0, 0, 0));
+    assert(!time && !previous && !view &&
+           rng == lockstep_seed(LXT_INLINE_DOMAIN, stats.issued, inline_test_jobs + 1, 0, 0, 0));
     uint32_t pending, count, maximum;
     memcpy(&pending, inline_test_manager + 0x2e0, 4);
     memcpy(&count, inline_test_manager + 0x350, 4);
@@ -60,18 +61,19 @@ static void test_travel_inline_dispatch(void) {
     boot_phase = 3;
     stats.issued = 7;
     assert(lxt_inline_dispatch(inline_test_queue, inline_test_job, body, INLINE_TLS, manager,
-        (void *)inline_test_job, payload, 1, 0) == 0);
+                               (void *)inline_test_job, payload, 1, 0) == 0);
     uint32_t pending, count;
     memcpy(&pending, path_manager + 0x2e0, 4);
     memcpy(&count, path_manager + 0x350, 4);
     assert(!pending && count == 1 && inline_test_splices == 1);
     memcpy(path_manager + 0x2e0, &one, 4); /* next RunPass submission */
     assert(lxt_inline_dispatch(inline_test_queue, inline_test_job, body, INLINE_TLS, manager,
-        (void *)inline_test_job, payload, 1, 0) == 0);
+                               (void *)inline_test_job, payload, 1, 0) == 0);
     memcpy(&pending, path_manager + 0x2e0, 4);
     memcpy(&count, path_manager + 0x350, 4);
     assert(!pending && count == 1 && inline_test_splices == 2);
-    assert(inline_test_jobs == 2 && !inline_test_forwards && lxt_inline_ordinal == 2 && lxt_inline_passes == 1);
+    assert(inline_test_jobs == 2 && !inline_test_forwards && lxt_inline_ordinal == 2 &&
+           lxt_inline_passes == 1);
     memcpy(path_manager + 0x2e0, &one, 4);
     assert(!memcmp(original, inline_test_tls, sizeof(original)));
     /* Each mismatch exits before either dispatch target and emits a fatal marker. */
@@ -84,7 +86,9 @@ static void test_travel_inline_dispatch(void) {
             close(pipefd[0]);
             assert(dup2(pipefd[1], STDERR_FILENO) >= 0);
             close(pipefd[1]);
-            if (kind == 0) payload[2] = 1;
+            if (kind == 0) {
+                payload[2] = 1;
+            }
             if (kind == 1) {
                 uint32_t two = 2;
                 memcpy(path_manager + 0x2e0, &two, 4);
@@ -94,7 +98,7 @@ static void test_travel_inline_dispatch(void) {
                 memcpy(path_manager + 0x354, &two, 4);
             }
             (void)lxt_inline_dispatch(inline_test_queue, inline_test_job, body, INLINE_TLS, manager,
-                (void *)inline_test_job, payload, 1, 0);
+                                      (void *)inline_test_job, payload, 1, 0);
             _exit(111);
         }
         close(pipefd[1]);
@@ -108,7 +112,7 @@ static void test_travel_inline_dispatch(void) {
     }
     stats.active = 0;
     assert(lxt_inline_dispatch(inline_test_queue, inline_test_job, body, INLINE_TLS, manager,
-        (void *)inline_test_job, payload, 1, 0) == 73);
+                               (void *)inline_test_job, payload, 1, 0) == 73);
     assert(inline_test_forwards == 1 && inline_test_jobs == 2);
     travel_inline_installed = 0;
     path_pass_open = 0;
@@ -156,7 +160,7 @@ static void test_travel_inline_elf(void) {
      * The unmodified hash must fail with these hooks physically installed. */
     assert(laa_agent_install());
     assert(!hash_ok(LX(LXT_INLINE_BODY), 0x24b,
-        "3222ca2e412f8df6cc8db1c64295b34b0f0ce1c377a01a6a329430d6cb0f2229"));
+                    "3222ca2e412f8df6cc8db1c64295b34b0f0ce1c377a01a6a329430d6cb0f2229"));
     assert(lxt_inline_body_pin());
     assert(lxt_inline_arm() && lxt_inline_owned());
     lxt_inline_restore();

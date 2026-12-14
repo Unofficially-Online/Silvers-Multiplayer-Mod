@@ -1,9 +1,9 @@
 """What moves on screen frame by frame, from a client's engine-output.log:  python tools/dev/render_smooth.py LOG [first last]
 
 Reads the rows of the ticks first..last (default 1500 to the end):
-  RENDER_PRESENT (lockstep_render_midstep.h)   every present: drawn frames a second, steps a second, frames per step,
+  RENDER_PRESENT (presentation/render/render_midstep.h)   every present: drawn frames a second, steps a second, frames per step,
                                                the present-to-present intervals
-  RENDER_SMOOTH, RENDER_SMOOTH_CAT (lockstep_render_smooth.h, native_gate_render_smooth_watch)   per class of thing on
+  RENDER_SMOOTH, RENDER_SMOOTH_CAT (presentation/render/render_smooth.h, native_gate_render_smooth_watch)   per class of thing on
       screen (cam_move, cam_turn, zone, far, near, shot), over the frames in which it moves in the simulation:
       still     the share of drawn frames that showed it exactly where the frame before showed it
       share     its part of a simulation step per drawn frame (1.0 = it jumps a whole step at once): p50 / p90 / max

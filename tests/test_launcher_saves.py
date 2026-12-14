@@ -192,11 +192,11 @@ class OverlayTests(unittest.TestCase):
             players = dict(calls)['players']
             return [players[i + 1] for i, a in enumerate(players) if a == '--set'], build_play_overlay.read_recipe(Path(d) / 'ov')
 
-    def test_a_play_overlay_saves_every_ten_minutes_by_default(self):
+    def test_a_play_overlay_saves_every_fifteen_minutes_by_default(self):
         sets, recipe = self.build()
-        self.assertIn('native_gate_save_every=18000', sets)
+        self.assertIn('native_gate_save_every=27000', sets)
         self.assertIn('native_gate_save_keep=3', sets)
-        self.assertEqual(recipe['save_every'], 10)
+        self.assertEqual(recipe['save_every'], 15)
 
     def test_the_interval_is_set_in_minutes_and_zero_is_none(self):
         sets, recipe = self.build('--save-every', '2.5', '--save-keep', '5')

@@ -1,0 +1,57 @@
+//! The event hook: X4's AIScriptContext::HandleScriptEvent (its vtable entry names our hook) inside the script
+//! RNG's scope, with the NPC pilot and the registry origin around it and a fixture actor's row.
+use x4::c::Opaque;
+use x4::data::ai_script_context;
+use x4::guard::{self, Flow};
+use x4::{Address, Cell, image, tls};
+
+use super::c_api;
+use super::sample_begin::{sample_begin, sample_end, unwind_fault};
+use super::types::{EventFn, FRAME_BYTES, FrameScope, KIND_EVENT, OriginScope, PilotScope};
+
+/// X4's event delivery to `context` entered from `back` (C's interrupt_event: X4's handler itself, the thread's
+/// RNG word).
+pub extern "C" fn event_body(context: Opaque, back: Address) {
+    let original = image::address(ai_script_context::function::HANDLE_SCRIPT_EVENT.rva)
+        .as_c_fn::<EventFn>()
+        .expect("AIScriptContext::HandleScriptEvent");
+    event_observe(original, tls::random_word_address(), context, back.value());
+}
+
+/// The script RNG's scope of the event around the observers (C's interrupt_event_observe).
+pub fn event_observe(original: EventFn, rng: Address, context: Opaque, caller: usize) {
+    let frame = FrameScope(Cell::new([0; FRAME_BYTES]));
+    let scoped = c_api::event_scope_enter(&frame, context, rng);
+    guard::finally_flow(
+        || {
+            event_observe_native(original, rng, context, caller);
+            Flow::Done(())
+        },
+        |abnormal| c_api::scope_leave(&frame, scoped, rng, abnormal),
+    );
+}
+
+/// The observers around X4's handler (C's interrupt_event_observe_native): the row closed, the origin closed and
+/// the pilot ended when it returns; an EVENT_UNWIND fault and the origin aborted when X4 unwinds through it.
+fn event_observe_native(original: EventFn, rng: Address, context: Opaque, caller: usize) {
+    let pilot = PilotScope(Cell::new([0; 64]));
+    let pilot_entered = c_api::pilot_begin_event(&pilot, context, rng);
+    let origin = OriginScope(Cell::new([0; 296]));
+    c_api::origin_enter_event(&origin, caller, context, rng);
+    let sample = sample_begin(context, KIND_EVENT, rng);
+    guard::finally_flow(
+        || {
+            original(context);
+            sample_end(sample, context, rng);
+            c_api::origin_leave(&origin, 0);
+            c_api::pilot_end(&pilot, pilot_entered, rng);
+            Flow::Done(())
+        },
+        |abnormal| {
+            if abnormal {
+                unwind_fault(sample, true);
+                c_api::origin_abort(&origin);
+            }
+        },
+    );
+}

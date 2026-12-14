@@ -96,6 +96,46 @@ def write(h, address, data, protect=False):
     assert ok, 'write failed at %x' % address
 
 
+def iat_of(h, base):
+    """Resolve the three window input imports in the current image and verify all three against user32.
+    A different build may place them at different offsets. Refuse a missing or replaced import."""
+    dos = read(h, base, 0x40)
+    pe = base + struct.unpack_from('<I', dos, 0x3c)[0]
+    opt = pe + 24
+    imp_rva = struct.unpack('<I', read(h, opt + 120, 4))[0]          # PE32+: DataDirectory[1] (imports)
+    found = {}
+    at = base + imp_rva
+    while True:
+        oft, _, _, name_rva, ft = struct.unpack('<IIIII', read(h, at, 20))
+        if not name_rva and not ft:
+            break
+        at += 20
+        if read(h, base + name_rva, 11).lower() != b'user32.dll\x00':
+            continue
+        i = 0
+        while True:
+            thunk = struct.unpack('<Q', read(h, base + (oft or ft) + 8 * i, 8))[0]
+            if not thunk:
+                break
+            if not thunk >> 63:
+                fn = read(h, base + (thunk & 0x7fffffff) + 2, 40).split(b'\x00')[0].decode('ascii', 'replace')
+                if fn in IAT:
+                    found[fn] = ft + 8 * i
+            i += 1
+    missing = [n for n in IAT if n not in found]
+    if missing:
+        raise AssertionError('Missing named window input imports %s' % missing)
+    k.GetModuleHandleW.restype = ctypes.c_void_p
+    k.GetProcAddress.restype = ctypes.c_void_p
+    k.GetProcAddress.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    user32 = k.GetModuleHandleW('user32.dll')
+    for n, rva in found.items():
+        held = struct.unpack('<Q', read(h, base + rva, 8))[0]
+        if not held or held != k.GetProcAddress(user32, n.encode()):
+            raise AssertionError('Unexpected window input import %s at %x' % (n, rva))
+    return found
+
+
 def state_file(pid):
     STATE.mkdir(parents=True, exist_ok=True)
     return STATE / ('%d.json' % pid)
@@ -106,6 +146,7 @@ def on(pid, hwnd):
         return json.loads(state_file(pid).read_text())
     h = process(pid)
     base = base_of(h)
+    slots = iat_of(h, base)   # refuse a mismatched image before any allocation or write
     page = k.VirtualAllocEx(h, None, 0x1000, 0x3000, 0x40)
     assert page, 'VirtualAllocEx failed'
     point = page + 0x800                                    # the pointer's place on the screen (POINT), written before each message
@@ -120,10 +161,10 @@ def on(pid, hwnd):
     write(h, point, struct.pack('<ii', p.x, p.y))
     saved = {}
     for name, stub in (('GetCursorPos', page), ('GetForegroundWindow', page + 0x40), ('SetCursorPos', page + 0x80)):
-        slot = base + IAT[name]
+        slot = base + slots[name]
         saved[name] = struct.unpack('<Q', read(h, slot, 8))[0]
         write(h, slot, struct.pack('<Q', stub), protect=True)
-    state = {'pid': pid, 'base': base, 'page': page, 'point': point, 'saved': saved}
+    state = {'pid': pid, 'base': base, 'page': page, 'point': point, 'saved': saved, 'slots': slots}
     state_file(pid).write_text(json.dumps(state))
     return state
 
@@ -134,7 +175,7 @@ def off(pid):
     state = json.loads(state_file(pid).read_text())
     h = process(pid)
     for name, original in state['saved'].items():
-        write(h, state['base'] + IAT[name], struct.pack('<Q', original), protect=True)
+        write(h, state['base'] + state.get('slots', IAT)[name], struct.pack('<Q', original), protect=True)
     state_file(pid).unlink()
 
 

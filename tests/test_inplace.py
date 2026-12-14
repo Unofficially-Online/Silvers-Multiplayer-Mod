@@ -182,8 +182,8 @@ class InplaceWordsTest(unittest.TestCase):
 
 
 class ProgressTest(unittest.TestCase):
-    """10 Dec, the owner during the first in-place resync asked for the page to say so instead of X4 quitting, maybe with a
-    loading bar: each step of the change reaches every client's page through RUN/restart-state.lua."""
+    """10 Dec, the owner during the first in-place resync: 'the ui should say that and not quit x4 as it does now maybe a
+    loading bar as well': each step of the change reaches every client's page through RUN/restart-state.lua."""
     def test_state_file_carries_the_step(self):
         from lockstep.launcher import rejoin
         text = rejoin.play_state_text({'phase': 'play', 'inplace': {'step': 'preparing', 'since': 100, 'expect': 75, 'tick': 2060}})

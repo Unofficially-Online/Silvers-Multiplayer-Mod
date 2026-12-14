@@ -1,0 +1,489 @@
+//! The join's event savers (session/join/join_world/events.h): JOBE (the job engine's schedule at T and the
+//! job hold during the joiner's load imports), EVQ (the census of the events waiting in their sources), EVQT
+//! (every waiting event as a record, with an NPC created event's NPC and an animation tick's listener as
+//! PAYLOAD records beside it) and ANIT's listener list. Every X4 read goes through the join's reader. Kept C,
+//! reached by import: the job switch and the synthetic test objects, the event queue's header (join_evq_at),
+//! the class's type ID (tests replace it), the listener table reads (LSTN), the Path order walk (PORD) and
+//! every counter (the JOIN status row reads them by name).
+use x4::Address;
+use x4::Row;
+use x4::c::*;
+use x4::image::{self, IMAGE_SPAN};
+
+use super::c_api::{self, Tables};
+use super::records::*;
+
+/// JOBE bits: the engine enabled (C's JOIN_JOBE_ENABLED) ...
+pub const JOBE_ENABLED: u32 = 1;
+/// ... running (JOIN_JOBE_RUNNING) ...
+pub const JOBE_RUNNING: u32 = 2;
+/// ... and the global job switch on (JOIN_JOBE_GATE).
+pub const JOBE_GATE: u32 = 4;
+/// U::JobEngine *, a 0x68-byte object (C's JOIN_JOBE_ENGINE).
+pub const JOBE_ENGINE: u32 = 0x6cf_2300;
+/// The job engine's vtable (C's JOIN_JOBE_VT).
+pub const JOBE_VT: u32 = 0x2c4_9ae0;
+/// The event source schedule's tree root (C's JOIN_EVQ_ROOT) ...
+pub const EVQ_ROOT: u32 = 0x2f6_a9c8;
+/// ... its leftmost node (C's JOIN_EVQ_LEFT) ...
+pub const EVQ_LEFT: u32 = 0x2f6_a9e0;
+/// ... and its count (C's JOIN_EVQ_COUNT).
+pub const EVQ_COUNT: u32 = 0x2f6_a9e8;
+/// The most EVQT records one capture writes (C's JOIN_EVQT_MAX).
+pub const EVQT_MAX: u32 = 400_000;
+/// U::KillCheckEvent (C's JOIN_EVQT_KILLCHECK).
+pub const EVQT_KILLCHECK: u32 = 0x2a3_6518;
+/// The classes the joiner rebuilds (C's join_evqt_rebuilt): UpdateEngineParametersEvent, UpdateBuildEvent,
+/// UpdateTradeOffersEvent, KillCheckEvent.
+const EVQT_REBUILT: [u32; 4] = [0x2ba_f650, 0x2ac_1710, 0x2ac_17b8, EVQT_KILLCHECK];
+/// U::NPCCreatedEvent (C's JOIN_NPC_CREATED_EVENT) ...
+pub const NPC_CREATED_EVENT: u32 = 0x2ba_a930;
+/// ... and its NPC's runtime ID (C's JOIN_NPC_CREATED_NPC).
+pub const NPC_CREATED_NPC: usize = 0x18;
+/// U::AnimationTickedEvent (C's JOIN_ANIT_EVENT).
+pub const ANIT_EVENT: u32 = 0x2c8_0470;
+/// The listener type of an animation tick (C's JOIN_ANIT_TYPE).
+pub const ANIT_TYPE: u32 = 19;
+/// An animation tick's bytes (C's JOIN_ANIT_SIZE).
+pub const ANIT_SIZE: u32 = 0x48;
+/// The listener's flag byte (C's JOIN_ANIT_LISTENER_FLAG).
+pub const ANIT_LISTENER_FLAG: usize = 0x20;
+/// U::Animation::DockingBayFenceStateListener (C's JOIN_ANIT_FENCE_VT).
+pub const ANIT_FENCE_VT: u32 = 0x2c7_a628;
+/// U::Animation::CockpitStateListener (C's JOIN_ANIT_COCKPIT_VT).
+pub const ANIT_COCKPIT_VT: u32 = 0x2c7_8290;
+/// The most sources one walk visits ...
+const EVQ_SOURCES: u64 = 200_000;
+/// ... and the most events of one source.
+const EVQ_EVENTS: u64 = 4096;
+/// The census's classes kept for its top text.
+const CENSUS_TOP: usize = 12;
+/// The listeners one source's ticks pair with.
+const ANIT_HEARD: usize = 8;
+
+/// C's `v >= image && X4R(v) < JOIN_FLIGHT_IMAGE ? X4R(v) : 0`: a vtable's 9.00 RVA, 0 outside the image.
+pub fn class_of(vtable: usize) -> u32 {
+    if vtable < image::base() as usize {
+        return 0;
+    }
+    let rva = image::rva900_of(Address::new(vtable));
+    if rva < IMAGE_SPAN as usize { rva as u32 } else { 0 }
+}
+
+/// The job hold (C's join_jobe_hold): the global job switch off (counted), and the engine's running flag off
+/// (0x100 in the count): the main menu's engine would run its update without any Init.
+pub fn jobe_hold() {
+    let switch = c_api::jobe_switch();
+    let engine = jobe_engine();
+    if switch.load_plain::<u8>() != 0 {
+        switch.store_plain::<u8>(0);
+        c_api::jobe_held_add(1);
+    }
+    if !engine.is_null() && engine.offset(9).load_plain::<u8>() != 0 {
+        engine.offset(9).store_plain::<u8>(0);
+        c_api::jobe_held_add(0x100);
+    }
+}
+
+/// The job engine when its vtable is the engine's (the tests' synthetic one first), else NULL (C's
+/// join_jobe_engine).
+pub fn jobe_engine() -> Address {
+    let reader = c_api::reader();
+    let mut engine = c_api::jobe_engine_test();
+    if engine.is_null() {
+        match reader.read::<usize>(image::address(JOBE_ENGINE)) {
+            Some(e) => engine = Address::new(e),
+            None => return Address::NULL,
+        }
+    }
+    if engine.is_null() {
+        return Address::NULL;
+    }
+    match reader.read::<usize>(engine) {
+        Some(vt) if vt == image::address(JOBE_VT).value() => engine,
+        _ => Address::NULL,
+    }
+}
+
+/// The engine's schedule into `r` (C's join_jobe_read): zeroed first; the fields as far as they read; false
+/// when one does not, or the cursor is not shorter than the record's field.
+pub fn jobe_read(engine: Address, r: &mut JobeRecord) -> bool {
+    let reader = c_api::reader();
+    *r = JobeRecord { last: 0, flags: 0, len: 0, cursor: [0; JOBE_CURSOR] };
+    let mut b = [0u8; 2];
+    let mut size = 0u64;
+    let mut capacity = 0u64;
+    if !reader.read_into(engine.offset(8), &mut b)
+        || !read_u64_in_place(reader, engine.offset(0x10), &mut r.last)
+        || !read_u64_in_place(reader, engine.offset(0x28), &mut size)
+        || !read_u64_in_place(reader, engine.offset(0x30), &mut capacity)
+    {
+        return false;
+    }
+    let gate = c_api::jobe_switch().load_plain::<u8>() != 0;
+    r.flags = (if b[0] != 0 { JOBE_ENABLED } else { 0 })
+        | (if b[1] != 0 { JOBE_RUNNING } else { 0 })
+        | (if gate { JOBE_GATE } else { 0 });
+    if size >= JOBE_CURSOR as u64 {
+        return false;
+    }
+    // a short text sits in the engine itself (capacity 15 at most), a longer one behind a pointer
+    let text = if capacity > 15 {
+        match reader.read::<usize>(engine.offset(0x18)) {
+            Some(text) => Address::new(text),
+            None => return false,
+        }
+    } else {
+        engine.offset(0x18)
+    };
+    if size != 0 && !reader.read_into(text, slice_mut(r.cursor.as_mut_ptr().cast::<u8>(), size as usize)) {
+        return false;
+    }
+    r.len = size as u32;
+    true
+}
+
+/// C's `join_read(at, &field, 8)` into a field: what was read stays even when the read fails part way.
+fn read_u64_in_place(reader: Reader, at: Address, field: &mut u64) -> bool {
+    reader.read_into(at, slice_mut((field as *mut u64).cast::<u8>(), 8))
+}
+
+/// JOBE (C's join_capture_jobe): the engine's schedule as t's one record; an unreadable engine counted as a
+/// GRAV fault, as C's.
+pub fn capture_jobe(t: Tables) {
+    let engine = jobe_engine();
+    if engine.is_null() {
+        return;
+    }
+    let mut r = JobeRecord { last: 0, flags: 0, len: 0, cursor: [0; JOBE_CURSOR] };
+    if !jobe_read(engine, &mut r) {
+        c_api::count_grav_fault();
+        return;
+    }
+    t.set_jobe(&r);
+}
+
+/// The next node of X4's red-black trees in order (C's join_evq_next): the right child's leftmost, else the
+/// first parent reached from a left child (64 steps up at most); NULL at the end or on a failed read.
+pub fn evq_next(node: Address) -> Address {
+    let reader = c_api::reader();
+    let Some(right) = reader.read::<usize>(node.offset(0x10)) else {
+        return Address::NULL;
+    };
+    if right != 0 {
+        let mut n = Address::new(right);
+        while let Some(left) = reader.read::<usize>(n.offset(8))
+            && left != 0
+        {
+            n = Address::new(left);
+        }
+        return n;
+    }
+    let mut node = node;
+    for _ in 0..64 {
+        let parent = match reader.read::<usize>(node) {
+            Some(p) if p != 0 => Address::new(p),
+            _ => return Address::NULL,
+        };
+        let Some(parent_right) = reader.read::<usize>(parent.offset(0x10)) else {
+            return Address::NULL;
+        };
+        if parent_right != node.value() {
+            return parent;
+        }
+        node = parent;
+    }
+    Address::NULL
+}
+
+/// The census's counts (C's join_evq_census out parameters).
+pub struct Census<'a> {
+    /// Sources with events.
+    pub sources: &'a mut u32,
+    /// Their events.
+    pub events: &'a mut u32,
+    /// Events due by now + 0.04.
+    pub due: &'a mut u32,
+    /// Unreadable sources or events.
+    pub fault: &'a mut u32,
+}
+
+/// One class of the census's top list: its RVA, events, earliest and latest time.
+#[derive(Clone, Copy)]
+struct TopClass {
+    /// The class: its vtable's 9.00 RVA (0 outside the image).
+    rva: u32,
+    /// Its events.
+    count: u32,
+    /// The earliest time.
+    low: f64,
+    /// The latest time.
+    high: f64,
+}
+
+/// The first readable source node and the walk's length (C's `join_read(join_evq_at(JOIN_EVQ_COUNT)) && count &&
+/// join_read(join_evq_at(JOIN_EVQ_LEFT))`), None when there is none.
+fn evq_first() -> Option<(u64, Address)> {
+    let reader = c_api::reader();
+    let count = reader.read::<u64>(c_api::evq_at(EVQ_COUNT))?;
+    if count == 0 {
+        return None;
+    }
+    reader.read::<usize>(c_api::evq_at(EVQ_LEFT)).map(|node| (count, Address::new(node)))
+}
+
+/// A source node's source and its event tree (+0x28 the source, its +0x20 the queue: +0x28 count, +0x20 first
+/// event); None on a failed read or a NULL source or queue. `runtime` also reads the source's runtime ID first.
+fn source_events(node: Address, runtime: Option<&mut u64>) -> Option<(Address, u64, Address)> {
+    let reader = c_api::reader();
+    let source = reader.read::<usize>(node.offset(0x28)).filter(|&s| s != 0)?;
+    let source = Address::new(source);
+    if let Some(runtime) = runtime {
+        *runtime = reader.read::<u64>(source.offset(8))?;
+    }
+    let queue = reader.read::<usize>(source.offset(0x20)).filter(|&q| q != 0)?;
+    let queue = Address::new(queue);
+    let n = reader.read::<u64>(queue.offset(0x28))?;
+    let first = reader.read::<usize>(queue.offset(0x20))?;
+    Some((source, n, Address::new(first)))
+}
+
+/// An event node's event, the event's vtable and its time bits; None on a failed read or a NULL event.
+fn event_at(node: Address) -> Option<(Address, usize, u64)> {
+    let reader = c_api::reader();
+    let event = reader.read::<usize>(node.offset(0x28)).filter(|&e| e != 0)?;
+    let vtable = reader.read::<usize>(Address::new(event))?;
+    let time = reader.read::<u64>(node.offset(0x20))?;
+    Some((Address::new(event), vtable, time))
+}
+
+/// EVQ (C's join_evq_census): the events waiting in their sources at `now`, read only: sources, events, due by
+/// now + 0.04, faults, and the first 12 classes as "rva*count@lo-hi" (times from now) into `top`.
+pub fn evq_census(now: f64, out: Census<'_>, top: &mut Row<'_>) {
+    *out.sources = 0;
+    *out.events = 0;
+    *out.due = 0;
+    *out.fault = 0;
+    let mut classes = [TopClass { rva: 0, count: 0, low: 0.0, high: 0.0 }; CENSUS_TOP];
+    let Some((count, mut node)) = evq_first() else {
+        top.finish();
+        return;
+    };
+    let mut i = 0u64;
+    while i < count && i < EVQ_SOURCES && !node.is_null() {
+        if let Some((_, n, mut e)) = source_events(node, None) {
+            *out.sources += 1;
+            let mut k = 0u64;
+            while k < n && k < EVQ_EVENTS && !e.is_null() {
+                let Some((_, vtable, time)) = event_at(e) else {
+                    *out.fault += 1;
+                    break;
+                };
+                let t = f64::from_bits(time);
+                *out.events += 1;
+                if t <= now + 0.04 {
+                    *out.due += 1;
+                }
+                census_note(&mut classes, class_of(vtable), t);
+                k += 1;
+                e = evq_next(e);
+            }
+        } else {
+            *out.fault += 1;
+        }
+        i += 1;
+        node = evq_next(node);
+    }
+    for (j, c) in classes.iter().enumerate() {
+        if c.count == 0 || !top.has_room(48) {
+            break;
+        }
+        top.append_text(if j != 0 { "," } else { "" })
+            .append_hex(c.rva)
+            .append_text("*")
+            .append_uint(c.count)
+            .append_text("@")
+            .append_fixed(c.low - now, 3)
+            .append_text("-")
+            .append_fixed(c.high - now, 3);
+    }
+    top.finish();
+}
+
+/// One event of class `rva` at `t` in the census's top list: its class's slot, or the first free one.
+fn census_note(classes: &mut [TopClass; CENSUS_TOP], rva: u32, t: f64) {
+    for c in classes.iter_mut() {
+        if c.count != 0 && c.rva == rva {
+            c.count += 1;
+            if t < c.low {
+                c.low = t;
+            }
+            if t > c.high {
+                c.high = t;
+            }
+            return;
+        }
+        if c.count == 0 {
+            *c = TopClass { rva, count: 1, low: t, high: t };
+            return;
+        }
+    }
+}
+
+/// Whether an event source is an object: its runtime ID looks up to itself (C's join_evqt_source_is_object).
+pub fn evqt_source_is_object(source: Address) -> bool {
+    if source.is_null() {
+        return false;
+    }
+    match c_api::reader().read::<u64>(source.offset(8)) {
+        Some(runtime) if runtime != 0 => c_api::object(runtime) == source,
+        _ => false,
+    }
+}
+
+/// Whether the joiner rebuilds a class (C's join_evqt_is_rebuilt).
+pub fn evqt_is_rebuilt(cls: u32) -> bool {
+    EVQT_REBUILT.contains(&cls)
+}
+
+/// Whether a listener's class is a fence or cockpit state listener (C's join_anit_class).
+pub fn anit_class(rva: u32) -> bool {
+    rva == ANIT_FENCE_VT || rva == ANIT_COCKPIT_VT
+}
+
+/// A source's fence and cockpit listeners of type 19 in order, at most `out.len()` (C's join_anit_listeners):
+/// the first LSTN entry of type 19 only; their count.
+pub fn anit_listeners(source: Address, out: &mut [Address]) -> u32 {
+    let reader = c_api::reader();
+    let mut v = [0usize; 2];
+    let mut lv = [0usize; 2];
+    let mut n = 0usize;
+    if source.is_null() || !c_api::lstn_table(source, &mut v) {
+        return 0;
+    }
+    let mut p = v[0];
+    while p < v[1] {
+        let mut kind = 0u32;
+        if !c_api::lstn_entry(p, &mut kind, &mut lv) || kind != ANIT_TYPE {
+            p = p.wrapping_add(0x28);
+            continue;
+        }
+        let mut q = lv[0];
+        while q < lv[1] && n < out.len() {
+            if let Some(l) = reader.read::<usize>(Address::new(q))
+                && l != 0
+                && let Some(vt) = reader.read::<usize>(Address::new(l))
+                && vt >= image::base() as usize
+            {
+                let rva = image::rva900_of(Address::new(vt));
+                if rva < IMAGE_SPAN as usize && anit_class(rva as u32) {
+                    out[n] = Address::new(l);
+                    n += 1;
+                }
+            }
+            q = q.wrapping_add(8);
+        }
+        break;
+    }
+    n as u32
+}
+
+// Each record: the source's portable key (else its runtime ID, else UNMAPPED), class, type ID, place and time;
+// an NPC created event's NPC and an animation tick's listener (a source's k-th tick with its k-th fence or cockpit
+// listener) as PAYLOAD records beside it. A table that cannot grow ends the capture unsorted, as C's.
+/// EVQT (C's join_capture_evqt): PORD's count, then every waiting event of every source as a record, sorted by
+/// C's qsort.
+pub fn capture_evqt(t: Tables) {
+    let reader = c_api::reader();
+    let mut cap = 0u32;
+    c_api::pord_capture();
+    let Some((count, mut node)) = evq_first() else {
+        return;
+    };
+    let mut i = 0u64;
+    while i < count && i < EVQ_SOURCES && !node.is_null() {
+        let mut runtime = 0u64;
+        if let Some((source, n, mut e)) = source_events(node, Some(&mut runtime)) {
+            let key = if runtime != 0 { c_api::portable_key(runtime) } else { 0 };
+            let mut ticks = 0usize;
+            let mut heard = [Address::NULL; ANIT_HEARD];
+            let mut nheard = None;
+            let mut k = 0u32;
+            while u64::from(k) < n && u64::from(k) < EVQ_EVENTS && !e.is_null() {
+                let Some((event, vtable, time)) = event_at(e) else {
+                    c_api::count_evq_fault();
+                    break;
+                };
+                let cls = class_of(vtable);
+                let r = EvqtRecord {
+                    portable: if key != 0 { key } else { runtime },
+                    cls,
+                    event_type: c_api::evqt_type(cls),
+                    index: k,
+                    flags: if key != 0 {
+                        0
+                    } else if runtime != 0 {
+                        EVQT_RUNTIME
+                    } else {
+                        EVQT_UNMAPPED
+                    },
+                    time,
+                };
+                if !push_evqt(t, &mut cap, &r) {
+                    return;
+                }
+                if r.cls == NPC_CREATED_EVENT
+                    && let Some(npc) = reader.read::<u64>(event.offset(NPC_CREATED_NPC))
+                    && npc != 0
+                {
+                    let npc_key = c_api::portable_key(npc);
+                    let p = EvqtRecord {
+                        portable: if npc_key != 0 { npc_key } else { npc },
+                        flags: EVQT_PAYLOAD | if npc_key != 0 { 0 } else { EVQT_RUNTIME },
+                        ..r
+                    };
+                    if !push_evqt(t, &mut cap, &p) {
+                        return;
+                    }
+                }
+                if r.cls == ANIT_EVENT && r.flags & EVQT_UNMAPPED == 0 {
+                    let heard_n = *nheard.get_or_insert_with(|| anit_listeners(source, &mut heard) as usize);
+                    if ticks < heard_n
+                        && let Some(lvt) = reader.read::<usize>(heard[ticks])
+                        && let Some(flag) = reader.read::<u8>(heard[ticks].offset(ANIT_LISTENER_FLAG))
+                    {
+                        let p = EvqtRecord {
+                            cls: image::rva900_of(Address::new(lvt)) as u32,
+                            event_type: ANIT_TYPE,
+                            index: u32::from(flag),
+                            flags: r.flags | EVQT_PAYLOAD,
+                            ..r
+                        };
+                        if !push_evqt(t, &mut cap, &p) {
+                            return;
+                        }
+                    }
+                    ticks += 1;
+                }
+                k += 1;
+                e = evq_next(e);
+            }
+        } else {
+            c_api::count_evq_fault();
+        }
+        i += 1;
+        node = evq_next(node);
+    }
+    if t.evqt_count() > 1 {
+        t.sort_evqt();
+    }
+}
+
+/// One EVQT record pushed under EVQT_MAX; a full or failed table counted as an EVQ fault (false).
+fn push_evqt(t: Tables, cap: &mut u32, r: &EvqtRecord) -> bool {
+    if t.evqt_count() >= EVQT_MAX || !t.push_evqt(cap, r) {
+        c_api::count_evq_fault();
+        return false;
+    }
+    true
+}

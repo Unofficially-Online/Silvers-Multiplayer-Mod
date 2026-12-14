@@ -1,0 +1,13 @@
+//! Cue name: the static path "<script>.<root>.<...>.<cue>" of an MD cue, read from the cue's own fields through the
+//! caller's reader. One implementation for the hot join's static cue key, the script RNG's cue identity and the NPC
+//! traces: the FNV-1a 64 key of the raw text and the percent-encoded text. Neither holds an address. A level that is
+//! not as expected is refused and counted (cue_refused=, cue_refusal=), never guessed. Always on.
+//! C: determinism/scripts/md/cue_name.h; card RESHAPE/inventory/port/cards/determinism-scripts-md-cue_name.md.
+//! History: docs/native/history/cue_name.md
+mod c_api;
+mod names_read;
+mod paths_walk;
+mod refusals_write;
+mod state;
+mod strings_read;
+pub(super) mod types;

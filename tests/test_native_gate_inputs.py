@@ -1,5 +1,5 @@
 """Protocol 3 input multiplexer: the container codec (Lua mirror vs Python reference, opt-in vs the C
-functions of lockstep_hit_claims.h), the multiplexer's apply/proposal contract, the hit claim carrier,
+functions of determinism/physics/hit_claims.h), the multiplexer's apply/proposal contract, the hit claim carrier,
 the builders, and three synthetic clients running the real probe with pilot, orders and hit sections.
 
 Synthetic clients only: this proves identical demultiplexing, receipts and proposals, not native X4.
@@ -23,7 +23,7 @@ MUX = (DEV / 'native_gate_inputs_core.lua').read_text(encoding='utf-8')
 PROBE = (DEV / 'native_gate_probe.lua').read_text(encoding='utf-8')
 ORDERS_CORE = (DEV / 'native_gate_player_orders_core.lua').read_text(encoding='utf-8')
 ORDERS_GLUE = (DEV / 'native_gate_player_orders.lua').read_text(encoding='utf-8')
-HEADER = ROOT / 'src/native/engine/lockstep_hit_claims.h'
+ENGINE = ROOT / 'src/native/engine'
 sys.path.insert(0, str(DEV))
 import native_gate_inputs as ref  # noqa: E402
 import native_gate_player_orders as orders_ref  # noqa: E402
@@ -37,17 +37,15 @@ CLAIM_HEX = ('12' '00' 'efbe' 'efcdab8967452301' 'd56a170000000000' 'f8ff' 'ff7f
 HITS = '01' + CLAIM_HEX
 OCTREE = '05000000' + '0d' + '00' * 15                                 # nav octree report: W=5, index 6, 8 and 9 built
 NAVMESH = '21030000'                                                   # nav mesh report: the build taken at 801 is done here
-# Stock piloting record v5 (lockstep_pilot_stock.h): flags active, capture 0x0102, no cursor, aim or view, one state event BOOST=1.
+# Stock piloting record v5 (players/input/pilot_stock.h): flags active, capture 0x0102, no cursor, aim or view, one state event BOOST=1.
 STOCK = '05' + '01' + '0201' + '00' * 24 + '00' + '00' * 13 + '01' + '1140' + '01000000'
-UI = '01' + '6400' + '01' + '0102' + '0100'   # UI replay section v1 (lockstep_ui_replay.h): capture 100, one travel start
-FFI = '01' + '03' + '0700' + '01'              # relayed UI FFI calls v1 (lockstep_ui_exports.h): one record, export 7, one bool
+UI = '01' + '6400' + '01' + '0102' + '0100'   # UI replay section v1 (presentation/ui/replay/ui_replay.h): capture 100, one travel start
+FFI = '01' + '03' + '0700' + '01'              # relayed UI FFI calls v1 (presentation/ui/replay/ui_exports.h): one record, export 7, one bool
 HYBRID = '01' + '00' + '3c000000' + '2907000000000000' + '0000' + '00' * 8 + '00'   # hybrid record v1 header, no entries
 JOIN = '01' + '04' + '03' + '58020000'   # hot join record v1 (native_gate_join.py): HANDOVER of slot 3 at tick 600
 CHAT = '01' + '07' + '01' + '01' + '0103' + '566578' + '6869'   # chat part v1 (native_gate_chat_core.lua): one part, Vex says hi
 MAPVIEW = '01' + '01' + '7b00000000' + '00' + '1209000000'   # map changes v1 (native_gate_map_fresh_core.lua): sector 0x7b shown, 0x912 no longer
 SAVE = '01' + '50460000' + '7a1e0000'   # periodic save report v1 (native_gate_save_adapt): the save of tick 18000 took 7802 ms
-# runtime ID recycling cells v1 (lockstep_runtime_ids.h rrc_report_text): round 3, cells 6 and 7 (count, key, check: 14 bytes each)
-IDS = '01' + '03000000' + '0600' + '02' + ('0100' + '2a0000000200' + '112233445566') + ('ffff' + '2a0000000200' + '112233445566')
 
 
 def lua_core():
@@ -64,7 +62,7 @@ def lua_result(value):
 
 
 def lua_sections(table):
-    return {k: table[k] for k in ('pilot', 'chat', 'hits', 'ids', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')
+    return {k: table[k] for k in ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')
             if table[k] is not None}
 
 
@@ -94,7 +92,7 @@ VALID = {
     'hits+octree+orders': (container((0x48, HITS), (0x4f, OCTREE), (0x50, ORDERS)), {'hits': HITS, 'octree': OCTREE, 'orders': ORDERS}),
     'all+octree': (container((0x01, PILOT), (0x48, HITS), (0x4f, OCTREE), (0x50, ORDERS)),
                    {'pilot': PILOT, 'hits': HITS, 'octree': OCTREE, 'orders': ORDERS}),
-    # The nav mesh report (kind 0x4e, lockstep_nav_mesh.h 'agreed') sits between the hot join record and the octree report.
+    # The nav mesh report (kind 0x4e, determinism/navigation/nav_mesh.h 'agreed') sits between the hot join record and the octree report.
     'navmesh': (container((0x4e, NAVMESH)), {'navmesh': NAVMESH}),
     'hits+navmesh+octree+orders': (container((0x48, HITS), (0x4e, NAVMESH), (0x4f, OCTREE), (0x50, ORDERS)),
                                    {'hits': HITS, 'navmesh': NAVMESH, 'octree': OCTREE, 'orders': ORDERS}),
@@ -109,7 +107,7 @@ VALID = {
     # Relayed UI FFI calls (kind 0x58): no legacy form, last in wire order.
     'ffi': (container((0x58, FFI)), {'ffi': FFI}),
     'ui+ffi': (container((0x55, UI), (0x58, FFI)), {'ui': UI, 'ffi': FFI}),
-    # The hybrid sector record (kind 0x59, lockstep_hybrid.h) has no legacy form: alone a container, last in wire order.
+    # The hybrid sector record (kind 0x59, determinism/attention/hybrid.h) has no legacy form: alone a container, last in wire order.
     'hybrid': (container((0x59, HYBRID)), {'hybrid': HYBRID}),
     'stock+ui+hybrid': (container((0x53, STOCK), (0x55, UI), (0x59, HYBRID)), {'stock': STOCK, 'ui': UI, 'hybrid': HYBRID}),
     # Hot join records (kind 0x4a, between hits and octree) have no legacy form: alone a container.
@@ -125,9 +123,6 @@ VALID = {
     'mapview': (container((0x5a, MAPVIEW)), {'mapview': MAPVIEW}),
     'stock+hybrid+mapview': (container((0x53, STOCK), (0x59, HYBRID), (0x5a, MAPVIEW)), {'stock': STOCK, 'hybrid': HYBRID, 'mapview': MAPVIEW}),
     'pilot+ui+save+ffi': (container((0x01, PILOT), (0x55, UI), (0x56, SAVE), (0x58, FFI)), {'pilot': PILOT, 'ui': UI, 'save': SAVE, 'ffi': FFI}),
-    # The runtime ID recycling cells (kind 0x49) have no legacy form: alone a container, right after the hit claims.
-    'ids': (container((0x49, IDS)), {'ids': IDS}),
-    'pilot+hits+ids+join': (container((0x01, PILOT), (0x48, HITS), (0x49, IDS), (0x4a, JOIN)), {'pilot': PILOT, 'hits': HITS, 'ids': IDS, 'join': JOIN}),
 }
 INVALID = [
     ('ABCD', 'encoding'), ('abc', 'encoding'), (PILOT[:-2], 'pilot_length'), ('33', 'channel'), ('4d', 'version'),
@@ -156,9 +151,6 @@ INVALID = [
     (container((0x5a, '02' + MAPVIEW[2:])), 'mapview_length'), (container((0x5a, MAPVIEW[:-2])), 'mapview_length'), (container((0x5a, '01')), 'mapview_length'),
     (container((0x5a, MAPVIEW + '01' + '7b00000000' * 1 + '01' + '7c00000000' + '01' + '7d00000000')), 'mapview_length'),
     (container((0x5a, MAPVIEW), (0x59, HYBRID)), 'order'), (container((0x58, FFI), (0x56, SAVE)), 'order'),
-    (container((0x49, '02' + IDS[2:])), 'ids_length'), (container((0x49, IDS[:-2])), 'ids_length'),
-    (container((0x49, IDS[:14] + '03' + IDS[16:])), 'ids_length'), (container((0x49, IDS[:16])), 'ids_length'),
-    (container((0x4a, JOIN), (0x49, IDS)), 'order'), (container((0x49, IDS), (0x48, HITS)), 'order'),
 ]
 
 
@@ -253,14 +245,15 @@ class CodecTests(unittest.TestCase):
             harness = Path(d) / 'mux.c'
             harness.write_text(c_harness())
             exe = Path(d) / 'mux.exe'
-            subprocess.run([os.environ['X4LAN_ZIG'], 'cc', '-std=c11', '-O1', '-o', str(exe), str(harness)], check=True)
+            subprocess.run([os.environ['X4LAN_ZIG'], 'cc', '-std=c11', '-O1', '-I', str(ENGINE), '-o', str(exe), str(harness)],
+                           check=True)
             out = subprocess.run([str(exe)], input='\n'.join(cases + ['H' + HITS, 'H' + '01' + CLAIM_HEX[:40] + '0080' + CLAIM_HEX[44:]]) + '\n',
                                  capture_output=True, text=True, check=True).stdout.splitlines()
         for text, line in zip(cases, out):
             with self.subTest(blob=text[:24]):
                 try:
                     sections = ref.decode(text)
-                    self.assertEqual(line, 'OK ' + ' '.join(sections.get(k, '-') for k in ('pilot', 'chat', 'hits', 'ids', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')) + ' ' +
+                    self.assertEqual(line, 'OK ' + ' '.join(sections.get(k, '-') for k in ('pilot', 'chat', 'hits', 'join', 'navmesh', 'octree', 'orders', 'stock', 'ui', 'save', 'ffi', 'hybrid', 'mapview')) + ' ' +
                                      (ref.encode(sections) or '-'))
                 except ref.Refused as error:
                     self.assertEqual(line, 'NO ' + str(error))
@@ -281,15 +274,10 @@ def json_to_lua(value):
 
 
 def c_harness():
-    """The container and hit payload functions copied verbatim from the header, with a line driver."""
-    text = HEADER.read_text(encoding='utf-8')
-    defines = '\n'.join(line for line in text.splitlines() if re.match(r'#define (INPUT_|HIT_CLAIM|HIT_CLAIMS_MAX|HIT_INCOMING|HIT_OUTGOING)', line))
-    typedefs = '\n'.join(line for line in text.splitlines() if line.startswith('typedef struct {const unsigned char *pilot') or
-                         line.startswith('typedef struct {unsigned kind,flags;uint16_t observe16'))
-    mux = text[text.index('/* ---- blob multiplexing ---- */'):text.index('/* ---- claims ---- */')]
-    claims = text[text.index('static void hit_claim_encode'):text.index('/* Admission at tick r')]
+    """The header itself (with its parts, and the seed that keys projectiles) and a line driver: the C is not
+    copied, so its layout does not matter. Compiled with -I src/native/engine."""
     return ('#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n#define PILOT_RECORD_BYTES 28u\n#define PILOT_RECORD_VERSION 1u\n'
-            + defines + '\n' + typedefs + '\n' + mux + '\n' + claims + r'''
+            '#include "core/seed_core.h"\n#include "determinism/physics/hit_claims.h"\n' + r'''
 static void hex(const unsigned char *b,size_t n){if(!n){fputs("-",stdout);return;}for(size_t i=0;i<n;i++)printf("%02x",b[i]);}
 int main(void){char line[2048];
  while(fgets(line,sizeof line,stdin)){
@@ -299,7 +287,7 @@ int main(void){char line[2048];
   input_sections s;const char *why;
   if(!input_mux_decode(b,m,&s,&why)){printf("NO %s\n",why);continue;}
   unsigned char again[512];size_t r=input_mux_encode(&s,again,sizeof again);
-  fputs("OK ",stdout);hex(s.pilot,s.pilot_len);putchar(' ');hex(s.chat,s.chat_len);putchar(' ');hex(s.hits,s.hits_len);putchar(' ');hex(s.ids,s.ids_len);putchar(' ');hex(s.join,s.join_len);putchar(' ');hex(s.navmesh,s.navmesh_len);putchar(' ');hex(s.octree,s.octree_len);putchar(' ');
+  fputs("OK ",stdout);hex(s.pilot,s.pilot_len);putchar(' ');hex(s.chat,s.chat_len);putchar(' ');hex(s.hits,s.hits_len);putchar(' ');hex(s.join,s.join_len);putchar(' ');hex(s.navmesh,s.navmesh_len);putchar(' ');hex(s.octree,s.octree_len);putchar(' ');
   hex(s.orders,s.orders_len);putchar(' ');hex(s.stock,s.stock_len);putchar(' ');hex(s.ui,s.ui_len);putchar(' ');hex(s.save,s.save_len);putchar(' ');hex(s.ffi,s.ffi_len);putchar(' ');hex(s.hybrid,s.hybrid_len);putchar(' ');hex(s.mapview,s.mapview_len);putchar(' ');hex(again,r);putchar('\n');
  }
  return 0;}
@@ -410,26 +398,26 @@ class MuxTests(unittest.TestCase):
         # A priority list from before the section keeps working (the report goes last); one naming it is taken as is.
         self.lua.execute("M.set_priority({'hits','pilot','orders'});a=table.concat(M.priority,',')")
         self.lua.execute("M.set_priority({'octree','hits','pilot','orders'});b=table.concat(M.priority,',')")
-        self.assertEqual((g.a, g.b), ('join,save,stock,ui,ffi,hits,chat,pilot,orders,navmesh,octree,mapview,ids,hybrid',
-                                      'join,save,stock,ui,ffi,navmesh,octree,hits,chat,pilot,orders,mapview,ids,hybrid'))
+        self.assertEqual((g.a, g.b), ('join,save,stock,ui,ffi,hits,chat,pilot,orders,navmesh,octree,mapview,hybrid',
+                                      'join,save,stock,ui,ffi,navmesh,octree,hits,chat,pilot,orders,mapview,hybrid'))
         # The nav mesh report may be listed too; unlisted it is offered just before the octree report.
         self.lua.execute("M.set_priority({'navmesh','hits','pilot','orders'});g=table.concat(M.priority,',')")
-        self.assertEqual(g.g, 'join,save,stock,ui,ffi,navmesh,hits,chat,pilot,orders,octree,mapview,ids,hybrid')
+        self.assertEqual(g.g, 'join,save,stock,ui,ffi,navmesh,hits,chat,pilot,orders,octree,mapview,hybrid')
         # Stock may be listed too; unlisted it is offered first (it flies a slot).
         self.lua.execute("M.set_priority({'pilot','stock','orders','hits'});c=table.concat(M.priority,',')")
-        self.assertEqual(g.c, 'join,save,pilot,stock,ui,ffi,orders,hits,chat,navmesh,octree,mapview,ids,hybrid')
+        self.assertEqual(g.c, 'join,save,pilot,stock,ui,ffi,orders,hits,chat,navmesh,octree,mapview,hybrid')
         # The hybrid record may be listed too; unlisted it comes after everything else.
         self.lua.execute("M.set_priority({'hybrid','hits','pilot','orders'});d=table.concat(M.priority,',')")
-        self.assertEqual(g.d, 'join,save,stock,ui,ffi,hybrid,hits,chat,pilot,orders,navmesh,octree,mapview,ids')
+        self.assertEqual(g.d, 'join,save,stock,ui,ffi,hybrid,hits,chat,pilot,orders,navmesh,octree,mapview')
         # Hot join records may be listed too; unlisted they are offered first.
         self.lua.execute("M.set_priority({'hits','pilot','orders','join'});e=table.concat(M.priority,',')")
-        self.assertEqual(g.e, 'save,stock,ui,ffi,hits,chat,pilot,orders,join,navmesh,octree,mapview,ids,hybrid')
+        self.assertEqual(g.e, 'save,stock,ui,ffi,hits,chat,pilot,orders,join,navmesh,octree,mapview,hybrid')
         # The chat (presentation only) may be listed too; unlisted it follows the hit claims.
         self.lua.execute("M.set_priority({'chat','hits','pilot','orders'});f=table.concat(M.priority,',')")
-        self.assertEqual(g.f, 'join,save,stock,ui,ffi,chat,hits,pilot,orders,navmesh,octree,mapview,ids,hybrid')
+        self.assertEqual(g.f, 'join,save,stock,ui,ffi,chat,hits,pilot,orders,navmesh,octree,mapview,hybrid')
         # The periodic save report may be listed too; unlisted it is offered first after the hot join records.
         self.lua.execute("M.set_priority({'hits','pilot','orders','save'});h=table.concat(M.priority,',')")
-        self.assertEqual(g.h, 'join,stock,ui,ffi,hits,chat,pilot,orders,save,navmesh,octree,mapview,ids,hybrid')
+        self.assertEqual(g.h, 'join,stock,ui,ffi,hits,chat,pilot,orders,save,navmesh,octree,mapview,hybrid')
 
     def test_registration_owner_tags_and_malformed_proposals_fail_closed(self):
         self.lua.execute("M.register('orders','orders',section('orders',{}))")

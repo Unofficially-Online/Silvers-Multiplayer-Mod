@@ -14,26 +14,27 @@ import socket
 import struct
 import sys
 import time
+import traceback
 
 # Protocol 3 (docs/LOCKSTEP-NSLOT-WIRE.txt): N=2..8 clients, one opaque input
 # blob of 0..480 lowercase hex characters (whole bytes) per client and tick.
 CLIENTS_MAX = 8
 BLOB_HEX_MAX = 480
-STATE_MAX = {1: 512, 2: 512, 3: 1024}   # matches GATE_STATE_MAX in lockstep_wire.h (protocol 4 as 3)
+STATE_MAX = {1: 512, 2: 512, 3: 1024}   # matches GATE_STATE_MAX in core/net/wire.h (protocol 4 as 3)
 # Protocol 4 = the protocol 3 input wire with a permit window of k=1..8 ticks
-# (--lookahead; GATE_LOOKAHEAD_MAX in lockstep_wire.h). The permit for tick T
+# (--lookahead; GATE_LOOKAHEAD_MAX in core/net/wire.h). The permit for tick T
 # needs every client's report of tick T-1-k (of tick 0 for T <= k+1) and
 # carries the blobs sealed with tick T-1-k (empty for T <= k).
 LOOKAHEAD_MAX = 8
 # Peer links, extension 1 over protocol 4 (--peer-window M; tools/dev/native_gate_peer.py,
-# src/native/engine/lockstep_peer.h): clients also send each sealed proposal straight to the
+# src/native/engine/core/net/peer.h): clients also send each sealed proposal straight to the
 # other players and may run up to M ticks past the newest permit they hold on those copies.
 # The relay then accepts reports up to M ticks past its newest permit and hands out the
 # peer sockets' addresses once every client opted in (NGPHELLO). k + M <= LOOKAHEAD_MAX.
 PEER_VERSION = 1
-# native_gate_tick_hz (src/native/engine/lockstep_tick.h).
-TICK_RATES = tuple(range(20, 61))   # any whole rate 20..60 (lockstep_tick.h)
-# SETA (src/native/engine/lockstep_seta.h, docs/SETA.md): a step advances the game time by dt * speed, speed 1 .. 6 (X4's
+# native_gate_tick_hz (src/native/engine/core/tick.h).
+TICK_RATES = tuple(range(20, 61))   # any whole rate 20..60 (core/tick.h)
+# SETA (src/native/engine/session/seta.h, docs/SETA.md): a step advances the game time by dt * speed, speed 1 .. 6 (X4's
 # own SETA factor); the real time always by dt. Every client's game time stays equal (the clock check below).
 SETA_FACTOR_MAX = 6.0
 
@@ -79,7 +80,7 @@ DESYNC_REPEAT = 600
 
 # --sync-status (docs/NETPLAY.md "Sync view"): once a second every client gets the relay's verdict, presentation only
 # (the gate keeps it for the in-session page and the overlay; nothing of the simulation reads it):
-#   NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>[|<held>]
+#   NGSYNC|1|<token>|<slot>|<compared>|<mismatches>|<first>|<diverged>|<digests>|<rtt>|<k>|<pilot>|<held>|<rate>|<split>|<net>|<step>[|<busy>]
 # compared: the last tick whose reports the relay compared ('-' none yet); first: the first differing tick ('-');
 # diverged: 1 while the digests differ now; digests: 'slot:first 8 hex' of every compared client at that tick; rtt:
 # 'slot:ms' (protocol 5's round trips, '' otherwise); k, pilot: protocol 5's window and pilot delay ('-' otherwise);
@@ -89,10 +90,11 @@ DESYNC_REPEAT = 600
 # fields: |<split>|<net>|<step>: split '<first step>:<last differing step>' of the newest split ('-' none), net 'slot:ms'
 # the network round trip alone (the pong's wait for the client's frame taken out), step 'slot:ms' each PC's own work per
 # step (its NGLOAD). Left out while the restart's word rides along. Old pages ignore fields they do not read.
+# The port can append a busy field (slot:seconds) after the step times. With a restart it follows the rate.
 # Old gates ignore a datagram they do not know (protocols 4 and 5), and the relay sends it only with --sync-status.
 SYNC_VERSION = 1
 # The host removed this player (kick, --control-file): a last field of the NGSYNC the removed client hears with its NGDROP,
-# in the characters the gate's sync view takes (lockstep_sync_view.h); its page reads it (native_gate_probe.lua).
+# in the characters the gate's sync view takes (core/net/sync_view.h); its page reads it (native_gate_probe.lua).
 SYNC_KICKED = b'|ee:dead'
 # The game restarts after a desync (--control-file 'resync W', docs/NETPLAY.md "Restart after a desync"): every NGSYNC
 # ends in SYNC_RESYNC and the host's word W: '1' the host's launcher saves the game to restart it, '2:<where>' it is saved
@@ -102,6 +104,18 @@ SYNC_RESYNC = b'|ee:5e5c'
 RESYNC_WORD = re.compile(r'(0|1|2(?::[0-9a-f,-]{0,110}){0,3})')
 RESYNC_END_S = 30.0   # after '2': every client still there is stopped this long after the word (most leave at once)
 SYNC_EVERY_S = 1.0
+# A client inside a long step (NGBUSY, diagnostics/watches/step_watch.h; 8 Dec: one client's X4 held a step 55 s while its gate's
+# synchronous loads waited on X4's asset loader, and the relay dropped it after the 15 s stall bound, which ended the
+# session because it was the host). Its gate's watch thread says so once a second from BUSY_AFTER_S into the step:
+#   NGBUSY|1|<token>|<slot>|<tick>|<ms>      tick: the step it is in, ms: how long it has been in it
+# While those keep coming (the last one less than BUSY_FRESH_S old, for the tick the others wait for, one either side)
+# the relay holds that slot past the stall drop, up to BUSY_HOLD_S of waiting, then drops it as before. BUSY and HOLD
+# notices name it; the others' sync view carries 'slot:seconds' of every slot held so (a field after held and rate).
+# Never answered. A relay of an earlier release ignores the datagram and a gate of an earlier release never sends one:
+# the 15 s drop as before. Plain UDP with the token, as NGLEAVE: a sealed wire (protocols 3 and 4 with wire crypto)
+# never carries it.
+BUSY_FRESH_S = 5.0
+BUSY_HOLD_S = 120.0
 # The report while a journaled game runs (--input-journal): a light checkpoint every REPORT_LIGHT_S, its states those of
 # the ticks within CHECKPOINT_STATES of the first desync and the last ones (Barrier.light_summary); the full report at
 # the end, indented while it holds at most REPORT_INDENT_TICKS ticks (the C encoder only writes unindented JSON: about
@@ -227,7 +241,7 @@ def canonical(value):
 
 def wall_text(seconds):
     """UTC wall-clock seconds as 2026-12-04T11:32:05.123Z: the at= of the relay's STALL and DROP notices (the gate's
-    STEP_HANG lines in a client's crash note and log use the same form, lockstep_step_watch.h)."""
+    STEP_HANG lines in a client's crash note and log use the same form, diagnostics/watches/step_watch.h)."""
     whole, ms = divmod(int(seconds*1000), 1000)
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(whole))+f'.{ms:03d}Z'
 
@@ -382,6 +396,8 @@ class Barrier:
         self.rate_marks = []       # (time, released) of the policy's last looks: the session's release rate
         self.rate_changes = []
         self.left = {}             # slot -> the stop reason its gate gave (NGLEAVE): it reports no more
+        self.busy = {}             # slot -> (when, tick, ms) of its last NGBUSY: inside a long step, alive
+        self.busy_held = set()     # (slot, tick) held past the stall drop (one HOLD notice each)
         # The session ends with its host (--end-with-host S, set after construction; protocol 5, every netplay game since
         # 0.26.3): once slot 1 is dropped (its player quit or left: NGLEAVE, or it stalled past the drop bound) the others
         # play on for at most S seconds, in which each of their clients saves the game and leaves (the probe's host-left
@@ -438,7 +454,7 @@ class Barrier:
 
     def leave(self, data, address):
         """NGLEAVE|1|<token>|<slot>|<reason>: a client's gate stopped for good (its player quit, left, or its gate stopped), from the
-        slot's own report address only (lockstep_leave.h). With a stall drop the slot is dropped as soon as the others wait for
+        slot's own report address only (session/leave.h). With a stall drop the slot is dropped as soon as the others wait for
         it, not after the bound. Never answered; a client sends it more than once."""
         if len(data) > 96:
             return []
@@ -453,6 +469,42 @@ class Barrier:
             self.left[slot] = int(f[4])
             self.notices.append(f'NATIVE_GATE LEFT slot={slot} reason={self.left[slot]} released={self.released} at={self.wall_at()}')
         return []
+
+    def busy_note(self, data, address, now):
+        """NGBUSY|1|<token>|<slot>|<tick>|<ms> (BUSY_FRESH_S above): the slot is inside a long step, from the slot's own
+        report address only. Never answered; one BUSY notice per slot and tick."""
+        if len(data) > 96:
+            return []
+        try:
+            f = data.decode('ascii').split('|')
+        except UnicodeError:
+            return []
+        if (len(f) != 6 or f[0] != 'NGBUSY' or f[1] != '1' or not hmac.compare_digest(f[2], self.token)
+                or not all(canonical(v) for v in f[3:])):
+            return []
+        slot, tick, ms = int(f[3]), int(f[4]), int(f[5])
+        if slot in self.slots and slot not in self.left and self.peers.get(slot) == address and not self.failed and not self.done:
+            if self.busy.get(slot, (0, -1, 0))[1] != tick:
+                self.notices.append(f'NATIVE_GATE BUSY slot={slot} tick={tick} ms={ms} at={self.wall_at()}')
+            self.busy[slot] = (now, tick, ms)
+        return []
+
+    def busy_holds(self, slot, tick, now, waited):
+        """True while slot says it is inside a long step (NGBUSY) of tick, one either side, its last word less than
+        BUSY_FRESH_S old and the others waiting less than BUSY_HOLD_S: the stall drop waits. One HOLD notice once it does."""
+        seen = self.busy.get(slot)
+        if not seen or waited >= BUSY_HOLD_S or now-seen[0] >= BUSY_FRESH_S or abs(seen[1]-tick) > 1:
+            return False
+        if waited >= self.stall_drop and (slot, tick) not in self.busy_held:
+            self.busy_held.add((slot, tick))
+            self.notices.append(f'NATIVE_GATE HOLD slot={slot} tick={tick} waited_ms={1000*waited:.0f} busy_ms={seen[2]} '
+                                f'at={self.wall_at()}')
+        return True
+
+    def busy_text(self, now):
+        """The sync view's busy field: 'slot:seconds' of every slot whose NGBUSY is fresh, '' none."""
+        return ','.join(f'{s}:{ms//1000}' for s, (at, _, ms) in sorted(self.busy.items())
+                        if now-at < BUSY_FRESH_S and s not in getattr(self, 'dropped', {}) and s not in self.left)
 
     def rate_slots(self):
         """The slots whose load counts (subclasses leave out stand-ins and dropped or absent slots)."""
@@ -511,8 +563,29 @@ class Barrier:
         self.notices.append(f'NATIVE_GATE RATE epoch={epoch} from={start} hz={hz}->{target} why={change["why"]} '
                             f'slot={change["slot"] if change["slot"] is not None else "-"} busy_ms={change["busy_ms"]} '
                             f'frame_ms={change["frame_ms"]} share={change["share"]} room_hz={change["room_hz"]} measured_hz={change["measured_hz"]} '
-                            f'released={self.released} permitted={self.permitted()}')
+                            f'released={self.released} permitted={self.permitted()} frames={self.rate_policy.frames:g} '
+                            f'gentle={int(self.rate_policy.gentle)}')
         return []
+
+    def rate_control(self, words):
+        """The control lines 'rate frames F' (0..1.5) and 'rate gentle 1|0' (native_gate_tick_rate.py): the policy's frame
+        reserve and gentle rule at run time, for ON / OFF phases in one session. The rate itself still moves only by
+        entries of the schedule, so every client switches at the same step. True when taken."""
+        if not self.rate_policy or len(words) != 3 or words[0] != 'rate':
+            return False
+        try:
+            if words[1] == 'frames':
+                self.rate_policy.set_frames(float(words[2]))
+            elif words[1] == 'gentle' and words[2] in ('0', '1'):
+                self.rate_policy.gentle = words[2] == '1'
+            else:
+                return False
+        except ValueError:
+            return False
+        self.rate_controls = getattr(self, 'rate_controls', 0)+1
+        self.notices.append(f'NATIVE_GATE RATE_POLICY released={self.released} hz={self.rate_at(self.released)} '
+                            f'frames={self.rate_policy.frames:g} gentle={int(self.rate_policy.gentle)} controls={self.rate_controls}')
+        return True
 
     def rate_note(self):
         """The players' panel (NGSYNC): <hz>:<slot>:<limit>, the rate now, the PC with the least room (0: unknown) and what
@@ -531,6 +604,8 @@ class Barrier:
             return self.rate_load(data, address, now)
         if data.startswith(b'NGLEAVE|'):
             return self.leave(data, address)
+        if data.startswith(b'NGBUSY|'):
+            return self.busy_note(data, address, now)
         if self.live_inputs and data.startswith((b'NGCMD|', b'NGPOLL|')):
             return self.live_inputs.receive(data, address) if not self.done and not self.failed else []
         if data.startswith(b'NGPHELLO|'):
@@ -788,16 +863,18 @@ class Barrier:
                   '-' if k is None else str(k), '-' if pilot is None else str(pilot)]
         held = getattr(self, 'sync_held', None)
         rate = getattr(self, 'rate', None)
-        resync = getattr(self, 'resync', None)   # the restart after a desync: the host's word, last (SYNC_RESYNC)
-        # (11 Dec) the newest split and each player's network round trip and step time (SYNC_SPLIT_PLAYERS); left out
-        # while a restart's word rides along (the gate takes at most 400 characters)
-        more = not resync
-        if held is not None or rate or more:
-            fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
-        if rate or more:
-            fields.append(self.rate_note() if rate else '')
-        if more:
+        busy = getattr(self, 'sync_busy', '')
+        resync = getattr(self, 'resync', None)
+        resync = (getattr(self, 'resync_slots_told', None) or {}).get(slot) or resync   # the join resync: this slot's own
+        fields.append(','.join(f'{s}:{share}' for s, share in sorted((held or {}).items())))
+        fields.append(self.rate_note() if rate else '')
+        if resync:
+            fields.append(busy)   # keep the restart word last, outside the fields the port reads by position
+        else:
             fields += self.sync_split_players()
+            # Keep the release positions for split, network and step. The gate has 400 bytes after the slot.
+            if busy and len('|'.join(fields[4:])) + 1 + len(busy) < 400:
+                fields.append(busy)
         return '|'.join(fields).encode('ascii')+(SYNC_RESYNC+b':'+resync['word'].encode('ascii') if resync else b'')
 
     def sync_split_players(self):
@@ -827,6 +904,7 @@ class Barrier:
         self.sync_at = now
         shares = getattr(self, 'held_shares', None)   # the relay's loop sets it (PaceWatch.shares)
         self.sync_held = shares(now) if shares else None
+        self.sync_busy = self.busy_text(now)
         gone = getattr(self, 'dropped', {}) or {}
         return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone]
 
@@ -899,6 +977,21 @@ class Barrier:
                                 f'word={word} at={self.resync["wall"]}')
         gone = getattr(self, 'dropped', {}) or {}
         return [(self.peers[s], self.sync_text(s)) for s in self.slots if s in self.peers and s not in gone and s not in self.left]
+
+    def resync_slot_word(self, slot, word, now):
+        """The join resync (fastsync-2, X4MP_JOIN_RESYNC): the host's '2:<where>' for ONE slot (control 'resync-slot K W'):
+        that client alone ends its session for the resync and comes back into this same running session as a late joiner of
+        its own slot (a join game: its rejoin slot is freed once it left, NGLEAVE); the others, the host's own client too,
+        play on and hear nothing. The word is forgotten when the slot is dropped (its rejoiner must not end again)."""
+        if self.failed or self.done or not word.startswith('2') or not RESYNC_WORD.fullmatch(word) or slot not in self.slots:
+            return []
+        told = self.__dict__.setdefault('resync_slots_told', {})
+        told[slot] = {'word': word, 'at': now, 'wall': self.wall_at()}
+        self.notices.append(f'NATIVE_GATE RESYNC_REJOIN slot={slot} tick={self.released} word={word} at={told[slot]["wall"]}')
+        gone = getattr(self, 'dropped', {}) or {}
+        if slot in self.peers and slot not in gone and slot not in self.left:
+            return [(self.peers[slot], self.sync_text(slot))]
+        return []
 
     def resync_slots(self):
         """The slots whose clients end their session at '2' (resync_due waits for them): every slot here; the drop-in
@@ -996,14 +1089,14 @@ class DropBarrier(Barrier):
     it did not report, the relay stands in for it (the reference row's digest and game time, its own real clock offset, an
     empty blob), sends it NGDROP|4 instead of permits and ignores its later reports. Every permit whose proposal tick is at or
     after a slot's first stand-in names that slot in its window field, k/<mask> (two hex digits, bit s-1), so every client
-    sees the drop with the same permit and its records stop with the same proposal tick (lockstep_lookahead.h). Without a
+    sees the drop with the same permit and its records stop with the same proposal tick (core/net/lookahead.h). Without a
     drop the wire is the protocol 4 wire byte for byte. With --wire-crypto a stand-in record carries a zero signature
     (native_gate_crypto.py). Not with --join, --live-inputs or --peer-window.
     stand_in (--stand-in, x4ls play --solo): slots nobody plays, dropped from tick 0 before any client reports. Their rows are
     stand-ins from tick 0 (no real clock offset: they have no tick 0 of their own) and every permit from the first that
     carries proposals (tick k+1, proposal tick 0) names them in its mask, so every client's gate notes them dropped at
     proposal tick 0 (pilot_drop_note c=0): seated and neutral, silent from tick pilot_delay on, long before the pilot window.
-    Slot 1 may be one (the gate's drop path covers MD's player: lockstep_pilot_inputs.h), unlike an absent hot-join slot. A
+    Slot 1 may be one (the gate's drop path covers MD's player: players/input/pilot_inputs.h), unlike an absent hot-join slot. A
     report from a stand-in slot is never admitted. With stand-ins the stall drop bound may be 0 (never drop a played slot)."""
     def __init__(self, *args, stall_report_ms=1000.0, stall_drop_ms=0.0, stand_in=(), **kw):
         super().__init__(*args, **kw)
@@ -1104,7 +1197,8 @@ class DropBarrier(Barrier):
                 at = self.wall_at()
                 self.stalls.append({'slot': s, 'tick': tick, 'reported_ms': round(1000*waited, 1), 'at': at})
                 self.notices.append(f'NATIVE_GATE STALL slot={s} tick={tick} waited_ms={1000*waited:.0f} at={at}')
-        gone = [s for s in missing if waited >= self.stall_drop or s in self.left]   # (left: NGLEAVE, no wait)
+        gone = [s for s in missing if (waited >= self.stall_drop and not self.busy_holds(s, tick, now, waited))
+                or s in self.left]   # (left: NGLEAVE, no wait; busy: NGBUSY, a held wait)
         if not gone:
             return []
         out = []
@@ -1423,6 +1517,134 @@ def never_dont_fragment(sock):
     return True
 
 
+# A send the operating system refuses for a moment: Windows WSAENOBUFS 10055 (no buffer space / a queue full: it ended
+# the relay of a 3-player game on 13 Dec at tick 60160), WSAEWOULDBLOCK 10035; Linux ENOBUFS / EAGAIN. Retried a few
+# times a millisecond apart; any other refused send is counted and dropped. Never fatal: the relay serves the others.
+SEND_TRANSIENT = frozenset({10055, 10035, 105, 11, 35, 55})   # WSAENOBUFS, WSAEWOULDBLOCK, ENOBUFS/EAGAIN (Linux, macOS)
+SEND_RETRIES = 3
+SEND_RETRY_S = 0.001
+
+
+class SendGuard:
+    """sendto that cannot end the relay. A refused datagram is retried briefly (only the first of a burst: later ones to
+    the same destination go once, so a refusing link never stalls the loop for the others) and then dropped; one
+    SEND_REFUSED row when a destination's burst begins and one when it ends (n = datagrams lost), no address in either.
+    A reset (WSAECONNRESET on UDP: a departed peer's ICMP) stays silent, as before."""
+
+    def __init__(self, sock, slot_of=lambda dest: None, sleep=time.sleep, out=print):
+        self.sock, self.slot_of, self.sleep, self.out = sock, slot_of, sleep, out
+        self.refused = 0          # datagrams lost in total
+        self.burst = {}           # dest -> [datagrams lost in its current burst, last error code]
+
+    @staticmethod
+    def code(error):
+        return getattr(error, 'winerror', None) or error.errno or 0
+
+    def send(self, packet, dest, tick=0):
+        tries = 1 if dest in self.burst else 1+SEND_RETRIES
+        for attempt in range(tries):
+            try:
+                self.sock.sendto(packet, dest)
+            except ConnectionResetError:
+                return False
+            except OSError as error:
+                code = self.code(error)
+                if code in SEND_TRANSIENT and attempt+1 < tries:
+                    self.sleep(SEND_RETRY_S)
+                    continue
+                self.refused += 1
+                if dest not in self.burst:
+                    self.burst[dest] = [0, code]
+                    self.out(f'NATIVE_GATE RELAY SEND_REFUSED err={code} dest={self.slot_of(dest)} n=1 tick={tick} '
+                             f'burst=begin', flush=True)
+                self.burst[dest][0] += 1
+                self.burst[dest][1] = code
+                return False
+            else:
+                lost = self.burst.pop(dest, None)
+                if lost:
+                    self.out(f'NATIVE_GATE RELAY SEND_REFUSED err={lost[1]} dest={self.slot_of(dest)} n={lost[0]} '
+                             f'tick={tick} burst=end', flush=True)
+                return True
+        return False
+
+
+# recvfrom's transient refusals besides a reset (handled where it is read): no buffer space, and the network's ICMP
+# answers to an earlier send (WSAENETRESET 10052, WSAENETUNREACH 10051, WSAEHOSTUNREACH 10065; ENETRESET, ENETUNREACH,
+# EHOSTUNREACH, ECONNREFUSED on Linux and macOS).
+RECV_TRANSIENT = SEND_TRANSIENT | frozenset({10052, 10051, 10065, 102, 101, 113, 111, 52, 51, 65, 61})
+
+
+class RecvGuard:
+    """recvfrom's transient refusals: counted, one RECV_REFUSED row when a burst begins and one when it ends; the loop goes
+    on. Any other error (a closed socket, a refused permission) still ends the relay: it cannot serve anyone."""
+
+    def __init__(self, out=print):
+        self.out, self.refused, self.burst = out, 0, None
+
+    def failed(self, error, tick=0):
+        """True when the error ends the relay."""
+        code = SendGuard.code(error)
+        if code not in RECV_TRANSIENT:
+            return True
+        self.refused += 1
+        if self.burst is None:
+            self.burst = [0, code]
+            self.out(f'NATIVE_GATE RELAY RECV_REFUSED err={code} n=1 tick={tick} burst=begin', flush=True)
+        self.burst[0] += 1
+        self.burst[1] = code
+        return False
+
+    def ok(self, tick=0):
+        if self.burst is not None:
+            n, code = self.burst
+            self.burst = None
+            self.out(f'NATIVE_GATE RELAY RECV_REFUSED err={code} n={n} tick={tick} burst=end', flush=True)
+
+
+class PacketErrors:
+    """The last-resort guard of one datagram's handling: an exception a datagram meets inside the barrier (a fault of ours)
+    drops that datagram, not the relay: the first of each kind is printed with its traceback, then every 100th as a count.
+    The client resends an unanswered report, so a fault that repeats is visible as its count."""
+
+    def __init__(self, out=print):
+        self.out, self.seen = out, {}
+
+    def note(self, error, tick=0):
+        frame = traceback.extract_tb(error.__traceback__)[-1] if error.__traceback__ else None
+        key = (type(error).__name__, frame and frame.lineno)
+        n = self.seen[key] = self.seen.get(key, 0)+1
+        if n == 1:
+            text = ''.join(traceback.format_exception(type(error), error, error.__traceback__)).rstrip()
+            self.out(f'NATIVE_GATE RELAY PACKET_ERROR kind={key[0]} line={key[1]} tick={tick} n=1 (datagram dropped)\n{text}',
+                     flush=True)
+        elif n % 100 == 0:
+            self.out(f'NATIVE_GATE RELAY PACKET_ERROR kind={key[0]} line={key[1]} tick={tick} n={n}', flush=True)
+
+
+class SafeOut:
+    """The relay's stdout (its log file): a refused write (a full disk, a closed pipe) loses that row, not the relay."""
+
+    def __init__(self, stream):
+        self.stream, self.lost = stream, 0
+
+    def write(self, text):
+        try:
+            return self.stream.write(text)
+        except (OSError, ValueError):
+            self.lost += 1
+            return len(text)
+
+    def flush(self):
+        try:
+            self.stream.flush()
+        except (OSError, ValueError):
+            self.lost += 1
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 def everyone_left(barrier):
     """Every client still in the session said it left (NGLEAVE)."""
     here = [s for s in barrier.peers if s not in (getattr(barrier, 'dropped', None) or {})]
@@ -1449,6 +1671,8 @@ def next_session(argv, index):
 
 
 def main():
+    if sys.stdout is not None and not isinstance(sys.stdout, SafeOut):
+        sys.stdout = SafeOut(sys.stdout)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bind', default='127.0.0.1')
     p.add_argument('--allow-from', default='', metavar='IP[,IP...]',
@@ -1485,7 +1709,7 @@ def main():
                         "other's IP addresses). Needs --lookahead K >= 1 and K+M <= 8")
     p.add_argument('--tick-hz', type=int, default=60, choices=TICK_RATES, metavar='20..60',
                    help="the clients' native_gate_tick_hz; the timestep and relative-real checks use 1/hz")
-    rate = p.add_argument_group('dynamic step rate (tools/dev/native_gate_tick_rate.py, src/native/engine/lockstep_tick_rate.h)')
+    rate = p.add_argument_group('dynamic step rate (tools/dev/native_gate_tick_rate.py, src/native/engine/core/tick_rate.h)')
     rate.add_argument('--tick-dynamic', default='', metavar='MIN:MAX',
                       help="the step rate follows the slowest client's load within MIN..MAX Hz (--tick-hz is the start rate); "
                            'protocols 4 and 5, not with --peer-window, --live-inputs or --wire-crypto (default off)')
@@ -1494,6 +1718,12 @@ def main():
                            'and rises to one that stays within UP (default 0.98:0.95; lower values are a test knob)')
     rate.add_argument('--tick-dynamic-settle', default='', metavar='DOWN:UP:S',
                       help='policy intervals (0.5 s) in a row before a step down and a step up, and seconds after a change (default 2:6:1)')
+    rate.add_argument('--tick-dynamic-frames', type=float, default=None, metavar='F',
+                      help='the extra drawn frames the rate keeps room for, scaled (1: the old reserve, 0.5 half, 0: none, the '
+                           "steps alone); at run time the control line 'rate frames F' (default 0: the reserve goes to the steps)")
+    rate.add_argument('--tick-dynamic-gentle', nargs='?', const=1, type=int, choices=(0, 1),
+                      help='a step down goes to the highest rate that fits at KEEP, and a step up taken back doubles the wait to '
+                           "go up only to 20 s. Use 0 to disable or 'rate gentle 0' during play (default 1)")
     rate.add_argument('--tick-floor', type=int, default=25, metavar='HZ',
                       help='with --tick-dynamic: no rate below HZ unless the session cannot make it (a PC busy over 39 ms a step, or '
                            'the session behind, for 3 s); then MIN for 60 s at least (default 25; 0: off, the floor is MIN)')
@@ -1548,7 +1778,7 @@ def main():
                           '(native_gate_pilot_early)')
     adaptive.add_argument('--adaptive-delay', action='store_true',
                           help='the input delay follows the step rate and the round trips, once every client said it can (needs '
-                               '--adaptive-early; src/native/engine/lockstep_pilot_early.h)')
+                               '--adaptive-early; src/native/engine/players/input/pilot_early.h)')
     adaptive.add_argument('--adaptive-delay-pace-loss', type=float, default=0.04, metavar='F',
                           help='with --adaptive-delay: one step less input delay than the p90 path needs when the median path '
                                'still lets the steps run at the rate within this share of it (later inputs wait, never a desync; '
@@ -1564,12 +1794,10 @@ def main():
                           help='test only: serve every slot from this recorded input journal (native-inputs.jsonl of a protocol 5 '
                                'session, run again from its start; X4 needs X4LAN_REPLAY_INPUTS=1) and compare the digests with it')
     adaptive.add_argument('--replay-absent', default='', metavar='K[,K...]',
-                          help='with --replay-journal: slots no client plays (served from the journal, never awaited); a slot the '
-                               'recorded game stood in for is --stand-in instead (the drop mask from tick 0, as live)')
+                          help='with --replay-journal: slots no client plays (served from the journal, never awaited)')
     adaptive.add_argument('--replay-log', type=Path, metavar='FILE',
                           help="with --replay-journal: the recorded game's relay.log, for its step rates and input delays (a game at "
-                               'the automatic step rate), its stand-ins (checked against --stand-in) and its later drops (made '
-                               'again at their recorded ticks)')
+                               'the automatic step rate)')
     adaptive.add_argument('--replay-plan', default='', metavar='K:PILOT',
                           help="with --replay-journal: the recorded plan (the relay log's PLAN k and pilot_delay)")
     adaptive.add_argument('--adaptive-forward-window', type=int, default=16, metavar='W',
@@ -1601,7 +1829,8 @@ def main():
     p.add_argument('--control-file', type=Path, metavar='FILE',
                    help="the host's word to the relay, a line each, read when the file changes: 'kick K' (protocol 5) removes "
                         "player K (slot 2..N) at once (the host's Remove on its page; playtest 7 Dec); 'resync W' the restart "
-                        "after a desync (protocol 5 and the drop-in relay, --join)")
+                        "after a desync (protocol 5 and the drop-in relay, --join); 'resync-slot K W' the join resync: slot K alone ends "
+                        "its session and rejoins its slot of this session (a join game)")
     p.add_argument('--end-with-host', type=float, default=0, metavar='S',
                    help='protocol 5 (--adaptive) with --stall-drop-ms: once the host (--host-slot) is dropped, the others play on at '
                         'most S seconds (their clients save the game and leave), then every client still there is stopped '
@@ -1614,8 +1843,7 @@ def main():
                         'plays them (x4ls play --solo, a continued game without some of its saved players): every client sees '
                         'them dropped at proposal tick 0, seated and neutral (DropBarrier; AdaptiveBarrier). Slot 1 may be one; at '
                         'least one slot stays played. Not with --join, --peer-window, --live-inputs or --wire-crypto; '
-                        '--stall-drop-ms may be 0 (never drop a played slot). With --replay-journal: the recorded game\'s '
-                        'stand-ins (its relay.log RELAY STAND_IN line; --replay-log checks them), stood in again as live')
+                        '--stall-drop-ms may be 0 (never drop a played slot)')
     p.add_argument('--status-file', type=Path, help='observe mode: small live JSON status (desync flag, first/last mismatch), '
                    'rewritten atomically on every notice and at most once a second otherwise')
     p.add_argument('--rendezvous-port', type=int, default=0, metavar='P',
@@ -1738,16 +1966,14 @@ def main():
         if not stand_in or len(set(stand_in)) != len(stand_in) or not all(1 <= k <= args.clients for k in stand_in) \
                 or len(stand_in) >= args.clients:
             p.error('--stand-in: slots 1..--clients, each once, at least one slot played')
-        if not args.lookahead or args.join or args.peer_window is not None or args.live_inputs or args.wire_crypto:
-            p.error('--stand-in needs --lookahead K (protocol 4) or --adaptive, and no --join, --peer-window, --live-inputs '
-                    'or --wire-crypto')
-        # With --replay-journal: the recorded game's stand-ins (a continued game without some of its saved players), stood in
-        # again from tick 0 with the same drop mask, as the live relay did (JournalReplayBarrier; checked against --replay-log).
+        if not args.lookahead or args.join or args.peer_window is not None or args.live_inputs or args.wire_crypto or args.replay_journal:
+            p.error('--stand-in needs --lookahead K (protocol 4) or --adaptive, and no --join, --peer-window, --live-inputs, '
+                    '--wire-crypto or --replay-journal')
     if not 1 <= args.host_slot <= args.clients or (args.host_slot != 1 and not args.adaptive):
         p.error('--host-slot K: a slot 1..--clients, other than 1 only with --adaptive')
     if args.host_slot != 1 and args.host_slot in stand_in:   # (slot 1 is the default: x4ls play --solo K stands in for it)
         p.error('--host-slot: the host plays its slot, the relay cannot stand in for it')
-    # Every client builds the absent slot's player at H-2 (lockstep_pilot_inputs.h PILOT_HANDOVER_LEAD): the record must be
+    # Every client builds the absent slot's player at H-2 (players/input/pilot_inputs.h PILOT_HANDOVER_LEAD): the record must be
     # applied at least 3 ticks before H, and it is applied handover-lead ticks before it.
     if args.join and args.join_handover_lead < 3: p.error('--join-handover-lead must be at least 3 (the slot is built at H-2)')
     wire = None
@@ -1771,27 +1997,12 @@ def main():
                 k, pilot = (int(v) for v in args.replay_plan.split(':'))
             except ValueError:
                 p.error('--replay-journal needs --replay-plan K:PILOT')
-            try:
-                absent = [int(v) for v in args.replay_absent.split(',') if v.strip()]
-            except ValueError:
-                p.error('--replay-absent takes slot numbers K[,K...]')
-            if set(absent) & set(stand_in):
-                # a stood-in slot is the live game's stand-in (drop mask from tick 0), not a played slot served from the journal
-                print(f'NATIVE_GATE RELAY REPLAY absent_is_stand_in={",".join(map(str, sorted(set(absent) & set(stand_in))))}', flush=True)
-                absent = [s for s in absent if s not in stand_in]
-            replay = {'journal': load_journal(args.replay_journal), 'plan': (k, pilot), 'absent': absent}
+            replay = {'journal': load_journal(args.replay_journal), 'plan': (k, pilot),
+                      'absent': [int(v) for v in args.replay_absent.split(',') if v.strip()]}
             if args.replay_log:
-                from native_gate_adaptive import recorded_changes, recorded_slots
-                text = args.replay_log.read_text(encoding='utf-8', errors='replace')
-                replay['recorded'], replay['follow'] = recorded_changes(text)
-                recorded_stand_in, replay['drops'] = recorded_slots(text)
-                # Nothing guessed: the stand-ins are the recorded game's, or the replay is not that game.
-                if recorded_stand_in != sorted(stand_in):
-                    p.error(f'--replay-log: the recorded game stood in for slot(s) {",".join(map(str, recorded_stand_in)) or "none"}; '
-                            f'give the same --stand-in (now {",".join(map(str, sorted(stand_in))) or "none"})')
-            print(f'NATIVE_GATE RELAY REPLAY journal={args.replay_journal.name} ticks={len(replay["journal"])} plan={k}:{pilot}'
-                  + (f' stand_in={",".join(map(str, sorted(stand_in)))}' if stand_in else '')
-                  + (f' drops={",".join(f"{s}@{t}" for s, t in replay.get("drops", ()))}' if replay.get('drops') else ''), flush=True)
+                from native_gate_adaptive import recorded_changes
+                replay['recorded'], replay['follow'] = recorded_changes(args.replay_log.read_text(encoding='utf-8', errors='replace'))
+            print(f'NATIVE_GATE RELAY REPLAY journal={args.replay_journal.name} ticks={len(replay["journal"])} plan={k}:{pilot}', flush=True)
             if args.adaptive_forward:   # the permits carry the journal's proposals, never the live ones a forwarded copy holds
                 print('NATIVE_GATE RELAY REPLAY forward=off (a replay serves the journal: no forwarded copies)', flush=True)
         elif args.replay_plan:
@@ -1864,6 +2075,10 @@ def main():
         try:
             lo, hi = tick_rate.parse_range(args.tick_dynamic, TICK_RATES)
             policy = {'floor': args.tick_floor or None}
+            if args.tick_dynamic_gentle is not None:
+                policy['gentle'] = bool(args.tick_dynamic_gentle)
+            if args.tick_dynamic_frames is not None:
+                policy['frames'] = args.tick_dynamic_frames
             if args.tick_dynamic_busy:
                 policy['keep'], policy['up'] = (float(v) for v in args.tick_dynamic_busy.split(':'))
             if args.tick_dynamic_settle:
@@ -1874,9 +2089,11 @@ def main():
         except ValueError as error: p.error(f'--tick-dynamic: {error}')
         print(f'NATIVE_GATE RELAY TICK_DYNAMIC min={lo} max={hi} start={args.tick_hz} lead={tick_rate.LEAD} '
               f'busy={barrier.rate_policy.keep:g}:{barrier.rate_policy.up:g} plan={barrier.rate_plan_hz} '
-              f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g} floor={barrier.rate_policy.floor or lo}', flush=True)
-    elif args.tick_dynamic_busy or args.tick_dynamic_settle or args.tick_dynamic_plan:
-        p.error('--tick-dynamic-busy, --tick-dynamic-settle and --tick-dynamic-plan need --tick-dynamic')
+              f'settle={barrier.rate_policy.down_settle}:{barrier.rate_policy.up_settle}:{barrier.rate_policy.settle_s:g} floor={barrier.rate_policy.floor or lo} '
+              f'frames={barrier.rate_policy.frames:g} gentle={int(barrier.rate_policy.gentle)}', flush=True)
+    elif (args.tick_dynamic_busy or args.tick_dynamic_settle or args.tick_dynamic_plan or args.tick_dynamic_gentle is not None
+          or args.tick_dynamic_frames is not None):
+        p.error('--tick-dynamic-busy, --tick-dynamic-settle, --tick-dynamic-plan, --tick-dynamic-frames and --tick-dynamic-gentle need --tick-dynamic')
     barrier.host_slot = args.host_slot
     if args.host_slot != 1:
         print(f'NATIVE_GATE RELAY HOST_SLOT slot={args.host_slot}', flush=True)
@@ -1895,6 +2112,8 @@ def main():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     never_dont_fragment(s)
     s.bind((args.bind, args.port));s.settimeout(.1)
+    sends = SendGuard(s, lambda dest: slot_of(dest))   # a refused send is counted and dropped, never the relay's end (13 Dec)
+    receives, packet_errors = RecvGuard(), PacketErrors()
     rendezvous = None
     if args.rendezvous_port:
         spec = importlib.util.spec_from_file_location('native_gate_rendezvous', Path(__file__).with_name('native_gate_rendezvous.py'))
@@ -1909,6 +2128,8 @@ def main():
     def report_text(light=False):
         summary = barrier.summary(light)
         if wire: summary['wire_crypto'] = wire.summary()
+        if sends.refused or receives.refused:   # datagrams the operating system refused (SendGuard, RecvGuard)
+            summary['refused'] = {'sends': sends.refused, 'receives': receives.refused}
         if light or len(barrier.states) <= REPORT_INDENT_TICKS:
             return json.dumps(summary, indent=2)+'\n'
         return json.dumps(summary, separators=(',', ':'))+'\n'
@@ -1942,7 +2163,10 @@ def main():
     def write_status(now):
         if not args.status_file:
             return
-        atomic_write(args.status_file, json.dumps(barrier.status(now))+'\n')
+        status = barrier.status(now)
+        if sends.refused:   # the launcher's page: 'the network refused N packets; the game continued'
+            status['send_refused'] = sends.refused
+        atomic_write(args.status_file, json.dumps(status)+'\n')
     write_status(time.perf_counter())
     # --input-journal: the proposals a permit releases are durable before it is sent, one
     # line per tick, without rewriting the history; the full report becomes a checkpoint.
@@ -1973,7 +2197,7 @@ def main():
 
     def read_control(now):
         """New lines of --control-file: 'kick K' (protocol 5's barrier.kick), 'resync W' (the restart after a desync:
-        barrier.resync_word). Each line acts once, in order."""
+        barrier.resync_word), 'resync-slot K W' (the join resync: barrier.resync_slot_word). Each line acts once, in order."""
         try:
             mtime = args.control_file.stat().st_mtime_ns
         except OSError:
@@ -1996,6 +2220,12 @@ def main():
                 # drop-in slots refused the host's resync here)
                 print(f'NATIVE_GATE RELAY CONTROL resync word={words[1]}', flush=True)
                 out += barrier.resync_word(words[1], now)
+            elif words and words[0] == 'rate' and hasattr(barrier, 'rate_control') and barrier.rate_control(words):
+                print(f'NATIVE_GATE RELAY CONTROL {" ".join(words)}', flush=True)
+            elif len(words) == 3 and words[0] == 'resync-slot' and words[1].isdigit() and RESYNC_WORD.fullmatch(words[2]) \
+                    and hasattr(barrier, 'resync_slot_word'):   # the join resync (fastsync-2): one slot leaves and rejoins
+                print(f'NATIVE_GATE RELAY CONTROL resync-slot slot={words[1]} word={words[2]}', flush=True)
+                out += barrier.resync_slot_word(int(words[1]), words[2], now)
             elif words:
                 print(f'NATIVE_GATE RELAY CONTROL refused line={line[:40]!r}', flush=True)
         control['done'] = CONTROL_DONE[0] = len(lines)
@@ -2004,8 +2234,7 @@ def main():
     def deliver(packet, dest):
         nonlocal order
         if not delay:
-            try: s.sendto(packet, dest)
-            except ConnectionResetError: pass
+            sends.send(packet, dest, barrier.released)
             return
         if delay.dropped():
             return
@@ -2019,8 +2248,7 @@ def main():
                 while outbound and outbound[0][0] <= now:
                     due, _, packet, dest = heapq.heappop(outbound)
                     timing.sent(due, now)
-                    try: s.sendto(packet, dest)
-                    except ConnectionResetError: pass
+                    sends.send(packet, dest, barrier.released)
                 # Protocol 5: pings, the plan once measured, stalls and the session policy run between datagrams.
                 wait = 0.005 if poll else 0.1
                 for queue in (inbound, outbound):
@@ -2038,6 +2266,13 @@ def main():
                 # keep serving the other peer and preserve the admission gate.
                 data = None
                 if delay and wait > 0: time.sleep(min(wait, 0.001))
+            except OSError as error:   # a transient refusal: counted, the loop goes on (any other still ends it)
+                if receives.failed(error, barrier.released):
+                    raise
+                data = None
+                time.sleep(0.001)
+            else:
+                receives.ok(barrier.released)
             if data is not None and allowed and address[0] not in allowed:
                 allow_more(time.perf_counter())
                 if address[0] not in allowed: data = None
@@ -2065,7 +2300,10 @@ def main():
                 replies += barrier.rate_poll(time.perf_counter())
                 pace.step_s = 1/barrier.tick_hz
             if data is not None:
-                replies += barrier.receive(data, address, time.perf_counter())
+                try:
+                    replies += barrier.receive(data, address, time.perf_counter())
+                except Exception as error:   # noqa: BLE001 - one datagram's fault: dropped and logged, the others served
+                    packet_errors.note(error, barrier.released)
             elif not replies and not direct and not barrier.notices and (barrier.released, barrier.failed, barrier.done) == last:
                 continue
             notices = barrier.take_notices()

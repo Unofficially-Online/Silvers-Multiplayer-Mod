@@ -8,7 +8,7 @@ bodies so that body 1 has the lower BodyID: the contact caches are keyed that wa
 contact's arithmetic is not symmetric in its bodies (the non-penetration part's r1 + u reaches body 2's contact point from body
 1's centre of mass), so the same contact solved the other way round gives other impulses. BodyIDs are process-local: a hot
 joiner's load hands them out in its own order, and bodies made in one frame take them in heap-address order
-(lockstep_body_order.h). The island order (19 Nov) made the solve order portable; which body is body 1 still followed the
+(determinism/physics/body_order.h). The island order (19 Nov) made the solve order portable; which body is body 1 still followed the
 BodyIDs. This was the open "ship-on-ship body order by BodyID" item of the hot join.
 
 Measured (hqc2, a late join at T=6052, the two clients read live right after the admission): 59 of 69 shared bodies have
@@ -16,7 +16,7 @@ other BodyIDs on the joiner, and 371 of 2,346 body pairs are in the other BodyID
 ship, 40 defence module / small ship, 19 small ship / small ship, 10 small ship / station, ...). Any of those pairs touching
 would be oriented one way on the session and the other way on the joiner.
 
-2. THE FIX (src/native/engine/lockstep_contact_orient.h, a default, needs native_gate_world_identities)
+2. THE FIX (src/native/engine/determinism/physics/contact_orient.h, a default, needs native_gate_world_identities)
 Each of the five compares jumps to a stub that saves rax, rcx, rdx, r8-r11 and xmm0-5, calls corient_cf(x, y, place), sets the
 carry flag from the answer, replays the displaced instructions and jumps back, so the native jae / cmovae after the compare
 take the bodies in a portable order: bodies whose owner has a portable ID by (owner's ID, which record +0x260/+0x268), then

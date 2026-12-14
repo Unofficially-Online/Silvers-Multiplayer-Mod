@@ -87,8 +87,11 @@ def config_xml(width, height, fast=False, borderless=False):
     # speaktargetname: off (X4's default is on). The ship computer's reading of a new target's name is a spoken line,
     # simulation state, and X4 queues it only on a PC whose own input steers by mouse (input +0x9053): on the other PCs
     # it is not there (game 3673526268f130db split at 16095). ownsettings.FORCED the same.
+    # orderqueue: 'keep' (what X4's interaction menu does while it is unset): without the element X4's map asks its
+    # question about queued orders at every opening of every new profile (13 Dec, the owner: "the priority order popup
+    # keeps showing"). A player's own answer replaces it (ownsettings.FORMER_SESSION_CONFIG).
     return ('<?xml version="1.0"?><root><autosave>false</autosave><uisafemode>false</uisafemode><stopshipinmenu>false</stopshipinmenu>'
-            '<speaktargetname>false</speaktargetname>'
+            '<speaktargetname>false</speaktargetname><orderqueue>keep</orderqueue>'
             f'<fullscreen>false</fullscreen><borderless>{"true" if borderless else "false"}</borderless><res_width>{width}</res_width>'
             f'<res_height>{height}</res_height><antialiasing>0</antialiasing><vsync>false</vsync><confinemouse>false</confinemouse>{extra}</root>\n')
 
@@ -201,7 +204,7 @@ def remove_tree(path):
         shutil.rmtree(path, onerror=_writable_again)
 
 
-# A file in a profile that another program holds open (12 Dec, a restarting resync on a test PC: the host's
+# A file in a profile that another program holds open (12 Dec, a restarting resync on the second PC: the host's
 # 'HostJob failed at starting': remove_tree raised WinError 32 on the profile's x4ls-c1.log, held by a log copier; on a
 # player's PC an antivirus, a search indexer, an editor, or the last X4 not quite gone): the wipe is tried again for
 # LOCKED_WAIT_S, then everything that can go goes and a file that stays locked is set aside, emptied or kept, said in one
@@ -217,15 +220,27 @@ class ProfileLocked(OSError):
     """A file X4 reads at its start is held by another program and could not be set aside."""
 
 
-def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None):
+def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None, keep=None):
     """Empty a profile folder for prepare(): remove_tree, tried again every LOCKED_EVERY_S for wait_s seconds while a
     file in it is in use; then what can go goes and each file that stays locked is set aside (renamed), emptied (a log)
-    or kept (locked_note). [notes]: one line per locked file (none when the folder went)."""
+    or kept (locked_note). A retained top-level file stays on disk throughout both paths."""
     remove = remove or remove_tree
     deadline = time.monotonic() + (LOCKED_WAIT_S if wait_s is None else wait_s)
     while True:
         try:
-            remove(path)
+            if keep is None:
+                remove(path)
+            else:
+                for entry in path.iterdir():
+                    if entry == keep:
+                        continue
+                    if entry.is_dir() and not entry.is_symlink():
+                        remove(entry)
+                    else:
+                        try:
+                            entry.unlink()
+                        except PermissionError:
+                            _writable_again(os.unlink, str(entry), None)
             return []
         except OSError:
             if not Path(path).exists():
@@ -237,6 +252,8 @@ def clear_profile(path, wait_s=None, sleep=time.sleep, remove=None):
     for root, dirs, files in os.walk(path, topdown=False):
         for name in files:
             entry = Path(root) / name
+            if entry == keep:
+                continue
             try:
                 _writable_again(os.unlink, str(entry), None)
             except OSError:
@@ -277,7 +294,7 @@ def locked_note(entry, top):
 # takes the player's own once (read only), as config.xml and the inputmaps.
 UI_MEMORY = ('uidata.xml',)
 
-# The player's saved ship loadouts (11 Dec, a player's 0.26.5.1 report a hand-test report that saved loadouts did not work for a second player):
+# The player's saved ship loadouts (11 Dec, a player's 0.26.5.1 report "saved loadouts aren't working for player 2"):
 # X4's "Save loadout" in the ship configuration menu (SaveLoadout2, source "local") writes loadouts.xml in the PROFILE
 # folder at once, and X4 reads it once at its start (its library load); it is not part of a save. A multiplayer profile
 # had none: the player's own loadouts were never listed in a multiplayer game, and one saved there went with the wipe at
@@ -288,6 +305,7 @@ UI_MEMORY = ('uidata.xml',)
 # scripts name (never a player's), so players with different lists stay in sync. Known limits: an own loadout
 # overwritten or deleted in multiplayer is the own profile's again at the next start (the own profile is never written).
 LIBRARIES = ('loadouts.xml',)
+STATION_PLANS = 'constructionplans.xml'
 LIBRARY_BYTES = 32 << 20     # a larger file is not taken
 FIND_OWN = 'find'   # prepare(own=FIND_OWN): the player's own profile (ownsettings.own_profile), for the real profiles only
 last_note = ''      # what the last prepare() imported (ownsettings.apply's note), for the caller's log
@@ -304,15 +322,11 @@ def own_source(own, root=None):
     return Path(own) if Path(own).is_dir() else None
 
 
-speech_lines = 0   # prepare(): the spoken line lengths written into the last profile (speechlengths.py)
-
-
 def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=(),
-            own=None, game=None):
+            own=None):
     """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings().
     own: a player path's own X4 profile (FIND_OWN: found, or a folder) whose window, graphics, sound and control settings
-    are copied in (ownsettings.py); last_note says what came over. game: the game folder X4 runs from (a view): the table of
-    spoken line lengths from its English text goes into the profile (speechlengths.py; speech_lines: its lines, 0 none)."""
+    are copied in (ownsettings.py); last_note says what came over."""
     global last_note
     from . import ownsettings
     path = profile_dir(profile, root)
@@ -322,8 +336,14 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
     ui_memory = kept_ui_memory(path, source) if own is not None else {}
     libraries, library_notes = kept_libraries(path, source) if own is not None else ({}, [])
+    # X4's station editor saves reusable layouts in this multiplayer profile, outside the game save.
+    # Leave the player's file in place even if a restart fails halfway through. Never import plans
+    # from a single-player profile or let one player's edits reach another profile.
+    keep = multiplayer_plans(path) if own is not None else None
+    if keep is not None:
+        library_notes.append(f'{STATION_PLANS} (kept in multiplayer)')
     global locked_notes
-    locked_notes = clear_profile(path) if path.exists() else []   # a file merely in use never stops the start
+    locked_notes = clear_profile(path, keep=keep) if path.exists() else []
     (path / 'save').mkdir(parents=True, exist_ok=True)
     (path / 'config.xml').write_text(with_settings(config_xml(width, height, fast, borderless), settings))
     last_note = ''
@@ -341,12 +361,14 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
         last_note = '; '.join(filter(None, [*locked_notes, last_note] + library_notes))
     if snapshot:
         shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)
-    global speech_lines
-    speech_lines = 0
-    if game is not None:
-        from . import speechlengths
-        speech_lines = speechlengths.write(path, game)
     return path
+
+
+def multiplayer_plans(path):
+    plans = path / STATION_PLANS
+    if game.is_link_or_reparse(plans):
+        raise ProfileLocked(f'{STATION_PLANS} in the multiplayer profile is a link')
+    return plans if plans.is_file() else None
 
 
 def kept_ui_memory(path, source):
@@ -457,9 +479,6 @@ def collect(profile, logfile, out, root=None):
         shutil.copy2(path / logfile, out / 'engine-output.log')  # the name the census tools read
     if (path / 'x4lan-crash.txt').is_file():  # the crash note (native_gate_crash_note): an unhandled exception's CRASH line
         shutil.copy2(path / 'x4lan-crash.txt', out / 'x4lan-crash.txt')
-    for name in ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.txt'):   # the gate's desync rings (report.RING_FILES), written at a desync
-        if (path / name).is_file():
-            shutil.copy2(path / name, out / name)
     # The census record (native_gate_world_record): the objects of the last captures, for tools/dev/census_record_diff.py.
     for record in sorted(path.glob('x4lan-census-*.txt')) if path.is_dir() else []:
         shutil.copy2(record, out / record.name)

@@ -1,6 +1,6 @@
 -- Protocol 3 input multiplexer: one blob per slot and tick carries pilot records, hit claims and player
 -- orders. Pure Lua, no engine calls (LuaJIT-tested). The blob format is the container of
--- src/native/engine/lockstep_hit_claims.h (input_mux_decode/encode, hit_payload_decode); this file is
+-- src/native/engine/determinism/physics/hit_claims.h (input_mux_decode/encode, hit_payload_decode); this file is
 -- its Lua mirror, tools/dev/native_gate_inputs.py the Python reference. Report:
 -- reports/LOCKSTEP-INPUT-MUX-20261029.txt.
 --   ''                       no input
@@ -9,17 +9,15 @@
 --   0x4d 'M', version 1, sections kind u8 | length u8 | payload, kinds strictly ascending:
 --     0x01 pilot (28 bytes, version byte 1), 0x48 'H' hit claims, 0x4e 'N' nav mesh report (4 bytes,
 --     native_gate_nav_mesh_release 'agreed'), 0x4f 'O' nav octree report (20 bytes,
---     native_gate_nav_octree 'agreed'), 0x4a 'J' hot join record (lockstep_join.h, native_gate_join_core.lua,
+--     native_gate_nav_octree 'agreed'), 0x4a 'J' hot join record (session/join/join.h, native_gate_join_core.lua,
 --     version byte 1), 0x50 'P' orders (own v1 bytes), 0x53 'S' stock piloting
---     record (lockstep_pilot_stock.h, version byte 3), 0x55 'U' UI replay events
---     (lockstep_ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (lockstep_ui_exports.h,
+--     record (players/input/pilot_stock.h, version byte 3), 0x55 'U' UI replay events
+--     (presentation/ui/replay/ui_replay.h, version byte 1), 0x58 'X' relayed UI FFI calls (presentation/ui/replay/ui_exports.h,
 --     version byte 1, then records: length u8, export index u16, encoded arguments), 0x59 'Y' hybrid
---     sector record (lockstep_hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
+--     sector record (determinism/attention/hybrid.h, native_gate_hybrid, version byte 1), 0x43 'C' chat between the players
 --     (native_gate_chat_core.lua, version byte 1: presentation only, see K.PRESENTATION), 0x56 'V' periodic save report
 --     (9 bytes: version 1, the save's tick u32 LE, this client's X4 save call in ms u32 LE; native_gate_save_adapt), 0x5a 'Z' the sectors a player's map shows
---     (native_gate_map_fresh_core.lua: version byte 1, then 1..4 changes of 6 bytes), 0x49 'I' runtime ID recycling cells
---     (lockstep_runtime_ids.h rrc_report_text, native_gate_runtime_ids_recycle: version byte 1, round u32, first cell u16, count u8,
---     then 14 bytes a cell; the probe's section adapter)
+--     (native_gate_map_fresh_core.lua: version byte 1, then 1..4 changes of 6 bytes)
 -- A container holding only a channel that has a legacy form is refused: one encoding per content.
 X4LAN_INPUT_MUX_CORE={}
 local K=X4LAN_INPUT_MUX_CORE
@@ -29,9 +27,9 @@ K.MAX_HEX=2*K.MAX_BYTES
 K.PILOT_BYTES,K.PILOT_VERSION=28,1
 K.HIT_BYTES,K.HIT_VERSION,K.HITS_MAX,K.HIT_WINDOW=26,1,8,8
 K.INCOMING,K.OUTGOING=1,2
-K.KIND={pilot=0x01,chat=0x43,hits=0x48,ids=0x49,join=0x4a,navmesh=0x4e,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,save=0x56,ffi=0x58,hybrid=0x59,mapview=0x5a}
-K.SECTIONS={'pilot','chat','hits','ids','join','navmesh','octree','orders','stock','ui','save','ffi','hybrid','mapview'}   -- wire order (ascending kind)
-K.PRIORITY={'join','save','stock','ui','ffi','pilot','orders','hits','chat','navmesh','octree','mapview','ids','hybrid'}   -- default packing order (hot join records
+K.KIND={pilot=0x01,chat=0x43,hits=0x48,join=0x4a,navmesh=0x4e,octree=0x4f,orders=0x50,stock=0x53,ui=0x55,save=0x56,ffi=0x58,hybrid=0x59,mapview=0x5a}
+K.SECTIONS={'pilot','chat','hits','join','navmesh','octree','orders','stock','ui','save','ffi','hybrid','mapview'}   -- wire order (ascending kind)
+K.PRIORITY={'join','save','stock','ui','ffi','pilot','orders','hits','chat','navmesh','octree','mapview','hybrid'}   -- default packing order (hot join records
                                                               -- first: rare, small, a join waits for them; a save report (9 bytes,
                                                               -- once per periodic save) after them; stock flies a slot;
                                                               -- relayed UI calls follow the UI events; a chat part (at most 52
@@ -39,8 +37,7 @@ K.PRIORITY={'join','save','stock','ui','ffi','pilot','orders','hits','chat','nav
                                                               -- simulation; the nav mesh report (6 bytes with its header, only
                                                               -- while a build waits for agreement), octree, the map's changes (at most 27 bytes, only when the list
                                                               -- changes) and the hybrid record, which shrinks to its
-                                                              -- budget, take the room left; the runtime ID recycling
-                                                              -- cells, cumulative, wait for room before the hybrid record)
+                                                              -- budget, take the room left)
 -- Presentation-only sections: their payload never reaches the simulation and never the declared state. The multiplexer
 -- hands them to their adapter but leaves them out of its receipt (the digest data): a tick's receipt is byte for byte the
 -- same with or without them. A client that has not registered such a section skips it (the rest of that slot's blob is
@@ -56,7 +53,6 @@ K.SAVE_VERSION,K.SAVE_BYTES=1,9
 K.OCTREE_BYTES=20
 K.NAVMESH_BYTES=4
 K.MAPVIEW_VERSION,K.MAPVIEW_OP,K.MAPVIEW_MAX=1,6,25
-K.IDS_VERSION,K.IDS_HEAD,K.IDS_CELL=1,8,14
 K.ZERO=string.rep('0',16)
 
 local function hex_ok(h) return type(h)=='string' and #h%2==0 and not h:find('[^0-9a-f]') end
@@ -64,7 +60,6 @@ local function byte(h,i) return tonumber(h:sub(2*i-1,2*i),16) end   -- 1-based b
 local function integer(v,lo,hi) return type(v)=='number' and v==math.floor(v) and v>=lo and v<=hi end
 K.integer=integer
 local function mapview_ok(hex) local n=#hex/2;return n>K.MAPVIEW_OP and n<=K.MAPVIEW_MAX and (n-1)%K.MAPVIEW_OP==0 and byte(hex,1)==K.MAPVIEW_VERSION end
-local function ids_ok(hex) local n=#hex/2;return n>=K.IDS_HEAD+K.IDS_CELL and (n-K.IDS_HEAD)%K.IDS_CELL==0 and byte(hex,1)==K.IDS_VERSION and byte(hex,8)==(n-K.IDS_HEAD)/K.IDS_CELL end
 local function id_ok(id) return type(id)=='string' and #id==16 and not id:find('[^0-9a-f]') and id~=K.ZERO end
 
 -- Blob (lowercase hex) -> {pilot=hex,hits=hex,orders=hex} (absent sections nil) or nil,reason.
@@ -127,13 +122,10 @@ function K.decode(hex)
   elseif kind==K.KIND.mapview then
    if not mapview_ok(payload) then return nil,'mapview_length' end
    out.mapview=payload
-  elseif kind==K.KIND.ids then
-   if not ids_ok(payload) then return nil,'ids_length' end
-   out.ids=payload
   else return nil,'kind' end
   last=kind;count=count+1;at=at+length
  end
- if count==0 or (count==1 and not out.hits and not out.navmesh and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat and not out.save and not out.mapview and not out.ids) then return nil,'noncanonical' end
+ if count==0 or (count==1 and not out.hits and not out.navmesh and not out.octree and not out.stock and not out.ui and not out.ffi and not out.hybrid and not out.join and not out.chat and not out.save and not out.mapview) then return nil,'noncanonical' end
  return out
 end
 -- Shape of one section payload as the decoder requires it.
@@ -152,7 +144,6 @@ function K.section_ok(name,hex)
  if name=='chat' then return byte(hex,1)==K.CHAT_VERSION,'chat_version' end
  if name=='save' then return #hex==2*K.SAVE_BYTES and byte(hex,1)==K.SAVE_VERSION,'save_length' end
  if name=='mapview' then return mapview_ok(hex),'mapview_length' end
- if name=='ids' then return ids_ok(hex),'ids_length' end
  return false,'kind'
 end
 -- Sections -> canonical blob ('' when empty) or nil,reason. encode(decode(x)) == x for every valid x.
@@ -166,7 +157,7 @@ function K.encode(sections)
   count=count+1
  end
  if count==0 then return '' end
- if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview and not sections.ids then
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview then
   local hex=sections.pilot or sections.orders
   if #hex>K.MAX_HEX then return nil,'too_long' end
   return hex
@@ -187,7 +178,7 @@ function K.size(sections)
  local count,bytes=0,0
  for _,hex in pairs(sections) do count=count+1;bytes=bytes+#hex/2 end
  if count==0 then return 0 end
- if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview and not sections.ids then return bytes end
+ if count==1 and not sections.hits and not sections.navmesh and not sections.octree and not sections.stock and not sections.ui and not sections.ffi and not sections.hybrid and not sections.join and not sections.chat and not sections.save and not sections.mapview then return bytes end
  return 2+2*count+bytes
 end
 
@@ -276,7 +267,7 @@ function K.mux(log)
  -- may be listed too, otherwise it follows ui; hybrid may be listed too, otherwise it comes after
  -- everything else.
  function M.set_priority(list)
-  assert(type(list)=='table' and #list>=#K.PRIORITY-11 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
+  assert(type(list)=='table' and #list>=#K.PRIORITY-10 and #list<=#K.PRIORITY,'input priority lists pilot, orders and hits once each')
   local seen,out={},{}
   for _,name in ipairs(list) do
    assert(K.KIND[name] and not seen[name],'input priority lists pilot, orders and hits once each');seen[name]=true;out[#out+1]=name
@@ -289,7 +280,6 @@ function K.mux(log)
   end
   if not seen.octree then out[#out+1]='octree' end
   if not seen.mapview then out[#out+1]='mapview' end
-  if not seen.ids then out[#out+1]='ids' end   -- the runtime ID recycling cells: cumulative, they wait for room
   if not seen.hybrid then out[#out+1]='hybrid' end
   if not seen.stock then table.insert(out,1,'stock') end
   if not seen.ui then
@@ -393,7 +383,7 @@ end
 
 -- Hit claims carrier (native_gate_hit_claims = 'carry'): carries claims on the wire and folds the
 -- admitted ones into the receipt; it never applies a hit (the native claim staging and resolution
--- of lockstep_hit_claims.h is not bound to Lua yet). Claims come from a scripted plan
+-- of determinism/physics/hit_claims.h is not bound to Lua yet). Claims come from a scripted plan
 -- {[slot]={[tick]={{kind=,back=,projectile=,target=,point={x,y,z}},...}}} (back = observe offset
 -- 0..8 before the report tick). The future native adapter registers the same section name.
 function K.hit_carrier(p)

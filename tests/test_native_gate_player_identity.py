@@ -567,8 +567,7 @@ class MdScriptTests(unittest.TestCase):
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',
                                                        'aiscripts/lib.target.selection.xml', 'aiscripts/masstraffic.generic.xml',
                                                        'aiscripts/masstraffic.police.xml', 'aiscripts/masstraffic.watchdog.xml',
-                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml',
-                                                       'extensions/ego_dlc_mini_01/md/story_hyperion.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
+                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
                                                        'md/lib_generic.xml', 'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/rml_barterwares.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
         cues = {'md/playerreputation.xml': "/mdscript/cues/cue[@name='TrackPlayerReputation']/cues/cue[@name='Base']/conditions",
                 'md/notifications.xml': "/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions"}
@@ -594,10 +593,7 @@ class MdScriptTests(unittest.TestCase):
                           ('add', keeper % ('PlayerControlledChanged', 'actions'), None),
                           ('replace', achievement % ('DestroyShips_ExternalViewAchievement_ShipDestroyed', 'player.camera.external'), None),
                           ('replace', achievement % ('ZoomedIn_EnemyDestroyedAchievement', 'player.camera.zoom gt 1.0'), None),
-                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None),
-                          # hyperion-2: each player's own mentor time beside the shared one (story_hyperion's quiet rule)
-                          ('add', "/mdscript/cues/cue[@name='Start']/cues/cue[@name='LastSpeak_Manager']/cues/cue[@name='AddStoryMentor']"
-                                  "/cues/cue[@name='LastSpeak_Update']/actions", None)])
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None)])
         self.assertEqual([(e.tag, e.get('name')) for e in groups[0]], [('library', 'X4LAN_PlayerGroups'), ('cue', 'X4LAN_PlayerGroupsPlayers')])
         for e in groups[3:6]:
             self.assertEqual([(a.tag, a.get('ref')) for a in e], [('include_actions', 'X4LAN_PlayerGroups')])
@@ -724,11 +720,10 @@ class MdScriptTests(unittest.TestCase):
         for name, source in defaults.MD_PATCHES.items():
             if name in ('md/tutorial_global.xml', 'md/setup.xml', 'aiscripts/build.shiptrader.xml', 'md/guidance.xml',
                         'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/genericmissions.xml', 'md/npc_instantiation.xml', 'md/signal_leaks.xml',
-                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml',
-                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml') or name in COMBAT_AI_PATCHES:
+                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml') or name in COMBAT_AI_PATCHES:
                 # the combat AI's: test_native_gate_player_combat_ai.py; md/cover.xml's: test_native_gate_cover_slots.py (npc_instantiation: _npc_spaces;
                 # encounters: _encounter_players; lib_generic: _approach_players; conversations: _player_askway;
-                # rml_barterwares: test_native_gate_barter_throttle.py; story_hyperion: test_native_gate_hyperion_quiet.py)
+                # rml_barterwares: test_native_gate_barter_throttle.py)
                 continue
             diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
             self.assertEqual(diff.tag, 'diff')
@@ -789,11 +784,7 @@ class MdScriptTests(unittest.TestCase):
     def test_every_stock_patch_selects_one_node(self):
         import native_gate_defaults as defaults
         for name, source in defaults.MD_PATCHES.items():
-            # an extension's script (extensions/<ext>/...): x4-re keeps it resolved under resolved/<ext>/...
-            parts = name.split('/')
-            where = (RE / 'gamescripts/resolved' / parts[1] / '/'.join(parts[2:]) if parts[0] == 'extensions'
-                     else RE / 'gamescripts/resolved/base' / name)
-            stock = etree.parse(str(where))
+            stock = etree.parse(str(RE / 'gamescripts/resolved/base' / name))
             for op in etree.parse(str(DEV / source)).getroot():
                 if isinstance(op.tag, str):
                     self.assertEqual(len(stock.xpath(op.get('sel'))), 1, '%s: %s' % (name, op.get('sel')))
@@ -997,13 +988,11 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertIn('X4LAN_CONFIG.native_gate_player_orders = true', lines)
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_block_orders = true', lines)
         self.assertEqual(orders_plan['owners'], {S1: 1, S2: 2})
-        lines, _, _ = self.block('--players', '3', '--camera-follow', '--devices', 'kbm,xinput,xinput', '--pads', '0,0,1')
-        self.assertIn('X4LAN_CONFIG.native_gate_pilot_camera_follow = {false,true,true}', lines)
 
     def test_invalid_sessions_are_refused(self):
         bad = [('--players', '9'), ('--players', '1'), ('--source', 'script', '--ships', S1 + ',0000000000176c95'),
                ('--source', 'script', '--create', '2=ship_arg_s_fighter_01_a_macro@0,100000,-600'),
-               ('--source', 'script', '--camera-follow'), ('--setup-tick', '26', '--source', 'script'),
+               ('--setup-tick', '26', '--source', 'script'),
                ('--players', '3', '--devices', 'kbm,xinput'), ('--relation', '1-3=allied'),
                ('--mode', 'coop', '--relation', '1-2=hostile'), ('--ships', S1 + ',' + S1)]
         for argv in bad:
@@ -1114,7 +1103,6 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertEqual(checker.pilot_present_rules(full, set(re.findall(r'X4LAN_CONFIG\.(native_gate_\w+)\s*=\s*true\b', full))), [])
         for argv, why in ((['--source', 'script', '--present'], '--present needs --source stock'),
                           (['--source', 'script', '--stock-script', 'demo'], '--stock-script needs --source stock'),
-                          (['--source', 'stock', '--present', '--camera-follow'], '--present excludes --camera-follow'),
                           (['--source', 'stock', '--invert', 'pitch'], '--invert needs the device sampler'),
                           (['--source', 'stock', '--window', '30', '600'], 'the identity must be ready')):
             with self.subTest(argv=argv), self.assertRaises(ValueError) as caught:
@@ -1330,7 +1318,7 @@ class PlayersBuilderTests(unittest.TestCase):
         self.assertIn('runPlay.sh <name> <overlay> b1,b2 72002 2', out)
         with self.assertRaises(ValueError):
             self.block('--source', 'none', '--fire', 'record')
-        # The default stays 72000; a longer session asks for it, up to the gate's bound (lockstep_pilot_inputs.h).
+        # The default stays 72000; a longer session asks for it, up to the gate's bound (players/input/pilot_inputs.h).
         self.assertIn('native_gate_pilot_window = {40,648000}', '\n'.join(self.block('--source', 'stock', '--window', '40', '648000')[0]))
         with self.assertRaises(ValueError):
             self.block('--source', 'stock', '--window', '40', '8388608')
@@ -1359,13 +1347,11 @@ class PlayersBuilderTests(unittest.TestCase):
             self.assertEqual(text.count('native_gate_loadout_order ='), 1)
             self.assertIn("native_gate_loadout_order = 'observe'", text)
             self.assertIn('native_gate_keep = 1', text)
-            # --present takes a play base's chase camera out; the checker accepts the result.
-            anchored = self.make_base(root / 'b3', BASE_CONFIG + "X4LAN_CONFIG.native_gate_camera_anchor = 'own'\n")
-            code, _ = run_main('overlay', '--base', str(anchored), '--out', str(root / 'p'), '--probe', str(DEV / 'native_gate_probe.lua'),
-                               '--players', '4', '--source', 'stock', '--present')
+            # --present: the checker accepts the result.
+            code, _ = run_main('overlay', '--base', str(self.make_base(root / 'b3')), '--out', str(root / 'p'),
+                               '--probe', str(DEV / 'native_gate_probe.lua'), '--players', '4', '--source', 'stock', '--present')
             text = (root / 'p/ui/config.lua.append').read_text()
             self.assertEqual(code, 0)
-            self.assertNotIn("native_gate_camera_anchor = 'own'", text)
             checker = load('check_gate_options_for_present', DEV / 'check_gate_options.py')
             self.assertEqual(checker.pilot_present_rules(text, set(re.findall(r'X4LAN_CONFIG\.(native_gate_\w+)\s*=\s*true\b', text))), [])
             # A 3-player overlay as the base of a 4-player one: its players block is replaced, nothing of the plan stays.
@@ -1388,12 +1374,11 @@ class PlayersBuilderTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 players.build_overlay(args)
             self.assertIn('no player identity hook', str(caught.exception))
-            # The builder sets the attention viewpoints itself, so camera follow needs nothing from the base.
+            # The builder sets the attention viewpoints itself.
             code, _ = run_main('overlay', '--base', str(base), '--out', str(root / 'o4'), '--probe', str(DEV / 'native_gate_probe.lua'),
-                               '--players', '3', '--camera-follow', '--devices', 'kbm,xinput,both')
+                               '--players', '3', '--devices', 'kbm,xinput,both')
             text = (root / 'o4/ui/config.lua.append').read_text()
             self.assertEqual(text.count('native_gate_view_points'), 1)
-            self.assertIn('native_gate_pilot_camera_follow = {false,true,true}', text)
             self.assertIn("native_gate_pilot_device = {'kbm','xinput','both'}", text)
             self.assertIn('native_gate_pilot_pad = {0,0,1}', text)
             base2 = self.make_base(root / 'b2', BASE_CONFIG + 'X4LAN_CONFIG.native_gate_player_orders = true\n')

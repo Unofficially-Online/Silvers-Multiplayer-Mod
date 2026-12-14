@@ -47,7 +47,6 @@ X4LAN_CONFIG.native_gate_viewpoint_standins = 4
 X4LAN_CONFIG.native_gate_tempzone_order = 'order'
 X4LAN_CONFIG.native_gate_nav_octree = 'agreed'
 X4LAN_CONFIG.native_gate_nav_octree_snapshot = true
-X4LAN_CONFIG.native_gate_camera_anchor = 'own'
 X4LAN_CONFIG.native_gate_camera_context = 'view'
 X4LAN_CONFIG.native_gate_event_rng = 'key'
 X4LAN_CONFIG.native_gate_build_rng = true
@@ -68,9 +67,9 @@ X4LAN_CONFIG.native_gate_traffic_views = 'view'
 X4LAN_CONFIG.native_gate_cutscene_ready = true
 X4LAN_CONFIG.native_gate_speak_timer = true
 -- speech_clock: the unpaused clock that times those lines starts the session at one value on every client
--- (lockstep_speech_clock.h; without it seed 1111111 parted at tick 3749: a mentor line ended two ticks apart).
+-- (presentation/ui/speech_clock.h; without it seed 1111111 parted at tick 3749: a mentor line ended two ticks apart).
 X4LAN_CONFIG.native_gate_speech_clock = true
--- world_nav_stride: the navigation parts hashed every 30 ticks between the 300-tick census captures (lockstep_world_hash.h);
+-- world_nav_stride: the navigation parts hashed every 30 ticks between the 300-tick census captures (session/world_hash.h);
 -- seeds 2222222 and 3333333 parted with only the navigation part differing, seen at the next capture.
 X4LAN_CONFIG.native_gate_world_nav_stride = 30
 X4LAN_CONFIG.native_gate_world_hash_shields = 'canonical'

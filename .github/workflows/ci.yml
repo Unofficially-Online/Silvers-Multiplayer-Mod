@@ -90,6 +90,14 @@ jobs:
       - name: Build x4lan_gate_64.dll (-Werror)
         run: python -B tools/dev/build_native_gate.py --zig "$env:X4LAN_ZIG"
         shell: pwsh
+      # The layout of the native sources: the pinned clang-format (its wheel's hash is checked) must change nothing.
+      # The ratchets (tests/test_native_ratchets.py) run in the suite job.
+      - name: Native sources formatted (tools/dev/native_format.py --check)
+        shell: pwsh
+        run: |
+          python -B tools/dev/native_format.py --install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/dev/native_format.py --check
       # The relay's wire crypto library, built beside the gate (x4mp_wire_crypto.dll), against its known
       # answers and an independent reference (cryptography, pinned in requirements-dev.txt). No skip passes.
       - name: Wire crypto tests

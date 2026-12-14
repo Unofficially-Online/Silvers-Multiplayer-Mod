@@ -9,7 +9,11 @@ The host proves this in the same pass that packs: it deflates the XML again as i
 its own file, so a save it cannot give back exactly (another writer, another zlib) is never packed. The same release runs
 the same Python and zlib on every PC (the master refuses a join of another release).
 
-A pack: MAGIC, a 4-byte big-endian length, that many bytes of JSON (HEADER_FORMAT), then one xz stream of the XML."""
+A pack: MAGIC, a 4-byte big-endian length, that many bytes of JSON (HEADER_FORMAT), then the XML in xz: since 13 Dec
+(fastsync-1) one xz stream per SEGMENT bytes of XML, made on several threads (one stream on one thread took 13-15 s of
+the owner's resyncs); the streams follow each other in order (format 2; a format-1 pack is one stream)."""
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import lzma
@@ -18,7 +22,9 @@ from pathlib import Path
 import zlib
 
 MAGIC = b'X4MP-SAVE-PACK\n'          # never the start of a gzip file (1f 8b)
-HEADER_FORMAT = 'x4mp-save-pack-1'
+HEADER_FORMAT = 'x4mp-save-pack-2'
+HEADER_FORMATS = ('x4mp-save-pack-1', HEADER_FORMAT)   # read: one xz stream (1) or several in a row (2)
+SEGMENT = 16 << 20                   # XML bytes per xz stream (format 2): preset 2's dictionary is 1 MiB, so cuts cost ~0
 HEADER_MAX = 64 * 1024
 CHUNK = 1 << 20                      # the XML goes to the deflater in blocks of this size, on both sides
 XZ_PRESET = 2                        # 453 MB of XML: 26.7 MB in about 8 s of one core (preset 6: 22 MB, 54 s)
@@ -164,12 +170,11 @@ def pack(source, dest, progress=None, check=None):
     inflater = zlib.decompressobj(-zlib.MAX_WBITS)
     again = deflater(level)
     same = Same()
-    xz = lzma.LZMACompressor(lzma.FORMAT_XZ, preset=XZ_PRESET)
     part = dest.with_name(dest.name + '.part')
     xml_size = 0
     tail = b''
     try:
-        with open(source, 'rb') as handle, open(part, 'wb') as out:
+        with open(source, 'rb') as handle, open(part, 'wb') as out, XzSegments(out) as xz:
             out.write(MAGIC + bytes(4) + bytes(HEADER_MAX))   # the header's room: written last, the room cut to its size
             body_at = out.tell()
             blocks = Blocks(lambda block: same.add_again(again.compress(block)))
@@ -194,7 +199,7 @@ def pack(source, dest, progress=None, check=None):
                     same.add_ours(block)
                 if xml:
                     xml_size += len(xml)
-                    out.write(xz.compress(xml))
+                    xz.add(xml)
                     blocks.add(xml)
                 if not same.equal:
                     break
@@ -213,9 +218,10 @@ def pack(source, dest, progress=None, check=None):
                 raise PackError('the session save cannot be written again byte for byte here (another writer or zlib)')
             if int.from_bytes(tail[4:], 'little') != xml_size & 0xffffffff:
                 raise PackError('the session save\'s gzip trailer does not match its contents')
-            out.write(xz.flush())
+            xz.close()
             header = {'format': HEADER_FORMAT, 'size': size, 'sha256': digest.hexdigest(), 'xml_size': xml_size,
                       'level': level, 'chunk': CHUNK, 'zlib': zlib.ZLIB_RUNTIME_VERSION, 'packer': 'xz',
+                      'streams': list(xz.lengths),
                       'head': head.hex(), 'tail': tail.hex()}
             text = json.dumps(header, sort_keys=True).encode('ascii')
             if len(text) > HEADER_MAX:
@@ -227,6 +233,55 @@ def pack(source, dest, progress=None, check=None):
         raise PackError(f'the packed save could not be written ({error.__class__.__name__}: {error})') from None
     finally:
         part.unlink(missing_ok=True)
+
+
+def pack_threads():
+    """The xz threads of a pack: the PC's cores but one (X4 and the page keep one), at most 8, at least 1."""
+    return max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+class XzSegments:
+    """XML in, xz out to `out` in order: one xz stream per SEGMENT bytes, compressed on pack_threads() threads below
+    normal priority; at most threads + 2 segments held at once. with: the threads end (unfinished work dropped)."""
+
+    def __init__(self, out, threads=None, segment=None):
+        self.out, self.segment = out, segment or SEGMENT
+        self.threads = threads or pack_threads()
+        self.pool = ThreadPoolExecutor(self.threads, thread_name_prefix='save-pack-xz', initializer=lower_this_thread)
+        self.held = bytearray()
+        self.pending = deque()
+        self.streams = 0
+        self.lengths = []   # each stream's bytes, in order (the header's streams: the joiner decodes them on threads)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        return False
+
+    def _submit(self, data):
+        self.pending.append(self.pool.submit(lzma.compress, data, lzma.FORMAT_XZ, -1, XZ_PRESET))
+        self.streams += 1
+        while len(self.pending) > self.threads + 1:
+            self._write(self.pending.popleft().result())
+
+    def _write(self, data):
+        self.out.write(data)
+        self.lengths.append(len(data))
+
+    def add(self, xml):
+        self.held += xml
+        while len(self.held) >= self.segment:
+            self._submit(bytes(self.held[:self.segment]))
+            del self.held[:self.segment]
+
+    def close(self):
+        if self.held or not self.streams:   # an empty save still has one (empty) stream
+            self._submit(bytes(self.held))
+            self.held = bytearray()
+        while self.pending:
+            self._write(self.pending.popleft().result())
 
 
 class Cancelled(Exception):
@@ -335,7 +390,7 @@ def read_header(handle):
         header = json.loads(handle.read(length).decode('ascii'))
     except (UnicodeDecodeError, ValueError):
         raise PackError('the packed session save\'s header is damaged') from None
-    if not isinstance(header, dict) or header.get('format') != HEADER_FORMAT or header.get('packer') != 'xz':
+    if not isinstance(header, dict) or header.get('format') not in HEADER_FORMATS or header.get('packer') != 'xz':
         raise PackError('the session save is packed in a way this launcher does not know (another release?)')
     try:
         level, chunk = int(header['level']), int(header['chunk'])
@@ -346,7 +401,15 @@ def read_header(handle):
     if not 1 <= level <= 9 or chunk != CHUNK or len(tail) != 8 or len(sha) != 64:
         raise PackError('the session save is packed in a way this launcher does not know (another release?)')
     return {'level': level, 'head': head, 'tail': tail, 'size': size, 'xml_size': xml_size, 'sha256': sha,
-            'zlib': str(header.get('zlib') or '')}
+            'zlib': str(header.get('zlib') or ''), 'format': header['format'], 'streams': stream_lengths(header)}
+
+
+def stream_lengths(header):
+    """A format-2 header's xz stream lengths (list of ints), or None (format 1, or none named: read in one pass)."""
+    lengths = header.get('streams') if header.get('format') != HEADER_FORMATS[0] else None
+    if not isinstance(lengths, list) or not lengths or not all(type(n) is int and n > 0 for n in lengths):
+        return None
+    return lengths
 
 
 def unpack(source, dest, expect_sha=None, progress=None, check=None):
@@ -370,29 +433,14 @@ def unpack(source, dest, expect_sha=None, progress=None, check=None):
                     digest.update(data)
                     out.write(data)
             blocks = Blocks(put)
-            xz = lzma.LZMADecompressor(lzma.FORMAT_XZ)
-            xml_size = 0
-            while True:
-                if check:
-                    check()
-                block = handle.read(CHUNK)
-                if not block:
-                    break
-                if xz.eof:
+            if header['streams'] is not None:   # format 2: the streams decoded on threads, deflated here in order
+                xml_size = unpack_streams(handle, header, blocks, total, progress, check)
+                if handle.read(1):
                     raise PackError('the packed session save has bytes after its end')
-                while block or (xz.needs_input is False and not xz.eof):
-                    xml = xz.decompress(block, CHUNK * 8)
-                    block = b''
-                    xml_size += len(xml)
-                    if xml_size > header['xml_size']:
-                        raise PackError('the packed session save holds more than its header says')
-                    blocks.add(xml)
-                if progress:
-                    progress(handle.tell() / total)
-            if not xz.eof or xml_size != header['xml_size']:
+            else:
+                xml_size = unpack_one_pass(handle, header, blocks, total, progress, check)
+            if xml_size != header['xml_size']:
                 raise PackError('the packed session save is cut short')
-            if xz.unused_data:
-                raise PackError('the packed session save has bytes after its end')
             blocks.close()
             put_end = packer.flush()
             digest.update(put_end)
@@ -414,3 +462,92 @@ def unpack(source, dest, expect_sha=None, progress=None, check=None):
         raise PackError(f'the session save could not be written ({error.__class__.__name__}: {error})') from None
     finally:
         part.unlink(missing_ok=True)
+
+
+def decode_stream(data, limit):
+    """One whole xz stream's XML; PackError when it is not exactly one stream or gives more than `limit` bytes."""
+    xz = lzma.LZMADecompressor(lzma.FORMAT_XZ)
+    xml = xz.decompress(data, limit + 1)
+    if len(xml) > limit:
+        raise PackError('the packed session save holds more than its header says')
+    if not xz.eof or xz.unused_data:
+        raise PackError('the packed session save is damaged (an xz stream does not end where its header says)')
+    return xml
+
+
+def unpack_streams(handle, header, blocks, total, progress=None, check=None):
+    """The format-2 streams (header['streams'] bytes each) read in order, decoded on pack_threads() threads (at most
+    threads + 2 at once), their XML given to blocks in order. Returns the XML's size."""
+    limit, xml_size, pending = max(SEGMENT, header['xml_size']), 0, deque()
+    threads = pack_threads()
+    with ThreadPoolExecutor(threads, thread_name_prefix='save-unpack-xz') as pool:
+        def take():
+            nonlocal xml_size
+            xml = pending.popleft().result()
+            xml_size += len(xml)
+            if xml_size > header['xml_size']:
+                raise PackError('the packed session save holds more than its header says')
+            blocks.add(xml)
+        try:
+            for length in header['streams']:
+                if check:
+                    check()
+                data = handle.read(length)
+                if len(data) != length:
+                    raise PackError('the packed session save is cut short')
+                pending.append(pool.submit(decode_stream, data, limit))
+                while len(pending) > threads + 1:
+                    take()
+                if progress:
+                    progress(handle.tell() / total)
+            while pending:
+                take()
+        finally:
+            for future in pending:
+                future.cancel()
+    return xml_size
+
+
+def unpack_one_pass(handle, header, blocks, total, progress=None, check=None):
+    """A pack without stream lengths (format 1: one stream; format 2 without them: the streams one after another) read
+    and decoded on this thread. Returns the XML's size."""
+    streams = header['format'] != HEADER_FORMATS[0]
+    xz = lzma.LZMADecompressor(lzma.FORMAT_XZ)
+    xml_size = 0
+    while True:
+        if check:
+            check()
+        block = handle.read(CHUNK)
+        if not block:
+            break
+        if xz.eof and streams:   # the next xz stream (format 2)
+            block, xz = xz.unused_data + block, lzma.LZMADecompressor(lzma.FORMAT_XZ)
+        if xz.eof:
+            raise PackError('the packed session save has bytes after its end')
+        while block or (xz.needs_input is False and not xz.eof):
+            if xz.eof and streams:
+                block, xz = xz.unused_data + block, lzma.LZMADecompressor(lzma.FORMAT_XZ)
+            xml = xz.decompress(block, CHUNK * 8)
+            block = b''
+            xml_size += len(xml)
+            if xml_size > header['xml_size']:
+                raise PackError('the packed session save holds more than its header says')
+            blocks.add(xml)
+        if progress:
+            progress(handle.tell() / total)
+    while streams and xz.eof and xz.unused_data and xml_size < header['xml_size']:   # streams in the last block
+        rest, xz = xz.unused_data, lzma.LZMADecompressor(lzma.FORMAT_XZ)
+        while rest or (xz.needs_input is False and not xz.eof):
+            xml = xz.decompress(rest, CHUNK * 8)
+            rest = b''
+            xml_size += len(xml)
+            if xml_size > header['xml_size']:
+                raise PackError('the packed session save holds more than its header says')
+            blocks.add(xml)
+            if xz.eof:
+                break
+    if not xz.eof or xml_size != header['xml_size']:
+        raise PackError('the packed session save is cut short')
+    if xz.unused_data:
+        raise PackError('the packed session save has bytes after its end')
+    return xml_size

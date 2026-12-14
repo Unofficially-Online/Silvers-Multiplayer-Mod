@@ -163,7 +163,10 @@ class HostJob(netplay.Job):
                 'names': {str(k): v for k, v in (game.get('names') or {}).items()}, 'own_relay': start.relay is not None,
                 'open': sorted(int(k) for k in game.get('open') or ()),
                 # the slots this round plays without (their ships parked): the next round does not wait for them
-                'parked': sorted(int(k) for k in getattr(start, 'stand_in', ()) or ())}
+                'parked': sorted(int(k) for k in getattr(start, 'stand_in', ()) or ()),
+                # the join resync (rejoin.JOIN_SWITCH): its players come back into this running game; a master game only
+                # when the master gives a join game's slots again while it runs (sync-4; an older one: the full resync)
+                'join_ok': master is None or bool(game.get('slots_back'))}
         # A game with drop-in slots restarts as any other (10 Dec; it was never restarted: its saves were off and not
         # listed, and the master's relay did not take the word). Its next round continues the save with the same open
         # slots (next_round: players=, open=): one nobody joined is open again, one a player dropped into is theirs. The
@@ -541,6 +544,7 @@ class HostJob(netplay.Job):
                                       pings=served if served is not None else pings, **game_start_field(files),
                                       **({'slot_keys': self.slot_keys()} if self.slot_keys() else {}),
                                       **({'host_slot': own} if own != 1 else {}), **self.continues(master),
+                                      **({'rejoin_slots': rejoin_of(files)} if joinable else {}),
                                       **self.slot_fields(files.players))
         try:
             try:
@@ -563,6 +567,8 @@ class HostJob(netplay.Job):
             raise netplay.JobFailed('The master server did not take the game:', netplay.error_why(error)) from None
         game = checked_created(created)
         game['rejoin'] = isinstance(created, dict) and bool(created.get('rejoin'))   # its relay can restart the game (0.26.3)
+        # a join game's slots joined again while it runs (sync-4): the join resync's players come back through it
+        game['slots_back'] = isinstance(created, dict) and created.get('rejoin_slots') == 1
         game['summary'] = game_summary(name, public, files)
         self.on_end(lambda: self.end_game(master, game))
         game['beat'] = 'lobby'

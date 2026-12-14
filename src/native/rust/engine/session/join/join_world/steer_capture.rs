@@ -1,0 +1,306 @@
+//! STEER's, STEERPT's and UNDK's saver and writes (session/join/join_world/steering.h): a steering model's carried
+//! ranges, IDs, behaviours by class and path points; the undock behaviour's record and its write back into the
+//! joiner's behaviour; the carried bytes' places and the orders. Every X4 read goes through the join's reader, every
+//! write through the joiner's join_poke (kept C). The tables join_steer_ranges / join_steer_classes, the points'
+//! scratch join_steer_points and the UNDK capacity join_undk_capn stay C, reached by import.
+use x4::Address;
+use x4::c::*;
+use x4::image::{self, IMAGE_SPAN};
+
+use super::c_api::{self, Tables};
+use super::flight_read::{self, AGENT_WAYPOINT};
+use super::records::*;
+use super::route_capture::{self, Entry, ROUTE_SUBSIZE};
+use super::shapes_flight::STEER_VTABLE;
+use super::steers_carry::{STEER_LIST, steer_class_of, steer_ranges};
+
+/// The model's Agent (C's JOIN_FLIGHT_OWNER).
+pub const FLIGHT_OWNER: usize = 0x10;
+/// The target's runtime ID, SetState's third argument (C's JOIN_STEER_IDS_AT0).
+pub const STEER_IDS_AT0: usize = 0x60;
+/// The runtime ID of the target's ancestor of class 0x49 (C's JOIN_STEER_IDS_AT1).
+pub const STEER_IDS_AT1: usize = 0x80;
+/// The active behaviour, then the default one (C's JOIN_STEER_BEHAVIOURS).
+pub const STEER_BEHAVIOURS: usize = 0x70;
+/// The avoidance cache {begin, end, capacity} of contacts (C's JOIN_STEER_CONTACTS).
+pub const STEER_CONTACTS: usize = 0x90;
+/// A contact's bytes (C's JOIN_STEER_CONTACT).
+pub const STEER_CONTACT: usize = 0x80;
+/// The path {begin, end, capacity} of FlightPoints (C's JOIN_STEER_PATH).
+pub const STEER_PATH: usize = 0x360;
+/// The pending async path job, 0 none (C's JOIN_STEER_JOB_AT).
+pub const STEER_JOB_AT: usize = 0x388;
+/// The model's two constructor draws, each process's own: carried as 0 (C's JOIN_STEER_LOCAL).
+pub const STEER_LOCAL: u32 = 0x33c;
+/// Their bytes (C's JOIN_STEER_LOCAL_LEN).
+pub const STEER_LOCAL_LEN: usize = 8;
+/// STEER: a pending path job, counted (C's JOIN_STEER_JOB).
+pub const STEER_JOB: u32 = 32;
+/// The UndockPathBehaviour's vtable (C's JOIN_UNDK_VTABLE).
+pub const UNDK_VTABLE: u32 = x4::data::undock_path_behaviour::global::VTABLE.rva;
+/// Where an UNDK record's bytes start in the behaviour (C's JOIN_UNDK_FROM).
+pub const UNDK_FROM: usize = 0x10;
+/// UNDK: embedded slot k rides raw (C's JOIN_UNDK_RAW << k).
+pub const UNDK_RAW: u32 = 2;
+/// UNDK: embedded slot k is a heap pointer the joiner keeps (C's JOIN_UNDK_HEAP << k).
+pub const UNDK_HEAP: u32 = 8;
+/// The embedded objects' vtable slots in the behaviour (C's join_undk_vt_at).
+const UNDK_VT_AT: [usize; 2] = [0x38, 0x98];
+/// Where the heap lies: an aligned value in [4 GB, 0x7fffffffffff).
+const HEAP: core::ops::Range<usize> = 0x1_0000_0000..0x7fff_ffff_ffff;
+
+impl SteerRecord {
+    /// All zero (C's memset).
+    pub const ZERO: SteerRecord = SteerRecord {
+        portable: 0,
+        flags: 0,
+        kind: 0,
+        refs: [0; 2],
+        behaviour: [0; 2],
+        points: 0,
+        contacts: 0,
+        reserved: 0,
+        model: [0; STEER_MODEL],
+        state: [[0; STEER_STATE]; 2],
+    };
+}
+
+impl UndkRecord {
+    /// All zero (C's memset).
+    pub const ZERO: UndkRecord =
+        UndkRecord { portable: 0, reference: 0, flags: 0, reserved: 0, state: [0; UNDK_BYTES] };
+}
+
+/// The u64 at `at` of a byte buffer.
+fn word(bytes: &[u8], at: usize) -> u64 {
+    u64::from_ne_bytes(bytes[at..at + 8].try_into().expect("8 bytes"))
+}
+
+/// A range's carried pieces {offset in the object, bytes}: the range whole, or 12 of each 16 bytes of a vector one.
+fn pieces(r: &SteerRange) -> impl Iterator<Item = (usize, usize)> {
+    let (at, len) = (usize::from(r.at), usize::from(r.len));
+    let vectors = r.vectors != 0;
+    let n = if vectors { len / 16 } else { 1 };
+    (0..n).map(move |v| if vectors { (at + 16 * v, 12) } else { (at, len) })
+}
+
+/// The carried bytes of `at` (a model or a behaviour) into `out`, in range order (C's join_steer_read). False
+/// unreadable (`out` partly written, as C's).
+pub fn steer_read(at: Address, ranges: &[SteerRange], out: &mut [u8]) -> bool {
+    let reader = c_api::reader();
+    let mut o = 0;
+    for (from, len) in ranges.iter().flat_map(pieces) {
+        if !reader.read_into(at.offset(from), &mut out[o..o + len]) {
+            return false;
+        }
+        o += len;
+    }
+    true
+}
+
+/// The carried bytes `input` back into `at` (the joiner's) by join_poke (C's join_steer_write): nonzero when one
+/// differed (the pokes' answers or-ed, as C's).
+pub fn steer_write(at: Address, ranges: &[SteerRange], input: &[u8]) -> c_int {
+    let mut o = 0;
+    let mut changed = 0;
+    for (from, len) in ranges.iter().flat_map(pieces) {
+        changed |= c_api::poke(at.offset(from), &input[o..o + len]);
+        o += len;
+    }
+    changed
+}
+
+/// A model byte's place among the carried bytes; -1 not carried (C's join_steer_packed_at).
+pub fn steer_packed_at(at: u32) -> i32 {
+    let mut o = 0u32;
+    for r in steer_ranges() {
+        let (from, len) = (u32::from(r.at), u32::from(r.len));
+        if at >= from && at < from + len {
+            let k = at - from;
+            return match (r.vectors != 0, k % 16 < 12) {
+                (false, _) => (o + k) as i32,
+                (true, true) => (o + k / 16 * 12 + k % 16) as i32,
+                (true, false) => -1,
+            };
+        }
+        o += if r.vectors != 0 { len / 16 * 12 } else { len };
+    }
+    -1
+}
+
+/// STEER records' order: by portable key (C's join_steer_cmp).
+pub fn steer_order(a: &SteerRecord, b: &SteerRecord) -> i32 {
+    a.portable.cmp(&b.portable) as i32
+}
+
+/// UNDK records' order: by portable key (C's join_undk_cmp).
+pub fn undk_order(a: &UndkRecord, b: &UndkRecord) -> i32 {
+    a.portable.cmp(&b.portable) as i32
+}
+
+/// UNDK's saver (C's join_undk_push): ID portable, embedded image pointers as RVAs, heap pointers left, the rest
+/// raw. True also when unreadable (nothing pushed, as C's); false when the table cannot grow.
+pub fn undk_push(t: Tables, behaviour: Address, portable: u64) -> bool {
+    let mut r = UndkRecord { portable, ..UndkRecord::ZERO };
+    if !c_api::reader().read_into(behaviour.offset(UNDK_FROM), &mut r.state) {
+        return true;
+    }
+    let id = word(&r.state, 8);
+    r.state[8..16].fill(0);
+    if id != 0 {
+        let mut unmapped = 0;
+        r.reference = route_capture::route_portable(id, &mut unmapped, 0);
+        if r.reference == 0 {
+            r.flags |= 1;
+        }
+    }
+    for (k, slot) in UNDK_VT_AT.iter().map(|at| at - UNDK_FROM).enumerate() {
+        let v = word(&r.state, slot) as usize;
+        let rva = image::rva900_of(Address::new(v));
+        let keep = if v >= image::base() as usize && rva < IMAGE_SPAN as usize {
+            rva as u64
+        } else if HEAP.contains(&v) && v & 7 == 0 {
+            r.flags |= UNDK_HEAP << k;
+            0
+        } else {
+            r.flags |= UNDK_RAW << k;
+            v as u64
+        };
+        r.state[slot..slot + 8].copy_from_slice(&keep.to_ne_bytes());
+    }
+    t.push_undk(&r)
+}
+
+/// One UNDK record into the joiner's behaviour of the class (C's join_undk_write): 1 written, 0 equal, -1 its ID
+/// unmapped or a kept slot unreadable (left).
+pub fn undk_write(behaviour: Address, r: &UndkRecord, mine: Tables) -> c_int {
+    let mut want = r.state;
+    if (r.flags & 1) != 0 {
+        return -1;
+    }
+    let runtime = if r.reference != 0 { c_api::runtime_of(mine, r.reference) } else { 0 };
+    if r.reference != 0 && runtime == 0 {
+        return -1;
+    }
+    want[8..16].copy_from_slice(&runtime.to_ne_bytes());
+    for (k, at) in UNDK_VT_AT.into_iter().enumerate() {
+        let slot = at - UNDK_FROM;
+        let rva = word(&want, slot);
+        if (r.flags & (UNDK_RAW << k)) != 0 {
+            continue;
+        }
+        let v = if (r.flags & (UNDK_HEAP << k)) != 0 {
+            let Some(own) = c_api::reader().read::<usize>(behaviour.offset(at)) else {
+                return -1;
+            };
+            own
+        } else if rva != 0 {
+            c_api::image_at(rva)
+        } else {
+            0
+        };
+        want[slot..slot + 8].copy_from_slice(&(v as u64).to_ne_bytes());
+    }
+    c_api::poke(behaviour.offset(UNDK_FROM), &want)
+}
+
+/// The saver: a steering model's STEER record and its path's STEERPT points (C's join_capture_steer). False with
+/// the refusal note.
+pub fn capture_steer(
+    t: Tables,
+    agent: Address,
+    model: Address,
+    portable: u64,
+    scap: &mut u32,
+    pcap: &mut u32,
+) -> bool {
+    let reader = c_api::reader();
+    let mut r = SteerRecord { portable, kind: STEER_VTABLE, ..SteerRecord::ZERO };
+    let owner = reader.read::<usize>(model.offset(FLIGHT_OWNER));
+    if owner != Some(agent.value()) || !steer_read(model, steer_ranges(), &mut r.model) {
+        return c_api::note_steer(portable, c"model");
+    }
+    // the constructor draws stay each process's own
+    if let Ok(p) = usize::try_from(steer_packed_at(STEER_LOCAL)) {
+        r.model[p..p + STEER_LOCAL_LEN].fill(0);
+    }
+    for (slot, at) in [STEER_IDS_AT0, STEER_IDS_AT1].into_iter().enumerate() {
+        let Some(id) = reader.read::<u64>(model.offset(at)) else {
+            return c_api::note_steer(portable, c"ids");
+        };
+        r.refs[slot] = route_capture::route_portable(id, &mut r.flags, slot as u32);
+    }
+    let mut v = [0usize; 3];
+    let (mut n, mut room) = (0u64, 0u64);
+    if !flight_read::flight_vector(model.offset(STEER_CONTACTS), STEER_CONTACT, &mut v, &mut n, &mut room) {
+        return c_api::note_steer(portable, c"contacts");
+    }
+    r.contacts = n.min(0xffff) as u16;
+    let Some(job) = reader.read::<usize>(model.offset(STEER_JOB_AT)) else {
+        return c_api::note_steer(portable, c"job");
+    };
+    if job != 0 {
+        r.flags |= STEER_JOB;
+    }
+    for b in 0..2 {
+        let Some(behaviour) = reader.read::<Address>(model.offset(STEER_BEHAVIOURS + 8 * b)) else {
+            return c_api::note_steer(portable, c"behaviour");
+        };
+        if behaviour.is_null() {
+            continue;
+        }
+        let image_end = image::p(IMAGE_SPAN) as usize;
+        let vtable = reader.read::<usize>(behaviour);
+        let Some(vtable) = vtable.filter(|&vt| vt >= image::base() as usize && vt < image_end) else {
+            return c_api::note_steer_slot(portable, c"behaviour_vtable", b as u32);
+        };
+        r.behaviour[b] = image::rva900_of(Address::new(vtable)) as u32;
+        if b == 0 && r.behaviour[b] == UNDK_VTABLE && !undk_push(t, behaviour, portable) {
+            return c_api::note_text(c"memory");
+        }
+        let Some(class) = steer_class_of(r.behaviour[b]) else {
+            r.flags |= STEER_UNCARRIED0 << b;
+            continue;
+        };
+        if !steer_read(behaviour, &class.r[..class.n as usize], &mut r.state[b]) {
+            return c_api::note_steer_slot(portable, c"behaviour_state", b as u32);
+        }
+    }
+    if !flight_read::flight_vector(model.offset(STEER_PATH), AGENT_WAYPOINT, &mut v, &mut n, &mut room) {
+        return c_api::note_steer(portable, c"path");
+    }
+    r.points = n.min(0xffff) as u16;
+    if n > u64::from(ROUTE_POINTS) {
+        r.flags |= STEER_POINTS;
+    }
+    let points = c_api::steer_points();
+    let mut np = 0;
+    for k in 0..n {
+        if (r.flags & STEER_POINTS) != 0 {
+            break;
+        }
+        let (mut entry, mut sub, mut subp) = ([0u8; AGENT_WAYPOINT], [0u8; ROUTE_SUBSIZE], 0usize);
+        let at = v[0].wrapping_add(k as usize * AGENT_WAYPOINT);
+        match route_capture::route_entry(at, &mut entry, &mut sub, &mut subp) {
+            Entry::Unreadable => return c_api::note_steer_point(portable, k),
+            Entry::Other => r.flags |= STEER_POINTS,
+            Entry::Point => {
+                let sub = (subp != 0).then_some(&sub[..]);
+                points[np] = route_capture::route_point(portable, STEER_LIST, k as u16, &entry, sub);
+                np += 1;
+            }
+        }
+    }
+    if (r.flags & STEER_POINTS) != 0 {
+        np = 0;
+    }
+    if !t.push_steer(scap, &r) {
+        return c_api::note_text(c"memory");
+    }
+    for p in &points[..np] {
+        if !t.push_steerpt(pcap, p) {
+            return c_api::note_text(c"memory");
+        }
+    }
+    true
+}

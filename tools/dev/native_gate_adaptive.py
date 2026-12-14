@@ -21,12 +21,12 @@ import struct
 from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal, SYNC_KICKED
 
 VERSION = 5
-PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/lockstep_pilot_inputs.h
-ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/lockstep_adaptive.h: a schedule whose pilot delay stays
+PILOT_DELAY_MAX = 30     # PILOT_DELAY_MAX in src/native/engine/players/input/pilot_inputs.h
+ENTRIES_MAX = 32         # ADAPT_ENTRIES in src/native/engine/core/net/adaptive.h: a schedule whose pilot delay stays
 FOLLOW_MAX = 10**6       # ADAPT_EPOCH_MAX: one whose delay follows the step rate (--adaptive-delay)
 LOOK = 8                 # ADAPT_LOOK: the entries looked at around a tick
 NONCE_MAX = 10**12
-FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/lockstep_wire.h: the widest forwarding window k+m
+FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/core/net/wire.h: the widest forwarding window k+m
 PING_EXPIRY = 5.0        # seconds an unanswered ping is remembered
 HELD_MAX_US = 10**9      # largest hold a pong may name
 HEX = frozenset('0123456789abcdef')
@@ -45,7 +45,7 @@ DELAY_PACE_LOSS = 0.04   # one step less than the p90 path needs, when the media
 # gate stopped with "relay timeout" one second after this drop (live, 9 Dec); a test holds the two 60 s apart.
 LOAD_DROP_S = 200.0
 # A slot still loading whose launcher says its X4 lives (NGALIVE within ALIVE_QUIET_S: a slow PC, not a gone one) is
-# waited for longer (11 Dec, a live game: a slow PC reached its first step 153 s after the host, 47 s short of
+# waited for longer (11 Dec, the owner's game: a 2010 Xeon reached its first step 153 s after the host, 47 s short of
 # the drop). The bound must end a minute before a waiting client gives up on its first permit (a test holds it):
 # released DLLs before gate.first_wait give up after native_gate_arm_timeout_ms (300 s); a DLL with gate.first_wait
 # after native_gate_first_wait_ms (900 s). THE DEFAULT IS 240 s, safe against EVERY released DLL: the lobby server's
@@ -93,7 +93,7 @@ class Schedule:
     per tick, so nothing is lost, duplicated or applied before it was sealed; a gap only adds ticks.
     pilot is the pilot record delay (record captured at c applies at c+pilot, staged one tick before),
     so lag <= pilot-1 always; with early (every client applies records in the step they arrive in,
-    src/native/engine/lockstep_pilot_early.h) lag <= pilot. With follow (--adaptive-delay) pilot is the lag in every entry: the
+    src/native/engine/players/input/pilot_early.h) lag <= pilot. With follow (--adaptive-delay) pilot is the lag in every entry: the
     delay changes with it (the module's header, "follows").
     """
     def __init__(self, entries=(), early=False):
@@ -115,7 +115,7 @@ class Schedule:
             if len(self.entries) >= FOLLOW_MAX or pilot != lag:
                 return False
         elif len(self.entries) >= ENTRIES_MAX or pilot != self.entries[0][2]:
-            return False                      # the pilot delay is the plan's (lockstep_adaptive.h: ADAPT_STOP_PILOT)
+            return False                      # the pilot delay is the plan's (core/net/adaptive.h: ADAPT_STOP_PILOT)
         previous = self.entries[-1]
         return lag != previous[1] and start-max(0, previous[1]-lag) > previous[0]
 
@@ -257,7 +257,7 @@ class AdaptiveBarrier(Barrier):
         self.forward_max, self.fwd_total, self.fwd_can = forward_max, LOOKAHEAD_MAX, {}
         self.fwd_on = set()                   # slots whose client said it runs on forwarded copies (NGFWDON|5|<token>|<slot>|1 with its tick 0)
         # --adaptive-early: the pilot delay k+1 instead of k+2, when every client said before the plan that it applies records
-        # in the step they arrive in (NGEARLY|5|<token>|<slot>|1 with its tick 0 report; lockstep_pilot_early.h).
+        # in the step they arrive in (NGEARLY|5|<token>|<slot>|1 with its tick 0 report; players/input/pilot_early.h).
         self.early, self.early_on = bool(early), set()
         # --adaptive-delay: the delay follows the step rate (and the round trips): with --adaptive-early and once every client
         # said it can (NGDELAY, as NGEARLY), a change of the lag is a change of the pilot delay (delay_policy).
@@ -280,7 +280,7 @@ class AdaptiveBarrier(Barrier):
         self.busy_drop, self.grace = busy_drop_ms/1000.0, grace_ms/1000.0
         self.load_alive_drop = max(LOAD_DROP_S, load_alive_drop_ms/1000.0)   # a live loader at the common load (load_bound)
         self.alive_at = {}                    # slot -> when its launcher last said NGALIVE
-        self.busy, self.busy_seen = [], set()  # the waits kept past the stall drop's bound (BUSY notices)
+        self.busy_waits, self.busy_seen = [], set()  # the waits kept past the stall drop's bound (BUSY notices)
         self.schedule = Schedule()
         self.rtt = RoundTrips(self.slots)
         self.pings = {}                       # nonce -> (slot, sent)
@@ -301,7 +301,7 @@ class AdaptiveBarrier(Barrier):
         # Stand-ins from tick 0 (--stand-in; a continued game without some of its saved players, x4ls play --solo): nobody plays
         # them, so they are dropped from proposal tick 0 before any client reports. Not active: no tick 0 report, no round trip
         # and no load is waited for; every permit from the first one names them in its mask, so every client notes them dropped
-        # at proposal tick 0 (lockstep_adaptive.h adapt_take -> pilot_drop_note), before the pilot window: their players sit
+        # at proposal tick 0 (core/net/adaptive.h adapt_take -> pilot_drop_note), before the pilot window: their players sit
         # seated and neutral in their parked ships. A report from one of them is answered NGDROP, as for any dropped slot.
         stand_in = sorted(set(stand_in))
         if stand_in and (not set(stand_in) <= set(self.slots) or len(stand_in) >= self.clients):
@@ -368,6 +368,8 @@ class AdaptiveBarrier(Barrier):
                 return self.rate_load(data, address, now)
             if f[0] == 'NGLEAVE':
                 return self.leave(data, address)
+            if f[0] == 'NGBUSY':
+                return self.busy_note(data, address, now)
             if f[0] == 'NGFWDON':
                 # NGFWDON|5|<token>|<slot>|1 (and |<W>: the widest window it can run): from the slot's report address, before the plan.
                 if len(f) == 5 and f[1] == '5' and f[4] != '1' and canonical(f[3]) and canonical(f[4]):
@@ -825,14 +827,14 @@ class AdaptiveBarrier(Barrier):
                                         f'drop_after_s={bound:g} at={self.wall_at()}')
             elif s in self.left:   # NGLEAVE: no wait
                 gone.append(s)
-            elif waited >= self.stall_drop:
+            elif waited >= self.stall_drop and not self.busy_holds(s, tick, now, waited):
                 bound, why[s] = self.drop_bound(s, now-waited, now)
                 if waited >= bound:
                     gone.append(s)
                 elif (s, tick) not in self.busy_seen:   # busy, not gone: waited for, said once
                     self.busy_seen.add((s, tick))
                     at = self.wall_at()
-                    self.busy.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited), 'why': why[s], 'at': at})
+                    self.busy_waits.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited), 'why': why[s], 'at': at})
                     self.notices.append(f'NATIVE_GATE BUSY slot={s} tick={tick} waited_ms={1000*waited:.0f} why={why[s]} '
                                         f'drop_after_s={bound:g} at={at}')
         if gone and (loading or (tick > 0 and self.schedule.entries)):
@@ -957,7 +959,7 @@ class AdaptiveBarrier(Barrier):
                 'announced': self.announced, 'rtt_ms': {s: self.rtt.summary(s) for s in self.slots},
                 'acknowledged': dict(self.epochs), 'stalls': self.stalls, 'dropped': dict(self.dropped),
                 **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
-                **({'busy': self.busy, 'alive': sorted(self.alive_at)} if self.busy_drop else {}),
+                **({'busy': self.busy_waits, 'alive': sorted(self.alive_at)} if self.busy_drop else {}),
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': gaps,
                 'forward': self.forward_window() if self.forward else None, 'forward_window': self.fwd_total if self.forward else None,
@@ -1020,61 +1022,27 @@ def recorded_changes(relay_log):
     return out, follow
 
 
-RECORDED_STAND_IN = re.compile(r'NATIVE_GATE RELAY STAND_IN slots=([\d,]+) ')
-RECORDED_DROP = re.compile(r'NATIVE_GATE DROP slot=(\d+) tick=(\d+) ')
-
-
-def recorded_slots(relay_log):
-    """(stand_in, drops) of a game's relay log, for JournalReplayBarrier: the slots its relay stood in for from tick 0 (a
-    continued game without some of its saved players: 'RELAY STAND_IN slots=..'), and every later drop (a stall, a player
-    who left, the host's kick) as (slot, proposal tick), in order."""
-    stand_in, drops = [], []
-    for line in relay_log.splitlines():
-        m = RECORDED_STAND_IN.search(line)
-        if m:
-            stand_in = sorted(int(v) for v in m.group(1).split(',') if v)
-        m = RECORDED_DROP.search(line)
-        if m and (int(m.group(1)), int(m.group(2))) not in drops:
-            drops.append((int(m.group(1)), int(m.group(2))))
-    return stand_in, drops
-
-
 class JournalReplayBarrier(AdaptiveBarrier):
     """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
     session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
     players' inputs), not the proposals of the clients that run now; the clients take them because X4 runs with
-    X4LAN_REPLAY_INPUTS=1 (lockstep_adaptive.h adapt_replay: the own-slot comparison is skipped). The plan is the recorded one
+    X4LAN_REPLAY_INPUTS=1 (core/net/adaptive.h adapt_replay: the own-slot comparison is skipped). The plan is the recorded one
     (window k, pilot delay) instead of a measured one, so every input applies at its recorded tick. Each complete tick is also
     compared with the journal's digests of the same slots: REPLAY_DIFFERS names the first tick at which a client's digest is
     not the recorded one (the rerun left the recorded session), REPLAY_EQUAL_TO the last tick it still was, every 1800 ticks.
     Clients compare with each other as in any session (DESYNC).
     recorded (--replay-log, recorded_changes): a game whose step rate and input delay changed; each change is announced again
-    in the permit it was announced in.
-    stand_in (--stand-in; --replay-log's 'RELAY STAND_IN slots=..', recorded_slots): the slots the live relay stood in for
-    from tick 0 (a continued game without some of its saved players: their ships stay parked). As live: no client, dropped
-    at proposal tick 0, every permit names them in its mask, so every client notes them dropped (seated and neutral) and
-    their pilot slots are silent; without that the clients take them for played slots whose records never come (stop 155
-    stock_missing_slot at the first pilot tick) and their digests leave the journal's from the pilot delay on.
-    drops (--replay-log's 'DROP slot=.. tick=..'): the live game's later drops (a stall, a player who left, a kick), each
-    made again at its recorded proposal tick: from it the slot is in the mask and no longer awaited, and its client hears
-    NGDROP."""
+    in the permit it was announced in."""
 
-    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, drops=(), **kw):
+    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, **kw):
         # never forwarding (extension 2): the permits carry the journal's proposals, and a forwarded copy would hold the live
         # one of its sender, so a client running on it would stop (114) at the permit
         super().__init__(token, **dict(kw, forward=False))
         # absent: slots no client plays in this replay (--replay-absent): their proposals still come from the journal and
         # every permit carries them as recorded (no drop mask), but no report of theirs is awaited or compared.
         self.absent = frozenset(absent)
-        if not self.absent < set(self.slots) or not self.absent | set(self.stand_in) < set(self.slots):
+        if not self.absent < set(self.slots):
             raise ValueError('replay absent slots must be slots of the session and leave one played')
-        self.drop_plan = sorted((int(t), int(s)) for s, t in drops)
-        if any(s not in self.slots or t < 0 for t, s in self.drop_plan):
-            raise ValueError('replay drops must be (slot, tick) of the session')
-        for t, s in self.drop_plan:
-            if t == 0 and s not in self.dropped:   # dropped at the common load: from tick 0, as a stand-in
-                self.dropped[s] = 0
-        self.drop_out = []                    # NGDROP of a recorded drop, sent with the next advance
         k, pilot = plan
         if type(k) is not int or type(pilot) is not int or not 1 <= k <= self.kmax or not k+1 <= pilot <= PILOT_DELAY_MAX:
             raise ValueError('replay plan must be K:PILOT with 1 <= K <= the window maximum and K+1 <= PILOT <= 30')
@@ -1091,25 +1059,6 @@ class JournalReplayBarrier(AdaptiveBarrier):
 
     def active(self, tick=None):
         return tuple(s for s in super().active(tick) if s not in self.absent)
-
-    def complete(self, tick):
-        # A recorded drop is made before its tick is first looked at (the next tick to release), as the live relay's stall
-        # drop made it at its first unreleased tick.
-        while self.drop_plan and self.drop_plan[0][0] <= tick and tick == self.released+1:
-            at, s = self.drop_plan.pop(0)
-            if s in self.dropped:
-                continue
-            self.dropped[s] = at
-            self.notices.append(f'NATIVE_GATE DROP slot={s} tick={at} waited_ms=0 '
-                                f'remaining={",".join(map(str, self.active())) or "none"} replay=journal')
-            if s in self.peers:
-                self.drop_out.append((self.peers[s], f'NGDROP|5|{self.token}|{s}|{at}'.encode('ascii')))
-        return super().complete(tick)
-
-    def advance(self, now):
-        out = super().advance(now)
-        drops, self.drop_out = self.drop_out, []
-        return drops+out
 
     def measured(self, now):
         return self.measure_from is not None  # no round trips: the plan is the recorded one
@@ -1172,8 +1121,5 @@ class JournalReplayBarrier(AdaptiveBarrier):
     def summary(self, light=False):
         out = super().summary(light)
         out['replay'] = {'plan': list(self.replay_plan), 'first_differs': {str(s): t for s, t in self.replay_first.items()},
-                         'checked': self.replay_checked, 'missing': self.replay_missing,
-                         **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
-                         **({'dropped': {str(s): t for s, t in sorted(self.dropped.items()) if s not in self.stand_in}}
-                            if set(self.dropped) - set(self.stand_in) else {})}
+                         'checked': self.replay_checked, 'missing': self.replay_missing}
         return out

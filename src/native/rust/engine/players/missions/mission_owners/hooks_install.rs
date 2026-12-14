@@ -1,0 +1,247 @@
+//! The hooks: a page near the image with the jump to the constructor's hook and X4's two root-instance calls
+//! re-pointed at it; then the MD scheduler's three kinds that ran in no frame (a cue's delayed actions, a pending
+//! state, a forced cue) made frames: kinds 3 and 4 by re-pointing their calls, kind 2 by a stub at the branch
+//! that leads to its call. Armed on the frame thread (MD runs there, so no call is inside a site now); a build
+//! that differs keeps X4's calls.
+use x4::data::{cue, md_scheduler};
+use x4::facts::{Function, Site};
+use x4::hook::Code;
+use x4::patch::{self, CodePage};
+use x4::{Address, CText, image, pin_ok};
+
+use super::c_api::{self, image_base};
+use super::frames_resolve;
+use super::hooks_restore;
+use super::roots_latch::{CreateFn, create_hook};
+use super::state::STATE;
+use super::types::{
+    CALL_OPCODE, CREATE_NO_PARENT, CREATE_SITES, CREATE_STUB_ROOM, PAGE_BYTES, REACH_MARGIN, SCHED_BRANCH,
+    SCHED_BRANCH_STUB_BYTES, SCHED_BRANCH_STUB_ROOM, SCHED_CALL_STUB_ROOM, SCHED_CUE_ARGUMENT, SCHED_SITES,
+    SCHED_STUBS, SITE_BYTES,
+};
+
+/// A scheduler routine's prototype (the cue).
+type CueFn = extern "C" fn(Address);
+
+/// X4's two calls that make root instances (no parent), the hook's sites.
+const CREATE_CALLS: [&Site; CREATE_SITES] =
+    [&cue::site::CHECK_CONDITIONS_CREATE_ROOT, &cue::site::FORCE_CREATE_ROOT];
+/// The scheduler's sites: kind 2's branch, kind 3's call (a pending state), kind 4's call (a forced cue).
+const SCHED_CALLS: [&Site; SCHED_SITES] = [
+    &md_scheduler::proposed::site::UPDATE_KIND2_BRANCH,
+    &md_scheduler::site::UPDATE_APPLY_PENDING_STATE_CALL,
+    &md_scheduler::site::UPDATE_FORCE_CALL,
+];
+/// X4's routine each kind calls: the cue's delayed actions, its pending state, its forced run.
+const SCHED_ROUTINES: [&Function; SCHED_SITES] =
+    [&cue::function::RUN_ACTIONS, &cue::function::APPLY_PENDING_STATE, &cue::function::FORCE];
+
+/// `n` bytes before `at` (C's pointer minus n).
+fn before(at: Address, n: usize) -> Address {
+    at.offset(n.wrapping_neg())
+}
+
+/// `jmp [rip+0]; dq to` (C's pview_abs_jump bytes).
+fn absolute_jump(to: u64) -> [u8; 14] {
+    let mut bytes = [0xff, 0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    bytes[6..].copy_from_slice(&to.to_le_bytes());
+    bytes
+}
+
+/// X4's call of kind i as a frame of the cue; the cue may be gone after the call: the code alone says what to
+/// leave (mpp_sched_run).
+fn sched_run(i: usize, cue_at: Address) {
+    STATE.counts.sched_calls[i].fetch_add(1, x4::Ordering::SeqCst);
+    let code = frames_resolve::frame_enter(cue_at);
+    SCHED_ROUTINES[i].as_c_fn::<CueFn>()(cue_at);
+    frames_resolve::frame_leave(code);
+}
+
+/// Kind 2's hook: a cue's delayed actions (mpp_sched_actions).
+extern "C" fn sched_actions(cue_at: Address) {
+    sched_run(0, cue_at);
+}
+
+/// Kind 3's hook: a cue's pending state (mpp_sched_state).
+extern "C" fn sched_state(cue_at: Address) {
+    sched_run(1, cue_at);
+}
+
+/// Kind 4's hook: a forced cue (mpp_sched_force).
+extern "C" fn sched_force(cue_at: Address) {
+    sched_run(2, cue_at);
+}
+
+/// The call at `site` as X4 has it: `call rel32` to `target`, after the argument bytes `argument` found
+/// `back` bytes before the call (read_local reads).
+fn call_is(site: &Site, argument: &[u8], back: usize, target: u32) -> bool {
+    let at = image::address(site.rva);
+    let mut bytes = [0u8; SITE_BYTES];
+    let mut found = [0u8; 9];
+    if !at.read_into(&mut bytes) || bytes[0] != CALL_OPCODE || !before(at, back).read_into(&mut found[..back])
+    {
+        return false;
+    }
+    if found[..argument.len()] != *argument {
+        return false;
+    }
+    let rel = i32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+    image::rel(site.rva + SITE_BYTES as u32, rel) == target
+}
+
+/// The constructor's head, and the two calls as X4 has them, each after the argument "no parent"
+/// (mpp_create_pins).
+pub fn create_pins() -> bool {
+    pin_ok(&cue::function::CREATE_INSTANCE)
+        && CREATE_CALLS
+            .iter()
+            .all(|site| call_is(site, &CREATE_NO_PARENT, 9, cue::function::CREATE_INSTANCE.rva))
+}
+
+/// The dispatch block as X4 has it, the branch, and each call as `mov rcx,rsi; call <its routine>`
+/// (mpp_sched_pins).
+fn sched_pins() -> bool {
+    if !pin_ok(&md_scheduler::proposed::pin::UPDATE_DISPATCH)
+        || !image::bytes_are(SCHED_CALLS[0].rva, &SCHED_BRANCH)
+    {
+        return false;
+    }
+    (1..SCHED_SITES).all(|i| call_is(SCHED_CALLS[i], &SCHED_CUE_ARGUMENT, 3, SCHED_CALLS[i].target))
+}
+
+/// A page near the constructor within reach of a rel32 (C's search: 64 KiB steps, below first).
+fn find_page() -> Option<CodePage<PAGE_BYTES>> {
+    let anchor = cue::function::CREATE_INSTANCE.entry().value() as i64;
+    CodePage::<PAGE_BYTES>::near(&cue::function::CREATE_INSTANCE, |page| {
+        let start = page.address_at(0).map_or(0, |at| at.value() as i64);
+        let d = start.wrapping_sub(anchor);
+        d > i64::from(i32::MIN) + REACH_MARGIN && d < i64::from(i32::MAX) - REACH_MARGIN
+    })
+}
+
+/// Our bytes and X4's at each site, as written (C's memcpy of X4's 5 bytes, then `op rel32` to `to`).
+fn site_bytes(site: &Site, opcode_call: bool, to: Address) -> ([u8; SITE_BYTES], [u8; SITE_BYTES]) {
+    let original = image::bytes_in::<SITE_BYTES>(image_base(), site.rva);
+    let rel = patch::rel32(image::address(site.rva), to);
+    let patched = if opcode_call { patch::call_bytes(rel) } else { patch::jump_bytes(rel) };
+    (original, patched)
+}
+
+/// The page with the jump to the constructor's hook, and the two calls re-pointed; false and why
+/// (mpp_hook_install).
+pub fn hook_install() -> bool {
+    let installed = STATE.site_installed.get();
+    if installed[0] != 0 && installed[1] != 0 {
+        return true;
+    }
+    if !x4::gate::on_frame_thread() {
+        STATE.hook_why.set(CText::of(c"thread"));
+        return false;
+    }
+    if !create_pins() {
+        STATE.hook_why.set(CText::of(c"pins"));
+        return false;
+    }
+    if c_api::page().is_none() {
+        let Some(found) = find_page() else {
+            STATE.hook_why.set(CText::of(c"page"));
+            return false;
+        };
+        c_api::set_page(found);
+    }
+    let page = c_api::page().expect("mpp_page");
+    let hook = Code::of::<CreateFn>(create_hook);
+    if !page.write(|code| code.fill_int3(0, CREATE_STUB_ROOM) && code.jump(0, hook)) {
+        STATE.hook_why.set(CText::of(c"page_protect"));
+        return false;
+    }
+    let to = page.address_at(0).expect("the page's start");
+    for (i, site) in CREATE_CALLS.iter().enumerate() {
+        let (original, patched) = site_bytes(site, true, to);
+        STATE.site_original.set_at(i, original);
+        STATE.site_patched.set_at(i, patched);
+    }
+    for (i, site) in CREATE_CALLS.iter().enumerate() {
+        if !patch::write_code(image::address(site.rva), &STATE.site_patched.at(i)) {
+            hooks_restore::hook_uninstall();
+            STATE.hook_why.set(CText::of(c"site_write"));
+            return false;
+        }
+        STATE.site_installed.set_at(i, 1);
+    }
+    true
+}
+
+/// Kind 2's stub: kind 2 calls the hook, then the loop; any other kind does X4's next test and goes back
+/// (mpp_sched_branch_stub's bytes).
+pub fn branch_stub_bytes() -> [u8; SCHED_BRANCH_STUB_BYTES] {
+    let hook = Code::of::<CueFn>(sched_actions).address().value() as u64;
+    let mut stub = [0u8; SCHED_BRANCH_STUB_BYTES];
+    // jne +0x1d; mov rcx, rsi; mov rax, <hook>; call rax
+    stub[..7].copy_from_slice(&[0x75, 0x1d, 0x48, 0x8b, 0xce, 0x48, 0xb8]);
+    stub[7..15].copy_from_slice(&hook.to_le_bytes());
+    stub[15..17].copy_from_slice(&[0xff, 0xd0]);
+    stub[17..31]
+        .copy_from_slice(&absolute_jump(image::address(md_scheduler::proposed::UPDATE_LOOP).value() as u64));
+    // sub ecx, 1 (X4's next test), then back
+    stub[31..34].copy_from_slice(&[0x83, 0xe9, 0x01]);
+    stub[34..48].copy_from_slice(&absolute_jump(
+        image::address(md_scheduler::proposed::UPDATE_KIND2_BRANCH_BACK).value() as u64,
+    ));
+    stub
+}
+
+/// Kind 2's stub calls in the scheduler's frame, so it needs an unwind entry; the other two only jump
+/// (mpp_sched_unwind).
+pub fn sched_unwind() -> bool {
+    patch::add_unwind(
+        image_base(),
+        c"mission_owners schedule",
+        STATE.page.get().offset(SCHED_STUBS as usize),
+        SCHED_BRANCH_STUB_ROOM,
+        SCHED_CALLS[0].rva,
+        &[],
+    )
+}
+
+/// The page offset of kind i's stub: kind 2's at SCHED_STUBS, then 32 bytes for each call after its 64.
+fn sched_stub_offset(i: usize) -> u32 {
+    SCHED_STUBS + if i != 0 { SCHED_CALL_STUB_ROOM + SCHED_CALL_STUB_ROOM * i as u32 } else { 0 }
+}
+
+/// Install the scheduler's three calls, all or none; how many are in (mpp_sched_arm).
+pub fn sched_arm() -> i32 {
+    if STATE.sched_installed.at(0) != 0 {
+        return SCHED_SITES as i32;
+    }
+    let Some(page) = c_api::page() else {
+        return 0;
+    };
+    if c_api::armed() == 0 || !x4::gate::on_frame_thread() || !sched_pins() {
+        return 0;
+    }
+    let stub = branch_stub_bytes();
+    let written = page.write(|code| {
+        code.fill_int3(SCHED_STUBS, SCHED_BRANCH_STUB_ROOM + SCHED_CALL_STUB_ROOM * 2)
+            && code.copy(SCHED_STUBS, &stub)
+            && code.jump(sched_stub_offset(1), Code::of::<CueFn>(sched_state))
+            && code.jump(sched_stub_offset(2), Code::of::<CueFn>(sched_force))
+    });
+    if !written || !sched_unwind() {
+        return 0;
+    }
+    for (i, site) in SCHED_CALLS.iter().enumerate() {
+        let to = page.address_at(sched_stub_offset(i)).expect("a stub on the page");
+        let (original, patched) = site_bytes(site, i != 0, to);
+        STATE.sched_original.set_at(i, original);
+        STATE.sched_patched.set_at(i, patched);
+    }
+    for (i, site) in SCHED_CALLS.iter().enumerate() {
+        if !patch::write_code(image::address(site.rva), &STATE.sched_patched.at(i)) {
+            hooks_restore::sched_uninstall();
+            return 0;
+        }
+        STATE.sched_installed.set_at(i, 1);
+    }
+    SCHED_SITES as i32
+}

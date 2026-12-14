@@ -73,6 +73,8 @@ SESSION_ENDED = re.compile(r'NATIVE_GATE SESSION_ENDED slot=\S+ cause=(\w+) reas
 SESSION_LEAVE = re.compile(r'NATIVE_GATE SESSION_LEAVE slot=\S+ to=(page|quit)')
 # The relay's RELAY_TIMING rows with slow=1 (its loop or emulated link late): copied into the launcher's log.
 RELAY_TIMING_SLOW = ('NATIVE_GATE RELAY_TIMING ', ' slow=1')
+# The relay's end of a burst of refused sends (native_gate_relay.SendGuard): one plain line in the launcher's log.
+SEND_REFUSED_END = re.compile(r'NATIVE_GATE RELAY SEND_REFUSED err=\S+ dest=(\S+) n=(\d+) .*burst=end')
 PLAY_STALL_DROP_S = 15.0  # a client the others waited for this long is dropped (its gate stopped, it froze or it exited)
 # A netplay game ends with its host (relay --end-with-host, protocol 5; docs/NETPLAY.md "When the host leaves"): once
 # player 1 is dropped the others have this long to save the game (their probe's host-left save) and leave, then the
@@ -201,6 +203,8 @@ class JoinOptions:
     display: int | None = None   # the client window on this monitor only (as Options.display)
     own_settings: object = None  # prepare()'s own= for this X4 (profile.FIND_OWN: a player's own settings; then its window
                                  # is his, Options.own_window); None: test clients (X4LS_TEST_OWN_PROFILE)
+    config_extra: str = ''       # more lines of the config (a lobby game's in-place switches, netlobby.inplace_lines: every
+                                 # session of the release has them, the host's too; J2 14 Dec: a joiner without them)
     focus: bool = True           # False: the window gives the keyboard focus back while the client starts
     never_focus: bool = False    # with focus False: for the whole session (a scripted client beside a person at work)
     tile_skip: int = 0           # the window's cell on the tiling grid (other sessions' windows hold the cells before it)
@@ -399,7 +403,7 @@ def fixed_window_reason(text, allowed=()):
 
 
 # Drop-in games (hot join) stay on protocol 4, whose join path carries the window k in every join package and checks it
-# against the joiner's (lockstep_join.h): so their window is fixed for the game, but measured, not 1: picked at the start
+# against the joiner's (session/join/join.h): so their window is fixed for the game, but measured, not 1: picked at the start
 # from the round trip (the master: its players' pings to the relay; a test rig: its emulated delay), with a margin for
 # jitter since it cannot be raised later, and every joiner adopts it from the start it is given. A joiner whose link is
 # worse than the game's slows the game, as before.
@@ -495,28 +499,14 @@ def explicit_net_delay_ms():
 
 
 def replay_absent(relay_args):
-    """Journal replay (test only, docs/LAUNCHER.md): the slots of `--replay-absent K[,K]` among the relay arguments after `--`
-    (the relay serves them from the journal) and of `--stand-in K[,K]` there (the recorded game's stand-ins: the relay stands
-    in for them again, their ships stay parked); no client starts for either."""
+    """Journal replay (test only, docs/LAUNCHER.md): the slots of `--replay-absent K[,K]` among the relay arguments after `--`;
+    the relay serves them from the journal, so no client starts for them."""
     args = list(relay_args)
-    out = set()
-    for flag in ('--replay-absent', '--stand-in'):
-        for i, a in enumerate(args):
-            value = args[i + 1] if a == flag and i + 1 < len(args) else a.partition('=')[2] if a.startswith(flag + '=') else None
-            if value is not None:
-                out |= {int(v) for v in value.split(',') if v.strip()}
-                break
-    return out
-
-
-def replay_inputs_env(relay_args):
-    """A journal replay's X4 takes its own slot's proposal from the permit (lockstep_adaptive.h adapt_replay): with
-    `--replay-journal` among the relay arguments X4LAN_REPLAY_INPUTS=1 goes into this launcher's environment, which every
-    client inherits (steam.client_environment), so an empty or missing setting no longer stops the replay at 56."""
-    if any(str(a) == '--replay-journal' or str(a).startswith('--replay-journal=') for a in relay_args):
-        os.environ['X4LAN_REPLAY_INPUTS'] = '1'
-        return True
-    return False
+    for i, a in enumerate(args):
+        value = args[i + 1] if a == '--replay-absent' and i + 1 < len(args) else a.partition('=')[2] if a.startswith('--replay-absent=') else None
+        if value is not None:
+            return {int(v) for v in value.split(',') if v.strip()}
+    return set()
 
 
 def relay_command(o, port, token, run):
@@ -779,29 +769,12 @@ def snapshot_seed(path):
 
 def client_command(view, profile_id, k, seed=SESSION_SEED):
     # -seed: X4's session seed; JobDB seeds every job's generator at import from job ID xor this seed
-    # (lockstep_spawn_rng.h), so without one each client spawns different job ships from tick 0.
+    # (determinism/random/spawn_rng.h), so without one each client spawns different job ships from tick 0.
     # -nocputhrottle: background client windows keep full speed.
     budget = gpu_memory_mb(os.environ.get('X4LS_GPU_MEMORY_MB'), k)
     return [str(view / 'X4.exe'), '-personalfolderid', str(profile_id), '-skipintro', '-noworkshopsync',
             '-nocputhrottle', f'-seed:{seed}', '-debug', 'scripts',
-            *(['-gpumemorybudget', str(budget)] if budget else []),
-            *(['-language', str(language)] if (language := client_language(os.environ.get('X4LS_CLIENT_LANGUAGE'), k)) else []),
-            '-logfile', f'x4ls-c{k}.log']
-
-
-def client_language(spec, k):
-    """X4LS_CLIENT_LANGUAGE (test only): X4's -language for client k from 'K:ID,K2:ID' (44 English, 49 German, 33 French,
-    ...), as a player whose Steam runs another language (the speech lengths of native_gate_speech_language). None when
-    unset or not named for k."""
-    for part in (spec or '').split(','):
-        head, _, value = part.partition(':')
-        if not part.strip():
-            continue
-        if not (head.strip().isdigit() and value.strip().isdigit()):
-            raise SystemExit(f'X4LS_CLIENT_LANGUAGE: bad value {spec!r} (K:ID,K2:ID)')
-        if int(head) == k:
-            return int(value)
-    return None
+            *(['-gpumemorybudget', str(budget)] if budget else []), '-logfile', f'x4ls-c{k}.log']
 
 
 def gpu_memory_mb(spec, k):
@@ -856,6 +829,12 @@ def display_rect(number):
 
 
 CURSOR = {'at': None}   # where the person's cursor was while no client window had the focus (yield_focus)
+# The window the person works in (yield_focus): the foreground window that is no client of this launcher, once it held
+# the foreground STEADY_S. A client of ANOTHER launcher on this PC (a second test pair) holds it only for the moment
+# before its own launcher gives the focus back, so it is never taken for the person's window: with only "the window
+# below", two launchers handed the focus to each other's X4 (13 Dec: the loading windows fought over the top).
+PERSON = {'window': None, 'seen': None, 'since': 0.0}
+PERSON_STEADY_S = 3.0
 
 
 def no_activate_startup():
@@ -945,8 +924,8 @@ def focus_held():
 
 
 def yield_focus(pids):
-    """A client window that took the keyboard focus gives it to the window below it that is not a client's (the one the
-    person was working in), and the cursor goes back to where it was before X4 took it (X4 centres and keeps the
+    """A client window that took the keyboard focus gives it back to the window the person was working in (PERSON: the
+    last window that held the foreground steadily; before one is known, the window below that is no client's), and the cursor goes back to where it was before X4 took it (X4 centres and keeps the
     cursor of a window that has the focus). True when the focus moved. Nothing while a test holds the focus
     (focus_held)."""
     if focus_held():
@@ -961,17 +940,30 @@ def yield_focus(pids):
         point = wintypes.POINT()
         if user32.GetCursorPos(ctypes.byref(point)):
             CURSOR['at'] = (point.x, point.y)
+        now = time.time()
+        if front != PERSON['seen']:
+            PERSON['seen'], PERSON['since'] = front, now
+        elif front and now - PERSON['since'] >= PERSON_STEADY_S:
+            PERSON['window'] = front
         return False
-    window = front
-    while True:
-        window = user32.GetWindow(window, 2)   # the next one below
-        if not window:
-            return False
+    PERSON['seen'] = None
+    window = PERSON['window']
+    if window:
         user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-        style = user32.GetWindowLongW(window, -20)
-        if (owner.value not in pids and user32.IsWindowVisible(window) and not user32.IsIconic(window)
-                and user32.GetWindowTextLengthW(window) and not style & 0x08000080):   # no tool or no-activate window
-            break
+        if not (user32.IsWindow(window) and user32.IsWindowVisible(window) and not user32.IsIconic(window)) \
+                or owner.value in pids:
+            window = PERSON['window'] = None
+    if not window:   # no steady window of the person known yet: the one below
+        window = front
+        while True:
+            window = user32.GetWindow(window, 2)   # the next one below
+            if not window:
+                return False
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            style = user32.GetWindowLongW(window, -20)
+            if (owner.value not in pids and user32.IsWindowVisible(window) and not user32.IsIconic(window)
+                    and user32.GetWindowTextLengthW(window) and not style & 0x08000080):   # no tool or no-activate window
+                break
     me = kernel32.GetCurrentThreadId()
     user32.AttachThreadInput(me, thread, True)
     moved = bool(user32.SetForegroundWindow(window))
@@ -1202,9 +1194,6 @@ def run(o: Options, log=print):
     run_dir = o.runs / time.strftime('%Y%m%d-%H%M%S')
     run_dir.mkdir(parents=True)
     absent = replay_absent(o.relay_args) | set(o.gone_at_start)   # (a join game's slots nobody plays at the start)
-    if replay_inputs_env(o.relay_args):
-        log('journal replay: X4LAN_REPLAY_INPUTS=1 for every client'
-            + (f'; no client for slot(s) {",".join(map(str, sorted(absent)))}' if absent else ''))
     local = [o.solo] if o.solo is not None else [k for k in range(1, o.clients + 1)
                                                 if k not in remote and k not in opened and k not in absent]
     if not local:
@@ -1315,7 +1304,7 @@ def run(o: Options, log=print):
                 log(f'client {k}: own X4 settings (X4LS_CLIENT_CONFIG, test) ' + ' '.join(f'{a}={b}' for a, b in settings))
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), k)
             profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, fast=o.fast,
-                            borderless=o.borderless, settings=settings, own=own, game=view)
+                            borderless=o.borderless, settings=settings, own=own)
             if own:
                 log(f'client {k}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
             if o.steam_fix:
@@ -1490,14 +1479,14 @@ def join(o: JoinOptions, log=print):
         progress = timelines.own_line(log) if o.own_settings is not None else timelines.test_line(o.slot, log)
         target = extension.compose(o.overlay, view / 'extensions', o.slot, int(port), o.token, o.clients, profile_id=profile_id,
                                    config_tail=client_tail(o.arm_at, relay_host=host, adaptive=o.adaptive, window=o.window)
-                                   + progress)
+                                   + progress + (getattr(o, 'config_extra', '') or ''))
         installed = run_dir / f'client{o.slot}' / 'installed'
         installed.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target / 'ui/config.lua', installed / 'x4_lan_lab-config.lua')
         own = o.own_settings
         if own is None:
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
-        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own, game=view)
+        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own)
         if own:
             log(f'client {o.slot}: {profile.last_note}' + ('' if o.own_settings is not None else ' (X4LS_TEST_OWN_PROFILE, test)'))
         if o.steam_fix:
@@ -1576,7 +1565,9 @@ def join_running(o: JoinOptions, log=print):
     running.started()
     o.early(running.view, running.profile_id, running.proc, log)
     play.alive_to = (host, int(port), o.token, {running.lane: o.slot})   # busy is not gone (Alive)
-    result = monitor_play(play, run_dir, None, [(running.lane, running.profile_id, running.proc)], log)
+    kept = getattr(running, 'log_from', None)   # a kept X4's earlier session rows are not this join's (InPlaceJoin)
+    result = monitor_play(play, run_dir, None, [(running.lane, running.profile_id, running.proc)], log,
+                          **({'log_from': {running.lane: kept}} if kept is not None else {}))
     result.update(overlay=str(o.overlay), snapshot=None, slot=o.slot, relay=o.relay, run_dir=str(run_dir), in_place=True)
     (run_dir / 'summary.json').write_text(json.dumps(result, indent=2) + '\n')
     log(f"{result['outcome']}: {run_dir}")
@@ -1693,7 +1684,7 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
                               extra={'ui/x4ls_autostart.lua': Path(__file__).with_name('autostart.lua')},
                               config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait)
         profile.prepare(profile.CAPTURE_PROFILE, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height,
-                        snapshot=from_save, game=view)
+                        snapshot=from_save)
         if steam_fix:
             steam.fix(Path(state_dir) / 'steam-fix.json')
         args = client_command(view, profile.CAPTURE_PROFILE, 1, seed)[:-1] + [log_name]
@@ -2035,6 +2026,9 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None)
                         host_left['over'] = True
                     if line.startswith(RELAY_TIMING_SLOW[0]) and line.endswith(RELAY_TIMING_SLOW[1]):
                         log(f'relay: {line}')   # the relay's own rounds or delays held steps (native_gate_relay.RelayTiming)
+                    refused = SEND_REFUSED_END.match(line)
+                    if refused:   # native_gate_relay.SendGuard: a burst of sends the operating system refused, over
+                        log(f'the network refused {refused.group(2)} packet(s) to player {refused.group(1)}; the game continued')
                     notice = PLAY_NOTICE.match(line)
                     if notice:
                         desyncs.write(f'{stamp} {line}\n')

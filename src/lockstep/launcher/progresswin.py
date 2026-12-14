@@ -113,6 +113,8 @@ if sys.platform == 'win32':
     user32.GetWindow.argtypes = [W.HWND, W.UINT]
     user32.GetWindow.restype = W.HWND
     user32.GetWindowRect.argtypes = [W.HWND, ctypes.POINTER(W.RECT)]
+    user32.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, ctypes.c_int]
+    user32.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]
     user32.MonitorFromWindow.argtypes = [W.HWND, W.DWORD]
     user32.MonitorFromWindow.restype = W.HMONITOR
     user32.MonitorFromPoint.argtypes = [W.POINT, W.DWORD]
@@ -162,7 +164,7 @@ WM_MOUSEACTIVATE, WM_LBUTTONUP, WM_PRINTCLIENT, WM_NCHITTEST = 0x0021, 0x0202, 0
 MA_NOACTIVATE = 3
 WS_POPUP = 0x80000000
 WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x00000008, 0x00000080, 0x08000000
-SWP_NOACTIVATE, SWP_SHOWWINDOW, SWP_NOMOVE, SWP_NOSIZE = 0x0010, 0x0040, 0x0002, 0x0001
+SWP_NOACTIVATE, SWP_SHOWWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER = 0x0010, 0x0040, 0x0002, 0x0001, 0x0004
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 HWND_TOPMOST = -1
 DT_LEFT, DT_RIGHT, DT_CENTER, DT_VCENTER = 0x0, 0x2, 0x1, 0x4
@@ -739,6 +741,40 @@ def process_window(pid):
     return found[0] if found else None
 
 
+def cloaked(hwnd):
+    """Windows 10/11 keeps some windows 'visible' but cloaked (not drawn): they cover nothing."""
+    value = ctypes.c_int(0)
+    try:
+        ctypes.WinDLL('dwmapi').DwmGetWindowAttribute(W.HWND(hwnd), 14, ctypes.byref(value), 4)   # DWMWA_CLOAKED
+    except (OSError, AttributeError):
+        return False
+    return bool(value.value)
+
+
+def covered(hwnd):
+    """A visible window above hwnd in the z-order overlaps it, and it is no other progress window, or hwnd lost its
+    topmost flag: then the window goes back on top. Several launchers on one PC (test pairs, a player's second
+    session) each have a window of this class; each raising itself every update made them take turns on top
+    (13 Dec: "the loading bars fight to get on top of the other window"). The first one shown stays under the next."""
+    if not user32.GetWindowLongW(hwnd, -20) & WS_EX_TOPMOST:
+        return True
+    mine = W.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(mine)):
+        return True
+    name = ctypes.create_unicode_buffer(64)
+    above = user32.GetWindow(hwnd, 3)   # GW_HWNDPREV: the next one above
+    while above:
+        if user32.IsWindowVisible(above) and not user32.IsIconic(above) and not cloaked(above):
+            user32.GetClassNameW(above, name, 64)
+            if name.value != 'X4OnlineProgress':
+                r = W.RECT()
+                user32.GetWindowRect(above, ctypes.byref(r))
+                if r.left < mine.right and mine.left < r.right and r.top < mine.bottom and mine.top < r.bottom:
+                    return True
+        above = user32.GetWindow(above, 3)
+    return False
+
+
 def monitor_rects(hmonitor):
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
@@ -991,7 +1027,10 @@ class App:
                 self.visible = False
             return
         x, y, w, h = self.place(compact)
-        user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        if not self.visible or covered(self.hwnd):
+            user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        else:   # on top already, or only under another launcher's progress window: no raise (they took turns, 13 Dec)
+            user32.SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER)
         if not self.visible:
             user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
         self.visible, self.compact, self.size = True, compact, (w, h)

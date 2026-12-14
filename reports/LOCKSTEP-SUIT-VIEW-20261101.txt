@@ -13,7 +13,7 @@ analysis of the pinned Windows X4.exe 9.00 (RVAs, base 0x140000000) in x4-re; no
   soft target, at the death tick itself (1733), written on client 1 alone by X4's UI target manager when its target element died
   with slot 2's ship. MD's Player_Changed_Target then took one more shared runtime ID on client 1, and every later ID, tempzone and
   count parted from there; the extra evaluation at 1740 is one of those consequences, not the cause.
-  Fix (lockstep_ui_replay.h, inside the existing default-off target family of native_gate_ui_replay): outside the local phases a
+  Fix (presentation/ui/replay/ui_replay.h, inside the existing default-off target family of native_gate_ui_replay): outside the local phases a
   soft target write is the simulation's only when MD's set_player_target / clear_player_target is on the stack; anything else is
   the UI's own and becomes this client's slot event, replayed on every client at the same tick, as a click is.
 
@@ -36,7 +36,7 @@ analysis of the pinned Windows X4.exe 9.00 (RVAs, base 0x140000000) in x4-re; no
   1800. TEMPZONE_ROW index=269 tick=1740: the same grant, zone 1683c8 / 1683c7. WARP_RNG attributed, EVENT_ORDER, CREATED_IDENTITIES,
   SCRIPT_RNG and VIEW_POINTS differ from the 1740 sample on: downstream of the shifted IDs.
   VIEW_POINTS on both clients, 1620/1680: viewpoints=2 ids=1658d6,1522e; 1740/1800/1860: viewpoints=1 ids=1658d6. The latch reads
-  the resolved slot ships only (lockstep_view_points.h view_frame_locked); a dead slot has object NULL (pdeath_die), so the suit is
+  the resolved slot ships only (determinism/attention/view_points/view_points.h view_frame_locked); a dead slot has object NULL (pdeath_die), so the suit is
   no viewpoint on either client and presentation is never read. The per-frame difference at 1740 (one more SetAttention call on
   client 2, level 9) has no row to name it (native_gate_view_rows was off); it comes 7 ticks after the IDs parted.
   PILOT_INPUTS skipped=20 on client 2 is the presentation's own counter (pres_skipped: the seat's ship gone until the suit), local
@@ -60,7 +60,7 @@ analysis of the pinned Windows X4.exe 9.00 (RVAs, base 0x140000000) in x4-re; no
   calls 0xae8080 at 0x1135f36 (return 0x1135f3b). In the base game scripts only scenario_tutorials.xml uses set_player_target and
   nothing uses clear_player_target.
 
-3. THE FIX (lockstep_ui_replay.h; part of the target family, so default off with native_gate_ui_replay)
+3. THE FIX (presentation/ui/replay/ui_replay.h; part of the target family, so default off with native_gate_ui_replay)
   uirep_target_route decides each block call:
     a local phase (as before)            capture as this client's slot event;
     the replay applying, or past the window (as before)   stock at once;
@@ -82,7 +82,7 @@ analysis of the pinned Windows X4.exe 9.00 (RVAs, base 0x140000000) in x4-re; no
 
 4. TESTS (offline; build_native_gate.py --test --native-image passes; pytest test_native_gate_ui_replay/ui_guard/inputs: 89 passed,
    1 skipped as before)
-  test_lockstep_ui_replay.h: MD's clear and set routes go stock (target_md, target_passed); addresses next to MD's are not MD; the
+  presentation/ui/replay/tests/test_ui_replay.h: MD's clear and set routes go stock (target_md, target_passed); addresses next to MD's are not MD; the
   UI's route is captured as exactly the section bytes a local-phase click makes, nothing runs at once, the route shows in the status;
   another thread is refused with nothing run or queued; the replay and the time past the window stay stock; an empty walk is not MD.
   The strides executed for real on MD's route still pass rbx/r13 and call the stock functions; with the real walk (no override) both
@@ -93,7 +93,7 @@ analysis of the pinned Windows X4.exe 9.00 (RVAs, base 0x140000000) in x4-re; no
   the private mapping) over synthetic stacks, from both blocks' resume points: aecb60 <- aeb150 <- b3f7c0 <- 0x1135ea6 (MD set),
   aecb60 <- ae8460 <- aebef0 <- ae8080 <- 0x1135f3b (MD clear), aecb60 <- aeb970 <- aeb4e0 <- ad7050 (the element destructor, not
   MD): the walk lists exactly those return addresses.
-  test_lockstep_view_points.h: a dead slot (in its suit or not) is no viewpoint, and the latched set is the same whichever slot the
+  determinism/attention/view_points/tests/test_view_points.h: a dead slot (in its suit or not) is no viewpoint, and the latched set is the same whichever slot the
   client is and presents.
 
 5. LIVE-TEST SPEC (coordinator; derive the overlay from overlay-Missile1 unchanged, build with this branch)

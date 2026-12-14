@@ -15,7 +15,7 @@
 -- Every world-changing call here is one the bot already makes and the UI replay captures: StartAutoPilot and
 -- StopAutoPilot (the autopilot family) and the flight keys of the player's own record (gate.pilot_stock_inject:
 -- the throttle states 13/14, the strafe states 6..9 and the stop action 0x7b, all in the stock replay set,
--- lockstep_pilot_stock.h pstk_replay_states / pstk_replay_actions). Everything else is read only.
+-- players/input/pilot_stock.h pstk_replay_states / pstk_replay_actions). Everything else is read only.
 local M=X4LAN_MISSION_BOT
 local ffi=require('ffi')
 

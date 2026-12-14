@@ -204,12 +204,12 @@ class ContinuedGameTests(MasterCase):
         """add-player (9 Dec): a save of 2 continued by 3. A player whose name is no saved player's gets the place no
         saved player's name holds, also when it joins before the returning player; then, with no such place left, the
         first free one as before."""
-        tobi = 'a' * 32
-        game = self.host_game(players_max=3, slot_keys={'2': tobi})
+        saved_key = 'a' * 32
+        game = self.host_game(players_max=3, slot_keys={'2': saved_key})
         self.assertEqual(self.join(game, ip=OTHER_IP).json['slot'], 3)            # the newcomer first: the new place
-        body = {'release': RELEASE, 'name_key': tobi}
+        body = {'release': RELEASE, 'name_key': saved_key}
         self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/join', body, ip=PLAYER_IP).json['slot'], 2)
-        four = self.host_game(players_max=4, slot_keys={'2': tobi})
+        four = self.host_game(players_max=4, slot_keys={'2': saved_key})
         self.assertEqual([self.join(four, ip=ip).json['slot'] for ip in (OTHER_IP, PLAYER_IP)], [3, 4])
         third = self.call('POST', f'/api/v1/games/{four["game_id"]}/join', {'release': RELEASE, 'name_key': 'c' * 32}, ip=HOST_IP)
         self.assertEqual(third.json['slot'], 2)   # no new place left: the returning player's, as before (its launcher leaves)
@@ -471,7 +471,7 @@ class ReadyStartTests(MasterCase):
 
 class LoadSecondTests(MasterCase):
     """9 Dec (no long countdown before the load): a player of a launcher since then says page: true in its ready (the host in its
-    start) once its X4 shows the Multiplayer page; with every player so, the load second is page_lead_s (5 s) after the
+    start) once its X4 shows the Multiplayer page; with every player so, the load second is page_lead_s (3 s) after the
     start, not 20-30 s. A player without it (an older launcher) keeps the long margin for the whole game."""
 
     def started(self, joiner_page=True, host_page=True):
@@ -510,7 +510,7 @@ class LoadSecondTests(MasterCase):
 
         def player(ready_at, page):
             return games.Player(slot=1, ticket='t', host=False, ip='', joined=0, seen=0, ready=True, ready_at=ready_at, page=page)
-        self.assertEqual(server.load_second([player(90, True), player(99, True)], 100.2, limits), 106)
+        self.assertEqual(server.load_second([player(90, True), player(99, True)], 100.2, limits), 104)   # page_lead_s 3 (13 Dec; 5 before)
         self.assertEqual(server.load_second([player(90, True), player(99, False)], 100.2, limits), 129)
         self.assertEqual(server.load_second([player(10, False)], 100.0, limits), 120)
         not_ready = player(99, True)
@@ -762,7 +762,7 @@ class RestartAfterDesyncTests(MasterCase):
         # a 0.26.2 client's create (no continues) is answered as before, with rejoin: 1 besides
         plain = self.host_game(ip='203.0.113.2')
         self.assertEqual(set(plain), {'ok', 'game_id', 'code', 'secret', 'host_ticket', 'slot', 'host_slot', 'rejoin',
-                                       'file_caps', 'game_bytes_max'})
+                                       'rejoin_slots', 'file_caps', 'game_bytes_max'})
         self.assertEqual(self.join(plain, code=plain['code']).json['slot'], 2)
 
     # A restart after a saved desync (resync '2...'): the old round's end, ~45 s of preparing, X4's restart, then the
@@ -1030,3 +1030,53 @@ class OptionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class JoinGameRejoinSlotTests(MasterCase):
+    """A join game (a slot is a slot: the recipe's rejoin slots, sync-4): its slots are joined again while it runs, a
+    player that left included (the host's join resync sends its players back into the running game, J1 13 Dec)."""
+
+    def started(self, game):
+        with self.master.lock:
+            self.master.games[game['game_id']].state = 'started'
+
+    def leave(self, game, ticket):
+        self.assertEqual(self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': ticket}).json, {'ok': True})
+
+    def join_slot(self, game, slot, ip=PLAYER_IP):
+        return self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {'release': RELEASE, 'slot': slot}, ip=ip)
+
+    def test_a_player_comes_back_into_its_slot_of_the_running_game(self):
+        created = self.call('POST', '/api/v1/games', {'name': 'J', 'public': True, 'release': RELEASE, 'players_max': 3,
+                                                      'session_sha256': 'c' * 64, 'open_slots': [], 'want': 'relay',
+                                                      'direct': None, 'lan': None, 'rejoin_slots': [2, 3]}, ip=HOST_IP)
+        self.assertEqual(created.status, 200, created.body)
+        game = created.json
+        self.assertEqual(game['rejoin_slots'], 1)                     # the host's launcher learns the master can
+        two, three = self.join(game).json, self.join(game, ip=OTHER_IP).json
+        self.assertEqual((two['slot'], three['slot']), (2, 3))
+        self.assertNotIn('late', two)                                 # before the start: the common load
+        self.started(game)
+        self.leave(game, two['ticket'])                               # player 2 leaves for the join resync
+        self.leave(game, three['ticket'])
+        back = self.join_slot(game, 3, ip=OTHER_IP)                   # player 3 first: still its own slot
+        self.assertEqual(back.status, 200, back.body)
+        self.assertEqual((back.json['slot'], back.json.get('late')), (3, True))
+        back = self.join_slot(game, 2)
+        self.assertEqual((back.json['slot'], back.json.get('late')), (2, True))
+        self.assertError(self.join_slot(game, 2, ip='192.0.2.99'), 409, 'full')   # held again
+
+    def test_an_ordinary_game_still_takes_nobody_after_its_start(self):
+        game = self.host_game(players_max=2)
+        self.assertEqual(game['rejoin_slots'], 1)
+        two = self.join(game).json
+        self.started(game)
+        self.leave(game, two['ticket'])
+        self.assertError(self.join_slot(game, 2), 409, 'started')
+
+    def test_bad_rejoin_slots_are_refused(self):
+        for slots in ([1], [2, 2], [4], ['2']):
+            answer = self.call('POST', '/api/v1/games', {'name': 'J', 'public': True, 'release': RELEASE, 'players_max': 3,
+                                                         'session_sha256': 'c' * 64, 'open_slots': [], 'want': 'relay',
+                                                         'direct': None, 'lan': None, 'rejoin_slots': slots}, ip=HOST_IP)
+            self.assertError(answer, 400, 'bad_request')

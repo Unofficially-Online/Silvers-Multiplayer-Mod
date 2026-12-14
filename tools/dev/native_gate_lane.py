@@ -13,13 +13,6 @@ import shutil
 import sys
 import types
 
-if any(arg=='--getup-diagnostic-config' or arg.startswith('--getup-diagnostic-config=') for arg in sys.argv[1:]):
-    _policy_path=Path(__file__).with_name('native_getup_source_only.py')
-    _policy_spec=importlib.util.spec_from_file_location('x4lan_getup_source_only',_policy_path)
-    _policy=importlib.util.module_from_spec(_policy_spec)
-    _policy_bytes=_policy_path.read_bytes();exec(compile(_policy_bytes,str(_policy_path),'exec'),_policy.__dict__)
-    sys.modules['x4lan_getup_source_only']=_policy;_policy.remember(_policy_path,_policy_bytes);_policy.install();_policy.record_script(__file__)
-
 PROFILES = {'45850', '45851', '45853', '45854', '45855', '45856', '45857', '45858', '45859', '45860', '45861', '45862',
             '45863', '45864', '45865', '45866', '45867', '45868', '45869', '45870'}
 SLOT = 'save_009'
@@ -105,13 +98,11 @@ def main():
                            '(as a session client) instead of offline. Only with run')
     p.add_argument('--ssh-host')
     p.add_argument('--ssh-remote-script')
-    p.add_argument('--getup-diagnostic-config',type=Path,help='explicit closed one-native NGD manifest; never a paired fallback')
     p.add_argument('--session-token-file', type=Path, metavar='FILE',
                    help='test only (wire crypto W1/W2): the session uses this token (32 hex digits) instead of a fresh one, '
                         'so the credential of each slot (native_gate_crypto.py credential) can be made before the run. Only with session')
     p.add_argument('lane_args', nargs=argparse.REMAINDER)
     args = p.parse_args()
-    if args.getup_diagnostic_config and 'x4lan_getup_source_only' not in sys.modules:p.error('diagnostic requires the explicit --getup-diagnostic-config option')
     lane_args = args.lane_args[1:] if args.lane_args[:1] == ['--'] else args.lane_args
     if not lane_args or lane_args[0] not in ('run', 'session'):
         p.error('only run/session are supported')
@@ -119,8 +110,8 @@ def main():
         p.error('capture uses exactly one disposable lane')
     handoff = None
     if args.join_session:
-        if lane_args[0] != 'run' or args.ssh_host or args.ssh_remote_script or args.getup_diagnostic_config:
-            p.error('--join-session is a local lane run (one joiner): run, without SSH or diagnostics')
+        if lane_args[0] != 'run' or args.ssh_host or args.ssh_remote_script:
+            p.error('--join-session is a local lane run (one joiner): run, without SSH')
         from native_gate_join_driver import load_handoff, joiner_tokens, HandoffError
         try:
             handoff = load_handoff(args.join_session, verify=True)
@@ -131,22 +122,9 @@ def main():
         p.error('snapshot tests require lane profile repinning')
     if lane_args[0] == 'run' and '--repin-profile' not in lane_args:
         lane_args.append('--repin-profile')
-    diagnostic=None
-    if args.getup_diagnostic_config:
-        if not args.snapshot_in or args.ssh_host or args.ssh_remote_script:p.error('diagnostic requires local snapshot run')
-        from native_getup_diagnostic_contract import check,install_lane,file_record
-        diagnostic=json.loads(args.getup_diagnostic_config.read_text())
-        check(diagnostic,verify_files=True)
-        if file_record(args.lane_tool)!=diagnostic['inputs']['lane_tool']:p.error('diagnostic lane tool identity differs')
     spec = importlib.util.spec_from_file_location('native_snapshot_x4lane', args.lane_tool.resolve())
     lane = importlib.util.module_from_spec(spec)
-    if diagnostic is not None:
-        policy=sys.modules.get('x4lan_getup_source_only')
-        if policy is None:raise ValueError('diagnostic source policy absent')
-        policy.execute(lane,args.lane_tool.resolve(),diagnostic['inputs']['lane_tool']['sha256'])
-    else:spec.loader.exec_module(lane)
-    if diagnostic is not None:
-        install_lane(lane,diagnostic,lane_args,args.snapshot_in)
+    spec.loader.exec_module(lane)
     if bool(args.ssh_host)!=bool(args.ssh_remote_script):p.error('both explicit SSH transport arguments are required')
     if args.ssh_host:
         if not args.snapshot_in or lane_args[0]!='session':p.error('SSH transport allowance requires a snapshot session')

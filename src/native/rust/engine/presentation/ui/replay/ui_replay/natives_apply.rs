@@ -1,0 +1,247 @@
+//! The apply of the tick's native events (path_release): a slot's section runs its native ops in order, slot 1
+//! canonical, slot k inside its scope; a component that is gone is the same on every client, an identity that
+//! differs stops (C's ui_replay/apply.h).
+use x4::data::{component, universe_id};
+use x4::{Address, CText, Ordering, image, registry};
+
+use super::c_api::{self, Why};
+use super::state::STATE;
+use super::types::{ARGS, HEAD, INPUT_DOCK, OFFSET, REF, STRING_MAX, Staged, VECTOR, Vector, hook, op};
+use super::{activities_adapt, calls_capture, refs_encode, targets_stub};
+
+/// The object of a runtime ID through X4's map (C's uirep_component): NULL when X4's find is unknown, the map
+/// unreadable or the ID unknown.
+pub fn component(runtime: u64) -> Address {
+    if !c_api::x4_find_known() {
+        return Address::NULL;
+    }
+    let Some(map) = image::address_in(c_api::pnat_base(), universe_id::global::MAP.rva).read::<Address>()
+    else {
+        return Address::NULL;
+    };
+    c_api::x4_find(map, runtime, registry::FIND_MODE_COMPONENT)
+}
+
+/// A reference as this client finds it (C's uirep_resolve's answer).
+#[derive(Clone, Copy)]
+pub enum Resolved {
+    /// The object, the identities equal.
+    Found(Address),
+    /// Gone (the same on every client).
+    Gone,
+    /// The identities differ: stop.
+    Mismatch,
+}
+
+/// A reference's object (C's uirep_resolve), with the runtime ID and the object as found (NULL when gone).
+pub fn resolve(bytes: &[u8; REF]) -> (Resolved, u64, Address) {
+    let (runtime, check) = refs_encode::get_ref(bytes);
+    let object = if runtime != 0 { component(runtime) } else { Address::NULL };
+    if object.is_null() {
+        return (Resolved::Gone, runtime, object);
+    }
+    if refs_encode::check_of(runtime) == check {
+        (Resolved::Found(object), runtime, object)
+    } else {
+        (Resolved::Mismatch, runtime, object)
+    }
+}
+
+/// The reference at `at` in an event's data.
+fn reference_at(data: &[u8], at: usize) -> &[u8; REF] {
+    data[at..at + REF].try_into().expect("reference")
+}
+
+/// Whether a component hangs in the universe's tree (a destroyed one leaves the ID table at a moment that differs
+/// by client: out of the world counts as gone).
+fn in_world(object: Address) -> bool {
+    object.offset(component::IN_UNIVERSE.offset).read::<u8>().is_some_and(|alive| alive != 0)
+}
+
+/// How an event's run ended (C's return paths of uirep_run_native).
+enum Ran {
+    /// Applied (counted as a native event applied).
+    Applied,
+    /// A component gone: counted stale, the event applied (C's early return 1 inside the call).
+    Gone,
+    /// Stop with the reason.
+    Stop,
+}
+
+/// The soft target's set or clear on a component, the cycling hint kept as this client's UI left it.
+fn run_target(code: u32, data: &[u8], why: Why) -> Ran {
+    let object = match resolve(reference_at(data, 0)).0 {
+        Resolved::Mismatch => {
+            why.set(MISMATCH);
+            return Ran::Stop;
+        }
+        Resolved::Gone => {
+            STATE.stale.fetch_add(1, Ordering::SeqCst);
+            return Ran::Applied;
+        }
+        Resolved::Found(object) => object,
+    };
+    if !in_world(object) {
+        STATE.stale.fetch_add(1, Ordering::SeqCst);
+        return Ran::Applied;
+    }
+    // the stock functions also write the cycling hint: it stays what this client's UI left
+    let hint = targets_stub::get_hint();
+    let association = object.offset(component::UI_ASSOCIATION);
+    if code == op::TARGET_SET {
+        let offset: [u8; OFFSET] = data[REF + 1..REF + 1 + OFFSET].try_into().expect("offset");
+        c_api::x4_target_set(association, &offset, data[REF]);
+    } else {
+        c_api::x4_target_clear(association);
+    }
+    targets_stub::set_hint(hint);
+    Ran::Applied
+}
+
+/// The address of argument place `i`'s vector, its bytes copied in (X4 reads them during the call).
+fn keep_vector(i: usize, bytes: &[u8]) -> u64 {
+    let mut vector = Vector::EMPTY;
+    vector.bytes.copy_from_slice(bytes);
+    STATE.apply.vectors.set_at(i, vector);
+    c_api::vector_word(i)
+}
+
+/// The address of argument place `i`'s text, kept 0-terminated (X4 reads it during the call).
+fn keep_text(i: usize, text: &[u8]) -> u64 {
+    let mut kept = [0u8; STRING_MAX + 1];
+    kept[..text.len()].copy_from_slice(text);
+    STATE.apply.strings.set_at(i, kept);
+    c_api::text_word(i)
+}
+
+/// A generic call's arguments from the wire, then X4's function (another player's ship skipped, a walking slot's
+/// dock request through its airlock).
+fn run_call(slot: u32, data: &[u8], why: Why) -> Ran {
+    let hook_index = u32::from(data[0]);
+    let Some((spec, _)) = c_api::call_spec(hook_index) else {
+        // C reads the missing spec and faults inside the frame's guard: its stop reason
+        why.set(CText::of(c"ui_fault"));
+        return Ran::Stop;
+    };
+    let mut a = [0u64; ARGS];
+    let mut at = 1;
+    for (i, &letter) in spec.iter().enumerate() {
+        match letter {
+            b'P' => a[i] = c_api::p1_player().value() as u64,
+            b'C' | b'I' | b'i' => {
+                if letter == b'i' && refs_encode::get_ref(reference_at(data, at)) == (0, 0) {
+                    // 0 as sent
+                    at += REF;
+                    a[i] = 0;
+                    continue;
+                }
+                let (resolved, runtime, object) = resolve(reference_at(data, at));
+                at += REF;
+                match resolved {
+                    Resolved::Mismatch => {
+                        why.set(MISMATCH);
+                        return Ran::Stop;
+                    }
+                    Resolved::Gone => return Ran::Gone,
+                    Resolved::Found(..) => {
+                        a[i] = if letter == b'C' { object.value() as u64 } else { runtime };
+                    }
+                }
+            }
+            b'b' => {
+                a[i] = u64::from(data[at]);
+                at += 1;
+            }
+            b'w' => {
+                a[i] = u64::from(u32::from_le_bytes(data[at..at + 4].try_into().expect("word")));
+                at += 4;
+            }
+            b'V' => {
+                a[i] = keep_vector(i, &data[at..at + VECTOR]);
+                at += VECTOR;
+            }
+            b's' => {
+                let length = usize::from(data[at]);
+                at += 1;
+                a[i] = keep_text(i, &data[at..at + length]);
+                at += length;
+            }
+            _ => a[i] = 0,
+        }
+    }
+    // another player's ship as this player's own: refused at capture, skipped here everywhere
+    if calls_capture::call_other_ship(spec, hook_index, &a, slot) {
+        STATE.calls.other_ship_skipped.fetch_add(1, Ordering::SeqCst);
+        return Ran::Applied;
+    }
+    // A walking slot's dock request is its way out through the airlock (players/slots/pilot_death); a slot in its
+    // own spacesuit gets X4's handler, as in the plain game (0 from the home key, the tick noted).
+    if slot >= 2
+        && matches!(hook_index, hook::QUICKDOCK | hook::DOCKAT | hook::DOCKREASON)
+        && c_api::home_key(slot, INPUT_DOCK)
+    {
+        STATE.calls_applied.fetch_add(1, Ordering::SeqCst);
+        return Ran::Applied;
+    }
+    c_api::forward(hook_index, &a);
+    STATE.calls_applied.fetch_add(1, Ordering::SeqCst);
+    Ran::Applied
+}
+
+/// One native event of slot `slot` (C's uirep_run_native): false = stop with `why` set.
+fn run_native(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
+    let ran = match code {
+        op::ACTIVITY_START => {
+            if slot >= 2 {
+                activities_adapt::adapter_start(slot, i32::from(data[0]));
+            } else {
+                c_api::x4_activity_start(Address::NULL, i32::from(data[0]), data[1]);
+            }
+            Ran::Applied
+        }
+        op::ACTIVITY_STOP => {
+            if slot >= 2 {
+                activities_adapt::adapter_stop(slot, i32::from(data[0]));
+            } else {
+                c_api::x4_activity_stop(Address::NULL, i32::from(data[0]), data[1]);
+            }
+            Ran::Applied
+        }
+        op::TARGET_SET | op::TARGET_CLEAR => run_target(code, data, why),
+        op::CALL => run_call(slot, data, why),
+        op::COMPSLOT => {
+            if c_api::compslot_run(slot, data, why) {
+                Ran::Applied
+            } else {
+                Ran::Stop
+            }
+        }
+        _ => Ran::Applied,
+    };
+    match ran {
+        Ran::Stop => return false,
+        Ran::Gone => {
+            STATE.stale.fetch_add(1, Ordering::SeqCst);
+        }
+        Ran::Applied => {}
+    }
+    STATE.applied_native.fetch_add(1, Ordering::SeqCst);
+    true
+}
+
+/// A staged section's native events in order (C's uirep_run_section); Lua's ops wait for the probe's frame.
+pub fn run_section(slot: u32, entry: &Staged, why: Why) -> bool {
+    let count = entry.bytes[3];
+    let mut at = HEAD;
+    for _ in 0..count {
+        let (code, length) = (u32::from(entry.bytes[at]), usize::from(entry.bytes[at + 1]));
+        if code < op::LUA_FIRST && !run_native(slot, code, &entry.bytes[at + 2..], why) {
+            return false;
+        }
+        at += 2 + length;
+    }
+    true
+}
+
+/// The stop reason of an identity that differs (C's literal).
+const MISMATCH: CText = CText::of(c"ui_ref_mismatch");

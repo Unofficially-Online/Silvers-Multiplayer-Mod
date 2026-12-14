@@ -24,9 +24,9 @@ A trigger is anything a cue waits on that names the player, directly or through 
   handler    a library ref whose library keeps a per-player default (md.LIB_Generic.ApproachObject_Handler ...): the
              step watches whoever was the player when it started.
 
-Ownership of the script decides whose player the expressions are (lockstep_mission_owners.h): an accepted mission, a
+Ownership of the script decides whose player the expressions are (players/missions/mission_owners.h): an accepted mission, a
 generic offer made for a slot, a start's story and a plot copy run in their owner's scope; every other script belongs
-to nobody and reads player 1 outside the forwards (lockstep_pilot_death.h 'Scripts nobody owns hear every player').
+to nobody and reads player 1 outside the forwards (players/slots/pilot_death.h 'Scripts nobody owns hear every player').
 """
 import argparse
 import collections
@@ -47,7 +47,7 @@ PER_PLAYER = ('entity', 'ship', 'occupiedship', 'primaryship', 'controlled', 'co
 # The player faction's (coop: one; factions mode: x4lan_player<k> inside slot k's mission scope, C3).
 PER_FACTION = ('money', 'relation', 'relationto', 'hasrelation', 'haslicence', 'canholdlicence', 'heldlicences',
                'blueprints', 'headquarters', 'hasdiscount', 'influence')
-# Each client's own presentation/UI state (never simulation; the menu state is the gate's: lockstep_md_presentation.h).
+# Each client's own presentation/UI state (never simulation; the menu state is the gate's: presentation/ui/menus/md_presentation.h).
 PER_CLIENT = ('input', 'holomap', 'isinfullscreenmenu', 'isscreenshotmode', 'camera', 'isinfullscreencutscene',
               'ismessageunread', 'ismapeditoractive', 'longrange')
 PLAYER_PROP = re.compile(r'\bplayer\.([a-z]+)\b')
@@ -102,7 +102,7 @@ def category(stem):
     return 'manager'
 
 
-# Whose frames a category's cues run in (lockstep_mission_owners.h), for the table's 'owner' column.
+# Whose frames a category's cues run in (players/missions/mission_owners.h), for the table's 'owner' column.
 OWNERSHIP = {
     'mission-library': 'owned',    # under an accepted mission (claim) or a slot's offer (generation)
     'generic': 'owned',            # the same: offers made in the slot's scope are claimed, an accept takes it over
@@ -646,7 +646,7 @@ GROUPS = {
 # kind -> (group, note). Kinds not named here take their family's default (KIND_DEFAULT).
 MECHANISM = {
     'event_player_changed_activity': ('S', 'activity setter in scope (ui_replay travel/scan/seta) + uirep_activity_tell'),
-    'event_player_travelmode_started': ('G', 'ptrv: travel routines in scope, posts forwarded (lockstep_pilot_travel.h)'),
+    'event_player_travelmode_started': ('G', 'ptrv: travel routines in scope, posts forwarded (players/slots/pilot_travel.h)'),
     'event_player_travelmode_stopped': ('G', 'ptrv'),
     'event_player_travelmode_charge_started': ('G', 'ptrv'),
     'event_player_travelmode_charge_aborted': ('G', 'ptrv'),
@@ -666,10 +666,10 @@ MECHANISM = {
     'event_player_signal_unlock_started': ('G', 'scan routine in scope + forwarded'),
     'event_player_signal_unlock_impossible': ('G', 'scan routine in scope + forwarded'),
     'event_player_signal_unlock_failed': ('G', 'scan routine in scope; this post (0x71d90d) is NOT forwarded to shared scripts'),
-    'event_player_attacked_object': ('G', 'patk_post on P_k (lockstep_pilot_attack.h)'),
+    'event_player_attacked_object': ('G', 'patk_post on P_k (players/slots/pilot_attack.h)'),
     'event_player_owned_attacked_object': ('G', 'patk_owner_post: P_k when the attacker is slot k\'s ship; coop fleet ships: P_1'),
-    'event_player_owned_attacked': ('F', 'owned victim notice: "Not ported" (lockstep_pilot_attack.h)'),
-    'event_player_hacked_object': ('S', 'compslot hack in scope k (lockstep_ui_compslot.h)'),
+    'event_player_owned_attacked': ('F', 'owned victim notice: "Not ported" (players/slots/pilot_attack.h)'),
+    'event_player_hacked_object': ('S', 'compslot hack in scope k (presentation/ui/menus/ui_compslot.h)'),
     'event_player_interaction': ('U', 'raised by the UI (RaisePlayerInteractionEvent) in the probe frame: P_1'),
     'event_player_activated_weapon': ('P', "ship's control entity asked outside scopes (0x44d680); also only at a seat takeover"),
     'event_player_activated_weapongroup': ('P', 'weapons path; event itself not handled'),
@@ -684,7 +684,7 @@ MECHANISM = {
     'event_player_opened_lockbox': ('P', 'as opened_crate'),
     'event_player_ejected': ('P', "X4's eject 0x70efd0 runs only for X4's player; slots 2+ get an MD suit"),
     'event_player_ejecting': ('P', 'as ejected'),
-    'event_player_entered_gate': ('P', "posted on X4's player when aboard (lockstep_pilot_transit.h: slot 1 only)"),
+    'event_player_entered_gate': ('P', "posted on X4's player when aboard (players/slots/pilot_transit.h: slot 1 only)"),
     'event_player_bomb_attached': ('F', "posted when the bomb's owner is the player faction: the universe's player"),
     'event_player_relation_changed': ('S', 'faction relation change; posted on the universe\'s player of the frame that changed it'),
     'event_player_money_updated': ('S', 'company money; the frame\'s player'),
@@ -718,7 +718,7 @@ MECHANISM = {
     'event_player_owned_dropped_objects': ('F', 'owned assets: P_1'),
     'event_player_owned_money_updated': ('F', 'owned assets: P_1'),
     'event_player_owned_claimed_object': ('F', 'claim_ship: only its faction is redirected'),
-    'event_player_activated_cockpit_view': ('U', 'view events dropped in sessions (lockstep_view_events.h)'),
+    'event_player_activated_cockpit_view': ('U', 'view events dropped in sessions (determinism/attention/view_events.h)'),
     'event_player_activated_external_view': ('U', 'view events dropped in sessions'),
     'event_player_activated_external_target_view': ('U', 'view events dropped in sessions'),
     'event_player_activated_floating_view': ('U', 'view events dropped in sessions'),

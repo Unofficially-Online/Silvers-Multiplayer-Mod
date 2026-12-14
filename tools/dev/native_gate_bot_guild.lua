@@ -58,7 +58,7 @@
 --   guild's missions of this client's list.
 --
 -- Captured calls only (the UI replay's): StartConversationFromMenu, SelectDialogOption, CancelConversation (the
--- conversation family, K.CONVERSATION), TransportPlayerToTarget (lockstep_ui_compslot.h: slot 1 to any place, a slot
+-- conversation family, K.CONVERSATION), TransportPlayerToTarget (presentation/ui/menus/ui_compslot.h: slot 1 to any place, a slot
 -- 2..N while it walks: hence the get-up first), the get-up key (gate.pilot_stock_inject 'action', the input record),
 -- AddUITriggeredEvent (K.GLOBALS: the Wallet cheat), the offer's accept through offer_take (SignalObject, K.GLOBALS),
 -- and the bot's own docking flight and UndockPlayerShip. Everything else is read: GetMissionGroupDetails2,

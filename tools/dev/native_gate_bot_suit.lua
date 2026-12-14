@@ -17,9 +17,9 @@
 --          autopilot to a station stops at its safe distance: live 23 Nov 4659 to 5090 m from the station)
 --   getup  the items the job needs (BotGive, into the inventory the suit is made from), the stop key (0x7b) and
 --          the get-up key (0x115, INPUT_ACTION_GET_UP: the stock record; slot 1 X4's own player, slots 2..N
---          lockstep_pilot_foot_slots.h)
+--          players/on_foot/pilot_foot_slots.h)
 --   out    walking: the transporter menu's "Use Spacesuit" (TransportPlayerToTarget with the probe's
---          tools.suit_target(), the zone of the ship; lockstep_ui_compslot.h captures it; the ship is noted as the
+--          tools.suit_target(), the zone of the ship; presentation/ui/menus/ui_compslot.h captures it; the ship is noted as the
 --          way home), as the script op suit_out does
 --   equip  in the suit: the target as the soft target (SetSofttarget), the tool's weapon group (the ship menu's
 --          SetDefensibleActiveWeaponGroup, a group of its own made by SetWeaponGroup), the launcher's bombs
@@ -40,9 +40,9 @@
 --          suit from the inventory
 --   seat   aboard and walking: every slot looks for its seat and clicks it, as a person does (M.suit_seat_look,
 --          native_gate_bot_suit_seat.lua: the turn key until X4's crosshair names a control position of the own
---          ship, then the click as this client's own input; for a slot 2..N lockstep_ui_compslot.h makes the click
+--          ship, then the click as this client's own input; for a slot 2..N presentation/ui/menus/ui_compslot.h makes the click
 --          its sit-down), M.SUIT_TRIES looks, then it gives up with a row and stays on foot. The get-up key does
---          nothing on foot, for player 1 (X4) as for players 2..N (lockstep_pilot_foot_slots.h)
+--          nothing on foot, for player 1 (X4) as for players 2..N (players/on_foot/pilot_foot_slots.h)
 -- The jobs, by X4's objective type (the objective reader's ctx.objective_type) and the target's class:
 --   repair  objective repair (or the mission's 'repair' word) on a satellite or a data leak: the repair laser
 --   out     objective usespacesuit: into the suit only (the next step says what for)
@@ -80,8 +80,8 @@ for _, line in ipairs({
 end
 
 M.SUIT_ORDER = 50
-M.SUIT_ACTION_GET_UP = 0x115        -- INPUT_ACTION_GET_UP (lockstep_pilot_foot.h PFOOT_GET_UP)
-M.SUIT_ACTION_STOP = 0x7b           -- the stop key: the occupied ship's engine target to 0 (lockstep_pilot_stock.h)
+M.SUIT_ACTION_GET_UP = 0x115        -- INPUT_ACTION_GET_UP (players/on_foot/pilot_foot.h PFOOT_GET_UP)
+M.SUIT_ACTION_STOP = 0x7b           -- the stop key: the occupied ship's engine target to 0 (players/input/pilot_stock.h)
 M.SUIT_OBJECTIVE_OUT = 'usespacesuit'
 -- The objective types a suit job can come from ('' too: X4 named none, the mission's words decide).
 M.SUIT_OBJECTIVES = {[''] = true, repair = true, launch = true, deploy = true, scan = true, trigger = true, find = true}

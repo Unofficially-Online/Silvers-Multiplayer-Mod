@@ -1,6 +1,6 @@
 """Per-player attention measurement (docs/ATTENTION-PER-PLAYER.md): two clients, the players in two sectors, run once with
 every player's sector at high attention on every client (today's lockstep) and once with each client keeping only its own
-player's sector high (lockstep_hybrid.h, native_gate_hybrid, a default-off test switch). Then what diverges, how fast, and
+player's sector high (determinism/attention/hybrid.h, native_gate_hybrid, a default-off test switch). Then what diverges, how fast, and
 what it saves.
 
     python tools/dev/attn_split.py run --gate-dll DLL --variants base,hyb12 [--minutes 6] [--locks ...]

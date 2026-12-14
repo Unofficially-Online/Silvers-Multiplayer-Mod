@@ -1,6 +1,6 @@
 """The frame thread's scope flags (native_gate_scope_flags): the probe's arming, a refusal, the status row and its degraded
 counter (LuaJIT, mock gate: synthetic). The entries, the counts and the questions themselves are covered by
-src/native/engine/test_lockstep_scope_flags.h on a mapped copy of X4.exe; no X4 runs here."""
+src/native/engine/core/tests/test_scope_flags.h on a mapped copy of X4.exe; no X4 runs here."""
 from pathlib import Path
 import sys
 import unittest

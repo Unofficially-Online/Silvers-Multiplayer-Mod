@@ -33,7 +33,7 @@
 -- launches).
 -- Unknown objective type ('' : no objective reader or X4 named none): the built-in place rule answers as before.
 -- Calls: ToggleAutoPilot, StartAutoPilot, StopAutoPilot, the Launch* calls (all captured: the autopilot and flight
--- families of lockstep_ui_replay.h), the Stock cheat (AddUITriggeredEvent, K.GLOBALS). Everything else is a read.
+-- families of presentation/ui/replay/ui_replay.h), the Stock cheat (AddUITriggeredEvent, K.GLOBALS). Everything else is a read.
 local M=X4LAN_MISSION_BOT
 local ffi=require('ffi')
 

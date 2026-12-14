@@ -1,0 +1,740 @@
+//! Restore steering, solver blocks and spline models, then replace timed events by source and type.
+use x4::c::{c_int, slice, slice_mut};
+use x4::data::{composite_spline, event_queue, event_queue_node, event_source};
+use x4::{Address, image};
+
+use super::super::agent_state::{AGENT_MODEL, AGENT_SOLVER, PSLOT_VTABLE, SPLINE_VTABLE, nav_agent};
+use super::super::c_api::{self, Tables, poke};
+use super::super::events_capture::{
+    EVQ_COUNT, EVQ_LEFT, EVQT_KILLCHECK, evq_next, evqt_is_rebuilt, evqt_source_is_object,
+};
+use super::super::flight_read::AGENT_WAYPOINT;
+use super::super::health_read::read_in_place;
+use super::super::records::*;
+use super::super::shapes_flight::STEER_VTABLE;
+use super::super::solver_capture::{PCSV_AT, SOLVER_ACTIVE, SOLVER_HEAP, pcsv_controller};
+use super::super::steer_capture::{
+    STEER_BEHAVIOURS, STEER_IDS_AT0, STEER_IDS_AT1, STEER_JOB, STEER_LOCAL, STEER_LOCAL_LEN, STEER_PATH,
+    UNDK_VTABLE, steer_packed_at, steer_write, undk_write,
+};
+use super::super::steers_carry::{steer_class_of, steer_ranges};
+use super::super::x4_needs::{
+    COMPOSITE_BYTES, DEQUE_SPAN, EVQ_SOURCE, EVQT_BYTES, MODEL_OWNER, SPLM_BLOCK, SPLM_DEQUE, SPLM_EMBEDDED,
+};
+use super::flight_routes::{
+    PutError, Update, flight_agent, lookup, map_points, pointer, push_point, rebase_segment, route_equal,
+    route_runtime, sample, vector,
+};
+use super::{add, runtime_of};
+
+/// The largest set of distinct source and type pairs to remove.
+pub const PAIRS: usize = 65536;
+
+/// A vtable's full relative address, including a partial failed read when the caller wants it.
+fn relative(vt: usize) -> u64 {
+    image::rva900(vt.wrapping_sub(image::base() as usize)) as u64
+}
+
+/// A solver or spline kind is reported only at or above the image base.
+fn model_kind(vt: usize) -> u64 {
+    if vt >= image::base() as usize { relative(vt) } else { 0 }
+}
+
+/// Compare every point after a fresh read of the steering path.
+fn path_equal(path: Address, points: &[RouteRecord], refs: &[[u64; 2]]) -> bool {
+    let Some((begin, n, _)) = vector(path, AGENT_WAYPOINT) else {
+        return false;
+    };
+    n == points.len() as u64
+        && points
+            .iter()
+            .enumerate()
+            .all(|(i, p)| route_equal(begin.wrapping_add(i * AGENT_WAYPOINT), p, refs[i]))
+}
+
+/// A connected or uncarried path stays local. All other differing paths must pass readback.
+fn steer_path(
+    model: Address,
+    r: &SteerRecord,
+    points: &[RouteRecord],
+    refs: &[[u64; 2]],
+) -> Result<u32, &'static str> {
+    if r.flags & STEER_POINTS != 0 || points.iter().any(|p| p.flags & (ROUTE_CONN | ROUTE_SUB_CONN) != 0) {
+        return Ok(1);
+    }
+    let path = model.offset(STEER_PATH);
+    vector(path, AGENT_WAYPOINT).ok_or("path")?;
+    if !path_equal(path, points, refs) {
+        c_api::route_clear_c(path);
+        for (p, &ids) in points.iter().zip(refs) {
+            push_point(path, p, ids);
+        }
+        if !path_equal(path, points, refs) {
+            return Err("rebuilt");
+        }
+        c_api::steer_rebuilt_c();
+    }
+    Ok(0)
+}
+
+/// Apply one carried behaviour. None marks a local or incompatible behaviour for the diagnostic mask.
+fn behaviour(model: Address, r: &SteerRecord, b: usize) -> Option<bool> {
+    let at = model.offset(STEER_BEHAVIOURS + size_of::<usize>() * b);
+    let object = Address::new(c_api::reader().read::<usize>(at)?);
+    let have = if object.is_null() { 0 } else { model_kind(c_api::reader().read::<usize>(object)?) as u32 };
+    if have != r.behaviour[b] || r.flags & (STEER_UNCARRIED0 << b) != 0 {
+        return (have == 0 && r.behaviour[b] == 0).then_some(false);
+    }
+    if object.is_null() {
+        return Some(false);
+    }
+    let class = steer_class_of(have)?;
+    Some(steer_write(object, &class.r[..class.n as usize], &r.state[b]) != 0)
+}
+
+/// Restore the model ranges around the local random draws, then its two IDs and behaviours.
+fn steer_state(model: Address, r: &SteerRecord, ids: Option<[u64; 2]>, mut other: u32, rows: &mut u32) {
+    let mut carried = r.model;
+    let offset = steer_packed_at(STEER_LOCAL);
+    if let Ok(i) = usize::try_from(offset) {
+        c_api::reader().read_into(model.offset(STEER_LOCAL as usize), &mut carried[i..i + STEER_LOCAL_LEN]);
+    }
+    let mut changed = steer_write(model, steer_ranges(), &carried) != 0;
+    let source = "steer side=session id=";
+    if let Some(ids) = ids {
+        changed |= poke(model.offset(STEER_IDS_AT0), &ids[0].to_le_bytes()) != 0;
+        changed |= poke(model.offset(STEER_IDS_AT1), &ids[1].to_le_bytes()) != 0;
+    } else {
+        c_api::steer_unmapped_c();
+        sample(rows, source, r.portable, |row| {
+            row.append_text(" why=unmapped check=ids flags=").append_hex(r.flags);
+        });
+    }
+    for b in 0..2 {
+        match behaviour(model, r, b) {
+            Some(fixed) => changed |= fixed,
+            None => other |= 2 << b,
+        }
+    }
+    if other != 0 {
+        c_api::steer_other_c();
+        sample(rows, source, r.portable, |row| {
+            row.append_text(" why=other what=")
+                .append_hex(other)
+                .append_text(" flags=")
+                .append_hex(r.flags)
+                .append_text(" behaviours=")
+                .append_hex(r.behaviour[0])
+                .append_text("/")
+                .append_hex(r.behaviour[1])
+                .append_text(" points=")
+                .append_uint(u32::from(r.points));
+        });
+    }
+    if r.flags & STEER_JOB != 0 {
+        c_api::steer_job_c();
+        sample(rows, source, r.portable, |row| {
+            row.append_text(" why=job");
+        });
+    }
+    if changed {
+        c_api::steer_fixed_c();
+    }
+    c_api::steer_applied_c();
+}
+
+/// Sample a shape refusal at the precise failing stage.
+fn steer_shape(rows: &mut u32, r: &SteerRecord, check: &str) {
+    c_api::steer_shape_c();
+    sample(rows, "steer side=joiner id=", r.portable, |row| {
+        row.append_text(" why=shape check=").append_text(check);
+        if check == "rebuilt" {
+            row.append_text(" points=").append_uint(u32::from(r.points));
+        }
+    });
+}
+
+/// Require a model of the session's kind owned by the joiner's Agent.
+fn steering_model(object: Address, r: &SteerRecord, rows: &mut u32) -> Option<Address> {
+    let agent = nav_agent(object);
+    let model = if agent.is_null() { None } else { pointer(agent.offset(AGENT_MODEL)) };
+    let Some(model) = model else {
+        steer_shape(rows, r, "agent");
+        return None;
+    };
+    let mut vt = 0usize;
+    if !read_in_place(c_api::reader(), model, &mut vt) || vt != image::address(r.kind).value() {
+        c_api::steer_kind_c();
+        sample(rows, "steer side=joiner id=", r.portable, |row| {
+            row.append_text(" why=kind kind=")
+                .append_hex(r.kind)
+                .append_text("/")
+                .append_hex_u64(if vt == 0 { 0 } else { relative(vt) });
+        });
+        return None;
+    }
+    if pointer(model.offset(MODEL_OWNER)) != Some(agent) {
+        steer_shape(rows, r, "owner");
+        return None;
+    }
+    Some(model)
+}
+
+/// A missing point reference rejects the model. A missing model ID leaves both IDs local.
+pub fn admit_steer(s: Tables, mine: Tables) -> c_int {
+    let mut rows = 0;
+    let mut refs = [[0u64; 2]; ROUTE_POINTS as usize];
+    let mut rest = s.steerpt();
+    let source = "steer side=session id=";
+    for r in s.steer() {
+        while rest.first().is_some_and(|p| p.portable < r.portable) {
+            rest = &rest[1..];
+        }
+        let n = if r.flags & STEER_POINTS != 0 { 0 } else { usize::from(r.points) };
+        let Some((_, object)) = lookup(mine, r.portable, &mut rows, source, c_api::steer_missing_c) else {
+            continue;
+        };
+        let Some(model) = steering_model(object, r, &mut rows) else {
+            continue;
+        };
+        let mut id_ok = 1;
+        let ids = [
+            route_runtime(mine, r.refs[0], r.flags, 0, &mut id_ok),
+            route_runtime(mine, r.refs[1], r.flags, 1, &mut id_ok),
+        ];
+        let points = &rest[..n];
+        let mut ok = 1;
+        map_points(mine, points, &mut refs, &mut ok);
+        if ok == 0 {
+            c_api::steer_unmapped_c();
+            sample(&mut rows, source, r.portable, |row| {
+                row.append_text(" why=unmapped check=points points=").append_uint(n as u32);
+            });
+            continue;
+        }
+        match steer_path(model, r, points, &refs) {
+            Ok(other) => steer_state(model, r, (id_ok != 0).then_some(ids), other, &mut rows),
+            Err(check) => steer_shape(&mut rows, r, check),
+        }
+    }
+    1
+}
+
+/// Keep this process's heap words when readable, then relocate listed words from the original snapshot.
+fn write_solver(r: &SolverRecord, solver: Address, version: u32) -> bool {
+    let (bytes, own) = c_api::solver_buffers();
+    bytes.copy_from_slice(&r.data);
+    if c_api::reader().read_into(solver, own) {
+        for (word, local) in bytes.chunks_exact_mut(8).zip(own.chunks_exact(8)) {
+            let q = u64::from_le_bytes(word[..].try_into().expect("solver word"));
+            let heap = if version >= 12 {
+                q == SOLVER_HEAP
+            } else {
+                (0x1_0000_0000..0x8000_0000_0000).contains(&q) && q & 7 == 0
+            };
+            if heap {
+                word.copy_from_slice(local);
+                c_api::solver_heap_c();
+            }
+        }
+    }
+    for &entry in &r.pointer[..r.pointers as usize] {
+        let at = (entry >> 1) as usize * 8;
+        let q = u64::from_le_bytes(r.data[at..at + 8].try_into().expect("solver pointer"));
+        let base = if entry & 1 != 0 { image::base() as usize } else { solver.value() };
+        bytes[at..at + 8].copy_from_slice(&q.wrapping_add(base as u64).to_le_bytes());
+    }
+    poke(solver, bytes) != 0
+}
+
+/// Prepare a missing solver through the engine and reread its pointer from the Agent.
+fn prepare_solver(agent: Address, flags: u32) -> Result<Address, &'static str> {
+    if agent.is_null() {
+        return Err("agent");
+    }
+    if flags & SOLVER_OVERFLOW != 0 {
+        return Err("record");
+    }
+    let at = agent.offset(AGENT_SOLVER);
+    let existing = c_api::reader().read::<usize>(at).ok_or("record")?;
+    if existing != 0 {
+        return Ok(Address::new(existing));
+    }
+    if c_api::solver_prepare_c(agent).is_null() {
+        return Err("prepare");
+    }
+    let solver = pointer(at).ok_or("prepare")?;
+    c_api::solver_created_c();
+    Ok(solver)
+}
+
+/// Restore the solver even for a model kind mismatch and schedule active models for the T+1 probe.
+pub fn admit_solver(s: Tables, mine: Tables) -> c_int {
+    let mut rows = 0;
+    let source = "solver side=session id=";
+    let local = "solver side=joiner id=";
+    for r in s.solver() {
+        let Some((runtime, object)) = lookup(mine, r.portable, &mut rows, source, c_api::solver_missing_c)
+        else {
+            continue;
+        };
+        let agent = nav_agent(object);
+        let solver = match prepare_solver(agent, r.flags) {
+            Ok(solver) => solver,
+            Err(check) => {
+                c_api::solver_shape_c();
+                sample(&mut rows, local, r.portable, |row| {
+                    row.append_text(" why=shape check=").append_text(check);
+                });
+                continue;
+            }
+        };
+        let mut vt = 0usize;
+        let kind = pointer(agent.offset(AGENT_MODEL))
+            .is_some_and(|model| read_in_place(c_api::reader(), model, &mut vt));
+        if !kind || vt != image::address(r.kind).value() {
+            c_api::solver_kind_c();
+            sample(&mut rows, local, r.portable, |row| {
+                row.append_text(" why=kind kind=")
+                    .append_hex(r.kind)
+                    .append_text("/")
+                    .append_hex_u64(model_kind(vt));
+            });
+        }
+        if write_solver(r, solver, s.version()) {
+            c_api::solver_fixed_c();
+        }
+        c_api::solver_applied_c();
+        if r.flags & SOLVER_ACTIVE != 0 {
+            c_api::t1x_add(runtime, r.portable);
+        }
+    }
+    1
+}
+
+/// Apply the same solver restoration to the joiner's player controllers when enabled.
+pub fn admit_pcsv(s: Tables, mine: Tables) {
+    c_api::pcsv_reset_c();
+    if c_api::pcsv_on_c() == 0 {
+        return;
+    }
+    for r in s.pcsv() {
+        let controller = pcsv_controller(c_api::object(runtime_of(mine, r.portable)));
+        if controller.is_null() {
+            c_api::pcsv_missing_c();
+        } else if r.flags & SOLVER_OVERFLOW != 0 || r.kind != PSLOT_VTABLE {
+            c_api::pcsv_shape_c();
+        } else if write_solver(r, controller.offset(PCSV_AT), s.version()) {
+            c_api::pcsv_written_c();
+        } else {
+            c_api::pcsv_equal_c();
+        }
+    }
+}
+
+/// Gather one embedded or deque spline by list, upper index and block index.
+fn gather(
+    records: &[SplineRecord],
+    list: u32,
+    element: u32,
+    segments: u32,
+    pairs: u32,
+) -> (&'static mut [u8], &'static mut [u8]) {
+    let (segs, data) = c_api::splm_buffers(segments, pairs);
+    let mut copied = 0;
+    for x in records.iter().filter(|x| x.index >> 16 == element) {
+        let index = (x.index & 0xffff) as usize;
+        if x.part == list * 2 && copied < segments {
+            let start = index * FLIGHT_SEGMENT;
+            rebase_segment(&mut segs[start..start + FLIGHT_SEGMENT], &x.data);
+            copied += 1;
+        } else if x.part == list * 2 + 1 {
+            let start = index * FLIGHT_PAIRS_PER as usize * 8;
+            let used = data.len().saturating_sub(start).min(FLIGHT_PAIRS_PER as usize * 8);
+            if used != 0 {
+                data[start..start + used].copy_from_slice(&x.data[..used]);
+            }
+        }
+    }
+    (segs, data)
+}
+
+/// Obtain zero-filled storage that the engine can later release.
+fn allocate(bytes: usize) -> Result<Address, PutError> {
+    let at = c_api::flight_alloc(bytes);
+    if at.is_null() {
+        return Err(PutError::Alloc);
+    }
+    slice_mut(at.as_c(), bytes).fill(0);
+    Ok(at)
+}
+
+/// A nonempty vector owns a buffer whose capacity equals its length.
+fn spline_vector(at: Address, buffer: Option<Address>, data: &[u8]) {
+    if let Some(begin) = buffer {
+        slice_mut(begin.as_c(), data.len()).copy_from_slice(data);
+        let end = begin.value().wrapping_add(data.len());
+        at.store_plain([begin.value(), end, end]);
+    }
+}
+
+/// Allocate both buffers before installing the local vtable and filling the new heap spline.
+fn build_spline(entry: &SplmeRecord, records: &[SplineRecord]) -> Result<Address, PutError> {
+    let spline = allocate(COMPOSITE_BYTES)?;
+    let (segs, pairs) = gather(records, 2 + entry.list, entry.index, entry.segments, entry.pairs);
+    let seg_buf = (!segs.is_empty()).then(|| allocate(segs.len())).transpose()?;
+    let pair_buf = (!pairs.is_empty()).then(|| allocate(pairs.len())).transpose()?;
+    slice_mut(spline.as_c(), COMPOSITE_BYTES).copy_from_slice(&entry.spline);
+    spline.store_plain(image::address(composite_spline::global::VTABLE.rva).value());
+    spline_vector(spline.offset(composite_spline::proposed::SEGMENTS), seg_buf, segs);
+    spline_vector(spline.offset(composite_spline::proposed::PAIRS), pair_buf, pairs);
+    Ok(spline)
+}
+
+/// Restore the carried runs between local fields, retaining the capture's skip table order.
+fn carried_state(model: Address, r: &SplmRecord) -> bool {
+    let (mut start, mut changed) = (0, false);
+    for (end, len) in c_api::spline_skips().chain([(SPLM_BYTES, 0)]) {
+        if end > start {
+            changed |= poke(model.offset(start), &r.model[start..end]) != 0;
+        }
+        start = end + len;
+    }
+    changed
+}
+
+/// Read the deque map and allocate a larger power of two only when the current map cannot serve.
+fn deque_map(deque: Address, n: u32) -> Result<(Address, u64), PutError> {
+    let d = c_api::reader().read::<[u64; 5]>(deque).ok_or(PutError::Shape)?;
+    if d[1] != 0 && d[2] > u64::from(n) && d[2].is_power_of_two() {
+        return Ok((Address::new(d[1] as usize), d[2]));
+    }
+    let size = (u64::from(n) + 1).next_power_of_two().max(8);
+    Ok((allocate(size as usize * size_of::<usize>())?, size))
+}
+
+/// Publish the deque head after installing all entries. On error the partial block writes remain.
+fn fill_deque(
+    deque: Address,
+    list: u32,
+    n: u32,
+    entries: &[SplmeRecord],
+    records: &[SplineRecord],
+) -> Result<(), PutError> {
+    let (map, size) = deque_map(deque, n)?;
+    for k in 0..n {
+        let x = entries.iter().find(|x| x.list == list && x.index == k).ok_or(PutError::Shape)?;
+        let slot = map.offset(k as usize * size_of::<usize>());
+        let at = c_api::reader().read::<usize>(slot).ok_or(PutError::Shape)?;
+        let block = if at == 0 { allocate(SPLM_BLOCK)? } else { Address::new(at) };
+        let spline = if x.flags & SPLME_SPLINE != 0 { build_spline(x, records)? } else { Address::NULL };
+        let mut entry = x.entry;
+        entry[..8].copy_from_slice(&spline.value().to_le_bytes());
+        poke(block, &entry);
+        poke(slot, &block.value().to_le_bytes());
+        c_api::splm_entries_c();
+    }
+    let head = [map.value() as u64, size, 0, u64::from(n)];
+    let bytes = slice(head.as_ptr().cast::<u8>(), core::mem::size_of_val(&head));
+    poke(deque.offset(size_of::<u64>()), bytes);
+    Ok(())
+}
+
+/// Count a shape or allocation refusal. Embedded failures also report which spline failed.
+fn rebuild_error(error: PutError) -> &'static str {
+    match error {
+        PutError::Alloc => {
+            c_api::splm_alloc_c();
+            "alloc"
+        }
+        PutError::Shape => {
+            c_api::splm_shape_c();
+            "spline"
+        }
+    }
+}
+
+/// Restore both embedded splines before either deque, stopping at the first failure.
+fn rebuild(
+    model: Address,
+    r: &SplmRecord,
+    entries: &[SplmeRecord],
+    records: &[SplineRecord],
+    rows: &mut u32,
+) -> Option<bool> {
+    let mut update = Update { changed: carried_state(model, r), ..Update::default() };
+    for list in 0..2 {
+        let cs = model.offset(SPLM_EMBEDDED + list * COMPOSITE_BYTES);
+        let (segments, pairs) = gather(records, list as u32, 0, r.segments[list], r.pairs[list]);
+        let result = update.put(cs.offset(composite_spline::proposed::SEGMENTS), FLIGHT_SEGMENT, segments);
+        let at = cs.offset(composite_spline::proposed::PAIRS);
+        if let Err(error) = result.and_then(|()| update.put(at, 8, pairs)) {
+            let why = rebuild_error(error);
+            sample(rows, "splm side=joiner id=", r.portable, |row| {
+                row.append_text(" why=").append_text(why).append_text(" spline=").append_uint(list as u32);
+            });
+            return None;
+        }
+    }
+    for (list, &n) in r.entries.iter().enumerate() {
+        if n == 0 {
+            continue;
+        }
+        let deque = model.offset(SPLM_DEQUE + list * DEQUE_SPAN);
+        if let Err(error) = fill_deque(deque, list as u32, n, entries, records) {
+            rebuild_error(error);
+            return None;
+        }
+        update.changed = true;
+    }
+    Some(update.changed)
+}
+
+/// Check the model kind and require two readable, empty deques before any writes.
+fn spline_model(object: Address, key: u64, rows: &mut u32) -> Option<Address> {
+    let mut vt = 0usize;
+    let model = flight_agent(object).map_or(Address::NULL, |(_, model)| model);
+    let local = "splm side=joiner id=";
+    if model.is_null()
+        || !read_in_place(c_api::reader(), model, &mut vt)
+        || vt != image::address(SPLINE_VTABLE).value()
+    {
+        c_api::splm_kind_c();
+        sample(rows, local, key, |row| {
+            row.append_text(" why=kind kind=").append_hex_u64(model_kind(vt));
+        });
+        return None;
+    }
+    let mut own = [0; 2];
+    let deque = model.offset(SPLM_DEQUE);
+    if !c_api::splm_deque(deque, &mut own[0])
+        || !c_api::splm_deque(deque.offset(DEQUE_SPAN), &mut own[1])
+        || own != [0, 0]
+    {
+        c_api::splm_shape_c();
+        sample(rows, local, key, |row| {
+            row.append_text(" why=route entries=").append_uint(own[0]).append_text("/").append_uint(own[1]);
+        });
+        return None;
+    }
+    Some(model)
+}
+
+/// Consume each model's contiguous entry and spline runs even when the model cannot be applied.
+pub fn admit_splm(s: Tables, mine: Tables) -> c_int {
+    let (mut entries, mut records) = (s.splme(), s.splmseg());
+    let mut rows = 0;
+    let source = "splm side=session id=";
+    for r in s.splm() {
+        let key = r.portable;
+        let ne = entries.iter().take_while(|x| x.portable == key).count();
+        let ng = records.iter().take_while(|x| x.portable == key).count();
+        let (e, rest) = entries.split_at(ne);
+        entries = rest;
+        let (g, rest) = records.split_at(ng);
+        records = rest;
+        if r.flags & (SPLM_UNCARRIED | SPLM_REQUESTS) != 0 {
+            let uncarried = r.flags & SPLM_UNCARRIED != 0;
+            c_api::splm_other_c();
+            sample(&mut rows, source, key, |row| {
+                row.append_text(" why=")
+                    .append_text(if uncarried { "uncarried" } else { "requests" })
+                    .append_text(" requests=")
+                    .append_uint(r.requests);
+            });
+            if uncarried {
+                continue;
+            }
+        }
+        let runtime = runtime_of(mine, key);
+        let object = c_api::object(runtime);
+        if object.is_null() {
+            c_api::splm_missing_c();
+            sample(&mut rows, source, key, |row| {
+                row.append_text(" why=missing");
+            });
+            continue;
+        }
+        let Some(model) = spline_model(object, key, &mut rows) else {
+            continue;
+        };
+        let Some(changed) = rebuild(model, r, e, g, &mut rows) else {
+            sample(&mut rows, "splm side=joiner id=", key, |row| {
+                row.append_text(" why=rebuild");
+            });
+            continue;
+        };
+        c_api::splm_applied_c();
+        if changed {
+            c_api::splm_fixed_c();
+        }
+        c_api::t1x_add(runtime, key);
+    }
+    1
+}
+
+/// Read an event source's queue without touching its runtime ID.
+fn source_queue(node: Address) -> Option<(Address, u64, Address)> {
+    let source = pointer(node.offset(EVQ_SOURCE))?;
+    let queue = pointer(source.offset(event_source::QUEUE))?;
+    let count = c_api::reader().read::<u64>(queue.offset(event_queue::COUNT))?;
+    let first = c_api::reader().read::<usize>(queue.offset(event_queue::FIRST))?;
+    Some((source, count, Address::new(first)))
+}
+
+/// Read just the event pointer and vtable. The class is zero for a vtable outside the image.
+fn queued_class(node: Address) -> Option<u32> {
+    let event = pointer(node.offset(event_queue_node::EVENT))?;
+    let vt = c_api::reader().read::<usize>(event)?;
+    let rva = model_kind(vt);
+    Some(if rva < u64::from(x4::data::image::rva::END) { rva as u32 } else { 0 })
+}
+
+/// Unique removals in the order of first encounter across the joiner's queues.
+struct Removals {
+    /// The original C main-thread scratch for source addresses.
+    sources: &'static mut [usize],
+    /// Event type paired with each source.
+    types: &'static mut [u32],
+    /// Length shared by both lists.
+    len: usize,
+}
+
+impl Removals {
+    /// Collect eligible types, retaining a resource area's own KillCheck events.
+    fn collect_queue(&mut self, source: Address, count: u64, mut event: Address) {
+        for _ in 0..count.min(4096) {
+            if event.is_null() || self.len == PAIRS {
+                break;
+            }
+            let Some(class) = queued_class(event) else {
+                break;
+            };
+            let id = c_api::evqt_type(class);
+            if evqt_is_rebuilt(class)
+                && id != 0
+                && (class != EVQT_KILLCHECK || evqt_source_is_object(source))
+                && !(0..self.len).any(|i| self.sources[i] == source.value() && self.types[i] == id)
+            {
+                self.sources[self.len] = source.value();
+                self.types[self.len] = id;
+                self.len += 1;
+            }
+            event = evq_next(event);
+        }
+    }
+
+    /// Advance after every attempted source, including a failed queue read and the final iteration.
+    fn collect(&mut self) {
+        let Some(count) = c_api::reader().read::<u64>(c_api::evq_at(EVQ_COUNT)) else {
+            return;
+        };
+        if count == 0 {
+            return;
+        }
+        let Some(mut node) = pointer(c_api::evq_at(EVQ_LEFT)) else {
+            return;
+        };
+        for _ in 0..count.min(200_000) {
+            if node.is_null() || self.len == PAIRS {
+                break;
+            }
+            if let Some((source, n, first)) = source_queue(node) {
+                self.collect_queue(source, n, first);
+            }
+            node = evq_next(node);
+        }
+    }
+
+    /// Defer all removals until iteration has finished.
+    fn remove(&self) {
+        for i in 0..self.len {
+            c_api::evqt_remove_c(Address::new(self.sources[i]), self.types[i] as c_int, -1.0);
+            c_api::evqt_removed_c();
+        }
+    }
+}
+
+/// A runtime-only record cannot refer to an object that has a portable key on the joiner.
+fn event_object(mine: Tables, r: &EvqtRecord) -> Option<Address> {
+    if r.flags & EVQT_UNMAPPED != 0 {
+        return None;
+    }
+    let by_runtime = r.flags & EVQT_RUNTIME != 0;
+    let runtime = if by_runtime { r.portable } else { runtime_of(mine, r.portable) };
+    let object = c_api::object(runtime);
+    if object.is_null() || (by_runtime && c_api::portable_key(r.portable) != 0) {
+        return None;
+    }
+    Some(object)
+}
+
+/// Remove rebuilt types, then post the session's events in original order with their exact time bits.
+pub fn admit_evqt(s: Tables, mine: Tables) {
+    let (sources, types) = c_api::evqt_buffers();
+    let mut removals = Removals { sources, types, len: 0 };
+    removals.collect();
+    removals.remove();
+    for r in s.evqt() {
+        if r.flags & EVQT_PAYLOAD != 0 {
+            continue;
+        }
+        if !evqt_is_rebuilt(r.cls) || r.event_type == 0 {
+            c_api::evqt_other_c();
+            continue;
+        }
+        let Some(object) = event_object(mine, r) else {
+            c_api::evqt_missing_c();
+            continue;
+        };
+        let event = c_api::flight_alloc(EVQT_BYTES);
+        if event.is_null() {
+            c_api::evqt_alloc_c();
+            continue;
+        }
+        event.store_plain([image::address(r.cls).value(), 0, 0]);
+        c_api::evqt_post_c(object, event, f64::from_bits(r.time), 0);
+        c_api::evqt_posted_c();
+    }
+}
+
+/// Resolve the active undock behaviour only after checking the object, agent and both vtables.
+fn undock_behaviour(mine: Tables, key: u64) -> Option<Address> {
+    let object = c_api::object(runtime_of(mine, key));
+    if object.is_null() {
+        return None;
+    }
+    let agent = nav_agent(object);
+    if agent.is_null() {
+        return None;
+    }
+    let model = pointer(agent.offset(AGENT_MODEL))?;
+    if pointer(model)? != image::address(STEER_VTABLE) {
+        return None;
+    }
+    let active = pointer(model.offset(STEER_BEHAVIOURS))?;
+    (pointer(active)? == image::address(UNDK_VTABLE)).then_some(active)
+}
+
+/// Restore undocking after steering and publish each outcome to the shared JOIN counters.
+pub fn admit_undk(session: Tables, mine: Tables) {
+    c_api::undk_unmapped.set(0);
+    c_api::undk_missing.set(0);
+    c_api::undk_equal.set(0);
+    c_api::undk_written.set(0);
+    if c_api::undk_on.get() == 0 {
+        return;
+    }
+    let mut i = 0;
+    while i < session.undk_count() {
+        let record = session.undk(i);
+        let outcome = undock_behaviour(mine, record.portable).map(|at| undk_write(at, &record, mine));
+        match outcome {
+            None => add(&c_api::undk_missing),
+            Some(..0) => add(&c_api::undk_unmapped),
+            Some(0) => add(&c_api::undk_equal),
+            Some(_) => add(&c_api::undk_written),
+        }
+        i += 1;
+    }
+}

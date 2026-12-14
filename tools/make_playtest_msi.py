@@ -22,10 +22,9 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
   ready-made host sessions (make_release_kit.py --sessions, --prebuild-sessions: the manifest's files under sessions/)
   are installed; sessions the kit folder made or downloaded while playing are not. Start menu: "X4 Online" (the
   helper), "X4 Online (play)" (X4 in its multiplayer profile on the Multiplayer page: no restart to host or join) and
-  "X4 Online (second window)"; on the desktop "X4 Online" (as "(play)"). When an install with a window ends, a window
-  of the launcher's own says the version (updated from which), where the X4 Online icon is, and offers "Start X4 Online
-  now" (through Explorer and the installed shortcut "X4 Online (installed)", helper.pyw --installed; a silent install
-  shows nothing, and nothing starts X4 by itself). An uninstall (not an upgrade) also takes out what
+  "X4 Online (second window)"; on the desktop "X4 Online" (as "(play)"). When the install ends, X4 opens on the
+  Multiplayer page in its multiplayer profile (through Explorer and the installed shortcut "X4 Online (first start)",
+  helper.pyw --play --first: nothing opens when an X4 runs already). An uninstall (not an upgrade) also takes out what
   X4 Online put into Steam (its library entry, X4's launch options put back; Steam is closed and started again for it)
   and the game views (helper.pyw --remove --uninstall). Start menu: "Remove X4 Online" and "X4 Online (repair Steam
   Play)" (helper.pyw --fix-steam). An upgrade first sets the kept host sessions of the installed release aside
@@ -90,16 +89,12 @@ def version_now(now=None):
 
 
 def release_version(text):
-    """A release's version number MAJOR.MINOR.PATCH ('0.23.0'), or a hotfix's MAJOR.MINOR.PATCH.HOTFIX ('0.26.5.1'); a
-    leading 'v' is dropped; checked against the installer's limits (255.255.65535.65535). X4 Online counts
-    0.<release line>.<patch>: the release line rk23 is 0.23.0. A hotfix's fourth field is shown (Apps, the installed
-    window) but Windows Installer compares only three: 0.26.5.1 is 0.26.5 to it. That is safe because the Upgrade row
-    has no upper bound (add_properties): every install replaces any other X4 Online, the same three fields included."""
-    m = re.fullmatch(r'v?(\d{1,3})\.(\d{1,3})\.(\d{1,5})(?:\.(\d{1,5}))?', str(text).strip())
-    if not m or int(m[1]) > 255 or int(m[2]) > 255 or int(m[3]) > 65535 or int(m[4] or 0) > 65535:
-        raise SystemExit(f'{text!r} is no version number MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.HOTFIX '
-                         '(at most 255.255.65535.65535), e.g. 0.23.0 or 0.26.5.1')
-    return '.'.join(str(int(part)) for part in m.groups() if part is not None)
+    """A release's version number MAJOR.MINOR.PATCH ('0.23.0'; a leading 'v' is dropped), checked against the installer's
+    limits (255.255.65535). X4 Online counts 0.<release line>.<patch>: the release line rk23 is 0.23.0."""
+    m = re.fullmatch(r'v?(\d{1,3})\.(\d{1,3})\.(\d{1,5})', str(text).strip())
+    if not m or int(m[1]) > 255 or int(m[2]) > 255 or int(m[3]) > 65535:
+        raise SystemExit(f'{text!r} is no version number MAJOR.MINOR.PATCH (at most 255.255.65535), e.g. 0.23.0')
+    return '.'.join(str(int(part)) for part in m.groups())
 
 
 def version_of_release(built):
@@ -176,9 +171,7 @@ def release_product(kit, name):
 def stop_command(name):
     """A Windows PowerShell command line (no file of any kit needed) that ends every process of the installed kit
     %LOCALAPPDATA%\\<name>: first politely (the installed helper's own --stop, when there is one), then whatever still
-    runs a program (an executable) of that folder. Nothing is matched by name or by its command line: a program that only
-    names the kit's folder or helper.pyw among its arguments is not the kit's (9 Dec: a command-line match could end
-    unrelated scripts). It runs before InstallValidate in an install, an upgrade and an
+    runs a program of that folder or its helper.pyw. It runs before InstallValidate in an install, an upgrade and an
     uninstall, so Windows finds no file of the kit in use: no "files in use" question, no Restart Manager closing
     Python. The script travels base64-encoded: MSI's formatted text would read its brackets and braces. Its working
     folder is LocalAppDataFolder (the installer's), which holds the kit folder."""
@@ -191,7 +184,8 @@ def stop_command(name):
         "if($p){$p|Wait-Process -Timeout 45}};"
         "$k=$kit.ToLower()+'\\';"
         "Get-CimInstance Win32_Process|Where-Object{($_.ProcessId -ne $PID) -and "
-        "$_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($k)}|"
+        "(($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($k)) -or "
+        "($_.CommandLine -and $_.CommandLine.ToLower().Contains($k+'helper.pyw')))}|"
         "ForEach-Object{Stop-Process -Id $_.ProcessId -Force};"
         "Start-Sleep -Milliseconds 500;exit 0")
     encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
@@ -217,23 +211,18 @@ def add_sequences(msilib, sequence, db, helper, release_kit=False):
                 # ready-made ones it installed; the new helper takes back those of its gate DLL)
                 rows += [('KeepSessions', 'OLDPRODUCTS AND NOT REMOVE', KEEP_SESSIONS_SEQUENCE)]
                 # an upgrade's removal only stops the old helper; a real uninstall also takes X4 Online out of Steam and
-                # removes the game views. The last step of an install shows the launcher's own window "X4 Online is
-                # installed" (the version, where the icon is, a "Start X4 Online now" button): whenever the install
-                # has a UI at all (UILevel 3 and up: LIMITUI makes a double-clicked install the basic UI, level 3, so
-                # the older condition "UILevel > 3" never held and the install ended without a word). A silent install
-                # (msiexec /qn: UILevel 2) shows nothing, and nothing starts X4 by itself.
+                # removes the game views. The last step of an install opens X4 on the Multiplayer page, but only when
+                # someone watches the install (full or reduced UI): a silent or scripted install (msiexec /qn, /qb)
+                # must not start X4 on its own.
                 rows += [('StopHelper', 'REMOVE="ALL" AND UPGRADINGPRODUCTCODE', 1600),
                          ('UninstallHelper', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 1601),
-                         ('StartHelper', 'NOT REMOVE', 6650), ('ShowInstalled', SHOW_INSTALLED_CONDITION, 6660)]
+                         ('StartHelper', 'NOT REMOVE', 6650), ('StartPlay', 'NOT REMOVE AND UILevel > 3', 6660)]
             elif helper:
                 rows += [('StopHelper', 'REMOVE="ALL"', 1600), ('StartHelper', 'NOT REMOVE', 6650)]
         msilib.add_data(db, table, rows)
 
 
-INSTALLED_WINDOW = 'X4 Online (installed)'   # the installed shortcut the last step of an install opens (helper.pyw --installed)
-SHOW_INSTALLED_CONDITION = 'NOT REMOVE AND UILevel > 2'   # any install with a window (basic UI is 3), never a silent one
-# helper.pyw --installed's arguments: this version and the older product an upgrade replaced (empty for a first install)
-INSTALLED_ARGUMENTS = '"[INSTALLDIR]helper.pyw" --installed [ProductVersion] --upgrade [OLDPRODUCTS]'
+FIRST_START = 'X4 Online (first start)'   # the installed shortcut the last step of an install opens (helper.pyw --play --first)
 KEEP_SESSIONS_SEQUENCE = 1440   # before RemoveExistingProducts (1510, inside the transaction): the older release's files are still there
 # KeepSessions' Python, run by the installed (older) release's own pythonw.exe: every sessions\host-* folder renamed
 # host-*.kept (netkit.KEPT_SUFFIX). An MSI formatted string: no [ ] { } but the property. A missing Python, folder or
@@ -257,10 +246,9 @@ def add_helper_actions(msilib, db, product, run_helper, release_kit=False):
              '"[INSTALLDIR]python' + BS + 'pythonw.exe" -c "' + KEEP_SESSIONS_CODE + '"'),
             # --ui: a silent removal (msiexec /qn) shows no message box when Steam cannot be closed
             ('UninstallHelper', 34 | 0x40, 'INSTALLDIR', run_helper + ' --remove --uninstall --ui [UILevel]'),
-            # the window "X4 Online is installed", as the installer's last step: through Explorer and an installed
-            # shortcut, so that neither the window nor the X4 its button starts is a child of the installer (the
-            # redirection guard, as StartHelper)
-            ('ShowInstalled', 34 | 0xC0, 'INSTALLDIR', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]' + INSTALLED_WINDOW + '.lnk"'),
+            # X4 on the Multiplayer page, as the installer's last step: through Explorer and an installed shortcut, so
+            # that neither X4 nor its launcher is a child of the installer (the redirection guard, as StartHelper)
+            ('StartPlay', 34 | 0xC0, 'INSTALLDIR', '"[WindowsFolder]explorer.exe" "[INSTALLDIR]' + FIRST_START + '.lnk"'),
         ])
 
 
@@ -274,9 +262,7 @@ def add_properties(msilib, db, product):
         ('MSIRESTARTMANAGERCONTROL', 'Disable'),
         ('ARPCOMMENTS', product.comments),
     ])
-    # any other installer of this product goes: VersionMin 0.0.0 inclusive (256) and NO VersionMax, so FindRelatedProducts
-    # finds every installed one, older, newer and of the same three fields (a hotfix 0.26.5.1 over 0.26.5, which Windows
-    # Installer compares as equal); each build has a new ProductCode, so it is always a replacement, never a repair
+    # any other installer of this product goes
     msilib.add_data(db, 'Upgrade', [(product.upgrade_code, '0.0.0', None, None, 256, None, 'OLDPRODUCTS')])
     summary = db.GetSummaryInformation(20)
     summary.SetProperty(msilib.PID_WORDCOUNT, 2 | 8)   # compressed; 8: no administrator rights needed
@@ -311,9 +297,8 @@ def add_shortcuts(msilib, db, kit, product, install, helper, run_helper, release
                  None, 1, 'INSTALLDIR'),
                 ('PlayOnlineDesktop', 'DesktopFolder', short, install.component, pythonw, play,
                  'X4 in its multiplayer profile, on the Multiplayer page', None, None, None, 1, 'INSTALLDIR'),
-                ('InstalledWindow', 'INSTALLDIR', 'X4INST|' + INSTALLED_WINDOW, install.component, pythonw,
-                 INSTALLED_ARGUMENTS, 'The window that says X4 Online is installed, when the installer finishes',
-                 None, None, None, 1, 'INSTALLDIR')])
+                ('FirstStart', 'INSTALLDIR', 'X4FIRST|' + FIRST_START, install.component, pythonw, play + ' --first',
+                 'X4 on the Multiplayer page when the installer finishes', None, None, None, 1, 'INSTALLDIR')])
         if (kit / 'second.pyw').is_file():   # a second player on the same PC (Steam starts only one X4)
             msilib.add_data(db, 'Shortcut', [
                 ('SecondMenu', 'ProgramMenuFolder', product.second_short_name + '|' + product.name + ' (second window)',
@@ -423,10 +408,9 @@ def main(argv=None):
                    help='a kit folder: make_playtest_kit.py (best with --server and --python-embed) or make_release_kit.py')
     p.add_argument('--out', required=True, metavar='FILE.msi')
     p.add_argument('--name', help=f'the folder and shortcut name (default "{NAME}", a release kit "{RELEASE_NAME}")')
-    p.add_argument('--version', metavar='X.Y.Z[.W]',
+    p.add_argument('--version', metavar='X.Y.Z',
                    help='the version number of a release, shown in Apps (X4 Online counts 0.<release line>.<patch>, '
-                        'a hotfix 0.<release line>.<patch>.<hotfix>; the GitHub tag is v<version>); default: the build '
-                        'time of the kit')
+                        'the GitHub tag is v<version>); default: the build time of the kit')
     args = p.parse_args(argv)
     made = build(args.kit, args.out, args.name, args.version)
     print(f'{made["msi"]}: {made["files"]} files, {made["size"] // (1024 * 1024)} MiB, version {made["version"]}, product {made["product"]}')

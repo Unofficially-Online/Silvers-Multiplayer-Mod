@@ -73,7 +73,7 @@ Windows and Linux now agree outside the known nav asymmetry through tick 1200 an
   sectors at once) was the engine-parameter refresh drawing from the thread's word: lx4 removes it entirely.
 
 THE PORTS (each: the shared header keeps its domain, seeds, counters and status under a *_OWN_PLATFORM guard, so a
-Linux draw seeds exactly as on Windows; the Windows preprocessed lockstep_gate.c is byte-identical, zig cc -E -P)
+Linux draw seeds exactly as on Windows; the Windows preprocessed core/gate.c is byte-identical, zig cc -E -P)
   weapon_fire_rng (linux/gate_weapon_fire.h): the shot 0x1138c70 in slot +0x1fc0 of U::Weapon 0x3c6a440 and
     U::Turret 0x3d38dd8 (Windows +0x1f30), the fire loop 0x1d698b0 its only caller; System V signature with the base
     time in xmm0, a float in xmm1 and four stack qwords.
@@ -116,7 +116,7 @@ follow. Ported as linux/gate_player_timer.h (native_gate_player_timer): U::Playe
 of U::Player 0x3b5f7a0 (Windows +0x1510); the first admitted call rebases the deadline to that frame's game time
 + 15 s, exactly as on Windows, so both clients check it at the same tick. Pins on the Move's head, the check and
 re-arm block, and the constructor's first deadline; stop reason 142. The shared header's guard leaves the Windows
-preprocessed lockstep_gate.c byte-identical.
+preprocessed core/gate.c byte-identical.
   lx9 = lx8 set + player_timer, 6000 ticks: PLAYER_TIMER_STOP equal on both clients (rebased=1 from different load
   values to due 40361983c131d5ad, fires=2, last_fire=4922; Windows w22 the same due and fires); the actor rows now agree
   through 3229. The 1440 split stayed: it was not this draw.
@@ -130,7 +130,7 @@ THE 1440 SPLIT: THE TEMPZONE SLOT (lx10, lx11b, 627cb40c)
   and 07eb70/07eb7c (wingmen of 07eb5f, cluster_414) fly at about 3 km/s (travel) into new zones while 07eb5f stays in its
   own. Topology and timing agree (the zones are made off the MoveWorker, parent 0 on both), velocities agree, and each
   zone-relative position is exactly one step apart: client 2's read bank is client 1's write bank (49.5 m at 2967 m/s,
-  54.6 m at 3247 m/s, 1/60 s). That is lockstep_tempzone_order.h's full-G1o class: the pathing pass's jobs race for the one
+  54.6 m at 3247 m/s, 1/60 s). That is determinism/navigation/tempzone_order.h's full-G1o class: the pathing pass's jobs race for the one
   process-wide tempzone slot and the zone's origin is a different ship's position. Not travel_snapshot: the Linux build's
   wingman reads +0x4d2, +0x4d3, +0xf99 and +0xf9b of its leader; only +0xf9b has a pass-time writer, and no +0xf99/+0x4d2/
   +0x4d3 writer is reachable from the job thunk or the agent update (direct calls, 976 functions).
@@ -248,11 +248,11 @@ THE NEXT RESIDUE: A RECYCLABLE 300 TICKS APART (W30 against lx20)
   default field_fill = 'view'). W33 (W30 + view_points, region_fields, field_fill) = W30 at all 101 captures.
   The cause: the search's spawn-from-region step (Windows 0x7884a0, Linux 0x1f47b20) returns nothing when the region's
   cluster is the player object's and the camera (the cutscene camera, else the player camera, its view-bank transform)
-  is within 50 km of the requested position: lockstep_region_camera.h's mining group, which Windows fixes by default
+  is within 50 km of the requested position: determinism/attention/region_camera.h's mining group, which Windows fixes by default
   (native_gate_mining_camera = 'view'). Sector 0x327 is in cluster 0x323, the player's: Windows' camera answered
   "far" (spawn), Linux's "near" (nothing; retry 10 s later). W34 (W33 + mining_camera) = W30 at all 101 captures with
   mining=2/0/0 (two calls, both far): Windows answers far with and without the stand-in, so Linux's camera is the lever.
-  THE FIX (cd24d90d): the distance core moved into lockstep_mining_near.h (rc_mining_dist2, rc_mining_is_near; one
+  THE FIX (cd24d90d): the distance core moved into determinism/attention/mining_near.h (rc_mining_dist2, rc_mining_is_near; one
   copy for both gates, Windows -E -P differs only by the move); linux/gate_mining_camera.h: the camera block 0x1f47f40
   (16-aligned, entered only from 0x1f47b9e) becomes a jmp to a thunk that asks lxmc_near(cluster [rbp-0x178],
   position [rbp-0x168], frame r12) and continues at the native near (0x1f47fc5) or far (0x1f48130) path with rdi =
@@ -296,7 +296,7 @@ LOCAL RUNTIME IDS ON LINUX (native_gate_runtime_ids_local, a Windows default)
   start or load and keeps them, and a hot joiner's load leaves them null (j1-230: the first mismatch at 935, in the
   rid part).
   The port: the shared header's lists, build, arming and assignment are now shared. Only the
-  #ifndef RID_OWN_PLATFORM lines moved; the Windows -E -P of lockstep_gate.c and test_lockstep_gate.c is
+  #ifndef RID_OWN_PLATFORM lines moved; the Windows -E -P of core/gate.c and core/tests/test_gate.c is
   byte-identical (3739b3e2..., 234e32b1...).
   linux/gate_runtime_ids.h holds the Linux route table, the call pins, the allocator and the route, and the
   AssignNewID hook picks the list after the seal.
@@ -328,7 +328,7 @@ CANONICAL SHIELDS ON LINUX (native_gate_world_hash_shields = 'canonical', a Wind
   Windows hashes a full shield as its maximum with changed time 0, the state the lazy read leaves (5dcfe1d1: also one
   that was already full). The Linux gate hashed the stored fields only, so full shields with equal changed times on
   both platforms hashed differently Windows against Linux once Windows ran the canonical form.
-  The port shares shield_full_at, the read's test: the rest of lockstep_state.h is #ifndef SHIELD_OWN_PLATFORM.
+  The port shares shield_full_at, the read's test: the rest of determinism/physics/shield_state.h is #ifndef SHIELD_OWN_PLATFORM.
   linux/gate_world.h reads the Linux layout (the source at group+0x70, the group's own at +0x78) and takes the
   thread's game time (fs:-0x2728) at the capture.
   The Linux read is 0x1293330, the value holder's slot +0x30 (holder at group+0x58, vtable 0x3b8d668). GCC inlines
@@ -356,7 +356,7 @@ X4-ONLINE PR #2 ON SMOKE (8 November: Linux validation, rolling census, Linux RN
   - linux/gate_travel_determinism.h: Ubuntu's gcc (fortified -O2) fails -Werror on a (void) write(); the result is
     kept.
   - tests/test_lockstep_gate_linux.py: a neutral user name.
-  Windows: lockstep_sha256.h is the one shared header. Its -E -P differs from 2edc747e in those lines only (18 per
+  Windows: core/sha256.h is the one shared header. Its -E -P differs from 2edc747e in those lines only (18 per
   file): the context's new hardware field (always 0 off Linux), compress renamed to compress_scalar behind a
   wrapper, and init storing the field. Behaviour is the scalar path as before; the gate compiles with -Werror.
   Offline (WSL): the unit tests on both images, the NavMesh copied-ELF checks, the Lua bridge (177 methods) and the
@@ -496,7 +496,7 @@ THE BATTLE SCOPE ON LINUX (W35 = the session defaults' battle reference, Windows
   ships made in the session alike. lx47a: 26 bodies changed, none already the fallback; every fixture ship's body1
   inertia words equal W36i's at tick 2, and Linux against Linux too (lx34a's split is gone). Left: padding words
   (Body +0x7a..+0x7f, MotionProperties +0x7c, different even between Linux processes) and the Xenon body0 ulp.
-  lockstep_body_mass.h (92bd3375, shared, read only): a census of every such body against the fallback, logged as
+  determinism/physics/body_mass.h (92bd3375, shared, read only): a census of every such body against the fallback, logged as
   BODY1_MASS_CENSUS under body_diag on both platforms. Correction: Jolt here (5.x layout) keeps the motion type at
   Body +0x78 (+0x76 body type, +0x77 broadphase layer); both of a ship's bodies are dynamic, body0 in broadphase
   layer 1 and body1 in layer 2; the second body is told apart by its record's +0x3a, not by the motion type.
@@ -511,7 +511,7 @@ THE BATTLE SCOPE ON LINUX (W35 = the session defaults' battle reference, Windows
   reads the navigation controller's pathing-state slot (+0x40 linear, +0x50 angular), which
   NavigationController::SetVelocity (Windows 0x140ea5790: the zone's transform and velocity, a subtraction, the
   transposed rotation) writes. So the split sits between the steering output (equal) and that slot: in
-  SetVelocity's conversion or in whatever computes its input. Next: the Windows velocity diag (lockstep_velocity.h,
+  SetVelocity's conversion or in whatever computes its input. Next: the Windows velocity diag (diagnostics/traces/velocity.h,
   VELOCITY rows: SetVelocity's input, slot before and after) for actors 2 and 4 at ticks 26..29, and the same hook
   on Linux (the controller's secondary vtable slot, still to be found).
   Found and ported: Linux SetVelocity is 0x141fe50, slot 15 of both NavigationController vtables (Windows numbering
@@ -653,7 +653,7 @@ THE BATTLE SCOPE ON LINUX (W35 = the session defaults' battle reference, Windows
   0xeecb7c hands the bodies' new velocities to the controllers). Jolt's result is a few ulps apart (actor 4 delta y
   c0585800 / c05857f8, linear y 41cf8266 / 41cf8267, angular y and z 1 and 2 ulps). The tick-108 collision of actors
   1 and 2 (delta 5.19 -3.76 -14.97) is bit-identical on both, so the contact path itself runs alike there. Next:
-  the contact inputs at tick 133 (manifold base, normal, depth, points, settings: lockstep_contact.h on Windows,
+  the contact inputs at tick 133 (manifold base, normal, depth, points, settings: determinism/physics/contact.h on Windows,
   RecordContact 0xb75a0; no Linux twin yet), then the solver if the inputs are equal.
   Done: the Linux twin (linux/gate_contact.h, the listener vtable's two slots) and W36r (W36q + native_gate_contact_diag,
   its STATE rows equal to W36q's) against lx71a (lx70a + the Linux diag, STATE rows equal to lx70a's): the same six
@@ -670,7 +670,7 @@ THE BATTLE SCOPE ON LINUX (W35 = the session defaults' battle reference, Windows
   ContactConstraints (0x360 bytes each, contact manager +0xa8) of the fixture bodies read after PhysicsSystem::Update
   on both platforms, to split the setup from the iterations.
   Done (22 Nov): the battle census is equal on Windows and Linux through all 300 ticks. The CONSTRAINT trace
-  (native_gate_constraint_diag, lockstep_constraint_trace.h, one text on both gates) keeps each fixture contact
+  (native_gate_constraint_diag, determinism/physics/constraint_trace.h, one text on both gates) keeps each fixture contact
   constraint at the velocity solve's sort (after AddContactConstraint, before the warm start) and the lambdas the
   solve stored in the contact cache. W36s (W36q's DLL source aa54051b, X4-Multiplayer-impulse-build, + the trace: STATE
   rows equal to W36r's) against lx74a (lx71 + the trace: STATE rows equal to lx71a's): the six constraints alike in
@@ -735,8 +735,8 @@ WORLD CENSUS, WINDOWS AGAINST LINUX, TODAY'S DEFAULTS (22 Nov)
     in slot 9) gives the wreck a U::LinearDecelerationController: six Random::FloatState draws for its linear and angular
     drift (W 0x7d3bf0 through 0x14ddc90, L inlined), the same component order on both executables, from the delivering
     UI thread's word. That word ends frames 1, 25-35, 51-61 and 75 differently on the two executables (RNG rows).
-    native_gate_death_rng = 'all' (a new Windows default, in the mixed-platform settings; lockstep_death_all.h, Windows
-    lockstep_death.h with the M and L slots, Linux linux/gate_death_rng.h, stop reason 218) runs the listener on a word
+    native_gate_death_rng = 'all' (a new Windows default, in the mixed-platform settings; determinism/random/death_all.h, Windows
+    determinism/random/death.h with the M and L slots, Linux linux/gate_death_rng.h, stop reason 218) runs the listener on a word
     from the tick, the ship's portable key and the reason. With it the wreck controllers are byte-equal on both: base
     pose, start time 9.5497 (the kill's due time), velocities (-9.498, 10.17, -931.1), spin, duration 10 s (W69
     against lx97a/lx100a, WORLD_CONTROLLER rows).
@@ -746,7 +746,7 @@ WORLD CENSUS, WINDOWS AGAINST LINUX, TODAY'S DEFAULTS (22 Nov)
     controller's pose function, W slot 6 0xe27580, L 0x14ddcd0 through an entry detour since GCC calls it directly) showed
     the same UI-thread reads on both at 74-76 (6, 104, 4) and, at 77, twelve Windows reads from the pathing batch jobs
     (0xe8a41b, time 9.6497) that the Linux build never made. That is Windows' default native_gate_path_transforms = 'sim'
-    (lockstep_path_transforms.h): in a batch job a span holding an object without an Agent (a wreck) is composed with
+    (determinism/navigation/path_transforms.h): in a batch job a span holding an object without an Agent (a wreck) is composed with
     GetTransformRelativeTo 0x3db8a0 at the pass time, where native 0x3dde10 reads the published view cache (the render's
     copy). The Linux gate had only a diagnostic observer of the same five calls (gate_path_transform_observe.h); it now
     has 'sim' too: the live composition 0x18a0090 at manager+0x390 is the answer (gate.path_transforms('sim'), in the
@@ -770,7 +770,7 @@ WORLD CENSUS, WINDOWS AGAINST LINUX, TODAY'S DEFAULTS (22 Nov)
     target= and model_ext=).
 
 CONTACT ORIENTATION ON LINUX (linux/gate_contact_orient.h; lx110a, lx111a against W79, W80)
-  Windows' default native_gate_contact_orient (lockstep_contact_orient.h) puts the two bodies of a contact pair in the
+  Windows' default native_gate_contact_orient (determinism/physics/contact_orient.h) puts the two bodies of a contact pair in the
   order of their owners' portable keys at Jolt's five BodyID decisions; mixed sessions had it off on the Windows host
   (MIXED_PLATFORM_WINDOWS_SETS) until the Linux gate had it. GCC inlined the ContactConstraintManager into fewer
   functions, but each decision has exactly one compare of the two BodyIDs on Linux (the others are the island sort's or
@@ -797,7 +797,7 @@ THE UI'S LAZY CONTAINER UPDATES ON LINUX (linux/gate_ui_lazy.h; W82, W85 against
   of a point that cannot be put in the frame (0xe8d6c3, no SetTarget that tick). Its on-phases: 495-503 on both, then
   509-513 on Windows and 519-523 on Linux. Windows with one default off each (W83 area_jobs, W84 body_pose, W85
   ui_lazy): only ui_lazy off moves Windows to 519-523, and W85 equals lx113a in all 525,740 objects at 525.
-  Windows' default native_gate_ui_lazy = 'key' (lockstep_ui_lazy.h) skips the Lua UI's lazy container updates and keys
+  Windows' default native_gate_ui_lazy = 'key' (presentation/ui/replay/ui_lazy.h) skips the Lua UI's lazy container updates and keys
   the simulation's own: their production-cycle, trade-offer and unit draws come from a word seeded by the container's
   portable key and the time or tick, not from the calling thread's stream. Linux had no twin, so its stations' updates
   moved the UI thread's stream. The five Linux targets, each found by its logic and fields: cargo 0x184dfa0 (+0xa48;
@@ -862,7 +862,7 @@ BULLET HIT TESTS EVERY FRAME ON LINUX (linux/gate_bullet_cadence.h; W88..W96 aga
   -1142.03, 37060.902, 899.867 with velocity 1.975, -3.951, -30.451 where the step wrote -1142.108, 37060.891, 899.779
   and -1.028, -4.054, -32.741), and only that third state differs between the builds. So something after the step
   makes the bank's velocity and position from the step's result; the physics bodies' state written back is the
-  suspect (Windows body_pose and lockstep_body.h read that chain: record +0x10 the body, its motion +0x48; the
+  suspect (Windows body_pose and determinism/physics/body.h read that chain: record +0x10 the body, its motion +0x48; the
   write-back into the record's +0x40 / +0x60 transforms).
   The updates at 1202 and at 1203 both start from the census's second bank (the committed state) and write a working
   copy; neither build calls the step but through the vtable slot, so the observer sees every one. The committed next
@@ -929,7 +929,7 @@ BULLET HIT TESTS EVERY FRAME ON LINUX (linux/gate_bullet_cadence.h; W88..W96 aga
 FUNCTION COVERAGE WITH PLAYER INPUT ON LINUX (191754a1, b1688473; lx32a, lx32b)
   native_gate_coverage_from = T (Linux gate only; linux_gate_live.py --coverage-from) puts the coverage marks in at
   tick T instead of tick 1, so a window that starts after an idle stretch counts only first runs from then on; rows
-  keep absolute ticks. The shared lockstep_coverage.h is unchanged (T = 1 runs its cov_frame).
+  keep absolute ticks. The shared diagnostics/census/coverage.h is unchanged (T = 1 runs its cov_frame).
   lx32a (the lx28 clock stack, --coverage 1300 --coverage-from 300, an 8192-entry list of candidate functions) stopped
   both clients at tick 300 with reason 136: an int3 on the engine RNG listener's entry, whose pinned bytes the module
   re-checks every tick. The Linux coverage now never marks an entry inside a pinned site range (17 of the list;

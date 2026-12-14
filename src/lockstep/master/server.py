@@ -377,7 +377,7 @@ class Master:
         # rejoin: this master takes continues and POST .../resync (0.26.3, the launcher's restart after a desync)
         # file_caps (11 Dec): the session files' caps, so the host's launcher can pack its save or name the exact limit
         return {'game_id': game_id, 'code': code, 'secret': game.secret, 'host_ticket': host.ticket, 'slot': game.host_slot,
-                'host_slot': game.host_slot, 'rejoin': 1, 'file_caps': files.session_caps(),
+                'host_slot': game.host_slot, 'rejoin': 1, 'rejoin_slots': 1, 'file_caps': files.session_caps(),
                 'game_bytes_max': self.limits.game_bytes_max}
 
     def continued_code(self, continues):
@@ -442,16 +442,19 @@ class Master:
             launcher = launcher if isinstance(launcher, str) and games.SECRET.fullmatch(launcher) else ''
             beat_s = body.get('beat_s')
             beat_s = float(beat_s) if type(beat_s) in (int, float) and 1 <= beat_s <= 60 else 0.0
+            want = body.get('slot')   # a player coming back into its own slot of a running join game (sync-4)
+            want = want if games.is_int(want) and 1 <= want <= game.players_max else None
             retaken = self.retake(game, launcher)
-            slot = game.free_slot(name_key)
+            slot = game.free_slot(name_key, want=want)
             if slot is None:
-                if game.state == 'started' and not game.open_slots:
+                if game.state == 'started' and not game.open_slots and not game.rejoin_slots:
                     raise ApiError(409, 'started', 'the game has started and takes no more players')
                 raise ApiError(409, 'full', 'every slot of the game is taken')
             now = time.monotonic()
             player = games.Player(slot=slot, ticket=secrets.token_hex(16), host=False, ip=ip, joined=time.time(), seen=now,
                                   name=games.clean_player_name(body.get('name')), launcher=launcher, beat_s=beat_s)
             game.players[slot] = player
+            game.gone_slots.discard(slot)   # a join game's slot taken again (rejoin_slots): played from now on
             game.touch()
             self.saw(game, player, ip)
             listed = {name: {'size': stored.size, 'sha256': stored.sha256} for name, stored in game.files.items()}
@@ -461,7 +464,10 @@ class Master:
             self.log(f'master: game {game.game_id}: slot {retaken} retaken by its own launcher (its earlier join, which '
                      'never finished, is dropped)')
         self.log(f'master: game {game.game_id}: {ip} joined slot {slot}{matched} ({state})')
-        return {'ticket': player.ticket, 'slot': slot, 'files': listed}
+        answer = {'ticket': player.ticket, 'slot': slot, 'files': listed}
+        if state == 'started':   # the game runs: this player joins it while it runs (an older launcher reads its open slots)
+            answer['late'] = True
+        return answer
 
     def api_upload(self, handler, route, query):
         name = route['name']
@@ -1301,7 +1307,7 @@ class Master:
             return None
         for slot, player in list(game.players.items()):
             if (not player.host and player.launcher == launcher
-                    and (game.state == 'lobby' or self.unplayed(game, slot))):
+                    and (game.state == 'lobby' or self.unplayed(game, slot) or slot in game.rejoin_slots)):
                 del game.players[slot]
                 game.away.pop(slot, None)
                 game.touch()

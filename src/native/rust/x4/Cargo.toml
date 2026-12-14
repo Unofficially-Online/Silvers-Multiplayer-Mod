@@ -1,0 +1,15 @@
+[package]
+name = "x4"
+description = "The gate's audited core: X4 memory, calls, patches, globals, floats; every unsafe line of the gate's Rust"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[lints]
+workspace = true

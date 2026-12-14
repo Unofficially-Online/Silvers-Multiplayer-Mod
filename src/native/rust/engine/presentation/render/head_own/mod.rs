@@ -1,0 +1,17 @@
+//! Head own: the camera's cockpit head sways only with this client's own player's ship.
+//! X4 gives the camera one head, made for the pilot who sat down last, and every player's seat changes run on every
+//! client, so another player's turns, boost and travel drive moved this player's view and map. Here X4 makes a head
+//! only for this client's own player and drops only the head of the controller that ends; each gate tick a head made
+//! for another player is swept off. Display only. Turn on: native_gate_head_own (on in every session; 'observe' only
+//! counts). Stop 263 when a hook is lost. History: docs/native/history/head_own.md
+mod c_api;
+mod heads_filter;
+mod heads_find;
+mod hooks_install;
+mod hooks_restore;
+mod lua_export;
+mod owners_resolve;
+mod pins_verify;
+mod state;
+mod status_write;
+mod types;

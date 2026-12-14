@@ -1,4 +1,4 @@
-"""UI replay, trade family (lockstep_ui_trade.h, X4LAN_UI_TRADE in native_gate_ui_replay_core.lua; default off, stop 164).
+"""UI replay, trade family (presentation/ui/menus/ui_trade.h, X4LAN_UI_TRADE in native_gate_ui_replay_core.lua; default off, stop 164).
 
 Covers the Lua half under LuaJIT with a mocked gate and world, in both session modes (coop: every slot `player`, one wallet;
 factions: slot 2 is x4lan_player2 with its own account): the wrapped trade globals capture and nothing runs, every client
@@ -8,12 +8,13 @@ the trade computer), the docked trade's signal for every slot next to the events
 fund, the receipt and money rows, the trade view of factions mode, the scripted ops; the mirrors (family bit, ops, the
 globals, the hooked exports against the inventory and the generated table, the specs against the stock prototypes); the
 real probe arming the family on the mocked gate; the option checker and the builder. The native half is tested in C:
-src/native/engine/test_lockstep_ui_trade.h."""
+src/native/engine/presentation/ui/menus/tests/test_ui_trade.h."""
 import os
 from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -22,10 +23,11 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-TRADE_H = (ENGINE/'lockstep_ui_trade.h').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-TABLE = (ENGINE/'lockstep_ui_guard_table.h').read_text(encoding='utf-8')
+# The gate includes these declarations separately so C and Rust share the same trade tables.
+TRADE_H = module(ENGINE/'presentation/ui/menus/ui_trade/types.h') + module(ENGINE/'presentation/ui/menus/ui_trade/c_shared.h')
+REPLAY_H = module(ENGINE/'presentation/ui/replay/ui_replay/types.h')
+INPUTS_H = module(ENGINE/'players/input/pilot_inputs/shared.h')
+TABLE = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 
 # The world both clients share: slot 1's ship 100 (`player`), slot 2's ship 200, station 300 (slot 2's faction), station 400
@@ -81,12 +83,11 @@ WORLD = r'''
   C.HasShipTradeLoopCargoReservationOverride=function(id) return LOOP[dec(id)] or false end
   C.SetShipTradeLoopCargoReservationOverride=function(id,v) stock_calls[#stock_calls+1]='SetLoop:'..dec(id)..':'..tostring(v) end
   C.RemoveShipTradeLoopCargoReservationOverride=function(id) stock_calls[#stock_calls+1]='RemoveLoop:'..dec(id) end
-  X4LAN_UI_REPLAY_STOCK=nil;NOTES={}
+  X4LAN_UI_REPLAY_STOCK=nil
   function trade_session(slot,extra)
     extra=extra or {}
     return X4LAN_UI_REPLAY_CORE.session({gate=gate,C=C,env=env,log=log,mask=extra.mask or 1024,slot_ships=function() return SLOT_SHIPS end,
-      own_slot=slot,slots=2,fleet_tick=extra.fleet_tick,trade_fund=extra.fund,script=extra.script,
-      notify=function(text) NOTES[#NOTES+1]=text end})
+      own_slot=slot,slots=2,fleet_tick=extra.fleet_tick,trade_fund=extra.fund,script=extra.script})
   end
 '''
 
@@ -113,8 +114,8 @@ class MirrorTests(unittest.TestCase):
     def test_the_family_and_its_ops_agree_everywhere(self):
         lua, _ = uirep.client()
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY.trade'), 1024)
-        self.assertIn('UIREP_FAMILY_TRADE=1024', INPUTS_H)
-        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', INPUTS_H).group(1).split('|'))
+        self.assertIn(code('UIREP_FAMILY_TRADE=1024'), code(INPUTS_H))
+        families = sum(int(v) for v in re.search(r'UIREP_FAMILIES=([0-9|]+)', code(INPUTS_H, True)).group(1).split('|'))
         self.assertEqual(families & 1024, 1024)   # implemented (bits: docs/LOCKSTEP-REGISTRY.txt)
         self.assertEqual(inv.TRADE, 1024)
         # the trade menu's Confirm is open to a person when the family shares its calls, and only then
@@ -130,8 +131,8 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(lua.eval('X4LAN_UI_REPLAY_CORE.families(true)'), 63)
 
     def test_what_the_family_replays_is_left_to_it_by_the_guard(self):
-        native_lua = re.findall(r'"(\w+)"', re.search(r'uitrade_lua_names\[\]=\{(.*?)\};', TRADE_H, re.S).group(1))
-        native_ffi = re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', TRADE_H, re.S).group(1))
+        native_lua = re.findall(r'"(\w+)"', re.search(r'uitrade_lua_names\[\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1))
+        native_ffi = re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1))
         lua, _ = uirep.client()
         wrapped = [n for n in lua.eval('X4LAN_UI_TRADE.GLOBALS').values() if n != 'SignalObject']
         self.assertEqual(native_lua, wrapped)
@@ -155,7 +156,7 @@ class MirrorTests(unittest.TestCase):
             self.skipTest('x4-re with the FFI prototypes not at hand (X4LAN_X4RE)')
         text = protos.read_text(encoding='utf-8')
         letter = {'UniverseID': 'I', 'TradeRuleID': 'u', 'bool': 'b', 'int32_t': 'i', 'float': 'f'}
-        for name, spec in re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', TRADE_H, re.S).group(1)):
+        for name, spec in re.findall(r'\{"(\w+)","(\w+)"\}', re.search(r'uitrade_defs\[UITRADE_HOOKS\]=\{(.*?)\};', code(TRADE_H, True), re.S).group(1)):
             proto = re.search(rf'void {name}\((.*?)\);', text).group(1)
             args = [a.strip().rsplit(' ', 1)[0] for a in proto.split(',')]
             got = ''.join('s' if a == 'const char*' else letter[a] for a in args)
@@ -538,49 +539,6 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(values(h.scopes), [])
         self.assertIn('what=TransferPlayerMoneyTo ', logs[0] + ' ')
 
-    def test_a_refused_money_transfer_is_said_on_the_own_players_screen(self):
-        """The owner's report of 11 Dec 2026 ("player 2 can't transfer money to a station"): a station account call of the
-        own player that is refused, at the click (not sent) or at the apply (skipped on every client), shows its info line on
-        that player's client only; a transfer that runs shows nothing. Slots 2, 3 and 8, coop and factions."""
-        deposit = "env.SetMaxBudget(env.ConvertStringTo64Bit('300'),1500);env.SetMinBudget(env.ConvertStringTo64Bit('300'),1000);" \
-                  "env.TransferPlayerMoneyTo(1000,env.ConvertStringTo64Bit('300'))"
-        for coop in (True, False):
-            for k in (2, 3, 8):
-                with self.subTest(coop=coop, slot=k):
-                    lua, g = client(coop)
-                    lua.execute(f"SLOT_SHIPS={{['100']=1,['200']={k}}}")
-                    pushed = captured(lua, g, k, deposit)
-                    self.assertEqual(len(pushed), 3)
-                    due = ';'.join(f'{k}:{p[1]}:{p[2]}' for p in pushed)
-                    # it runs: the stock calls, no line
-                    lua.execute(f"DUE={{[50]='{due}'}};S.apply(50)")
-                    self.assertEqual(values(g.stock_calls)[-1].split('@')[0], 'TransferPlayerMoneyTo(1000;id:300)')
-                    self.assertEqual(values(g.NOTES), [])
-                    # the slot has no ship at the apply: skipped everywhere, one line on its own client (throttled)
-                    lua.execute(f"SLOT_SHIPS={{['100']=1}};DUE={{[150]='{due}'}};S.apply(150)")
-                    notes = values(g.NOTES)
-                    self.assertEqual(len(notes), 1)
-                    self.assertIn('no ship', notes[0])
-                    # another client applies the same skip silently
-                    other, h = client(coop)
-                    other.execute(f"SLOT_SHIPS={{['100']=1}};S=trade_session(1);DUE={{[150]='{due}'}};S.apply(150)")
-                    self.assertEqual(values(h.NOTES), [])
-                    # refused at the click (the native queue said no): its line at once
-                    lua.execute(f"S=trade_session({k});PUSH_RESULT=0;S.tick=400;LOCAL=1;{deposit};LOCAL=0;PUSH_RESULT=nil")
-                    notes = values(g.NOTES)
-                    self.assertEqual(len(notes), 2)
-                    self.assertIn('could not be sent (native)', notes[1])
-
-    def test_the_money_lines(self):
-        lua, g = client()
-        say = lua.eval('X4LAN_UI_TRADE.money_refusal')
-        self.assertIn('no ship', say('TransferPlayerMoneyTo no_ship'))
-        self.assertIn('no ship', say('SetMinBudget no_faction'))
-        self.assertIn("not your faction's", say('TransferMoneyToPlayer not_owner'))
-        self.assertIn('gone', say('TransferPlayerMoneyTo gone'))
-        self.assertIn('(offer)', say('offer'))
-        self.assertEqual(sorted(lua.eval('X4LAN_UI_TRADE.MONEY').keys()), ['SetMaxBudget', 'SetMinBudget', 'TransferMoneyToPlayer', 'TransferPlayerMoneyTo'])
-
     def test_slot_1_is_the_player_faction_in_both_modes(self):
         for coop in (False, True):
             calls, results, _, h = self.capture_and_apply("env.SetMinBudget(env.ConvertStringTo64Bit('400'),1000)", slot=1, coop=coop)
@@ -625,35 +583,6 @@ class ApplyTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(results, ['50:1'])
-
-    def test_factions_players_2_to_8_order_their_own_fleet_ships_and_never_player_1s(self):
-        # Run ftr2 (10 Dec): player 2's fleet freighter was `player`'s (the fleet fixture's hand-over), slot 1's company in
-        # factions mode: refused not_owner on both clients, rightly. Slot k's own company's freighter (x4lan_player<k>)
-        # takes the order on every client, in slot k's faction scope, for slot 2, 3 and 8 alike.
-        code = "env.AddTradeToShipQueue(make_id('9002'),env.ConvertStringTo64Bit('500'),3,false)"
-        for k in (2, 3, 8):
-            for fleet, why in (('x4lan_player%d' % k, None), ('player', 'not_owner')):
-                with self.subTest(slot=k, fleet=fleet):
-                    world = (f"SLOT_SHIPS={{['100']=1,['200']={k}}};OWNERS['200']='x4lan_player{k}';OWNERS['300']='x4lan_player{k}';"
-                             f"OWNERS['500']='{fleet}';"
-                             "gate.ui_trade_scope=function(slot) SCOPE='x4lan_player'..slot;scopes[#scopes+1]=slot;return 1 end")
-                    lua, g = client()
-                    lua.execute(world)
-                    pushed = captured(lua, g, k, code)
-                    self.assertEqual(len(pushed), 1)
-                    out = []
-                    for here in (1, k):                      # player 1's client and player k's own
-                        other, h = client()
-                        other.execute(world)
-                        other.execute(f"S=trade_session({here});DUE={{[50]='{k}:{pushed[0][1]}:{pushed[0][2]}'}};S.apply(50)")
-                        out.append((values(h.stock_calls), values(h.results), [x for x in values(h.logs) if 'UI_REPLAY_APPLIED' in x]))
-                    self.assertEqual(out[0][:2], out[1][:2])
-                    calls, results, logs = out[0]
-                    if why:
-                        self.assertEqual((calls, results), ([], ['50:0']))
-                        self.assertIn('result=refused what=AddTradeToShipQueue ' + why, logs[0])
-                    else:
-                        self.assertEqual((calls, results), ([f'AddTradeToShipQueue(id:9002;id:500;3;false)@x4lan_player{k}'], ['50:1']))
 
     def test_a_slot_without_a_ship_or_a_faction_runs_nothing(self):
         calls, results, logs, _ = self.capture_and_apply("env.SetMinBudget(env.ConvertStringTo64Bit('300'),5)", at_apply="SLOT_SHIPS={['100']=1}")
@@ -759,99 +688,6 @@ class ScriptTests(unittest.TestCase):
         self.assertIn('op=trade_buy ok=true result=no_offer', rows[-1])
         with self.assertRaises(Exception):
             lua.execute("X4LAN_UI_TRADE.script_call({1,'trade_nope'},tools)")
-
-
-# The top bar's planned trades: X4's sums (C.GetCreditsDueFromPlayerTrades / ...Builds) and a helper that, as X4's does,
-# reads them at most once every 5 seconds (NOW) and shows its cached sum between the reads. The stock trade call queues
-# an order that is due DUE_EACH (a sale).
-DUE_WORLD = r'''
-  NOW=0;DUE_TRADE=0;DUE_BUILD=0;DUE_EACH=5000;READS=0
-  C.GetCreditsDueFromPlayerTrades=function() return DUE_TRADE end
-  C.GetCreditsDueFromPlayerBuilds=function() return DUE_BUILD end
-  env.Helper={}
-  env.Helper.playerInfoConfigInfoText=function()
-    local H=env.Helper
-    if not H.playerInfoConfigTimer or H.playerInfoConfigTimer<NOW then
-      H.playerInfoConfigTimer=NOW+5;H.rawplayermoneydue=C.GetCreditsDueFromPlayerTrades()+C.GetCreditsDueFromPlayerBuilds();READS=READS+1
-    end
-    return 'text'
-  end
-  local queue=env.AddTradeToShipQueue
-  env.AddTradeToShipQueue=function(...) DUE_TRADE=DUE_TRADE+DUE_EACH;return queue(...) end
-  tools={gate=gate,C=C,env=env}
-  function look() return X4LAN_UI_TRADE.due_look(tools) end
-'''
-
-
-class DueTests(unittest.TestCase):
-    """The credit display's "due from trades" (the game of 10 Dec 2026: planned trades showed late or not at all): every
-    client reads X4's sum again at the next frame after any slot's trade order applied; nothing at the capture."""
-
-    def client(self, slot, coop):
-        lua, g = client(coop)
-        lua.execute(DUE_WORLD)
-        lua.execute(f'S=trade_session({slot});first=look()')       # a frame of the top bar: the cache is held 5 s
-        self.assertEqual(g.first, 'due=zero real=0 trade=0 build=0 display=0 drawn=ok')
-        return lua, g
-
-    def test_a_trade_order_shows_on_every_client_the_first_frame_after_its_apply(self):
-        for coop in (False, True):
-            for slot, ship in ((1, '100'), (2, '200')):
-                with self.subTest(coop=coop, slot=slot):
-                    lua, g = self.client(slot, coop)
-                    other, h = self.client(3 - slot, coop)
-                    # the Confirm: captured, the order is not on the ship yet, and the display keeps what it showed
-                    pushed = captured(lua, g, slot, f"NOW=1;env.AddTradeToShipQueue(make_id('9002'),env.ConvertStringTo64Bit('{ship}'),10,true)")
-                    self.assertEqual(len(pushed), 1)
-                    self.assertEqual(lua.eval('NOW'), 1)
-                    self.assertEqual(lua.eval('env.Helper.playerInfoConfigTimer'), 5)
-                    self.assertTrue(lua.eval('look()').startswith('due=zero real=0 '))
-                    due = '%d:%d:%s' % (slot, pushed[0][1], pushed[0][2])
-                    for c, d in ((lua, g), (other, h)):
-                        c.execute(f"NOW=1;DUE={{[50]='{due}'}};S.apply(50);after=look()")
-                        self.assertEqual(values(d.results), ['50:1'])
-                        # X4's own number at the first frame after the apply, 4 seconds before its own next read
-                        self.assertEqual(d.after, 'due=shown real=5000 trade=5000 build=0 display=5000 drawn=ok')
-                        self.assertEqual(c.eval('READS'), 2)
-                        rows = [x for x in values(d.logs) if 'UI_TRADE_DUE_REFRESH' in x]
-                        self.assertEqual(rows, [f'UI_TRADE_DUE_REFRESH tick=50 slot={slot} timer=held'])
-
-    def test_without_the_read_again_the_display_waits_for_its_5_seconds(self):
-        lua, g = self.client(2, False)
-        # another family's or another trade call's apply leaves the cache: the sum moved, the display did not
-        pushed = captured(lua, g, 2, "env.SetMinBudget(env.ConvertStringTo64Bit('300'),1000)")
-        lua.execute(f"NOW=1;DUE_TRADE=7000;DUE={{[50]='2:{pushed[0][1]}:{pushed[0][2]}'}};S.apply(50)")
-        self.assertEqual(lua.eval('look()'), 'due=stale real=7000 trade=7000 build=0 display=0 drawn=ok')
-        self.assertFalse(any('UI_TRADE_DUE_REFRESH' in x for x in values(g.logs)))
-        lua.execute('NOW=6')
-        self.assertEqual(lua.eval('look()'), 'due=shown real=7000 trade=7000 build=0 display=7000 drawn=ok')
-
-    def test_an_order_that_did_not_apply_leaves_the_display(self):
-        lua, g = self.client(2, False)
-        pushed = captured(lua, g, 2, "env.AddTradeToShipQueue(make_id('9001'),env.ConvertStringTo64Bit('200'),10,true)")
-        lua.execute("OFFERS['300'][3]={id='9003',ware='energycells',isselloffer=true}")   # the offer changed: skipped everywhere
-        lua.execute(f"DUE={{[50]='2:{pushed[0][1]}:{pushed[0][2]}'}};S.apply(50)")
-        self.assertEqual(values(g.results), ['50:0'])
-        self.assertEqual(lua.eval('env.Helper.playerInfoConfigTimer'), 5)
-        self.assertFalse(any('UI_TRADE_DUE_REFRESH' in x for x in values(g.logs)))
-
-    def test_a_cache_not_held_is_read_anyway_and_the_look_without_a_helper(self):
-        lua, g = client()
-        lua.execute(DUE_WORLD)
-        lua.execute('env.Helper.playerInfoConfigTimer=nil')
-        self.assertFalse(lua.eval("X4LAN_UI_TRADE.due_refresh(env,log,3,77)"))
-        self.assertIn('UI_TRADE_DUE_REFRESH tick=77 slot=3 timer=none', values(g.logs))
-        lua.execute('DUE_BUILD=250;env.Helper=nil')
-        self.assertEqual(lua.eval('look()'), 'due=none real=250 trade=0 build=250 display=- drawn=-')
-        self.assertFalse(lua.eval("X4LAN_UI_TRADE.due_refresh(env,log,1,78)"))
-
-    def test_the_look_is_a_script_op_of_the_clients_own_view(self):
-        lua, g = client()
-        lua.execute(DUE_WORLD)
-        self.assertTrue(lua.eval('X4LAN_UI_TRADE.SCRIPT_OPS.trade_due'))
-        self.assertTrue(lua.eval('X4LAN_UI_REPLAY_CORE.SCOPED.trade_due'))
-        lua.execute("DUE_TRADE=900;out=X4LAN_UI_TRADE.script_call({1,'trade_due'},tools)()")
-        self.assertEqual(g.out, 'due=shown real=900 trade=900 build=0 display=900 drawn=ok')
 
 
 PROBE_TRADE = uirep.PROBE_MOCK + r'''

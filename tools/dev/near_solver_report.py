@@ -1,4 +1,4 @@
-"""Reads the near= part of a client's OWN_SOLVER rows (lockstep_near_solver.h): how far the ships X4 flies end up 5, 7 and 10 steps
+"""Reads the near= part of a client's OWN_SOLVER rows (determinism/flight/near_solver.h): how far the ships X4 flies end up 5, 7 and 10 steps
 on from where they were, from their velocity, from their velocity and turn rate, and from X4's own solver run ahead with
 the wanted velocities held.
 

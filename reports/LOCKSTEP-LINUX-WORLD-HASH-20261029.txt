@@ -15,12 +15,12 @@ executables or tested; INFERENCE = reasoned, to be confirmed by the live run.
 RESULT
 
 - Format and content: PROOF (synthetic). A shared synthetic world
-  (src/native/engine/test_lockstep_world_scenario.h: ships with nav, dock and undock
+  (src/native/engine/session/tests/test_world_scenario.h: ships with nav, dock and undock
   controllers, a turret with a static controller, zones with movement, other and no
   controllers, an absent object, a non-positional object, shields with and without
   modifiers, a known and an unknown parent, pending and bank references) is built
   once in the Windows layout and fed to the unchanged Windows world hash
-  (test_lockstep_world_golden.c, with the pinned X4.exe mapped and relocated for its
+  (session/tests/test_world_golden.c, with the pinned X4.exe mapped and relocated for its
   layout pins and class stubs), and once in the Linux layout and fed to the Linux
   world hash (linux/test_gate_world.h). Over three ticks and both schemas the Linux
   text equals the Windows text byte for byte (30,812 bytes: summaries, WORLD_OBJECT
@@ -175,7 +175,7 @@ WHAT IS NEW
   tools/dev/lockstep_linux_world_classes.py     its generator and --check
   src/native/engine/linux/gate_sites.h          25 new pins, the world constants
   src/native/engine/linux/gate_linux.c          boot option 2^46, seal, restore, poll
-  src/native/engine/test_lockstep_world_scenario.h, test_lockstep_world_golden.c,
+  src/native/engine/session/tests/test_world_scenario.h, session/tests/test_world_golden.c,
   src/native/engine/linux/test_gate_world.h, test_gate_world_golden.txt   tests
   tools/dev/linux_gate_live.py                  the live run (bundle + run)
   tools/dev/build_native_gate_overlay.py        --gate-so accepts world identities/hash

@@ -33,7 +33,7 @@ Linux X4 60,459,280 B, SHA-256 113f73d7...045f20, ELF ET_EXEC (fixed base
 0x400000), GNU build ID 77cf7ac0...b711d. .comment: GCC 14.2.0 (Steam Runtime 3
 toolchain), a few objects GCC 10.3.0. Both embed in-game build 611726 (Linux VA
 0xaf1bb2, Windows e.g. RVA 0x8f31b). Steam build 23660954 on both. The local
-copies match the pins in lockstep_gate.c and x4mp-agent/src/pinned.rs.
+copies match the pins in core/gate.c and x4mp-agent/src/pinned.rs.
 
 PRIOR LINUX WORK (summary)
 - x4mp-agent (Rust, LD_PRELOAD, merged from contrib/ferrite-linux-preload): pins

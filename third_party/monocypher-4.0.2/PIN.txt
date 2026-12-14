@@ -1,7 +1,7 @@
 Monocypher 4.0.2 (dual-licensed: CC0-1.0 or BSD-2-Clause, at the recipient's choice; LICENCE.md in
 this folder; authors in AUTHORS.md). Copyright (c) 2017-2023 Loup Vaillant, (c) 2017-2019 Michael
 Savage, (c) 2017-2023 Fabio Scotoni. Used for the opt-in lockstep wire crypto
-(src/native/engine/lockstep_wire_crypto.h): ChaCha20-Poly1305, Ed25519 (SHA-512), X25519, BLAKE2b.
+(src/native/engine/core/net/wire_crypto.h): ChaCha20-Poly1305, Ed25519 (SHA-512), X25519, BLAKE2b.
 
 Upstream: https://monocypher.org/download/monocypher-4.0.2.tar.gz
   release tarball SHA-256 38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c

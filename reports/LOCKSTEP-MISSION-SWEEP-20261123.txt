@@ -62,7 +62,7 @@ client 2 has one request, one grant and one store more (requests 6244 / 6243, cl
 What player 1 did then: the bot had accepted GM_BoardShip variant 2 ("Ship Seizure", target an L ship in an unknown
 sector) at 29470 and flew the autopilot towards it from 29620 (Sacred Relic, no fire).
 Hypothesis (not shown by a count yet): a pathing agent's zone lookup (0x785b90) reads the component view the client
-published (lockstep_tempzone_order.h, "Differences left: the creator's lookup reads the MoveWorker's view"); player
+published (determinism/navigation/tempzone_order.h, "Differences left: the creator's lookup reads the MoveWorker's view"); player
 1's flight passed a zone active in client 1's view (its camera follows that ship) but not in client 2's, so only
 client 2's lookup missed and asked for a temporary zone. Next: a rerun of that variant alone with
 native_gate_tempzone_order='observe' rows from tick ~29000 on both clients, and the census pages at the first

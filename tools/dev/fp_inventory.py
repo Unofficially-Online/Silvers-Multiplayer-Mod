@@ -263,7 +263,7 @@ def load_windows_names(x4re):
             try: a = int(c[0], 16)
             except ValueError: continue
             names.setdefault(a, c[1])
-            fams = {lm.family(m) for m in re.findall(r'src/native/engine/(lockstep_\w+\.[ch])', '\t'.join(c[6:]))}
+            fams = {lm.family(m) for m in re.findall(r'src/native/engine/((?!linux/)[\w/]+\.[ch])', '\t'.join(c[6:]))}
             if fams: families[a] = fams
     return names, families
 

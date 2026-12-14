@@ -50,8 +50,9 @@ What each check is (docs/PLAYTEST.md "Release check"):
              the same ticks (CHAT rows), every client drew the box (CHAT_SHOWN, no CHAT_FRAME_ERROR), the run's chat.log
              holds every line once and the session stayed in sync (no DESYNC, every WORLD_HASH equal). --keys: the tool
              also presses the real keys on client 1's window (it takes the focus for a moment, as a person at that
-             window): the chat key opens the box, letters with flight and map keys among them are typed, Enter sends;
-             PASS when the line reached every client and the stock capture recorded no input while the box was open.
+             window): the chat key opens the box, letters with flight and map keys among them are typed, Enter sends,
+             then the second chat key ('\\') opens it again and Esc closes it; PASS when the line reached every client, the box
+             opened twice by a key and the stock capture recorded no input while the box was open.
              Screenshots of every window at each stage go to .local/release-check/results/chat-<time>/.
   colours    every other player in its own colour (native_gate_player_colours) on the cadet session: the players' ships
              are put facing each other (script op slot_face), each targets another's, then each opens the map (the
@@ -1053,22 +1054,6 @@ def names_folder(text, folder):
     return False
 
 
-def end_own(pid, launcher, tree=True):
-    """A client X4 of the launcher this tool started (its pid from the launcher's log) ended, with its own children
-    when tree: only while it still descends from that launcher (proctree: never taskkill /T, whose tree also held
-    unrelated programs whose dead parent had that PID; a reused pid is another program's, 9 Dec)."""
-    if str(ROOT / 'src') not in sys.path:
-        sys.path.insert(0, str(ROOT / 'src'))
-    from lockstep.launcher import proctree
-    table = proctree.snapshot()
-    if proctree.owned(table, pid, under=launcher) is not None:
-        return []
-    if not tree:
-        proctree.end(pid)
-        return [pid]
-    return proctree.kill(pid, under=launcher, table=table)
-
-
 def clear_stale_state(repo, log=print):
     """A launcher state file a killed run left in that checkout (x4ls play then refuses: 'a previous session is still
     recorded'): removed with its views when none of its processes runs any more; True when the checkout is free."""
@@ -1242,7 +1227,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                         log('%s: %s: closing its X4' % (name, why if isinstance(why, str) else 'done'))
                         closing = time.time()
                         for pid in lowered:
-                            end_own(pid, host.pid, tree=False)
+                            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True, timeout=KILL_LIMIT)
                 elif time.time() - closing > 240:
                     log('%s: the launcher did not end after its X4 were closed: stopping it' % name)
                     break
@@ -1251,7 +1236,7 @@ def play_once(repo, overlay, snapshot, lane, name, first_profile, clients=None, 
                 cpu.close()
             if host.poll() is None:          # its own clients first (their pids from its log), then the launcher
                 for pid in lowered:
-                    end_own(pid, host.pid)
+                    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True, timeout=KILL_LIMIT)
                 host.kill()
                 host.wait(timeout=60)
                 # the views and the state file the launcher had recorded for this checkout (its clients only)
@@ -2863,6 +2848,10 @@ def chat_driver(players, shots, keys=False, log=print):
                 done.append(ui_clicks.key(pid, vk))
             time.sleep(0.4)
             done.append(ui_clicks.key(pid, 0x0d))             # Enter sends
+            time.sleep(0.8)
+            done.append(ui_clicks.key(pid, 0xdc))             # the second chat key (the backslash key on a US keyboard: VK_OEM_5)
+            time.sleep(0.6)
+            done.append(ui_clicks.key(pid, 0x1b))             # Esc closes
         finally:
             FOCUS_HOLD.unlink(missing_ok=True)
             if before:
@@ -2961,6 +2950,8 @@ def chat_verdict(report, logs, players, run_dir, keys=False):
         report.check('player 1: the chat key and Enter', bool(opened) and bool(typed),
                      '%d open by the key; the typed line %s every client' % (len(opened), 'reached' if typed else 'did not reach'),
                      opened[:1] + [str(typed[:1])])
+        report.check('player 1: the second chat key', len(opened) >= 2,
+                     '%d opens by a key (the / key, then the \\ key)' % len(opened), opened[:2])
         looks = [(t, r) for t, op, ok, r in script_rows(logs[1], {'chat_look'}) if ok and t]
         base = looks[0][0] - 150 if looks else 0          # the plan's first look is at its tick 150
         while_open = [int(m.group(1)) for t, r in looks if t >= base + CHAT_KEYS_AT and ' input=true' in r
@@ -2991,7 +2982,7 @@ CHAT_THREE = (('x4-a', 'x4-b', 'x4-d'), 4)   # three X4 while x4-c is the user's
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Player colours (native_gate_player_colours, lockstep_player_colours.h): screenshots and rows.
+# Player colours (native_gate_player_colours, players/player_colours.h): screenshots and rows.
 COLOUR_STAGES = {330: 'flight', 450: 'target', 820: 'map', 960: 'done'}   # plan tick of a colour_look: its screenshot
 COLOUR_STATUS = re.compile(r'armed=(\d+) set=(\d+) sets=(\d+) checks=(\d+) injected=(\d+) failed=(\d+) hud=(\d+) rel=(\d+) held=(\d+) map=(\d+) kept=(\d+) why=(\S+)')
 COLOUR_SET = re.compile(r'PLAYER_COLOURS_SET tick=(\d+) slot=(\d+) objects=(\d+) codes=(\S+) set=(\d+)')

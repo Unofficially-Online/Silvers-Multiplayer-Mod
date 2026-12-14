@@ -6,7 +6,7 @@ pilot_foot and its bodies/slots, player_settings_per_slot, guidance_local, rende
 
 1. SIZE
   The Windows people stack (src/native/engine/lockstep_pilot_*.h, lockstep_ui_replay*.h, lockstep_ui_guard*.h,
-  lockstep_render_*.h, lockstep_own_predict.h) pins about 600 distinct X4.exe addresses: functions, call sites, data
+  lockstep_render_*.h, presentation/render/own_predict.h) pins about 600 distinct X4.exe addresses: functions, call sites, data
   words, vtables. Largest: ui_replay 88, pilot_native 101, pilot_slots 45, pilot_foot 41, pilot_fire 35, pilot_stock
   30, pilot_present 26, pilot_inputs 22, render_display 20, and the UI guard's table (288 exports by name: the same
   names exist on Linux).
@@ -29,7 +29,7 @@ pilot_foot and its bodies/slots, player_settings_per_slot, guidance_local, rende
                                  and the share of struct field offsets ([reg + 0x..]) the two bodies use.
   tools/dev/linux_people_sites.json  the people stack's Windows sites with their Linux counterparts and evidence.
 
-3. PILOT CORE (lockstep_pilot_inputs.h), 12 functions: 7 placed
+3. PILOT CORE (players/input/pilot_inputs.h), 12 functions: 7 placed
   9fc550 controller getter -> 1dd19d0 (3 paired parents); d8e5b0 input value by index -> 1663740 (2 paired callers,
   size 4712/4464, 30 of 112 field offsets shared); d9cc30 controls refresh -> 165d860 (2 parents); b09880
   IsFlightAssistActive, 179760/175a00 De/ActivatePlayerControls (exports); ced70 find (known).
@@ -127,7 +127,7 @@ pilot_foot and its bodies/slots, player_settings_per_slot, guidance_local, rende
   both sides, pairs by shared fields with a clear lead; tests in test_linux_pair_tools.py).
   Four lane runs (trace-w1 .. w4, defaults stack) stopped at tick 0..1: the coverage int3 of a listed function that
   has not run yet breaks every check that reads its bytes later. In turn: the world hash's nav layout pins (the table
-  in lockstep_world_hash.h), the 8-byte prefixes it checks at 0xea4c00/0xe85360, nav_player's head of
+  in session/world_hash.h), the 8-byte prefixes it checks at 0xea4c00/0xe85360, nav_player's head of
   PlayerController::vfunc33 0xd97e80 (stop 95), the region camera's check (stop 165). Excluding everything the 42
   per-tick checks pin (tools/dev/linux_people/cov_exclude.py) keeps only 29 of the 57 open targets and still misses
   checks of other forms (165). So the Windows gate needs what the Linux gate got (b1688473), in its own form: code

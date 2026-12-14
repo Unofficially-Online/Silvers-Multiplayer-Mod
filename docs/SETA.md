@@ -2,8 +2,8 @@
 
 SETA is X4's time acceleration: the player presses the SETA key (J) and game time runs faster until the player
 presses it again or something interrupts it. Until 3 Dec SETA was refused for every player in a session
-(`lockstep_pilot_stock.h`, "no SETA in a session"). This note says how X4 does SETA, the rule a session follows, how
-the gate keeps every client's game time identical, and what it meets on the way. Module: `lockstep_seta.h`
+(`players/input/pilot_stock.h`, "no SETA in a session"). This note says how X4 does SETA, the rule a session follows, how
+the gate keeps every client's game time identical, and what it meets on the way. Module: `session/seta.h`
 (`native_gate_seta`, a session default, Windows gate).
 
 ## How X4 9.00 does SETA (read in the binary)

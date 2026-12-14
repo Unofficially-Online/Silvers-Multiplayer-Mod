@@ -1,4 +1,4 @@
-"""Reads a client's OWN_SOLVER rows (lockstep_own_solver.h): how far X4's own solver, run ahead on a private copy, ends up
+"""Reads a client's OWN_SOLVER rows (determinism/flight/own_solver.h): how far X4's own solver, run ahead on a private copy, ends up
 from the ship, beside the predictor's models, by what went on in the steps between; and, from the OWN_PREDICT rows, how evenly
 the drawn ship turns where one predictor takes over from the other.
 

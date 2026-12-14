@@ -102,13 +102,10 @@ class ReleaseWorkflow(unittest.TestCase):
         """The pwsh pattern (-cnotmatch: case-sensitive) as Python reads it; the installer gets the number without -preN."""
         version = re.search(r"\$env:X4MP_VERSION -cnotmatch '([^']+)'", self.jobs['kit']).group(1)
         strip = re.search(r"\$env:X4MP_VERSION -creplace '([^']+)', ''", self.jobs['kit']).group(1)
-        # a hotfix has a fourth field (0.26.5.1); it stays in the installer's version (Apps shows it)
-        for good, number in (('0.26.3', '0.26.3'), ('0.26.4-pre1', '0.26.4'), ('1.0.12', '1.0.12'),
-                             ('0.26.5.1', '0.26.5.1'), ('0.26.5.1-pre2', '0.26.5.1')):
+        for good, number in (('0.26.3', '0.26.3'), ('0.26.4-pre1', '0.26.4'), ('1.0.12', '1.0.12')):
             self.assertRegex(good, version)
             self.assertEqual(make_playtest_msi.release_version(re.sub(strip, '', good)), number)
-        for bad in ('v0.26.3', '0.26', '0.26.3-rc1', '0.26.3-PRE1', '0.26.3-pre', '0.26.3 ', '0.26.3;x', '../0.26.3',
-                    '0.26.5.1.2', '0.26.5.', '0.26.5.x', 'v0.26.5.1', '0.26.5-pre1.1'):
+        for bad in ('v0.26.3', '0.26', '0.26.3-rc1', '0.26.3-PRE1', '0.26.3-pre', '0.26.3 ', '0.26.3;x', '../0.26.3'):
             self.assertIsNone(re.search(version, bad), bad)
         digest = re.search(r"\$env:X4MP_EXPECTED_CODE_DIGEST -notmatch '([^']+)'", self.jobs['kit']).group(1)
         self.assertRegex('60e69a5b8199adcb', digest)
@@ -156,9 +153,6 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn('--notes-file "$notes"', create)
         self.assertIn('X4MP_COMMIT: ${{ needs.kit.outputs.commit }}', draft)
         self.assertIn('notes="docs/release-notes/$X4MP_VERSION.md"', draft)
-        # only -preN makes a pre-release: a hotfix X.Y.Z.W is an ordinary release titled with all four fields
-        self.assertIn('*-pre*) prerelease=(--prerelease)', draft)
-        self.assertIn('title="X4 Online $X4MP_VERSION"', draft)
         # nothing publishes, edits an existing release, or pushes a tag
         for never in ('--draft=false', 'gh release edit', 'gh release upload', 'gh release delete', 'git push',
                       'git tag', '--latest', 'gh api'):
@@ -195,21 +189,6 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertEqual(kit.count('uses: actions/upload-artifact@v4'), 2)
         self.assertIn('include-hidden-files: true', kit)
         self.assertNotIn('gh release', kit)
-
-    def test_every_release_has_the_mac_package_of_its_own_installer(self):
-        """The owner, 11 Dec: every release publishes the Mac (CrossOver) zip beside the MSI, made from that same MSI."""
-        kit = self.jobs['kit']
-        make = kit.index('python -B tools/make_mac_package.py --msi $msi --out dist')
-        self.assertLess(kit.index('tools/make_playtest_msi.py --kit'), make)
-        self.assertLess(make, kit.index('SHA256SUMS.txt'))   # its sum in the list
-        self.assertIn('$macZip = "dist\\X4-Online-$env:X4MP_VERSION-mac-crossover.zip"', kit)
-        self.assertIn('Mac package SHA-256', kit)
-        self.assertIn("'test_mac_package.py'", kit)
-        draft = self.jobs['draft']
-        self.assertIn('mac="dist/X4-Online-$X4MP_VERSION-mac-crossover.zip"', draft)
-        (create,) = re.findall(r'gh release create [^\n]*', draft.replace('\\\n', ' '))
-        self.assertIn('"$msi" "$mac"', create)
-        self.assertLess(draft.index('[ -f "$msi" ] && [ -f "$mac" ]'), draft.index('gh release create'))
 
     def test_the_dll_is_checked_against_the_tested_one_before_packaging(self):
         kit = self.jobs['kit']

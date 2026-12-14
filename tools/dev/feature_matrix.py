@@ -1,0 +1,796 @@
+"""Live feature matrix: the player features the owner plays every day, run as two-client scenarios on the second test PC
+against one build (a release kit or a test kit), one table per build. A candidate goes to the owner only with a green
+matrix (docs/TESTING.md, "Feature matrix").
+
+    python tools/dev/feature_matrix.py list
+    python tools/dev/feature_matrix.py run --kit KIT [--commit SHA] [--rows A,B] [--cells A1,B2] [--name LABEL]
+    python tools/dev/feature_matrix.py table RESULTS.json [RESULTS.json ...]      the tables again (and a comparison)
+
+A kit is a folder with KIT.txt (its `checkout` line names the source commit) and native/x4lan_gate_64.dll: a release kit
+(.local/release/<version>/kit) or one made for a test (copy the pool DLL into <kit>/native, write KIT.txt). A checkout
+that is not in this repository (a public release commit) needs --commit: the internal commit of the same source.
+
+What a run does for each scenario of the chosen rows, all from the build's OWN tree (a detached worktree of the commit
+under .local/fm-trees, so the build's own Lua, MD and replay ops are tested, with this file's scenarios added):
+  1. action_tests.py run SCENARIO --overlay-only: the play overlay (the build's extension + the kit's DLL + the plan);
+  2. laptop_run.py push (the commit's archive once, then each overlay) and laptop_run.py x4ls ... play on the second
+     PC: two windowed clients, disposable profiles of this matrix's slot, 150 ms emulated round trip, the run's window
+     capped (each job under 17.5 minutes);
+  3. action_tests.py report SCENARIO on the fetched client logs (client<k>/engine-output.log): every check line is read
+     and its player number (the 'player K' / 'client K' of the line) puts it into that player's cell.
+A cell is PASS when every check of it is ok, FAIL when one fails or a check it needs is missing, ERROR when the run
+itself did not work (no logs), NOT RUN when its row was not chosen, MANUAL when no honest automatic check exists (the
+reason is in the row list). Exit code 1 on any FAIL or ERROR.
+
+Synthetic vs real: the scenarios replay the stock menus' and X4's own calls on every client as a person's input is
+replayed (action_tests.py's docstring); seat_look and person_talk aim X4's crosshair by the mission bot and click
+through X4's own action. Hardware mouse and keyboard paths are NOT covered here: those rows are MANUAL.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEV = Path(__file__).resolve().parent
+LOCAL = ROOT / '.local'
+SNAPSHOT = LOCAL / 'snap/save_009.xml.gz'          # the two-player snapshot of the action tests (sha256 78163510...)
+# The second PC: its name in ~/.x4mp/machines.json (laptop_run.machine_config), $X4MP_MATRIX_MACHINE (default 'second').
+MACHINE = os.environ.get('X4MP_MATRIX_MACHINE') or 'second'
+SLOT, PROFILES, LANES, RELAY_PORT = MACHINE + '-a', '45863,45864', 'C:\\x4ls-lanes-mx1', 47760
+PAIR_NAME = 'mx1'
+# Another pair of the second PC (the gate's parallel runs): FM_PAIR='SLOT|PROFILES|LANES|RELAY_PORT|NAME' (main hands pairs out)
+if os.environ.get('FM_PAIR'):
+    SLOT, PROFILES, LANES, RELAY_PORT, PAIR_NAME = os.environ['FM_PAIR'].split('|')
+    RELAY_PORT = int(RELAY_PORT)
+DEFAULT_PAIR = '|'.join(map(str, (SLOT, PROFILES, LANES, RELAY_PORT, PAIR_NAME)))
+GAME = 'C:\\x4-hotfix-634655'                       # the owner's X4 build (Steam's current hotfix) on the second PC
+NET_DELAY = 150                                     # ms round trip (the owner's rule for live tests)
+JOB_MIN = 17                                        # laptop_run job cap (the rules: each run under 17.5 minutes)
+
+# Runs: one scenario run gives several cells. args: action_tests options; minutes: the session window.
+RUNS = {
+    'dockseat': dict(scenario='dockseat', args=[], minutes=12),
+    'dockmenu': dict(scenario='dockseat', args=['--via', 'menu'], minutes=12),
+    'getup': dict(scenario='getupkey', args=['--clients', '2', '--near'], minutes=7),
+    'talk': dict(scenario='onfoottalk', args=['--players', '1,2', '--room', 'Trader', '--metres', '15', '--together', '--delay', '2:3000'], minutes=12),
+    'trader': dict(scenario='itemtrader', args=[], minutes=10),
+    'reps': dict(scenario='reps', args=[], minutes=10),
+    # several blueprints in ONE Confirm (13 Dec: seven were refused as too long for one event), the two-Confirm control,
+    # and one buyer alone (the price paid once, by the buyer only)
+    'reps_b7': dict(scenario='reps', args=['--basket', '7', '--no-licence'], minutes=10),
+    'reps_b3': dict(scenario='reps', args=['--basket', '3', '--no-licence'], minutes=10),
+    'reps_ctl': dict(scenario='reps', args=['--control', '--no-licence'], minutes=10),
+    'reps_p1': dict(scenario='reps', args=['--players', '1'], minutes=10),
+    'reps_p2': dict(scenario='reps', args=['--players', '2'], minutes=10),
+    'convmenu': dict(scenario='convmenu', args=[], minutes=7),
+    # rows C from tele-2's scenarios (contrib/ferrite-tele-2): only in trees that hold them, otherwise the cells are ABSENT
+    'teleport': dict(scenario='teleport', args=['--first', '2'], minutes=9),
+    'fasttravel': dict(scenario='fasttravel', args=[], minutes=12),
+    # the station transporter three times in a row from the booth each trip arrives at (rooms --repeat 2), both players at
+    # the same booths, then far apart (the owner's report of 13 Dec: player 2's second use did nothing); needs a tree with
+    # the rooms test's --repeat (contrib/ferrite-tele-8 on), otherwise the run is an ERROR
+    'rooms3': dict(scenario='rooms', args=['--repeat', '2'], minutes=8),
+    'rooms3apart': dict(scenario='rooms', args=['--repeat', '2', '--apart'], minutes=8),
+    # REAL INPUT kind: the click / key goes into the client's window (tools/dev/fm_input_driver.py beside the run)
+    'dockseat_in': dict(scenario='dockseat', args=['--input'], minutes=12, input=True),
+    'talkin': dict(scenario='talkinput', args=['--players', '1,2', '--delay', '2:3000'], minutes=12, input=True),
+}
+
+# The REAL INPUT cell of a feature: cell id -> (run, check names). The table shows both kinds; the release gate needs both.
+INPUT = {
+    'A1': ('dockseat_in', ['docked', 'stood', 'sat']),
+    'A2': ('dockseat_in', ['stood2', 'sat2']),
+    'A3': ('dockseat_in', ['undocked', 'stood3', 'sat3']),
+    'B1': ('talkin', ['at_pad', 'travelled', 'near', 'aimed', 'talk', 'talked']),
+    'B2': ('talkin', ['key_choice']),
+    'B5': ('talkin', ['key_choice']),
+}
+# Checks whose input is a REAL key press (SendInput). The second PC's console session is locked (measured 13 Dec, LogonUI in
+# session 1): real input does not reach a test X4 there, only window messages do. Such a cell on the second PC is RIG.
+REAL_KEY_CHECKS = {'key_choice'}
+REAL_KEY_RIG = "RIG: a real key press; the second PC's console is locked (SendInput does not reach X4): run it on the main PC"
+REMOTE_PYTHONW = 'C:\\x4mp\\venv-bench\\Scripts\\pythonw.exe'
+# ssh to the second PC: its host from ~/.x4mp/machines.json. A long connect timeout: a busy PC's banner comes late, and
+# its sshd penalises connections that end before they authenticate.
+SSH_TIMEOUT_S = 150
+
+
+def ssh_cmd():
+    sys.path.insert(0, str(DEV))
+    import laptop_run as lr               # noqa: E402
+    return ['ssh', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=90', lr.machine_config(MACHINE)['host']]
+
+# Cells: id, row, feature, run, the check names (None: every check of that player in the run), players.
+CELLS = [
+    ('A1', 'A', 'sit in the own ship\'s pilot chair while DOCKED (look + click)', 'dockseat', ['docked', 'stood', 'sat'], (1, 2)),
+    ('A2', 'A', 'get up while docked, sit again', 'dockseat', ['stood2', 'sat2'], (1, 2)),
+    ('A3', 'A', 'sit after the ship UNDOCKED (the Hyperion case)', 'dockseat', ['undocked', 'stood3', 'sat3'], (1, 2)),
+    ('A4', 'A', 'in space: up by the key, sit by look + click, up again', 'getup', ['stood', 'key_on_foot', 'sat', 'key_on_foot2'], (1, 2)),
+    ('A6', 'A', "the chair by its OWN look + click (no interact-menu fallback): docked, again, after the undock", 'dockseat',
+     ['sat_click', 'sat2_click', 'sat3_click'], (1, 2)),
+    ('A7', 'A', "the interact menu's 'Take Command of Ship' (no chair click): docked, again, after the undock", 'dockmenu',
+     ['sat', 'sat2', 'undocked', 'sat3'], (1, 2)),
+    ('A8', 'A', "take the chair by talking to the NPC pilot in it ('take control' line)", None,
+     'MANUAL: no scenario yet (needs a conversation-choice step: the number key on the main PC or a scripted choice)', (1, 2)),
+    ('A5', 'A', "take the chair of another own-faction ship", None, 'MANUAL: no scenario yet (walk to another docked ship of the faction)', (1, 2)),
+    ('B1', 'B', 'walk to the pad, ride to Trader\'s Corner, aim at a person (15 m) and click: the conversation is the player\'s', 'talk',
+     ['at_pad', 'travelled', 'near', 'aimed', 'clicked', 'talk', 'talked'], (1, 2)),
+    ('B2', 'B', 'item trader: comm, its wares, buy one piece (own inventory)', 'trader', None, (1, 2)),
+    ('B3', 'B', 'faction representative: comm, buy a blueprint and a licence', 'reps', None, (1, 2)),
+    ('B6', 'B', 'faction representative: SEVEN blueprints selected together, bought in one Confirm', 'reps_b7', None, (1, 2)),
+    ('B7', 'B', 'faction representative: three blueprints selected together, bought in one Confirm', 'reps_b3', None, (1, 2)),
+    ('B8', 'B', 'faction representative: one blueprint, then one more in a second Confirm (control)', 'reps_ctl', None, (1, 2)),
+    ('B9', 'B', 'faction representative: player 1 alone buys (price paid once)', 'reps_p1', None, (1,)),
+    ('B10', 'B', 'faction representative: player 2 alone buys (price paid once)', 'reps_p2', None, (2,)),
+    ('B4', 'B', "another player's menus (Escape, map) keep player 1's conversation", 'convmenu', None, (1, 2)),
+    ('B5', 'B', 'dialogue choices by the mouse and by number keys; walking while another player talks', None,
+     'MANUAL: hardware mouse/keyboard input (the replay enters below the input capture)', (1, 2)),
+    ('C5', 'C', 'spacesuit out and back to the own ship', 'getup', ['suit', 'home'], (1, 2)),
+    ('C1', 'C', "the map's Teleport onto an own ship and the other player's ship (one-call open + click: the stock menu "
+     "closes when the cursor leaves it)", 'teleport', None, (1, 2)),
+    ('C2', 'C', 'Shift+D onto an own ship in internal storage (X4 brings it out on both clients, then the trip)', 'fasttravel', None, (1, 2)),
+    ('C6', 'C', 'station transporter: walk onto the pad, 3 trips in a row by look + click + Travel to, each from the booth '
+     'the last one arrived at; both players at the same booths', 'rooms3', ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
+    ('C7', 'C', 'station transporter 3 trips in a row as C6, the players far apart (player 1 at another station)', 'rooms3apart',
+     ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
+]
+ROW_NAMES = {'A': 'ON FOOT', 'B': 'TALK', 'C': 'MOVE', 'D': 'FLY', 'E': 'WORLD', 'F': 'SESSION'}
+CHECK = re.compile(r'^(\w[\w ]*?)\s+(ok|FAIL|note) (.*)$')     # name (%-9s, 'in sync' has a space), state, detail
+WHO = re.compile(r'\b(?:player|client) (\d)\b')
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.run(['git', '-c', 'gc.auto=0', *args], cwd=str(cwd), capture_output=True, text=True)
+
+
+def kit_info(kit, commit=None):
+    kit = Path(kit).resolve()
+    text = (Path(kit) / 'KIT.txt').read_text(encoding='utf-8', errors='replace')
+    checkout = re.search(r'^checkout\s+(\w+)', text, re.M)
+    release = re.search(r'^release\s+(\S+)', text, re.M)
+    dll = Path(kit) / 'native/x4lan_gate_64.dll'
+    if not dll.is_file():
+        raise SystemExit('no native/x4lan_gate_64.dll in %s' % kit)
+    want = commit or (checkout.group(1) if checkout else None)
+    full = git('rev-parse', '--verify', '%s^{commit}' % want).stdout.strip() if want else ''
+    if not full:
+        raise SystemExit('checkout %s of %s is not in this repository: give --commit (the internal commit of the same source)' % (want, kit))
+    return dict(commit=full, release=release.group(1) if release else full[:12], dll=dll, kit=str(kit))
+
+
+def tree_for(commit):
+    tree = LOCAL / 'fm-trees' / commit[:12]
+    if not (tree / 'tools/dev/action_tests.py').is_file():
+        out = git('worktree', 'add', '--detach', str(tree), commit)
+        if out.returncode:
+            raise SystemExit('worktree for %s: %s' % (commit[:12], out.stderr[-400:]))
+    rig_patch(tree)
+    return tree
+
+
+RIG_MARK = '-- feature matrix rig: aim only'
+
+
+def rig_patch(tree):
+    """The REAL INPUT cells' one change to the build's TEST rig (tools/dev Lua, never part of a player's game): the seat
+    look can stop at the aim (op fm_aim true: X4's crosshair on the chair, no click), so that the click comes from the
+    test client's window (tools/dev/fm_input_driver.py). Applied to the matrix's own disposable tree only."""
+    bot = tree / 'tools/dev/native_gate_bot_suit_seat.lua'
+    core = tree / 'tools/dev/native_gate_ui_replay_core.lua'
+    text = bot.read_text(encoding='utf-8')
+    if RIG_MARK not in text:
+        old = '   look.seat = seat\n   click(1)\n'
+        if text.count(old) != 1:
+            raise SystemExit('rig patch: the seat look of %s is not the known one' % bot)
+        text = text.replace(old, "   look.seat = seat\n   if M.FM_AIM_ONLY then %s\n    finish('aimed')\n    return 'suit_seat aimed id=' .. seat.id .. ' connection=' .. seat.connection\n   end\n   click(1)\n" % RIG_MARK)
+        bot.write_text(text, encoding='utf-8', newline='\n')
+    # The walk-up talk's chain waited on the Lua pattern '^talk_(result|failed)': Lua has no alternation, so it never
+    # matched, the step ran out ('talk:never'), the conversation was never read ('talked: no row') and player 1 kept the
+    # person while player 2 came (possible=false). Every build's tree had it (measured: v5 and tip runs of 13 Dec).
+    tests = tree / 'tools/dev/action_tests.py'
+    text = tests.read_text(encoding='utf-8')
+    # its report read the conversation's owner only at the row's start; the row begins with 'armed=..' (tip, 13 Dec)
+    old_owner = "owned = last_answer(c, 'talked', 'owner=%d ' % k)"
+    if old_owner in text:
+        text = text.replace(old_owner, "owned = next((r for r in reversed(c['steps'].get('talked', [])) if r['ok'] and (' owner=%d ' % k) in ' ' + r['text']), None)")
+        tests.write_text(text, encoding='utf-8', newline='\n')
+    old = "('talk', 'until', '^talk_(result|failed)', 'person_talk'"
+    if old in text:
+        text = text.replace(old, "('talk', 'until', '^talk_[af][ia][mi]' if a.aim_only else '^talk_[rf][ea][si]', 'person_talk'")
+        tests.write_text(text, encoding='utf-8', newline='\n')
+    crew_patch(tree)
+    text = core.read_text(encoding='utf-8')
+    if RIG_MARK not in text:
+        old = "  elseif op=='seat_look' then\n"
+        if text.count(old) != 1:
+            raise SystemExit('rig patch: no single seat_look op in %s' % core)
+        text = text.replace(old, "  elseif op=='fm_aim' then call=function() %s\n    local B=X4LAN_MISSION_BOT\n    if not B then return 'fm_aim no_bot' end\n    B.FM_AIM_ONLY=e[3] and true or nil\n    return 'fm_aim '..tostring(B.FM_AIM_ONLY) end\n" % RIG_MARK + old)
+        core.write_text(text, encoding='utf-8', newline='\n')
+
+
+CREW_MARK = 'CREW (apcrew)'
+CREW2_MARK = 'CREW 2 (apcrewl)'
+CREW2_BRANCH = (
+    '     <do_if value="$Docks.count gt 0 and @event.param3.$crew == 2">\n'
+    '      <!-- CREW 2 (apcrewl): the crewed ship made 4 km off the station and docked by its own NPC pilot (DockAndWait), so\n'
+    '           X4 docks it at a pier as it docks any large ship (a ship made at a pier dock is not docked for X4: isdocked\n'
+    '           false, 13 Dec) -->\n'
+    '      <create_ship name="$Ship" macro="$Macro" zone="$Station.zone">\n'
+    '       <owner exact="faction.player" overridenpc="true"/>\n'
+    '       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>\n'
+    '       <position x="$Station.position.x + 4km" y="$Station.position.y + 500m" z="$Station.position.z + 1km"/>\n'
+    '      </create_ship>\n'
+    '      <do_if value="@$Ship.isoperational">\n'
+    '       <create_order object="$Ship" id="\'DockAndWait\'" immediate="true">\n'
+    '        <param name="destination" value="$Station"/>\n'
+    '        <param name="dockfollowers" value="false"/>\n'
+    '        <param name="noattackresponse" value="true"/>\n'
+    '       </create_order>\n'
+    '      </do_if>\n'
+    '     </do_if>\n')
+
+
+def crew_patch(tree):
+    """The crewed ship of the apcrew cell (D3) in a build's TEST rig that has not got it (trees before it): the fixture
+    elev_ship's sixth value CREW makes the ship with an NPC pilot of its own (MD ElevShip's <pilot>), as in
+    tools/dev/native_gate_ui_replay.xml since contrib/ferrite-ap-10. Applied to the matrix's own disposable tree only."""
+    md = tree / 'tools/dev/native_gate_ui_replay.xml'
+    core = tree / 'tools/dev/native_gate_ui_replay_core.lua'
+    text = md.read_text(encoding='utf-8')
+    if CREW_MARK not in text:
+        old = ('     <do_if value="$Docks.count gt 0">\n'
+               '      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">\n'
+               '       <owner exact="faction.player" overridenpc="true"/>\n'
+               '      </create_ship>\n'
+               '     </do_if>\n')
+        if text.count(old) != 1:
+            raise SystemExit('crew patch: the ElevShip cue of %s is not the known one' % md)
+        new = ('     <do_if value="$Docks.count gt 0 and @event.param3.$crew">\n'
+               '      <!-- %s: the ship with an NPC pilot of its own -->\n'
+               '      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">\n'
+               '       <owner exact="faction.player" overridenpc="true"/>\n'
+               '       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>\n'
+               '      </create_ship>\n'
+               '     </do_if>\n'
+               '     <do_elseif value="$Docks.count gt 0">\n'
+               '      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">\n'
+               '       <owner exact="faction.player" overridenpc="true"/>\n'
+               '      </create_ship>\n'
+               '     </do_elseif>\n') % CREW_MARK
+        md.write_text(text.replace(old, new), encoding='utf-8', newline='\n')
+    text = md.read_text(encoding='utf-8')
+    if CREW2_MARK not in text:
+        # CREW 2 (apcrewl): the crewed large ship docked at a pier by its own NPC pilot, as in tools/dev/native_gate_ui_replay.xml
+        # since contrib/ferrite-ap-11
+        heads = ('     <do_if value="$Docks.count gt 0 and @event.param3.$crew">\n',
+                 '      </create_ship>\n     </do_if>\n     <do_elseif value="$Docks.count gt 0">\n')
+        if any(text.count(h) != 1 for h in heads):
+            raise SystemExit('crew patch: the crewed ElevShip branch of %s is not the known one' % md)
+        text = text.replace(heads[0], CREW2_BRANCH + heads[0].replace('<do_if ', '<do_elseif '))
+        text = text.replace(heads[1], '      </create_ship>\n     </do_elseif>\n     <do_elseif value="$Docks.count gt 0">\n')
+        md.write_text(text, encoding='utf-8', newline='\n')
+    text = core.read_text(encoding='utf-8')
+    if 'function K.hyp_bridge(' in text and "elseif op=='tick_at'" in text and 'crew=e[6]' in text:
+        return
+    # (old, new) pairs: the fixture's CREW value; the way aboard: the station's transporter onto a ship docked at another
+    # dock of the same station (a pier: the docked menu's Go to Ship lists only its own dock's ships), K.hyp_claim's way
+    # with the ship given (op crew_board SHIP, scoped: this client's own player)
+    edits = [
+        ('station=tools.saved_lua(e[4]),macro=e[5]})', 'station=tools.saved_lua(e[4]),macro=e[5],crew=e[6]})'),
+        ('function K.hyp_claim(tools)\n', 'function K.hyp_claim(tools,key)   -- key: a ship of a test op (crew_board), else the mission\'s\n'),
+        (' local hyp\n for i=1,tonumber(env.GetNumMissions()) or 0 do\n',
+         ' local hyp=key and id(K.ship_digits(tools,key)) or nil\n for i=1,(not key) and tonumber(env.GetNumMissions()) or 0 do\n'),
+        ("  elseif op=='hyp_claim' then call=function() return K.hyp_claim(tools) end\n",
+         "  elseif op=='hyp_claim' then call=function() return K.hyp_claim(tools) end\n"
+         "  -- Test only (apcrew, scoped): {tick,'crew_board',SHIP}: one step of this client's player's way aboard SHIP docked at\n"
+         "  -- the station its own ship is docked at (K.hyp_claim: get up, then the station's transporter to that ship's bridge).\n"
+         "  elseif op=='crew_board' then call=function() return K.hyp_claim(tools,e[3]) end\n"),
+        ('function K.goto_ship(tools,slot)\n', 'K.SCOPED.crew_board=true\nfunction K.goto_ship(tools,slot)\n'),
+        # crew_board: the player stands on the station's floor already (it got up and stepped out of its small ship
+        # backwards); standing in a small ship's cockpit room is no seat
+        ("  if tonumber(C.GetContextByClass(player,'cockpit',false))~=0 then\n",
+         "  if not key and tonumber(C.GetContextByClass(player,'cockpit',false))~=0 then\n"),
+    ]
+    # apcrewl's bridge step (crew_board aboard a large ship: its own transporter to the bridge, K.hyp_bridge) and the
+    # chains' meeting op tick_at, as in this file's own tree since contrib/ferrite-ap-12 (the text taken from there)
+    own = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8').replace('\r\n', '\n')
+    start, end = own.find('-- Test only (crew_board aboard the ship already)'), own.find('function K.ship_digits(tools,key)\n')
+    tick_at = own.find("  -- Test only (read only): {tick,'tick_at',T}")
+    if min(start, end, tick_at) < 0:
+        raise SystemExit('crew patch: K.hyp_bridge / tick_at not found in %s' % DEV)
+    tick_at = own[tick_at:own.index('\n', own.index("elseif op=='tick_at'", tick_at)) + 1]
+    edits += [
+        (" if plain(aboard)==plain(hyp) then return 'hyp_claim result=aboard ship='..plain(hyp) end\n",
+         " if plain(aboard)==plain(hyp) then\n  if key then return K.hyp_bridge(tools,hyp,plain) end\n  return 'hyp_claim result=aboard ship='..plain(hyp)\n end\n"),
+        ('function K.ship_digits(tools,key)\n', own[start:end] + 'function K.ship_digits(tools,key)\n'),
+        ("  elseif op=='crew_board' then call=function() return K.hyp_claim(tools,e[3]) end\n",
+         "  elseif op=='crew_board' then call=function() return K.hyp_claim(tools,e[3]) end\n" + tick_at),
+    ]
+    changed = False
+    for old, new in edits:
+        if new in text:
+            continue
+        if text.count(old) != 1:
+            raise SystemExit('crew patch: %r is not single in %s' % (old[:40], core))
+        text, changed = text.replace(old, new), True
+    if changed:
+        core.write_text(text, encoding='utf-8', newline='\n')
+
+
+def action_tests(tree, argv, log):
+    """action_tests.py of the build's tree with this file's scenarios added (subcommand _at)."""
+    cmd = [sys.executable, '-B', str(Path(__file__).resolve()), '_at', str(tree)] + [str(x) for x in argv]
+    with open(log, 'a', encoding='utf-8') as out:
+        out.write('\n$ %s\n' % ' '.join(cmd))
+        out.flush()
+        return subprocess.run(cmd, cwd=str(tree), stdout=out, stderr=subprocess.STDOUT).returncode
+
+
+def laptop(argv, log, timeout_s=None):
+    cmd = [sys.executable, '-B', str(Path(__file__).resolve()), '_lr'] + [str(x) for x in argv]
+    with open(log, 'a', encoding='utf-8') as out:
+        out.write('\n$ %s\n' % ' '.join(cmd))
+        out.flush()
+        try:
+            return subprocess.run(cmd, cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT, timeout=timeout_s).returncode
+        except subprocess.TimeoutExpired:
+            out.write('TIMEOUT after %s s\n' % timeout_s)
+            return 124
+
+
+def run_one(info, key, label, work, log):
+    """One scenario run on the second PC; returns (status, checks, run_dir, tag)."""
+    spec = RUNS[key]
+    tree = tree_for(info['commit'])
+    tag = 'fm-%s-%s-%s' % (label, key, time.strftime('%H%M%S'))
+    if ("name = '%s'" % spec['scenario']) not in (tree / 'tools/dev/action_tests.py').read_text(encoding='utf-8') + (DEV / 'feature_matrix_scenarios.py').read_text(encoding='utf-8'):
+        return 'ABSENT', [('scenario', 'note', 'scenario %s is not in the tree of %s' % (spec['scenario'], info['commit'][:12]), None)], None, tag
+    stage = work / 'push' / tag
+    overlay_dir = stage / tag
+    rc = action_tests(tree, ['run', spec['scenario'], *spec['args'], '--snapshot', SNAPSHOT, '--gate-dll', info['dll'],
+                             '--minutes', spec['minutes'], '--overlay-only', overlay_dir], log)
+    if spec.get('input') and (overlay_dir / 'overlay').is_dir():   # the window-input driver and its two input tools beside the overlay
+        for f in ('fm_input_driver.py', 'ui_window_input.py', 'ui_clicks.py'):
+            (overlay_dir / f).write_bytes((DEV / f).read_bytes())
+        rw = ('C:/x4mp/fm-%s/save/%s' % (info['commit'][:10], tag)).replace('/', '\\')
+        (overlay_dir / 'driver.cmd').write_text('@"%s" "%s\\fm_input_driver.py" --lanes %s --profiles %s --machine %s --minutes %d --log "%s\\driver.log"\r\n'
+                                                % (REMOTE_PYTHONW.replace('\\\\', '\\'), rw, LANES, PROFILES, 'second', JOB_MIN + 3, rw), encoding='ascii')
+    if rc or not (overlay_dir / 'overlay').is_dir():
+        return 'ERROR', [('overlay', 'FAIL', 'action_tests --overlay-only exit %s' % rc, None)], None, tag
+    name = 'fm-%s' % info['commit'][:10]
+    common = ['--machine', MACHINE, '--slot', SLOT, '--name', name, '--lanes', LANES]
+    with push_lock():                    # several pairs push into one remote folder of the build: one push at a time
+        pushed = laptop(['push', '--machine', MACHINE, '--name', name, '--commit', info['commit'], '--dll', info['dll'], '--save', stage], log, 1800)
+    if pushed:
+        return 'ERROR', [('push', 'FAIL', 'laptop_run push failed (see %s)' % log, None)], None, tag
+    out = work / 'runs' / tag
+    remote = 'C:/x4mp/%s/save/%s' % (name, tag)
+    rwin = remote.replace('/', '\\')
+    if spec.get('input'):
+        subprocess.run(ssh_cmd() + ['schtasks /Create /TN fm-input-%s /TR "%s\\driver.cmd" /SC ONCE /SD 01/01/2020 /ST 00:00 /IT /F && schtasks /Run /TN fm-input-%s' % (PAIR_NAME, rwin, PAIR_NAME)],
+                       stdout=open(log, 'a'), stderr=subprocess.STDOUT, timeout=SSH_TIMEOUT_S)
+    secs = spec['minutes'] * 60 + 240
+    rc = laptop(['x4ls', *common, '--clients', '2', '--game', GAME, '--env', 'X4LS_DLC_OFF=', '--full-render', '--tag', tag,
+                 '--lock-name', ROOT.name, '--lock-what', 'feature matrix %s' % tag, '--timeout-min', JOB_MIN,
+                 '--poll-s', 15, '--fetch-max-mb', 90, '--fetch-pack', '--out', out, '--',
+                 'play', '--overlay', remote + '/overlay', '--snapshot', remote + '/session-save.xml.gz', '--clients', '2',
+                 '--net-delay', NET_DELAY, '--close-when-over', '--never-focus', '--size', '1280x720', '--timeout', secs],
+                log, (JOB_MIN + 8) * 60)
+    laptop(['stop', *common], log, 300)
+    if spec.get('input'):
+        subprocess.run(ssh_cmd() + ['schtasks /End /TN fm-input-%s & schtasks /Delete /TN fm-input-%s /F' % (PAIR_NAME, PAIR_NAME)], stdout=open(log, 'a'), stderr=subprocess.STDOUT, timeout=SSH_TIMEOUT_S)
+        got = subprocess.run(ssh_cmd() + ['type %s\\driver.log' % rwin], capture_output=True, text=True, timeout=SSH_TIMEOUT_S)
+        (work / ('%s-driver.log' % tag)).write_text(got.stdout, encoding='utf-8')
+    runs = sorted(p.parent for p in out.rglob('summary.json'))
+    if not runs:
+        return 'ERROR', [('run', 'FAIL', 'no fetched run (laptop_run x4ls exit %s)' % rc, None)], None, tag
+    run_dir = runs[-1]
+    logs = [run_dir / ('client%d' % k) / 'engine-output.log' for k in (1, 2)]
+    if not all(p.is_file() for p in logs):
+        return 'ERROR', [('logs', 'FAIL', 'client logs missing in %s' % run_dir, None)], run_dir, tag
+    report_log = work / ('%s-report.txt' % tag)
+    if report_log.exists():
+        report_log.unlink()
+    action_tests(tree, ['report', spec['scenario'], *spec['args'], *logs, '--run', run_dir], report_log)
+    return 'DONE', read_report(report_log), run_dir, tag
+
+
+class push_lock:
+    """A lock folder on this PC around a push (stale after 35 minutes: a push is capped at 30)."""
+    PATH = LOCAL / 'fm_push.lock'
+
+    def __enter__(self):
+        while True:
+            try:
+                self.PATH.mkdir()
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.PATH.stat().st_mtime > 35 * 60:
+                        self.PATH.rmdir()
+                        continue
+                except OSError:
+                    pass
+                time.sleep(5)
+
+    def __exit__(self, *exc):
+        try:
+            self.PATH.rmdir()
+        except OSError:
+            pass
+
+
+def merge_results(dirs):
+    """One build's results from several folders (one per pair): per cell and player the entry of the latest run (the
+    run tag ends in its start time HHMMSS)."""
+    merged = None
+    def when(v):
+        m = re.search(r'-(\d{6})$', v.get('run') or '')
+        return m.group(1) if m else ''
+    for d in dirs:
+        path = Path(d) / 'results.json'
+        if not path.is_file():
+            continue
+        r = json.loads(path.read_text(encoding='utf-8'))
+        if merged is None:
+            merged = dict(r, cells={}, runs={})
+        for cid, players in r['cells'].items():
+            for k, v in players.items():
+                old = merged['cells'].setdefault(cid, {}).get(k)
+                if old is None or when(v) >= when(old):
+                    merged['cells'][cid][k] = v
+        merged['runs'].update({'%s:%s' % (Path(d).name, k): v for k, v in r['runs'].items()})
+    return merged
+
+
+def read_report(report_log):
+    checks = []
+    for line in Path(report_log).read_text(encoding='utf-8', errors='replace').splitlines():
+        m = CHECK.match(line)
+        if m and m.group(2) != 'note':
+            who = WHO.search(m.group(3))
+            checks.append((m.group(1), m.group(2), m.group(3)[:1500], int(who.group(1)) if who else None))
+    return checks
+
+
+BY_CLICK = {'A1': 'sat_click', 'A2': 'sat2_click', 'A3': 'sat3_click'}   # the action chair cells: seated by the click or the menu
+
+
+def cell_result(cell, status, checks, tag):
+    cid, row, feature, key, names, players = cell
+    out = cell_result0(cell, status, checks, tag)
+    if cid in BY_CLICK and key == 'dockseat':
+        for k, v in out.items():
+            c = next((c for c in checks if c[0] == BY_CLICK[cid] and c[3] == k), None)
+            if v['result'] == 'PASS' and c:
+                v['how'] = 'by click' if c[1] == 'ok' else 'by Take Command'
+            elif v['result'] == 'PASS':      # a run before A6: the sat check names the menu step's answers
+                sat = next((c for c in checks if c[0] == BY_CLICK[cid].replace('_click', '') and c[3] == k), None)
+                if sat and 'seat_menu result=performed' in sat[2]:
+                    v['how'] = 'by Take Command'
+                elif sat and 'seat_menu result=seated' in sat[2]:
+                    v['how'] = 'by click'
+    return out
+
+
+def cell_result0(cell, status, checks, tag):
+    cid, row, feature, key, names, players = cell
+    out = {}
+    for k in players:
+        if status == 'ABSENT':
+            out[k] = dict(result='NOT RUN', run='', why=checks[0][2] if checks else status)
+            continue
+        if status != 'DONE':
+            out[k] = dict(result='ERROR', run=tag, why=checks[0][2] if checks else status)
+            continue
+        mine = [c for c in checks if c[3] == k and (names is None or c[0] in names)]
+        session = [c for c in checks if c[3] is None]
+        missing = [n for n in (names or []) if not any(c[0] == n for c in mine)]
+        bad = [c for c in mine + session if c[1] == 'FAIL']
+        if not mine and names is None:
+            missing = ['(no check of player %d)' % k]
+        result = 'FAIL' if bad or missing else 'PASS'
+        why = '; '.join(['%s: %s' % (c[0], c[2][:160]) for c in bad[:2]] + ['missing %s' % n for n in missing])
+        out[k] = dict(result=result, run=tag, why=why)
+    return out
+
+
+def input_result(twin, status, checks, tag, machine=MACHINE):
+    out = cell_result(twin, status, checks, tag)
+    if machine in (MACHINE, 'second') and REAL_KEY_CHECKS & set(twin[4] or ()):
+        for v in out.values():
+            if v['result'] != 'PASS':
+                v.update(result='RIG', why=REAL_KEY_RIG + ('; ' + v['why'] if v.get('why') else ''))
+    # The control: player 1 gets the same input in the same run. When NO player's input took effect, the input path (the
+    # click's place, the window, the driver) is suspect before the game: RIG until a control passes (main's rule, 13 Dec).
+    if len(out) > 1 and all(v['result'] == 'FAIL' for v in out.values()):
+        for v in out.values():
+            v.update(result='RIG', why='RIG: no player\'s window input took effect (the control, player 1, failed too); ' + v['why'])
+    return out
+
+
+def table(results):
+    lines = ['### %s (%s, commit %s)' % (results['label'], results['release'], results['commit'][:12]), '',
+             '| cell | feature | p1 action | p1 input | p2 action | p2 input |', '|---|---|---|---|---|---|']
+    for cell in CELLS:
+        row = []
+        for k in ('1', '2'):
+            for cid in (cell[0], cell[0] + 'i'):
+                c = (results['cells'].get(cid) or {}).get(k)
+                if c:
+                    row.append(' '.join(x for x in (c['result'], c.get('how') and '(%s)' % c['how'], c.get('run') or '') if x))
+                else:
+                    row.append('NOT RUN' if cid == cell[0] or cell[0] in INPUT else 'n/a')
+        lines.append('| %s | %s | %s |' % (cell[0], cell[2], ' | '.join(row)))
+    return '\n'.join(lines)
+
+
+def compare(base, other):
+    """Cells PASS on `base` and FAIL on `other`: the regressions."""
+    out = []
+    for cell in CELLS:
+        for cid in (cell[0], cell[0] + 'i'):
+            for k in ('1', '2'):
+                a = (base['cells'].get(cid) or {}).get(k)
+                b = (other['cells'].get(cid) or {}).get(k)
+                if a and b and a['result'] == 'PASS' and b['result'] in ('FAIL', 'ERROR'):
+                    out.append('%s player %s: %s: PASS on %s, %s on %s (%s)' % (cid, k, cell[2], base['label'], b['result'], other['label'], b['why'][:200]))
+    return out
+
+
+# The release gate: rows A and B, both kinds. One job = one runner call (one scenario run, ~21 min on a pair).
+GATE_JOBS = [('A1,A2,A3,A6', 'action'), ('A1,A2,A3', 'input'), ('B1', 'action'), ('B1,B2,B5', 'input'),
+             ('B2', 'action'), ('B3', 'action'), ('B4', 'action')]
+GATE_ROWS = ('A', 'B')
+# The input cells that need REAL input (SendInput): the main-PC half of the gate (the second PC's console is locked)
+GATE_MAIN = {'B2i', 'B5i'}
+GATE_SEPARATE = ("ALSO REQUIRED, NOT IN THIS COMMAND: (1) the feature matrix's main-PC half (real key / mouse cells: %s); "
+                 "(2) the START CHECK with one host Resync in place on the packaged kit (the lobby flow, a live agent per "
+                 "candidate); (3) the chair REPLAY row (journal replay of the recorded chair-after-undock failure on a "
+                 "three-X4 slot: FAIL on the old DLL, PASS on the candidate)." % ', '.join(sorted(GATE_MAIN)))
+
+
+def gate(a):
+    """Every GATE_JOBS job on the given pairs (one worker per pair, jobs taken in turn), the results merged; exit 0 only when
+    every gate cell PASSes on both players; 1 on any FAIL / ERROR; 2 when none failed but a cell is RIG / MANUAL / NOT RUN
+    (the gate is then not passed: fix the rig, run again)."""
+    import threading
+    if a.machine == 'main':
+        print('GATE INCOMPLETE: the main-PC half (%s) is not wired yet: it runs when main gives a main-PC pair.' % ', '.join(sorted(GATE_MAIN)))
+        print(GATE_SEPARATE)
+        return 2
+    if a.from_results:          # the gate's jobs ran through the pair workers (.local/fm_worker.sh): the verdict only
+        label = a.from_results
+        work = LOCAL / 'fm' / (label + '-gate')
+        work.mkdir(parents=True, exist_ok=True)
+        log = open(work / 'gate.log', 'a', encoding='utf-8', buffering=1)
+        merged = merge_results([LOCAL / 'fm' / label] + sorted((LOCAL / 'fm').glob(label + '@*')))
+        if not merged:
+            raise SystemExit('no results for %s' % label)
+        return gate_verdict(merged, work, log, a.machine)
+    info = kit_info(a.kit, a.commit)
+    label = a.name or Path(a.kit).resolve().name
+    work = LOCAL / 'fm' / (label + '-gate')
+    work.mkdir(parents=True, exist_ok=True)
+    pairs = [x for x in (a.pairs or DEFAULT_PAIR).split(';') if x.strip()]
+    jobs = list(GATE_JOBS)
+    lock = threading.Lock()
+    log = open(work / 'gate.log', 'a', encoding='utf-8', buffering=1)
+
+    def say(text):
+        with lock:
+            line = '%s %s' % (time.strftime('%H:%M:%S'), text)
+            log.write(line + '\n')
+            print(line, flush=True)
+
+    def worker(n, pair):
+        time.sleep(n * a.stagger_s)                  # the pushes of one build into one remote folder: one at a time
+        name = pair.split('|')[4]
+        while True:
+            with lock:
+                if not jobs:
+                    return
+                cells, kind = jobs.pop(0)
+            say('%s: %s %s ...' % (name, cells, kind))
+            cmd = [sys.executable, '-B', '-u', str(Path(__file__).resolve()), 'run', '--kit', info['kit'], '--commit', info['commit'],
+                   '--name', label, '--cells', cells, '--kind', kind, '--out', str(work / name)]
+            env = dict(os.environ, FM_PAIR=pair, PYTHONUTF8='1')
+            with open(work / ('%s-runner-out.log' % name), 'a', encoding='utf-8') as out:
+                rc = subprocess.run(cmd, cwd=str(ROOT), env=env, stdout=out, stderr=subprocess.STDOUT).returncode
+            say('%s: %s %s exit %s' % (name, cells, kind, rc))
+
+    if a.dry_run:
+        print('gate %s commit %s on %d pair(s): %s' % (label, info['commit'][:12], len(pairs), GATE_JOBS))
+        return 0
+    say('GATE START %s (%s, commit %s) pairs %s' % (label, info['release'], info['commit'][:12], ', '.join(x.split('|')[4] for x in pairs)))
+    threads = [threading.Thread(target=worker, args=(n, x)) for n, x in enumerate(pairs)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    merged = dict(label=label, release=info['release'], commit=info['commit'], kit=info['kit'], cells={}, runs={})
+    for sub in sorted(work.glob('*/results.json')):
+        r = json.loads(sub.read_text(encoding='utf-8'))
+        for cid, v in r['cells'].items():
+            merged['cells'].setdefault(cid, {}).update(v)
+        merged['runs'].update({'%s:%s' % (sub.parent.name, k): v for k, v in r['runs'].items()})
+    return gate_verdict(merged, work, log, a.machine)
+
+
+def gate_verdict(merged, work, log, machine):
+    def say(text):
+        line = '%s %s' % (time.strftime('%H:%M:%S'), text)
+        log.write(line + '\n')
+        print(line, flush=True)
+    label = merged['label']
+    (work / 'results.json').write_text(json.dumps(merged, indent=1), encoding='utf-8')
+    md = table(merged)
+    (work / 'table.md').write_text(md + '\n', encoding='utf-8')
+    print(md)
+    want = []
+    for cell in CELLS:
+        if cell[1] not in GATE_ROWS:
+            continue
+        kinds = {kind for cells, kind in GATE_JOBS if cell[0] in cells.split(',')}
+        for kind in kinds:
+            cid = cell[0] + ('i' if kind == 'input' else '')
+            for k in cell[5]:
+                got = (merged['cells'].get(cid) or {}).get(str(k)) or dict(result='NOT RUN', why='')
+                want.append((cid, k, got['result'], got.get('why', '')))
+    want = [w for w in want if w[0] not in GATE_MAIN]      # the main-PC half's cells
+    failed = [w for w in want if w[2] in ('FAIL', 'ERROR')]
+    open_ = [w for w in want if w[2] not in ('PASS', 'FAIL', 'ERROR')]
+    for w in failed + open_:
+        say('GATE %s %s player %d: %s' % (w[2], w[0], w[1], w[3][:220]))
+    verdict = 'FAIL' if failed else 'INCOMPLETE' if open_ else 'PASS'
+    say('GATE %s %s (%s half): %d cells, %d PASS, %d FAIL/ERROR, %d RIG/other' % (
+        verdict, label, machine, len(want), len(want) - len(failed) - len(open_), len(failed), len(open_)))
+    say(GATE_SEPARATE)
+    return 1 if failed else 2 if open_ else 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ['_at']:                   # action_tests.py of another tree, this file's scenarios added
+        tree = Path(argv[1]).resolve()
+        sys.path.insert(0, str(tree / 'tools/dev'))
+        import action_tests as at             # noqa: E402  (the tree's own)
+        sys.path.insert(0, str(DEV))
+        import feature_matrix_scenarios       # noqa: E402
+        feature_matrix_scenarios.register(at)
+        return at.main(argv[2:])
+    if argv[:1] == ['_lr']:                   # laptop_run.py with this matrix's slot (its own profiles and lanes)
+        sys.path.insert(0, str(DEV))
+        import laptop_run as lr               # noqa: E402
+        original = lr.machine_config
+
+        def config(name, *a, **kw):
+            cfg = original(name, *a, **kw)
+            if name == MACHINE:
+                cfg['slots'][SLOT] = dict(profiles=PROFILES, lanes=LANES, relay_port=RELAY_PORT)
+            return cfg
+        lr.machine_config = config
+        return lr.main(argv[1:])
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='command', required=True)
+    sub.add_parser('list')
+    r = sub.add_parser('run')
+    r.add_argument('--kit', type=Path, required=True)
+    r.add_argument('--commit', help="the source commit when the kit's checkout is not in this repository")
+    r.add_argument('--rows', default='A,B,C,D,E,F')
+    r.add_argument('--cells', help='only these cells, e.g. A1,A3')
+    r.add_argument('--name', help='a label for the build (default: the kit folder)')
+    r.add_argument('--kind', default='action,input', help="the cells' kinds: action (scripted, below the input capture), input (window input)")
+    r.add_argument('--out', type=Path, help='results folder (default .local/fm/<label>)')
+    r.add_argument('--dry-run', action='store_true', help='the runs it would make, nothing started')
+    q = sub.add_parser('rescore', help="the cells again from a build's report files (after a change of the cell rules)")
+    q.add_argument('folder', type=Path)
+    g = sub.add_parser('gate', help='the release gate: rows A and B, both kinds, exit 0 only when every cell passes')
+    g.add_argument('--kit', type=Path)
+    g.add_argument('--from-results', metavar='LABEL', help="no runs: the verdict of LABEL's results (.local/fm/LABEL and LABEL@PAIR)")
+    g.add_argument('--commit')
+    g.add_argument('--name')
+    g.add_argument('--pairs', help="pairs of the second PC, ';'-separated 'SLOT|PROFILES|LANES|RELAY_PORT|NAME' (default: pair 1, %s)" % DEFAULT_PAIR)
+    g.add_argument('--stagger-s', type=int, default=330, help='seconds between the pairs\' starts (their pushes)')
+    g.add_argument('--machine', choices=('second', 'main'), default='second',
+                   help='second: the second PC half (action cells + window-click input cells); main: the real-input half')
+    g.add_argument('--dry-run', action='store_true')
+    m = sub.add_parser('merge', help="one build's results of every pair (.local/fm/LABEL and LABEL@PAIR) -> .local/fm/LABEL-all")
+    m.add_argument('label')
+    t = sub.add_parser('table')
+    t.add_argument('results', nargs='+', type=Path)
+    a = p.parse_args(argv)
+    if a.command == 'list':
+        for cell in CELLS:
+            print('%-3s %-8s %-10s %s' % (cell[0], ROW_NAMES[cell[1]], cell[3] or 'MANUAL', cell[2]))
+        return 0
+    if a.command == 'rescore':
+        path = a.folder / 'results.json'
+        results = json.loads(path.read_text(encoding='utf-8'))
+        for key, run in results['runs'].items():
+            reports = sorted(a.folder.glob('fm-%s-%s-*-report.txt' % (results['label'], key)))
+            if run['status'] != 'DONE' or not reports:
+                continue
+            tag = reports[-1].name[:-len('-report.txt')]
+            run.update(checks=read_report(reports[-1]), tag=tag)
+            for cell in CELLS:
+                if cell[3] == key:
+                    results['cells'][cell[0]] = {str(k): v for k, v in cell_result(cell, 'DONE', run['checks'], tag).items()}
+                if INPUT.get(cell[0], (None,))[0] == key:
+                    twin = cell[:3] + (key, INPUT[cell[0]][1]) + cell[5:]
+                    results['cells'][cell[0] + 'i'] = {str(k): v for k, v in input_result(twin, 'DONE', run['checks'], tag).items()}
+        path.write_text(json.dumps(results, indent=1), encoding='utf-8')
+        md = table(results)
+        (a.folder / 'table.md').write_text(md + '\n', encoding='utf-8')
+        print(md)
+        return 0
+    if a.command == 'gate':
+        return gate(a)
+    if a.command == 'merge':
+        dirs = [LOCAL / 'fm' / a.label] + sorted((LOCAL / 'fm').glob(a.label + '@*'))
+        merged = merge_results(dirs)
+        if not merged:
+            raise SystemExit('no results for %s' % a.label)
+        out = LOCAL / 'fm' / (a.label + '-all')
+        out.mkdir(parents=True, exist_ok=True)
+        (out / 'results.json').write_text(json.dumps(merged, indent=1), encoding='utf-8')
+        md = table(merged)
+        (out / 'table.md').write_text(md + '\n', encoding='utf-8')
+        print('merged %s -> %s' % (', '.join(d.name for d in dirs if (d / 'results.json').is_file()), out / 'results.json'))
+        return 0
+    if a.command == 'table':
+        res = [json.loads(Path(x).read_text(encoding='utf-8')) for x in a.results]
+        for x in res:
+            print(table(x) + '\n')
+        for x in res[1:]:
+            for line in compare(res[0], x) or ['no regression of %s against %s' % (x['label'], res[0]['label'])]:
+                print(line)
+        return 0
+    info = kit_info(a.kit, a.commit)
+    label = a.name or Path(a.kit).resolve().name
+    rows = set(a.rows.upper().split(','))
+    only = set(a.cells.upper().split(',')) if a.cells else None
+    chosen = [c for c in CELLS if c[1] in rows and (only is None or c[0] in only)]
+    kinds = set(a.kind.split(','))
+    keys = [k for k in RUNS if ('action' in kinds and any(c[3] == k for c in chosen))
+            or ('input' in kinds and any(INPUT.get(c[0], (None,))[0] == k for c in chosen))]
+    if a.dry_run:
+        print('build %s commit %s dll %s; runs: %s' % (label, info['commit'][:12], info['dll'], ', '.join(keys) or 'none'))
+        return 0
+    if not SNAPSHOT.is_file():
+        raise SystemExit('the snapshot %s is missing (copy save_009.xml.gz, sha256 78163510...)' % SNAPSHOT)
+    work = (a.out or LOCAL / 'fm' / label).resolve()      # absolute: the scenario runs in the build's tree
+    work.mkdir(parents=True, exist_ok=True)
+    path = work / 'results.json'
+    results = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else dict(label=label, cells={}, runs={})
+    results.update(label=label, release=info['release'], commit=info['commit'], kit=info['kit'])
+    for cell in chosen:
+        if cell[3] is None:
+            results['cells'][cell[0]] = {str(k): dict(result='MANUAL', run='', why=cell[4]) for k in cell[5]}
+    log = work / 'runner.log'
+    for key in keys:
+        print('%s %s: %s ...' % (time.strftime('%H:%M:%S'), label, key), flush=True)
+        status, checks, run_dir, tag = run_one(info, key, label, work, log)
+        results['runs'][key] = dict(status=status, run_dir=str(run_dir) if run_dir else None, checks=checks, tag=tag)
+        for cell in chosen:
+            if cell[3] == key:
+                results['cells'][cell[0]] = {str(k): v for k, v in cell_result(cell, status, checks, tag).items()}
+            if INPUT.get(cell[0], (None,))[0] == key:
+                twin = cell[:3] + (key, INPUT[cell[0]][1]) + cell[5:]
+                results['cells'][cell[0] + 'i'] = {str(k): v for k, v in input_result(twin, status, checks, tag).items()}
+        path.write_text(json.dumps(results, indent=1), encoding='utf-8')
+        print('%s %s: %s %s' % (time.strftime('%H:%M:%S'), label, key, status), flush=True)
+    md = table(results)
+    (work / 'table.md').write_text(md + '\n', encoding='utf-8')
+    print(md)
+    bad = [c for v in results['cells'].values() for c in v.values() if c['result'] in ('FAIL', 'ERROR')]
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

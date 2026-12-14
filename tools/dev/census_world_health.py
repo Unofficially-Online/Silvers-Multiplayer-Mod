@@ -3,7 +3,7 @@
 The census hashes hull and shield every stride ticks; WORLD_HEALTH rows carry them for every
 watched object on every tick of the configured window, as bits:
   tick=N id=SAVED present=1 time=GAMETIME hull=HULL shield=VALUE CHANGED MAXIMUM DELAY RATE FACTOR
-  GENERATORS MODIFIED MOD0 MOD1 MOD2 (one hex string, lockstep_state.h shield_state; 'none' without
+  GENERATORS MODIFIED MOD0 MOD1 MOD2 (one hex string, determinism/physics/shield_state.h shield_state; 'none' without
   a shield group). Both executables print the same text for the same memory.
 
   python tools/dev/census_world_health.py LEFT RIGHT [--id 7336a ...] [--changes 12]
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROW = re.compile(rb'NATIVE_GATE WORLD_HEALTH tick=(\d+) id=([0-9a-f]{16}) present=([01]) time=([0-9a-f]{16}) '
                  rb'hull=([0-9a-f]{16}|-) shield=([0-9a-f]+|none|-)\s*$')
-# (name, start, end, kind) inside the shield text of lockstep_state.h shield_state.
+# (name, start, end, kind) inside the shield text of determinism/physics/shield_state.h shield_state.
 SHIELD = (('value', 0, 16, 'd'), ('changed', 16, 32, 'd'), ('maximum', 32, 48, 'd'), ('delay', 48, 64, 'd'),
           ('rate', 64, 72, 'f'), ('factor', 72, 80, 'f'), ('generators', 80, 96, 'q'), ('modified', 96, 97, 'b'),
           ('mod0', 97, 105, 'f'), ('mod1', 105, 113, 'f'), ('mod2', 113, 121, 'f'))

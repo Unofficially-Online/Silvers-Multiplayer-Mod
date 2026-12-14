@@ -1,5 +1,5 @@
 -- UI replay families 'build' and 'assets', Lua half (native_gate_ui_replay lists them, default off; they need
--- native_gate_ui_guard; src/native/engine/lockstep_ui_build.h, reports/LOCKSTEP-UI-BUILD-20261101.txt).
+-- native_gate_ui_guard; src/native/engine/presentation/ui/menus/ui_build.h, reports/LOCKSTEP-UI-BUILD-20261101.txt).
 -- The native half claims the stock FFI entries (AddBuildTask6, the plots, crew, ships, mods) at the guard's hooks and
 -- keeps one batch per frame of this client's slot. This half adds what is Lua: SetComponentName, and inside a commit
 -- scope (a stock menu function that pays and builds in one click) the money calls and the shipyard's repair signal, as
@@ -8,9 +8,9 @@
 X4LAN_UI_BUILD_CORE={}
 local K=X4LAN_UI_BUILD_CORE
 local function pack(...) return {n=select('#',...),...} end   -- LuaJIT without the 5.2 extensions has no table.pack
-K.FAMILY={build=4096,assets=8192}   -- lockstep_pilot_inputs.h UIREP_FAMILY_BUILD / _ASSETS
-K.OP_PART=0x50                      -- lockstep_ui_replay.h UIBUILD_OP_PART: a part of a batch
--- Lua records by their wire number (lockstep_ui_build.h uibuild_lua_family) and the family each belongs to.
+K.FAMILY={build=4096,assets=8192}   -- players/input/pilot_inputs.h UIREP_FAMILY_BUILD / _ASSETS
+K.OP_PART=0x50                      -- presentation/ui/replay/ui_replay.h UIBUILD_OP_PART: a part of a batch
+-- Lua records by their wire number (presentation/ui/menus/ui_build.h uibuild_lua_family) and the family each belongs to.
 K.LUA={'TransferPlayerMoneyTo','TransferMoneyToPlayer','SetComponentName','SignalObject'}
 K.LUA_FAMILY={'build','build','assets','build'}
 K.REPAIR_SIGNAL='repairs_initiate'   -- SignalObject(shipyard, 'repairs_initiate', ship, ...): md build.shiptrader repairs
@@ -35,7 +35,7 @@ K.CONSTRUCTION={['ShipConfigurationMenu.buttonConfirm']=true,['MapMenu.buttonSel
 -- CreateDeployToStationOrder, SetOrderParam, EnableOrder; the interact menu: RemoveAllOrders2, CreateOrder). Without the
 -- families the order needs the click is refused whole (a fee without its order would buy nothing).
 K.HIRE={['MapMenu.selectCV']={'orders','queue'},['InteractMenu.buttonDeployToStation']={'orders'},['script.hire']={'orders','queue'}}
-K.ORDER_FAMILY={orders=4,queue=128,trade=1024,faction=32768}   -- lockstep_pilot_inputs.h UIREP_FAMILY_ORDERS / _QUEUE / _TRADE / _FACTION
+K.ORDER_FAMILY={orders=4,queue=128,trade=1024,faction=32768}   -- players/input/pilot_inputs.h UIREP_FAMILY_ORDERS / _QUEUE / _TRADE / _FACTION
 -- The order entries native_gate_pilot_block_orders would refuse, opened when their calls are all captured.
 K.UNBLOCK={['MapMenu.orderDeployToStation']={'orders','queue'},['InteractMenu.orderDeployToStation']={'orders'},
  -- "Assign Role" of the interact menu (a ship becomes a station's trader, miner or defender, or a ship's wingman):
@@ -117,7 +117,7 @@ K.LAYOUTS={
  {'UICrewExchangeResult',24,{reason=0,person=8,partnerperson=16}},
  {'UIPosRot',24,{x=0,y=4,z=8,yaw=12,pitch=16,roll=20}},
  {'Coord3D',12,{x=0,y=4,z=8}},
- -- the station plan's module loadouts (lockstep_ui_construct.h: GetConstructionMapItemLoadout2 and X4's converter)
+ -- the station plan's module loadouts (presentation/ui/menus/ui_construct.h: GetConstructionMapItemLoadout2 and X4's converter)
  {'UILoadout',160,{weapons=0,numweapons=8,turrets=16,shields=32,engines=48,turretgroups=64,shieldgroups=80,ammo=96,units=112,software=128,
    numsoftware=136,thruster=144}},
  {'UILoadoutMacroData',32,{macro=0,upgradetypename=8,slot=16,optional=24}},
@@ -188,7 +188,12 @@ function K.applied(S,p,slot,seen)
    other=true
    -- a plot was resized, paid or removed: the open menus read the plot again once the calls have stopped coming
    -- (a person holds a size arrow: every step is its own call, applied a few ticks after its click)
-   if what:find('^ExtendBuildPlot') or what:find('^PayBuildPlotSize') or what:find('^RemoveBuildPlot') then S.plot_settle=now+0.4 end
+   if what:find('^ExtendBuildPlot') or what:find('^PayBuildPlotSize') or what:find('^RemoveBuildPlot') then
+    S.plot_settle=now+0.4
+    -- the paid check (K.plot_paid_check) once the burst has stopped, by ticks: every client at the same tick
+    S.plot_paid_at=(S.tick or 0)+K.PLOT_PAID_TICKS
+    if what:find('^ExtendBuildPlot=1') then S.plot_resizer=slot end
+   end
   end
  end
  local station=K.shown_menu(p,'StationConfigurationMenu')
@@ -209,25 +214,9 @@ function K.applied(S,p,slot,seen)
    map.updatePlotData(p.env.ConvertStringTo64Bit(plot),true)
    map.refreshInfoFrame()
   end)
-  K.plot_row(p,slot,plot,map,'selected')
  elseif map and map.infoTableMode=='plots' and (plot or other) and type(map.refreshInfoFrame)=='function' then
   map.over=true      -- the stock map's own "draw the info frame again" flag (updatePlotData sets it)
  end
- if own and plot and not (map and plot~='0' and map.mode=='selectbuildlocation') then
-  K.plot_row(p,slot,plot,map,plot=='0' and 'no_plot' or not map and 'no_map' or 'mode_'..tostring(map.mode))
- end
-end
--- The clicking client's row after its own new plot landed (a report of 12 Dec 2026: player 2 could not click the
--- Buy licence button, while the host's log held no row of that player's plot menu): every input of the stock map's
--- "Buy licence" button (menu_map.lua: active = placed and not fullypaid and isinownedspace and affordable) as this client's
--- menu holds it, and the wallet the menu compares. Log only: nothing reaches the game.
-function K.plot_row(p,slot,plot,map,how)
- if not p.log then return end
- local d=map and type(map.plotData)=='table' and map.plotData or {}
- local money=p.env and p.env.GetPlayerMoney and select(2,pcall(p.env.GetPlayerMoney))
- p.log(string.format('UI_BUILD_PLOT slot=%d plot=%s how=%s component=%s placed=%s fullypaid=%s owned_space=%s affordable=%s price=%s money=%s',
-  slot,tostring(plot),how,tostring(d.component),tostring(d.placed),tostring(d.fullypaid),tostring(d.isinownedspace),
-  tostring(d.affordable),tostring(d.price),tostring(money)))
 end
 -- The station menu's reload of the plan after a commit (K.applied; the game of 7 Dec 2026: station building went wrong).
 -- The stock menu reloads 0.1 s after its Confirm (menu.updatePlan: ShowConstructionMap(holomap, station, "", false), the
@@ -338,6 +327,74 @@ function K.plot_settled(S,p,now)
   map.refreshInfoFrame()
  end
 end
+-- A plot that was fully paid and is not any more after another player's resize (owner's game, 13 Dec 2026: "station
+-- plots are getting unbought sometimes": a player enlarged a plot the other had bought; X4 leaves the added part of a
+-- plot in a faction's space unpaid until "Buy", its rule for one player too, the earlier payment kept). Every client
+-- reads the player's plots with the stock menu's own test (Helper.getPlotData: the paid size covers the size, and the
+-- payment the price when the station moved) at the same tick once the plot calls have stopped; a plot that went from
+-- fully paid to not gets one row on every client and one chat line on the clients of the players who did not resize
+-- it (they see it in their own menu). Read only, display only: nothing here reaches the game. Coop only.
+K.PLOT_PAID_TICKS=15
+K.PLOT_PAID_CDEFS={'typedef struct { float x; float y; float z; } Coord3D;',
+ 'typedef struct { float x; float y; float z; float yaw; float pitch; float roll; } UIPosRot;',
+ 'Coord3D GetBuildPlotSize(UniverseID stationid);','Coord3D GetPaidBuildPlotSize(UniverseID stationid);',
+ 'int64_t GetBuildPlotPayment(UniverseID stationid, bool* positionchanged);','UIPosRot GetObjectPositionInSector(UniverseID objectid);',
+ 'int64_t GetBuildPlotPrice(UniverseID sectorid, UIPosRot location, float x, float y, float z, const char* factionid);'}
+-- One plot: fully paid (true/false), the part not paid (credits), its name; nil when it is no plot in a faction's space.
+function K.plot_paid_of(p,station)
+ local env,C=p.env,p.C
+ local id=env.ConvertStringTo64Bit(tostring(station))
+ local sector,name=env.GetComponentData(id,'sectorid','name')
+ if not sector then return nil end
+ local owner=env.GetComponentData(sector,'owner')
+ if owner=='ownerless' or owner=='xenon' then return nil end    -- the stock test: space nobody owns is always paid
+ local size,paid=C.GetBuildPlotSize(id),C.GetPaidBuildPlotSize(id)
+ local moved=require('ffi').new('bool[1]',0)
+ local payment=tonumber(C.GetBuildPlotPayment(id,moved)) or 0
+ if payment<=0 and paid.x<=0 and paid.y<=0 and paid.z<=0 then return nil end   -- never bought: no paid part to lose
+ local full=tonumber(C.GetBuildPlotPrice(env.ConvertIDTo64Bit(sector),C.GetObjectPositionInSector(id),size.x,size.y,size.z,'player')) or 0
+ local fully=paid.x>=size.x and paid.y>=size.y and paid.z>=size.z and ((not moved[0]) or payment>=full)
+ return fully,math.max(0,full-payment),tostring(name or '')
+end
+-- Every plot of the player's: {decimal id = {fully, missing, name}}.
+function K.plot_paid_scan(p)
+ for _,line in ipairs(K.PLOT_PAID_CDEFS) do pcall(require('ffi').cdef,line) end
+ local out={}
+ if type(p.env.GetContainedStationsByOwner)~='function' then return out end
+ for _,station in ipairs(p.env.GetContainedStationsByOwner('player',nil,true) or {}) do
+  local key=tostring(p.env.ConvertIDTo64Bit(station)):gsub('ULL$','')
+  local ok,fully,missing,name=pcall(K.plot_paid_of,p,station)
+  if ok and fully~=nil then out[key]={fully=fully,missing=missing,name=name} end
+ end
+ return out
+end
+-- The check at the tick after a burst of plot calls: rows and lines for the plots that went from fully paid to not.
+function K.plot_paid_check(S,p,tick)
+ local now=K.plot_paid_scan(p)
+ local before,resizer=S.plot_paid,S.plot_resizer
+ S.plot_paid,S.plot_resizer=now,nil
+ if not before or not resizer then return 0 end
+ local keys={}
+ for key in pairs(now) do keys[#keys+1]=key end
+ table.sort(keys)
+ local lines=0
+ for _,key in ipairs(keys) do
+  local was,is=before[key],now[key]
+  if was and was.fully and not is.fully then
+   lines=lines+1
+   local credits=string.format('%.0f',is.missing)   -- credits (the save keeps cents)
+   p.log(string.format('UI_BUILD_PLOT_UNPAID tick=%d slot=%d station=%s missing=%s',tick,resizer,key,credits))
+   if resizer~=(p.own_slot or 1) then
+    local chat=p.env.X4LAN_CHAT or rawget(_G,'X4LAN_CHAT')
+    local who=chat and chat.section and chat.section.name_of and chat.section.name_of(resizer) or ('Player '..resizer)
+    if chat and chat.notice then
+     pcall(chat.notice,string.format('%s enlarged the plot of %s: %s Cr of it is not bought yet.',who,is.name,credits))
+    end
+   end
+  end
+ end
+ return lines
+end
 -- Every layout that exists checked: true and the missing type names, or nil and the first difference.
 function K.check_layouts(ffi_)
  local missing={}
@@ -397,6 +454,7 @@ function K.session(p)
  local function refuse(what,why,tick)
   S.refused=S.refused+1
   log('UI_BUILD_REFUSED tick='..tostring(tick or '-')..' op='..what..' why='..tostring(why))
+  if R and R.tell_length and X4LAN_UI_REPLAY_CORE.LENGTH_WHY[tostring(why)] then return R.tell_length('build',what) end   -- too large: the line for length
   if p.notify and (not notice_at or (tick or 0)-notice_at>=K.NOTICE_TICKS) then
    notice_at=tick or 0
    pcall(p.notify,'Multiplayer: '..what..' is not shared for your slot yet - nothing happened.')
@@ -573,6 +631,12 @@ function K.session(p)
   S.tick=tick
   wrap_menus()
   fund(tick)
+  -- the player's plots, fully paid or not: read once at the start, then at the tick after each burst of plot calls
+  if build and not p.factions and (not S.plot_paid or (S.plot_paid_at and tick>=S.plot_paid_at)) then
+   S.plot_paid_at=nil
+   local checked,cwhy=pcall(K.plot_paid_check,S,p,tick)
+   if not checked then S.plot_paid=S.plot_paid or {};log('UI_BUILD_MENU_ERROR tick='..tick..' plot_paid why='..tostring(cwhy)) end
+  end
   -- an order or another replayed call landed (a builder sent to the station, a builder fired): the open station menu
   -- shows it a moment later, as it shows its own calls in the stock game
   if S.plot_settle and env.getElapsedTime and env.getElapsedTime()>=S.plot_settle then

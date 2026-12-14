@@ -1,0 +1,67 @@
+# Step watch: history
+
+Why the step watch exists, what a STEP_HANG line holds, and how each part came about. The module:
+`src/native/engine/diagnostics/watches/step_watch.h` and its parts in `diagnostics/watches/step_watch/`.
+Newest last.
+
+## Why (3-4 Dec 2026)
+
+A player's X4 froze for about 26 s inside one step and the relay dropped that player. Nothing on that player's side
+said where it hung, because the gate's own log rows come from the Lua UI, which runs on the hung threads. The watch
+(4 Dec) runs on a thread of its own and writes into the crash note (x4lan-crash.txt, which every report carries, and
+the X4 log beside it).
+
+## What counts as a hang
+
+gate_tick (X4's frame function, on the main thread), gate_original_once and the gate's blocking relay receives mark
+where the main thread is: inside X4's frame (the step, a render-only frame, the frame that tears the world down:
+`where=frame`), in X4's main loop between two calls of the frame function (`where=loop`), in the gate's own code
+(`where=gate`: its periodic or join save, its joins of X4's passes), or waiting for the relay. The wait is not counted:
+waiting for the others is the relay's STALL, not this client's hang, and with render frames the wait is render-only
+frames, each its own short stretch. Each mark starts a new stretch. A stretch of the threshold or longer is a hang:
+STEP_HANG lines at 1, 2, 4, 8, 16 and 32 times the threshold, then STEP_HANG_END when the next stretch began, the gate
+waits, or it stopped. Before the first admitted step and during a hot joiner's boot nothing is counted. A periodic
+save (about 3 s) is one hang; a session of hours has dozens, hence at most 64 written.
+
+## A line
+
+`tick=`, `ms=`, `sample=`, `at=` (UTC, the form of the relay's STALL and DROP lines), `where=`, `loading=`,
+`teardown=` (X4's world teardown flag, the bit with value 8 of the app state flags `0x6adf9fc`), `held=` (mass traffic
+and region passes held), the process's memory and page faults, the machine's free memory and load, the process's I/O
+and CPU, each watched thread's CPU (a thread that waits adds none), `base_ms=` (when the base of the + figures was
+taken: the last poll before the stretch grew), then the main thread's and the UI thread's stacks, innermost first.
+
+## Why it cannot make a hang worse
+
+For a stack it suspends the thread only for GetThreadContext (two system calls; nothing that takes a user-mode lock
+runs while it is suspended), resumes it, then walks the stack under SEH with the stack bounds from the thread's TEB. A
+hung thread's stack stands still. A thread that runs on may make the walk's upper frames stale, never the process
+unsafe. Module names come from the watch's own table, taken at the arm and at each gate start, so naming takes no
+loader lock. No game memory is written and no code is patched.
+
+- 4 Dec: a walk that faulted on a stale frame of a thread that ran on wrote a first-chance line into the crash note.
+  Since then the crash note stays quiet while the watch reads, the walk ends with `>fault` and `faults=` counts it.
+
+## Teardown samples (5 Dec 2026)
+
+A leaver's X4 ended 4-15 s after the world teardown, the gate had stopped and nothing was written. After a teardown the
+watch now writes one TEARDOWN_SAMPLE line per poll with both threads' stacks, whether the gate still runs or not, for
+up to 20 s.
+
+## Every thread (8 Dec 2026)
+
+A 55 s step on one client was the shape order's synchronous loads: 204 waits of about 270 ms on X4's asset loader
+thread while the process read about 8 GB. Neither stack on the line was the thread that worked. After each STEP_HANG
+line the watch now writes STEP_HANG_THREADS (the interval, the thread count, the hard page faults, the eight threads
+with the most CPU, and the shape order's view of the loader: queues, synchronous loads and their time, waiting, assets)
+and a STEP_HANG_THREAD line with the stack of each of the three threads with the most CPU, up to three more with much
+kernel time (Windows counts reads per process, not per thread, so a thread that reads or faults spends kernel time),
+and X4's asset loader threads (named 'Asset...', found at each gate start). The thread list is one
+NtQuerySystemInformation call into a buffer of the watch's own, so no heap lock is taken.
+
+## Alive though busy (8 Dec 2026)
+
+That 55 s step's client was the host. The relay heard nothing from it for 15 s, dropped it, and the session ended.
+From 3 s into a stretch (never the relay's wait) the watch thread now tells the relay once a second, up to 120 s,
+NGBUSY with the slot, the tick and the stretch's length (session/leave.h). The relay holds the slot past its stall drop
+while these come, up to its own cap, and the others' sync view says whom the game waits for. Nothing simulated reads it.

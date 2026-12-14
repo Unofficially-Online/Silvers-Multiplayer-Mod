@@ -1,6 +1,6 @@
 """Opt-in direct player-to-player input links (roadmap B6): peer extension 1 over protocol 4.
 
-Python reference of the client rules in src/native/engine/lockstep_peer.h, the peer wire and
+Python reference of the client rules in src/native/engine/core/net/peer.h, the peer wire and
 the interfaces expected from the NAT traversal and crypto modules (stubs here). No engine
 access. The relay side (address exchange, reports up to m ticks past the newest permit) is
 native_gate_relay.py --peer-window M. Specification: docs/LOCKSTEP-NSLOT-WIRE.txt, PEER LINKS;
@@ -164,7 +164,7 @@ class Entry:
 
 
 class PeerWindow:
-    """One client's peer links (lockstep_peer.h). Times are seconds, any monotonic origin."""
+    """One client's peer links (core/net/peer.h). Times are seconds, any monotonic origin."""
 
     def __init__(self, slot, clients, k, m, token, relay, crypto=None, nat=None):
         if not window_valid(k, m) or not 2 <= clients <= CLIENTS_MAX or not 1 <= slot <= clients:

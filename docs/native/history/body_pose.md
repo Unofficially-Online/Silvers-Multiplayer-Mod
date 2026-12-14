@@ -1,0 +1,65 @@
+# Body pose: history
+
+What was found, and why the code is the way it is. The module: `src/native/engine/determinism/physics/body_pose.h`. Newest last.
+
+## 1 Nov: a wreck's new bodies
+
+In a two-client tour, client 2's slot ship died (a U::LinearDecelerationController wreck) and had no physics body from
+the next tick (attention 2). Twenty-seven ticks later attention 7 made its two bodies (records `+0x260`, `+0x268`), and
+of the 683 bodies new in that step only these two had PHYSICS_BODY 'pre' states that differed between the clients, in
+position and rotation. A bullet's impulse that step (`0xd528f0` -> AddImpulse `0x51b050` -> `0xbf230` -> LDC slot 22)
+turned that into different angular velocities. Each body sat on the LDC's closed form at a stale game time, not at
+the frame's: client 1 at start + 1 tick, client 2 at start + 3 ticks (rotations 1.7336 and 5.1668 degrees from the
+start rotation, as |w| (tau - tau^2/2D) gives for those tau; centres of mass within 0.3 mm of one body-fixed offset).
+
+The pose comes from U::Destructible::CreateBody `0x51b730` (from CreatePhysicsBodies `0x51bb90`, ShipSmall slot 904,
+for example on the attention change `0x51aa10`). The matrix it hands XPhys::CreateBodyRecord `0xbe550` is either
+GetTransformRelativeTo `0x3db8a0`(component, m, TLS game time `+0x300`, space, 0) at `0x51b820` (view-cache flag
+0x40000 set, or no class-0xf ancestor in the space's cached parent chain), or GetWorldTransform `0x3dde10`(component,
+m, space, 0) at `0x51b975`: the composition from each link's published view-cache pose block (object `+0xe0` +
+[`0x38f4ee0` on the MoveWorker] * 0x80, `+0x28`; on a miss the link's own transform at the TLS time). For an object
+that no step moves, that block holds the pose of its last publication, which each client made at another tick, so
+each client created the body where its own last publication left the wreck.
+
+'sim': the call at `0x51b975` goes through a stub. On the MoveWorker in an admitted frame it becomes `0x3db8a0`
+(component, m, the MoveWorker's game time, space, 0): CreateBody's own other branch, the composition up the live
+parent chain (`+0x70`) from each link's own transform at the frame's time, the same on every client (diverted). The
+native call still runs, into a copy, for the comparison (differs). Native calls: outside an admitted frame or the gate
+(outside), a flag argument or a == b (trivial), another thread (other). Rows only where the two results differ, at
+most 256 per tick, with portable keys and the component's controller vtable.
+
+## 5 Dec: an NPC's greeting
+
+In a busy save with player 1 walking in its yacht's cockpit among the crew, the shared runtime ID word parted: client 1
+was one cue Meet_Greet_Request (and its UseCase, two MoveWorker IDs) ahead, a greeting on player 1's own client only.
+NPC::Move `0x6bc420` (slot 674, on the MoveWorker) runs, each time the NPC's idle timer `+0x5d8` is due and its `+0x4fa`
+is clear, the greeting test `0x6c5690` (call at `0x6bc6f9`): with an animation state (`+0x5a0`), X4's own player on
+foot (Player `+0x6ab8`, the "none" position) and the NPC's attention (`+0x1ec`) at least 10, it asks `0x3dde10`(player,
+m, npc, 0) at `0x6c579d` for the player in the NPC's frame and, within a distance and inside the NPC's view cone with
+the player facing it, posts a U::ObjectSignalledEvent at once (`0x9cb6f0`, PostEvent `0x99a3f0` at `0x6c5985`; through
+to MD: Meet_Greet_Request). The timer, the draws (move_rng), the attention and the animation plays agreed on the
+clients; the pose did not: `0x3dde10` composes each link from the published view cache, which client 1 renders around
+its own player and client 2 does not, so a test at its threshold answered on one client only. The call at `0x6c579d`
+goes through the same stub logic. Pins: the test's head through its first test (0x78 bytes) and the site's window
+(0x20 bytes from `0x6c5793`), both the same bytes in the hotfix.
+
+## 5 Dec: NPC to NPC
+
+The rerun with the second site still parted at the same tick; the cue's stack was the player branch's post, and all 54
+greeting tests were diverted on both clients. The test's other branch: the player farther than the greeting distance
+but within twice the option `+0x6100` of [`0x6cf1538`], the NPC in a room (an ancestor of class 0x54), it walks the
+room's other NPCs; for each one whose published view-cache flags (`+0x11c` of its bank, 0x10000: connected) are set
+and whose `+0x4fa` is clear it asks `0x3dde10`(other, m, npc, 0) at `0x6c5c90` and, within 5 m, the other inside the
+NPC's 30-degree cone and facing it, posts the same event for that other (`0x99a3f0` at `0x6c5ea8`) and sets the other's
+idle timer (`0x6a0d90`). That call goes through the stub too. A greeting site's call whose answer is within 10 m gets a
+row even when both answers agree (kind=near), so a split's call can be compared between the clients.
+
+## 6 Dec: the view word test
+
+The same branch's view word test at `0x6c5c3f` (test dword [bank * 0x80 + other + 0x11c], 0x10000) reads the publish's
+(`0x3d46b0`) copy of the live byte `+0xd1`, in the bank UniverseFrameUpdate rotates once per frame, after the frame's
+step if it had one: whether a step reads what the step before wrote depends on how this client's frames fell between
+the steps. 'sim' swaps the test for the live byte: the ten bytes after its opcode (`0x6c5c40`, one 16-byte block, one
+compare-and-swap) become test dword [rdi + 0xd0], 0xff00; nop (the byte `+0xd1`, the same flags for the jump after it).
+'observe' leaves the test alone. Status active= (swapped) and active_differs= (NPC calls whose other's published bit and
+live byte disagree; the published one read as X4 does: TLS `+0x314` picks `0x38f4ee0` or `0x38f4eb4`).

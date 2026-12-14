@@ -381,17 +381,6 @@ class OwnSettingsTest(unittest.TestCase):
                 with self.subTest(name=name, names_it=names_it):
                     self.former_session_param_after_a_start_that_held_it(name, 'true', names_it)
 
-    def test_the_throttle_levers_mode_is_the_players_own(self):
-        """9 Dec 2026: bidirectionalthrottle comes over (a one-way lever, as six of X4's own HOTAS and stick profiles say).
-        Until then every start took the line out, X4's default is two-way, so a one-way lever at rest asked for full reverse
-        thrust. The capturing PC records what its own switch makes of the axis and every PC replays it two-way
-        (lockstep_pilot_stock.h pstk_throttle_record): no PC's own switch reaches the simulation."""
-        self.own_param_comes_over_and_stays('bidirectionalthrottle', 'false')
-        self.assertIn('bidirectionalthrottle', ownsettings.FORMER_SESSION_PARAMS)
-        for names_it in (True, False):
-            with self.subTest(names_it=names_it):
-                self.former_session_param_after_a_start_that_held_it('bidirectionalthrottle', 'false', names_it)
-
     CONTROLLER_OPTIONS = (('togglemouselook', 'true', 'false'), ('gamepadmode', '1', '2'), ('improvedcontrollermode', '1', '0'))
 
     def test_controller_options_are_the_players_own(self):
@@ -602,6 +591,38 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertEqual(got['fullscreen'], 'true')
         self.assertNotIn('more from the multiplayer profile', profile.last_note)
 
+    def test_the_order_queue_question_never_asks_again(self):
+        """13 Dec, the owner: "the priority order popup keeps showing": X4's map asks its order-queue question while
+        config.xml has no orderqueue. The base writes 'keep' (X4's interaction menu while unset); the own answer wins;
+        an answer given in a multiplayer game stays at the next start."""
+        self.assertEqual(values(self.prepare() / 'config.xml')['orderqueue'], 'keep')       # the own config has none
+        self.assertNotIn('more from the multiplayer profile', profile.last_note)
+        self.assertEqual(values(self.prepare() / 'config.xml')['orderqueue'], 'keep')       # again, still not carried
+        self.assertNotIn('more from the multiplayer profile', profile.last_note)
+        lane = profile.prepare(profile.PROFILES[1], ['x4_lan_lab'], 1280, 720, root=self.root)   # a test lane: no import
+        self.assertEqual(values(lane / 'config.xml')['orderqueue'], 'keep')
+        (self.own / 'config.xml').write_text(OWN_CONFIG.replace('</root>', '  <orderqueue>clear</orderqueue>\n</root>'),
+                                             encoding='utf-8')
+        path = self.prepare()
+        self.assertEqual(values(path / 'config.xml')['orderqueue'], 'clear')                 # the player's own answer
+        self.play_and_change(path, config_edits=[('<orderqueue>clear</orderqueue>', '<orderqueue>keep</orderqueue>')])
+        self.assertEqual(values(self.prepare() / 'config.xml')['orderqueue'], 'keep')        # changed in a game: kept
+        self.assertNotIn('orderqueue', ownsettings.SESSION_CONFIG)
+
+    def test_the_upgrade_from_the_session_setting_asks_nothing(self):
+        """The upgrade from a start that kept orderqueue the session's (its STAMP's session_config names it, its base wrote
+        none): a value its game left is not carried as the player's (FORMER_SESSION_CONFIG, as togglemouselook on 9 Dec),
+        and the base's 'keep' is there: the question does not show."""
+        path = self.prepare()
+        stamp = json.loads((path / ownsettings.STAMP).read_text(encoding='utf-8'))
+        stamp['session_config'] = sorted(set(stamp['session_config']) | {'orderqueue'})
+        stamp['wrote'].pop('orderqueue', None)
+        (path / ownsettings.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+        config = (path / 'config.xml').read_text(encoding='utf-8').replace('<orderqueue>keep</orderqueue>',
+                                                                            '<orderqueue>clear</orderqueue>')
+        (path / 'config.xml').write_text(config, encoding='utf-8')
+        self.assertEqual(values(self.prepare() / 'config.xml')['orderqueue'], 'keep')
+
     def test_a_window_set_in_a_game_stays(self):
         """The player picks borderless and a resolution in X4's options in a game: both stay (borderless the own config
         has: an override; the resolution it lacks: kept from the multiplayer config)."""
@@ -682,12 +703,14 @@ class OwnSettingsTest(unittest.TestCase):
     def test_steering_shape_params_stay_x4s_default(self):
         deadzone = '    <param name="deadzone" value="20"/>\n'
         text = OWN_INPUTMAP.replace(deadzone, deadzone + '    <param name="yaw_into_roll" value="2"/>\n'
-                                    '    <param name="invert_mouse_yaw" value="true"/>\n')
+                                    '    <param name="invert_mouse_yaw" value="true"/>\n'
+                                    '    <param name="bidirectionalthrottle" value="false"/>\n')
         self.assertNotEqual(text, OWN_INPUTMAP)
         (self.own / 'inputmap.xml').write_text(text, encoding='utf-8')
         got = (self.prepare() / 'inputmap.xml').read_text(encoding='utf-8')
         self.assertEqual(got, OWN_INPUTMAP)      # those lines out, the rest byte for byte the player's
-        self.assertEqual(ownsettings.SESSION_PARAMS, {'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_roll'})
+        self.assertEqual(ownsettings.SESSION_PARAMS, {'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle',
+                                                      'invert_mouse_roll'})
         self.assertIn('invert_steering_pitch', got)              # yaw and pitch inversion come over
 
     def test_lobby_test_windows_import_nothing(self):
@@ -902,3 +925,41 @@ class SavedLoadoutsTests(unittest.TestCase):
         (path / 'loadouts.xml').write_bytes(OWN_LOADOUTS)
         path = profile.prepare(profile.PROFILES[0], ['x4_lan_lab'], 1280, 720, root=self.root)
         self.assertFalse((path / 'loadouts.xml').exists())
+
+
+class StationPlans(unittest.TestCase):
+    setUp = OwnSettingsTest.setUp
+    tearDown = OwnSettingsTest.tearDown
+    prepare = OwnSettingsTest.prepare
+    name = 'constructionplans.xml'
+    plans = (b'<plans><plan id="player_1" name="Pier &amp; storage">'
+             b'<entry index="1" macro="test_pier_macro"/></plan></plans>\n')
+
+    def test_keep_the_multiplayer_editor_file_across_resync_and_rejoin(self):
+        path = self.prepare()
+        (path / self.name).write_bytes(self.plans)
+        (path / 'save' / 'old.xml.gz').write_bytes(b'old')
+        self.assertEqual((self.prepare() / self.name).read_bytes(), self.plans)
+        self.assertFalse((path / 'save' / 'old.xml.gz').exists())
+        edited = self.plans.replace(b'Pier', b'Dock')
+        (path / self.name).write_bytes(edited)
+        with mock.patch.dict(os.environ, {'X4LS_OWN_SETTINGS': '0'}):
+            self.assertEqual((self.prepare() / self.name).read_bytes(), edited)
+
+    def test_no_import_no_resurrected_deletion_and_no_leak_to_another_player(self):
+        (self.own / self.name).write_bytes(b'<plans><plan id="other"/></plans>')
+        path = self.prepare()
+        self.assertFalse((path / self.name).exists())
+        (path / self.name).write_bytes(self.plans)
+        other = profile.prepare(profile.PROFILES[1], ['x'], root=self.root, own=self.own)
+        self.assertFalse((other / self.name).exists())
+        self.assertEqual((self.prepare() / self.name).read_bytes(), self.plans)
+        (path / self.name).unlink()
+        self.assertFalse((self.prepare() / self.name).exists())
+        self.assertEqual((self.own / self.name).read_bytes(), b'<plans><plan id="other"/></plans>')
+
+    def test_unattended_lane_starts_clean(self):
+        path = profile.prepare(profile.PROFILES[0], ['x'], root=self.root)
+        (path / self.name).write_bytes(self.plans)
+        profile.prepare(profile.PROFILES[0], ['x'], root=self.root)
+        self.assertFalse((path / self.name).exists())

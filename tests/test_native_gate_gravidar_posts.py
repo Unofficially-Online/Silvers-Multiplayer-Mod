@@ -1,6 +1,6 @@
 """Gravidar has_scanned contact changes: probe arming/refusals/row drain (LuaJIT, mock
 gate) and the census join (census_gravidar_posts.py). Native recording is covered by
-src/native/engine/test_lockstep_gravidar_posts.h; no X4 is involved here."""
+src/native/engine/determinism/scripts/radar/tests/test_gravidar_posts.h; no X4 is involved here."""
 import importlib.util
 from pathlib import Path
 import sys

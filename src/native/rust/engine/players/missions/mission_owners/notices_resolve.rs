@@ -1,0 +1,155 @@
+//! A player's own notices and the shared groups: an event frame of an unowned cue in a notice script, whose event
+//! names a player's ship or that player, is that player's frame (Modes frames are player 1's); with shared groups
+//! the rule holds in every script but the denied ones, for slots 2..N, by the event's object only.
+use x4::Address;
+use x4::data::{cue, script_value};
+
+use super::c_api::{self, FRAME_SOURCE_CUE, NAME_BYTES, sample_u32, sample_u64};
+use super::owners_find::{self, script_of};
+use super::place_resolve;
+use super::state::{STATE, count};
+use super::types::{NOTICE_NAMES, NOTICE_SCRIPTS, NOTICE_SEEN, SLOTS_U32};
+
+/// This cue is of one of the notice scripts (the script object is remembered either way) (mpp_notice_script).
+pub fn notice_script(cue_at: Address) -> bool {
+    let script = match script_of(cue_at) {
+        Some(script) if script != 0 => script as usize,
+        _ => return false,
+    };
+    if (0..NOTICE_SCRIPTS).any(|i| STATE.notice_scripts.at(i) == script) {
+        return true;
+    }
+    let seen = (script >> 4) % NOTICE_SEEN;
+    if STATE.notice_not.at(seen) == script {
+        return false;
+    }
+    let mut name = [0u8; NAME_BYTES];
+    let n = owners_find::script_name(script as u64, &mut name);
+    if n > 0 {
+        let read = &name[..n as usize];
+        if let Some(i) = NOTICE_NAMES.iter().position(|&known| read == known) {
+            STATE.notice_scripts.set_at(i, script);
+            return true;
+        }
+    }
+    STATE.notice_not.set_at(seen, script);
+    false
+}
+
+/// A component's ID, 0 when unreadable (mpp_id_at).
+fn id_at(object: Address) -> u64 {
+    if object.is_null() {
+        0
+    } else {
+        sample_u64(object.offset(x4::data::component::RUNTIME_ID.offset)).unwrap_or(0)
+    }
+}
+
+/// The slot whose ship (its pilot slot's, or the one it sits in), player or player's ship computer has this
+/// component ID; 0 none (mpp_slot_by_id).
+pub fn slot_by_id(id: u64) -> u32 {
+    if id == 0 {
+        return 0;
+    }
+    for k in 1..=SLOTS_U32 {
+        if c_api::pilot_resolved(k - 1) != 0 && c_api::pilot_runtime(k - 1) == id {
+            return k;
+        }
+        if k >= 2 {
+            let ship = c_api::slot_ship(k);
+            let player = c_api::slot_player(k);
+            if (!ship.is_null() && id_at(ship) == id) || (!player.is_null() && id_at(player) == id) {
+                return k;
+            }
+        }
+    }
+    let p1 = c_api::slot_p1();
+    if !p1.is_null() && id_at(p1) == id {
+        return 1;
+    }
+    c_api::computer_slot_by_id(id)
+}
+
+/// A frame of another script than the notices': slot k >= 2 whose ship or player its event's object is, 0 none
+/// (mpp_group_slot).
+fn group_slot(cue_at: Address, id: u64) -> u32 {
+    let k = slot_by_id(id);
+    if !(2..=SLOTS_U32).contains(&k) || place_resolve::script_denied(cue_at) {
+        return 0;
+    }
+    count(&STATE.counts.group_frames);
+    k
+}
+
+/// The event's typed value at (kind, value): its component ID when the kind is a component (C's sample_read
+/// chain: kind, then the value only when the kind matched).
+fn component_value(cue_at: Address, kind_at: usize, value_at: usize) -> Option<u64> {
+    if sample_u32(cue_at.offset(kind_at))? != script_value::proposed::KIND_COMPONENT {
+        return None;
+    }
+    sample_u64(cue_at.offset(value_at)).filter(|&id| id != 0)
+}
+
+/// The slot whose notice this frame is, 0 none: by the event's object, else its parameter, else an open scope of
+/// slots 2..N (the scope says whose deed an event about nobody is) (mpp_notice_slot).
+pub fn notice_slot(cue_at: Address) -> u32 {
+    if c_api::frame_present() == 0
+        || c_api::frame_source() != FRAME_SOURCE_CUE
+        || !owners_find::is_cue_at(cue_at)
+    {
+        return 0;
+    }
+    let scope = c_api::scope_slot();
+    let object = component_value(cue_at, cue::EVENT_OBJECT_KIND, cue::EVENT_OBJECT);
+    let param = component_value(cue_at, cue::EVENT_PARAM_KIND, cue::proposed::EVENT_PARAM);
+    let scoped = (2..=SLOTS_U32).contains(&scope);
+    if object.is_none() && param.is_none() && !scoped {
+        return 0;
+    }
+    if STATE.notices_on.get() == 0 || !notice_script(cue_at) {
+        return match object {
+            Some(id) if STATE.groups_on.get() != 0 => group_slot(cue_at, id),
+            _ => 0,
+        };
+    }
+    let mut k = object.map_or(0, slot_by_id);
+    let forward = c_api::forward_slot();
+    if k == 1 && forward >= 2 && c_api::scope_slot() == forward {
+        k = forward;
+        count(&STATE.counts.notice_forwarded);
+    }
+    // An attack event names the attacker as its parameter, not its object.
+    if k == 0
+        && let Some(id) = param
+    {
+        k = slot_by_id(id);
+        if k != 0 {
+            count(&STATE.counts.notice_param);
+        }
+    }
+    if k == 0 && scoped {
+        k = scope;
+        count(&STATE.counts.notice_scoped);
+    }
+    k
+}
+
+/// A notice frame of slot k begins (mpp_notice_enter).
+pub fn notice_enter(k: u32) {
+    if STATE.notice_depth.get() == 0 {
+        STATE.notice_open.set(k);
+    }
+    STATE.notice_depth.bump();
+    count(&STATE.counts.notice_frames);
+}
+
+/// ...and ends (mpp_notice_leave).
+pub fn notice_leave() {
+    let depth = STATE.notice_depth.get();
+    if depth != 0 {
+        STATE.notice_depth.set(depth - 1);
+        if depth == 1 {
+            STATE.notice_open.set(0);
+        }
+    }
+}

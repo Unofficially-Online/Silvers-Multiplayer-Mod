@@ -1,13 +1,13 @@
-"""Stock piloting (lockstep_pilot_stock.h, stop reason 155): slot 1 flies through X4's own player
+"""Stock piloting (players/input/pilot_stock.h, stop reason 155): slot 1 flies through X4's own player
 control path on every client from client 1's recorded stock dispatch stream; with
-native_gate_pilot_stock_slots = 'all' slot 2 too, from client 2's (lockstep_pilot_slots.h, stop
+native_gate_pilot_stock_slots = 'all' slot 2 too, from client 2's (players/slots/pilot_slots.h, stop
 reason 161: slot 2's own player and PlayerController in a slot scope on every client).
 
 Covers the probe (two synthetic clients under LuaJIT with the real probe and input multiplexer and
 a mocked gate: arming, the 'stock' section, staging and receipts), the sandbox builder's
 --controls stock block and the option checker's stock rules. The native half (record codec,
 capture, staging, replay, SPACE split, cursor, settings fingerprint, pins) is tested in C:
-src/native/engine/test_lockstep_pilot_stock.h through test_lockstep_gate.c."""
+src/native/engine/players/input/tests/test_pilot_stock.h through core/tests/test_gate.c."""
 import math
 import contextlib
 import importlib.util
@@ -348,8 +348,6 @@ class StockProbeTests(unittest.TestCase):
                            (dict(native_gate_pilot_present=True, native_gate_pilot_stock_slots=None), 'needs stock slots')):
             errors = StockClient(1, **extra).errors()
             self.assertTrue(errors and why in errors[0], errors)
-        errors = StockClient(2, slots_all=True, native_gate_pilot_present=True, native_gate_pilot_camera_follow=[False, True]).errors()
-        self.assertTrue(errors and 'excludes camera follow' in errors[0], errors)
 
     def test_death_is_off_unless_asked_and_arms_after_the_stock_slots(self):
         client = StockClient(2, slots_all=True)
@@ -526,7 +524,7 @@ class StockBuilderTests(unittest.TestCase):
         stock, default = config_args('--controls', 'stock'), config_args()
         self.assertEqual([line for line in default if line not in stock], ["X4LAN_CONFIG.native_gate_pilot_device = {'kbm','xinput'}"])
         self.assertEqual([line for line in stock if line not in default], [
-            "-- stock piloting: lockstep_pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
+            "-- stock piloting: players/input/pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
             'X4LAN_CONFIG.native_gate_pilot_stock = true',
             "X4LAN_CONFIG.native_gate_pilot_capture_source = {'stock','device'}",
             "X4LAN_CONFIG.native_gate_pilot_device = {false,'xinput'}"])
@@ -557,8 +555,7 @@ class StockBuilderTests(unittest.TestCase):
         self.assertIn('X4LAN_CONFIG.native_gate_pilot_present = true', present)
         self.assertIn("X4LAN_CONFIG.native_gate_pilot_present = 'camera'",
                       config_args('--controls', 'stock', '--stock-slots', 'all', '--present', 'camera'))
-        for extra in (['--controls', 'stock', '--present'], ['--present'],
-                      ['--controls', 'stock', '--stock-slots', 'all', '--present', '--camera-follow']):
+        for extra in (['--controls', 'stock', '--present'], ['--present']):
             with self.assertRaises(SystemExit, msg=extra), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 sandbox.main(['config', *extra])
         # The block arms both clients in the probe and passes the option checker.
@@ -673,18 +670,14 @@ class StockOptionTests(unittest.TestCase):
                             ('native_gate_pilot_death_suit needs native_gate_pilot_ship_state', dict(native_gate_pilot_death='true', native_gate_pilot_death_suit='true', native_gate_pilot_present='true', native_gate_pilot_ship_state=None)),
                             ('native_gate_pilot_death_suit must be true', dict(native_gate_pilot_death='true', native_gate_pilot_death_suit="'yes'", native_gate_pilot_present='true', native_gate_pilot_ship_state='true'))):
             self.assertIn(rule, stock_failures(stock_config(**both, **extra)))
-        # Presentation: stock slots and the render split, no camera follow or anchor.
+        # Presentation: stock slots and the render split.
         self.assertEqual(stock_failures(stock_config(**dict(both, native_gate_pilot_stock_script="{'demo3','demo4'}"))), [])
         self.assertEqual(stock_failures(stock_config(**both, native_gate_pilot_present='true')), [])
         self.assertEqual(stock_failures(stock_config(**both, native_gate_pilot_present="'camera'")), [])
         for rule, override in (('native_gate_pilot_present must be true or camera', dict(both, native_gate_pilot_present="'yes'")),
                                ('native_gate_pilot_present needs native_gate_pilot_stock_slots', dict(native_gate_pilot_present='true')),
                                ('native_gate_pilot_present needs native_gate_render_rng_split',
-                                dict(both, native_gate_pilot_present='true', native_gate_render_rng_split=None)),
-                               ('native_gate_pilot_present excludes native_gate_pilot_camera_follow',
-                                dict(both, native_gate_pilot_present='true', native_gate_pilot_camera_follow='{false,true}')),
-                               ('native_gate_pilot_present excludes native_gate_camera_anchor',
-                                dict(both, native_gate_pilot_present='true', native_gate_camera_anchor='{client=2,slot=2}'))):
+                                dict(both, native_gate_pilot_present='true', native_gate_render_rng_split=None))):
             with self.subTest(rule):
                 self.assertIn(rule, stock_failures(stock_config(**override)))
         self.assertFalse([f for f in stock_failures(stock_config(native_gate_hit_claims="'victim'")) if 'stock' in f])

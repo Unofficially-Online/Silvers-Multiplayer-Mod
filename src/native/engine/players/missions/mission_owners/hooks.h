@@ -1,0 +1,295 @@
+/* Mission owners, part: root instances and the MD scheduler's calls. */
+
+/* ---- New root instances follow their slot: the constructor's hook ---- */
+
+/* X4's two calls that make root instances go through mpp_create_hook. A frame's cue is the static cue
+ * while it makes an instance, so the frame rule never sees the instance being made: the constructor does. */
+static const uint32_t mpp_create_site[MPP_CREATE_SITES] = {0x111c472u, 0x111cc68u};
+/* The hooks' page and sites: written at install and uninstall, on the frame thread. */
+static unsigned char *mpp_page;
+static unsigned char mpp_site_original[MPP_CREATE_SITES][5], mpp_site_patched[MPP_CREATE_SITES][5];
+static int mpp_site_installed[MPP_CREATE_SITES], mpp_hook_restored;
+static const char *mpp_hook_why = "-";
+/* A root instance was made: while slot k's own work runs in its scope (its offers' generation, or a frame of
+ * a cue it owns further up the MD stack), the new instance is slot k's. */
+static void mpp_created_root(const unsigned char *made) {
+    const unsigned scope = pstk_scope_slot;
+    uint64_t id = 0;
+    if (!mpp_armed || !made || GetCurrentThreadId() != ui_thread) {
+        return;
+    }
+    /* Slot 1's own work: a frame of a cue slot 1 owns, outside every scope. */
+    const unsigned k = scope ? scope : (mpp_notices_on || mpp_gen1_depth) && mpp_depth1 ? 1u : 0u;
+    if (k < 1 || k > PILOT_SLOTS || (k >= 2 && !(mpp_generating == k || mpp_depth))) {
+        return;
+    }
+    InterlockedIncrement64(&mpp_created);
+    if (mpp_slot_of(made) == k) {
+        return; /* already slot k's through its parents (an instantiating sub-cue of an owned tree) */
+    }
+    if (read_local(made + MPP_CUE_ID, &id, 8) && id && !mpp_owner_of(id) && mpp_claim_id(k, id)) {
+        InterlockedIncrement64(&mpp_generated);
+        if (mpp_notice_depth && mpp_notice_open == k) {
+            InterlockedIncrement64(&mpp_notice_claims);
+        }
+        if (k == 1 && mpp_gen1_depth) {
+            InterlockedIncrement64(&mpp_gen1_claims);
+        }
+    }
+}
+static __attribute__((noinline)) void *mpp_create_hook(void *self, void *model, void *parent) {
+    void *made = ((mpp_create_fn)(X4P(MPP_CREATE)))(self, model, parent);
+    if (!parent) {
+        mpp_created_root(made);
+    }
+    return made;
+}
+
+/* ---- The MD scheduler's own calls ---- */
+
+/* Three kinds of the scheduler's due entries ran in no frame of anybody: a cue's delayed actions, a
+ * pending state and a forced cue. They now go through mpp_frame_enter and mpp_frame_leave. Kinds 3 and 4
+ * by re-pointing their calls; kind 2 by a stub at the branch that leads to its call, whose bytes another
+ * module exchanges. Armed after the modules that pin the whole scheduler routine; a build that differs
+ * keeps X4's calls. */
+static const struct {
+    uint32_t site, target;
+} mpp_sched_site[MPP_SCHED_SITES] = {
+        {MPP_SCHED_BRANCH, 0}, {0x1122071u, 0x111e0a0u}, {0x1122064u, 0x111cbe0u}};
+static const unsigned char mpp_sched_branch[5] = {0x74, 0x42, 0x83, 0xe9, 0x01};
+static unsigned char mpp_sched_original[MPP_SCHED_SITES][5], mpp_sched_patched[MPP_SCHED_SITES][5];
+static int mpp_sched_installed[MPP_SCHED_SITES];
+static volatile LONG64 mpp_sched_calls[MPP_SCHED_SITES];
+/* X4's call of kind i as a frame of the cue. */
+static void mpp_sched_run(unsigned i, void *cue) {
+    InterlockedIncrement64(&mpp_sched_calls[i]);
+    const unsigned code = mpp_frame_enter(cue);
+    ((void (*)(void *))(X4P((i ? mpp_sched_site[i].target : MPP_SCHED_ACTIONS))))(cue);
+    mpp_frame_leave(code); /* the cue may be gone by now: the code alone says what to leave */
+}
+static __attribute__((noinline)) void mpp_sched_actions(void *cue) {
+    mpp_sched_run(0, cue);
+}
+static __attribute__((noinline)) void mpp_sched_state(void *cue) {
+    mpp_sched_run(1, cue);
+}
+static __attribute__((noinline)) void mpp_sched_force(void *cue) {
+    mpp_sched_run(2, cue);
+}
+/* The dispatch block as X4 has it, the branch, and each call as `mov rcx,rsi; call <its routine>`. */
+static int mpp_sched_pins(void) {
+    static const unsigned char cue_arg[3] = {0x48, 0x8b, 0xce};
+    if (!hash_ok(X4P(MPP_SCHED_BLOCK), MPP_SCHED_BLOCK_SIZE, MPP_SCHED_BLOCK_SHA) ||
+        memcmp(X4P(MPP_SCHED_BRANCH), mpp_sched_branch, 5)) {
+        return 0;
+    }
+    for (unsigned i = 1; i < MPP_SCHED_SITES; i++) {
+        unsigned char bytes[5], before[3];
+        int32_t rel;
+        if (!read_local(X4P(mpp_sched_site[i].site), bytes, 5) || bytes[0] != 0xe8 ||
+            !read_local(X4P(mpp_sched_site[i].site) - 3, before, 3) || memcmp(before, cue_arg, 3)) {
+            return 0;
+        }
+        memcpy(&rel, bytes + 1, 4);
+        if (X4REL(mpp_sched_site[i].site + 5u, rel) != mpp_sched_site[i].target) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static int mpp_write5(unsigned char *at, const unsigned char *bytes) {
+    DWORD old, ignored;
+    if (!VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old)) {
+        return 0;
+    }
+    memcpy(at, bytes, 5);
+    VirtualProtect(at, 5, old, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), at, 5);
+    return 1;
+}
+/* X4's three calls back, each only where our bytes are still there. */
+static void mpp_sched_uninstall(void) {
+    for (unsigned i = 0; i < MPP_SCHED_SITES; i++) {
+        if (mpp_sched_installed[i] && !memcmp(X4P(mpp_sched_site[i].site), mpp_sched_patched[i], 5) &&
+            mpp_write5(X4P(mpp_sched_site[i].site), mpp_sched_original[i])) {
+            mpp_sched_installed[i] = 0;
+        }
+    }
+}
+/* Kind 2's stub: kind 2 calls the hook, then the loop; any other kind does X4's next test and goes back. */
+static void mpp_sched_branch_stub(unsigned char *at) {
+    const void *hook = (void *)mpp_sched_actions;
+    at[0] = 0x75;
+    at[1] = 0x1d;
+    at[2] = 0x48;
+    at[3] = 0x8b;
+    at[4] = 0xce;
+    at[5] = 0x48;
+    at[6] = 0xb8;
+    memcpy(at + 7, &hook, 8);
+    at[15] = 0xff;
+    at[16] = 0xd0;
+    pview_abs_jump(at + 17, X4P(MPP_SCHED_LOOP));
+    at[31] = 0x83;
+    at[32] = 0xe9;
+    at[33] = 0x01;
+    pview_abs_jump(at + 34, X4P(MPP_SCHED_BRANCH_BACK));
+}
+/* Kind 2's stub calls in the scheduler's frame, so it needs an unwind entry; the other two only jump. */
+static int mpp_sched_unwind(void) {
+    return unwind_stub_add("mission_owners schedule", mpp_page + MPP_SCHED_STUBS, 64, MPP_SCHED_BRANCH, NULL,
+                           0) != NULL;
+}
+/* Installs the three calls, all or none; returns how many are in. */
+static int mpp_sched_arm(void) {
+    DWORD old, ignored;
+    if (mpp_sched_installed[0]) {
+        return (int)MPP_SCHED_SITES;
+    }
+    if (!mpp_armed || !mpp_page || GetCurrentThreadId() != ui_thread || !mpp_sched_pins()) {
+        return 0;
+    }
+    if (!VirtualProtect(mpp_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
+        return 0;
+    }
+    memset(mpp_page + MPP_SCHED_STUBS, 0xcc, 64 + 32 * 2);
+    mpp_sched_branch_stub(mpp_page + MPP_SCHED_STUBS);
+    pview_abs_jump(mpp_page + MPP_SCHED_STUBS + 64, (void *)mpp_sched_state);
+    pview_abs_jump(mpp_page + MPP_SCHED_STUBS + 96, (void *)mpp_sched_force);
+    if (!VirtualProtect(mpp_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
+        return 0;
+    }
+    FlushInstructionCache(GetCurrentProcess(), mpp_page, PVIEW_PAGE);
+    if (!mpp_sched_unwind()) {
+        return 0;
+    }
+    for (unsigned i = 0; i < MPP_SCHED_SITES; i++) {
+        const unsigned char *stub = mpp_page + MPP_SCHED_STUBS + (i ? 32u + 32u * i : 0u);
+        const int32_t rel = (int32_t)((intptr_t)stub - (intptr_t)(X4P(mpp_sched_site[i].site) + 5));
+        memcpy(mpp_sched_original[i], X4P(mpp_sched_site[i].site), 5);
+        mpp_sched_patched[i][0] = i ? 0xe8 : 0xe9;
+        memcpy(mpp_sched_patched[i] + 1, &rel, 4);
+    }
+    for (unsigned i = 0; i < MPP_SCHED_SITES; i++) {
+        if (!mpp_write5(X4P(mpp_sched_site[i].site), mpp_sched_patched[i])) {
+            mpp_sched_uninstall();
+            return 0;
+        }
+        mpp_sched_installed[i] = 1;
+    }
+    return (int)MPP_SCHED_SITES;
+}
+
+/* ---- New root instances follow their slot: pins, install, uninstall ---- */
+
+/* The constructor's head, and the two calls as X4 has them, each after the argument "no parent". */
+static int mpp_create_pins(void) {
+    static const unsigned char no_parent[3] = {0x45, 0x33, 0xc0};
+    if (!hash_ok(X4P(MPP_CREATE), 101, "e8b5c180ed3f9f257feac249d4a982a0405f5ccdaca35a1fe66d986254d2bb6d")) {
+        return 0;
+    }
+    for (unsigned i = 0; i < MPP_CREATE_SITES; i++) {
+        unsigned char bytes[5], before[9];
+        int32_t rel;
+        if (!read_local(X4P(mpp_create_site[i]), bytes, 5) || bytes[0] != 0xe8 ||
+            !read_local(X4P(mpp_create_site[i]) - 9, before, 9) || memcmp(before, no_parent, 3)) {
+            return 0;
+        }
+        memcpy(&rel, bytes + 1, 4);
+        if (X4REL(mpp_create_site[i] + 5u, rel) != MPP_CREATE) {
+            return 0;
+        }
+    }
+    return 1;
+}
+/* Writes 5 bytes at constructor call i. */
+static int mpp_site_write(unsigned i, const unsigned char *bytes) {
+    unsigned char *at = X4P(mpp_create_site[i]);
+    DWORD old, ignored;
+    if (!VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old)) {
+        return 0;
+    }
+    memcpy(at, bytes, 5);
+    VirtualProtect(at, 5, old, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), at, 5);
+    return 1;
+}
+/* X4's two calls back; 0 when one was not ours any more. */
+static int mpp_hook_uninstall(void) {
+    int ok = 1;
+    for (unsigned i = 0; i < MPP_CREATE_SITES; i++) {
+        if (mpp_site_installed[i]) {
+            if (!memcmp(X4P(mpp_create_site[i]), mpp_site_patched[i], 5) &&
+                mpp_site_write(i, mpp_site_original[i])) {
+                mpp_site_installed[i] = 0;
+            } else {
+                ok = 0;
+            }
+        }
+    }
+    return ok;
+}
+/* The page near the image with the jump to mpp_create_hook, and the two calls re-pointed; 0 and why.
+ * On the frame thread at the arming: MD runs on this thread, so no call is inside the two sites now. */
+static int mpp_hook_install(void) {
+    DWORD old, ignored;
+    if (mpp_site_installed[0] && mpp_site_installed[1]) {
+        return 1;
+    }
+    if (GetCurrentThreadId() != ui_thread) {
+        mpp_hook_why = "thread";
+        return 0;
+    }
+    if (!mpp_create_pins()) {
+        mpp_hook_why = "pins";
+        return 0;
+    }
+    if (!mpp_page) {
+        const uintptr_t at = (uintptr_t)(X4P(MPP_CREATE)) & ~(uintptr_t)65535;
+        for (uintptr_t distance = 65536; distance < 0x70000000 && !mpp_page; distance += 65536) {
+            for (int sign = -1; sign <= 1 && !mpp_page; sign += 2) {
+                unsigned char *p = VirtualAlloc((void *)(sign < 0 ? at - distance : at + distance),
+                                                PVIEW_PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+                if (!p) {
+                    continue;
+                }
+                const intptr_t d = (intptr_t)p - (intptr_t)(X4P(MPP_CREATE));
+                if (d > INT32_MIN + 0x1000000 && d < INT32_MAX - 0x1000000) {
+                    mpp_page = p;
+                } else {
+                    VirtualFree(p, 0, MEM_RELEASE);
+                }
+            }
+        }
+        if (!mpp_page) {
+            mpp_hook_why = "page";
+            return 0;
+        }
+    }
+    if (!VirtualProtect(mpp_page, PVIEW_PAGE, PAGE_READWRITE, &old)) {
+        mpp_hook_why = "page_protect";
+        return 0;
+    }
+    memset(mpp_page, 0xcc, 64);
+    pview_abs_jump(mpp_page, (void *)mpp_create_hook);
+    if (!VirtualProtect(mpp_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
+        mpp_hook_why = "page_protect";
+        return 0;
+    }
+    FlushInstructionCache(GetCurrentProcess(), mpp_page, PVIEW_PAGE);
+    for (unsigned i = 0; i < MPP_CREATE_SITES; i++) {
+        const int32_t rel = (int32_t)((intptr_t)mpp_page - (intptr_t)(X4P(mpp_create_site[i]) + 5));
+        memcpy(mpp_site_original[i], X4P(mpp_create_site[i]), 5);
+        mpp_site_patched[i][0] = 0xe8;
+        memcpy(mpp_site_patched[i] + 1, &rel, 4);
+    }
+    for (unsigned i = 0; i < MPP_CREATE_SITES; i++) {
+        if (!mpp_site_write(i, mpp_site_patched[i])) {
+            mpp_hook_uninstall();
+            mpp_hook_why = "site_write";
+            return 0;
+        }
+        mpp_site_installed[i] = 1;
+    }
+    return 1;
+}

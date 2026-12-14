@@ -1,4 +1,4 @@
-/* native_gate_area_jobs on the Linux gate: the Linux twin of lockstep_area_jobs.h (a Windows session default), the
+/* native_gate_area_jobs on the Linux gate: the Linux twin of determinism/threads/area_jobs.h (a Windows session default), the
  * same three jobs run at the tick of their request, the same keyed word, the same status text. Included by gate_linux.c
  * after gate_fit_trace.h.
  *
@@ -31,134 +31,265 @@
 #define LXAJ_DOMAIN 0x58344c415245414aULL /* "X4LAREAJ", Windows' AREAJ_DOMAIN */
 #define LXAJ_SITES 3u
 #define LXAJ_STOP_REASON 220u
-typedef int (*lxaj_queue_fn)(void *,void *,void *,unsigned,unsigned);
-typedef void (*lxaj_job_fn)(void *,void *);
+typedef int (*lxaj_queue_fn)(void *, void *, void *, unsigned, unsigned);
+typedef void (*lxaj_job_fn)(void *, void *);
 typedef struct {
     const char *name;
-    uint32_t call,thunk,body;
+    uint32_t call, thunk, body;
     const char *pins[3];
-    int installed;volatile int64_t inlined;
+    int installed;
+    volatile int64_t inlined;
 } lxaj_site;
-static lxaj_site lxaj_sites[LXAJ_SITES]={
-    {"area",0x1d1fba3u,0x1297850u,0x12815c0u,{"areaj_area_ask","areaj_area_thunk","areaj_area_body"},0,0},
-    {"construction",0xe57e44u,0x189b230u,0x1828fa0u,{"areaj_construction_ask","areaj_construction_thunk","areaj_construction_body"},0,0},
-    {"probe",0x12e94e6u,0x12f69b0u,0x12cda50u,{"areaj_probe_ask","areaj_probe_thunk","areaj_probe_body"},0,0},
+static lxaj_site lxaj_sites[LXAJ_SITES] = {
+        {"area",
+         0x1d1fba3u,
+         0x1297850u,
+         0x12815c0u,
+         {"areaj_area_ask", "areaj_area_thunk", "areaj_area_body"},
+         0,
+         0},
+        {"construction",
+         0xe57e44u,
+         0x189b230u,
+         0x1828fa0u,
+         {"areaj_construction_ask", "areaj_construction_thunk", "areaj_construction_body"},
+         0,
+         0},
+        {"probe",
+         0x12e94e6u,
+         0x12f69b0u,
+         0x12cda50u,
+         {"areaj_probe_ask", "areaj_probe_thunk", "areaj_probe_body"},
+         0,
+         0},
 };
 static unsigned char *lxaj_page;
-static const char *lxaj_why="-";
-static volatile int64_t lxaj_forwarded,lxaj_failed;
-static uint64_t lxaj_tick=UINT64_MAX;
+static const char *lxaj_why = "-";
+static volatile int64_t lxaj_forwarded, lxaj_failed;
+static uint64_t lxaj_tick = UINT64_MAX;
 static uint64_t lxaj_ordinal;
-static lxaj_queue_fn lxaj_queue_override;   /* tests: in place of QueueJob */
-static lxaj_job_fn lxaj_job_override;       /* tests: in place of the site's callback */
+static lxaj_queue_fn lxaj_queue_override; /* tests: in place of QueueJob */
+static lxaj_job_fn lxaj_job_override; /* tests: in place of the site's callback */
 /* The site whose job this is: its callback, and the payload's body. */
-static lxaj_site *lxaj_site_of(const void *callback,const void *payload) {
-    void *object=NULL,*body=NULL;
-    if(!callback || !payload || !gate_read_local(payload,&object,8) || !gate_read_local((const unsigned char *)payload+8,&body,8) || !object) return NULL;
-    for(unsigned i=0;i<LXAJ_SITES;i++)
-        if(lxaj_sites[i].installed && callback==(const void *)LX(lxaj_sites[i].thunk) && body==(void *)LX(lxaj_sites[i].body)) return &lxaj_sites[i];
+static lxaj_site *lxaj_site_of(const void *callback, const void *payload) {
+    void *object = NULL, *body = NULL;
+    if (!callback || !payload || !gate_read_local(payload, &object, 8) ||
+        !gate_read_local((const unsigned char *)payload + 8, &body, 8) || !object) {
+        return NULL;
+    }
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        if (lxaj_sites[i].installed && callback == (const void *)LX(lxaj_sites[i].thunk) &&
+            body == (void *)LX(lxaj_sites[i].body)) {
+            return &lxaj_sites[i];
+        }
+    }
     return NULL;
 }
 /* The job on the asking thread with a job thread's TLS context, then the thread's own context back. */
-static void lxaj_run(lxaj_job_fn job,void *payload,unsigned char *tls) {
-    uint64_t old_time,old_previous,old_rng,zero=0;uint32_t old_view,zero_view=0;
-    if(stats.issued!=lxaj_tick) {lxaj_tick=stats.issued;lxaj_ordinal=0;}
-    const uint64_t seed=lockstep_seed(LXAJ_DOMAIN,stats.issued,++lxaj_ordinal,0,0,0);
-    memcpy(&old_time,tls+GATE_TLS_LINUX_TIME,8);memcpy(&old_previous,tls+GATE_TLS_LINUX_PREVIOUS_TIME,8);
-    memcpy(&old_rng,tls+GATE_TLS_LINUX_RNG,8);memcpy(&old_view,tls+GATE_TLS_LINUX_VIEW,4);
-    memcpy(tls+GATE_TLS_LINUX_TIME,&zero,8);memcpy(tls+GATE_TLS_LINUX_PREVIOUS_TIME,&zero,8);
-    memcpy(tls+GATE_TLS_LINUX_RNG,&seed,8);memcpy(tls+GATE_TLS_LINUX_VIEW,&zero_view,4);
-    job(payload,NULL);
-    memcpy(tls+GATE_TLS_LINUX_TIME,&old_time,8);memcpy(tls+GATE_TLS_LINUX_PREVIOUS_TIME,&old_previous,8);
-    memcpy(tls+GATE_TLS_LINUX_RNG,&old_rng,8);memcpy(tls+GATE_TLS_LINUX_VIEW,&old_view,4);
+static void lxaj_run(lxaj_job_fn job, void *payload, unsigned char *tls) {
+    uint64_t old_time, old_previous, old_rng, zero = 0;
+    uint32_t old_view, zero_view = 0;
+    if (stats.issued != lxaj_tick) {
+        lxaj_tick = stats.issued;
+        lxaj_ordinal = 0;
+    }
+    const uint64_t seed = lockstep_seed(LXAJ_DOMAIN, stats.issued, ++lxaj_ordinal, 0, 0, 0);
+    memcpy(&old_time, tls + GATE_TLS_LINUX_TIME, 8);
+    memcpy(&old_previous, tls + GATE_TLS_LINUX_PREVIOUS_TIME, 8);
+    memcpy(&old_rng, tls + GATE_TLS_LINUX_RNG, 8);
+    memcpy(&old_view, tls + GATE_TLS_LINUX_VIEW, 4);
+    memcpy(tls + GATE_TLS_LINUX_TIME, &zero, 8);
+    memcpy(tls + GATE_TLS_LINUX_PREVIOUS_TIME, &zero, 8);
+    memcpy(tls + GATE_TLS_LINUX_RNG, &seed, 8);
+    memcpy(tls + GATE_TLS_LINUX_VIEW, &zero_view, 4);
+    job(payload, NULL);
+    memcpy(tls + GATE_TLS_LINUX_TIME, &old_time, 8);
+    memcpy(tls + GATE_TLS_LINUX_PREVIOUS_TIME, &old_previous, 8);
+    memcpy(tls + GATE_TLS_LINUX_RNG, &old_rng, 8);
+    memcpy(tls + GATE_TLS_LINUX_VIEW, &old_view, 4);
 }
-static int lxaj_queue_impl(lxaj_queue_fn queue,unsigned char *tls,void *manager,void *callback,void *payload,unsigned category,unsigned priority) {
-    lxaj_site *s=tls?lxaj_site_of(callback,payload):NULL;
-    if(!s) {__atomic_add_fetch(&lxaj_forwarded,1,__ATOMIC_SEQ_CST);return queue(manager,callback,payload,category,priority);}
-    lxaj_run(lxaj_job_override?lxaj_job_override:(lxaj_job_fn)callback,payload,tls);
-    __atomic_add_fetch(&s->inlined,1,__ATOMIC_SEQ_CST);
+static int lxaj_queue_impl(lxaj_queue_fn queue, unsigned char *tls, void *manager, void *callback,
+                           void *payload, unsigned category, unsigned priority) {
+    lxaj_site *s = tls ? lxaj_site_of(callback, payload) : NULL;
+    if (!s) {
+        __atomic_add_fetch(&lxaj_forwarded, 1, __ATOMIC_SEQ_CST);
+        return queue(manager, callback, payload, category, priority);
+    }
+    lxaj_run(lxaj_job_override ? lxaj_job_override : (lxaj_job_fn)callback, payload, tls);
+    __atomic_add_fetch(&s->inlined, 1, __ATOMIC_SEQ_CST);
     return 0;
 }
-static int lxaj_queue(void *manager,void *callback,void *payload,unsigned category,unsigned priority) {
-    return lxaj_queue_impl(lxaj_queue_override?lxaj_queue_override:(lxaj_queue_fn)(void *)LX(LXAJ_QUEUE_VA),gate_tls_self(),
-                           manager,callback,payload,category,priority);
+static int lxaj_queue(void *manager, void *callback, void *payload, unsigned category, unsigned priority) {
+    return lxaj_queue_impl(lxaj_queue_override ? lxaj_queue_override
+                                               : (lxaj_queue_fn)(void *)LX(LXAJ_QUEUE_VA),
+                           gate_tls_self(), manager, callback, payload, category, priority);
 }
 /* A site's call: 0 QueueJob, 1 our page, -1 anything else. */
-static int lxaj_rel(uint32_t call,const unsigned char *target,int32_t *out) {
-    const intptr_t d=(intptr_t)target-(intptr_t)(LX(call)+5);
-    if(d!=(intptr_t)(int32_t)d) return 0;
-    *out=(int32_t)d;return 1;
-}
-static int lxaj_state(const lxaj_site *s) {
-    unsigned char now[5];int32_t d,want;
-    if(!gate_read_local(LX(s->call),now,5) || now[0]!=0xe8) return -1;
-    memcpy(&d,now+1,4);
-    if(lxaj_rel(s->call,LX(LXAJ_QUEUE_VA),&want) && d==want) return 0;
-    return lxaj_page && lxaj_rel(s->call,lxaj_page,&want) && d==want?1:-1;
-}
-static int lxaj_swap(const lxaj_site *s,const unsigned char *from,const unsigned char *to) {
-    unsigned char *line=(unsigned char *)((uintptr_t)LX(s->call)&~(uintptr_t)15);const unsigned at=(unsigned)(LX(s->call)-line);
-    unsigned __int128 current,desired;int32_t f,t;
-    if(at+5>16 || !lxaj_rel(s->call,from,&f) || !lxaj_rel(s->call,to,&t)) return 0;
-    memcpy(&current,line,16);
-    if(((unsigned char *)&current)[at]!=0xe8 || memcmp((unsigned char *)&current+at+1,&f,4)) return 0;
-    desired=current;memcpy((unsigned char *)&desired+at+1,&t,4);
-    return gate_code_swap128(line,current,desired);
-}
-static int lxaj_pins(const lxaj_site *s) {
-    for(unsigned k=0;k<3;k++) if(!site_ok(site_named(s->pins[k]))) return 0;
-    return 1;
-}
-static int lxaj_installed_count(void) {int n=0;for(unsigned i=0;i<LXAJ_SITES;i++) n+=lxaj_sites[i].installed!=0;return n;}
-static void lxaj_jump(unsigned char out[14]) {
-    const void *to=(const void *)lxaj_queue;out[0]=0xff;out[1]=0x25;memset(out+2,0,4);memcpy(out+6,&to,8);
-}
-static int lxaj_page_ok(void) {unsigned char want[14];if(!lxaj_page) return 0;lxaj_jump(want);return !memcmp(lxaj_page,want,14);}
-/* gate.area_jobs(1), before the first admitted frame on the UI thread. 1: every site is in (also on an identical rerun). */
-static int lxaj_arm(void) {
-    if(lxaj_installed_count()==(int)LXAJ_SITES) return stats.active;
-    if(!stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId()!=ui_thread) {lxaj_why="guard";return 0;}
-    for(unsigned i=0;i<LXAJ_SITES;i++) {
-        if(lxaj_state(&lxaj_sites[i])!=0) {lxaj_why="site";return 0;}
-        if(!lxaj_pins(&lxaj_sites[i])) {lxaj_why="pins";return 0;}
-    }
-    if(!lxaj_page) lxaj_page=gate_near_page(LX(lxaj_sites[0].call));
-    if(!lxaj_page || mprotect(lxaj_page,GATE_PAGE,PROT_READ|PROT_WRITE)) {lxaj_why="page";return 0;}
-    memset(lxaj_page,0xcc,GATE_PAGE);lxaj_jump(lxaj_page);
-    if(mprotect(lxaj_page,GATE_PAGE,PROT_READ|PROT_EXEC)) {lxaj_why="page";return 0;}
-    for(unsigned i=0;i<LXAJ_SITES;i++) lxaj_sites[i].inlined=0;
-    lxaj_forwarded=lxaj_failed=0;lxaj_tick=UINT64_MAX;lxaj_ordinal=0;
-    /* the site field first: a job asked the moment the call is ours finds its site installed */
-    for(unsigned i=0;i<LXAJ_SITES;i++) {
-        lxaj_sites[i].installed=1;
-        if(!lxaj_swap(&lxaj_sites[i],LX(LXAJ_QUEUE_VA),lxaj_page)) {lxaj_sites[i].installed=0;lxaj_why="cas";break;}
-    }
-    if(lxaj_installed_count()!=(int)LXAJ_SITES) {
-        for(unsigned i=0;i<LXAJ_SITES;i++)
-            if(lxaj_sites[i].installed && lxaj_swap(&lxaj_sites[i],lxaj_page,LX(LXAJ_QUEUE_VA))) lxaj_sites[i].installed=0;
+static int lxaj_rel(uint32_t call, const unsigned char *target, int32_t *out) {
+    const intptr_t d = (intptr_t)target - (intptr_t)(LX(call) + 5);
+    if (d != (intptr_t)(int32_t)d) {
         return 0;
     }
-    lxaj_why="-";return 1;
+    *out = (int32_t)d;
+    return 1;
+}
+static int lxaj_state(const lxaj_site *s) {
+    unsigned char now[5];
+    int32_t d, want;
+    if (!gate_read_local(LX(s->call), now, 5) || now[0] != 0xe8) {
+        return -1;
+    }
+    memcpy(&d, now + 1, 4);
+    if (lxaj_rel(s->call, LX(LXAJ_QUEUE_VA), &want) && d == want) {
+        return 0;
+    }
+    return lxaj_page && lxaj_rel(s->call, lxaj_page, &want) && d == want ? 1 : -1;
+}
+static int lxaj_swap(const lxaj_site *s, const unsigned char *from, const unsigned char *to) {
+    unsigned char *line = (unsigned char *)((uintptr_t)LX(s->call) & ~(uintptr_t)15);
+    const unsigned at = (unsigned)(LX(s->call) - line);
+    unsigned __int128 current, desired;
+    int32_t f, t;
+    if (at + 5 > 16 || !lxaj_rel(s->call, from, &f) || !lxaj_rel(s->call, to, &t)) {
+        return 0;
+    }
+    memcpy(&current, line, 16);
+    if (((unsigned char *)&current)[at] != 0xe8 || memcmp((unsigned char *)&current + at + 1, &f, 4)) {
+        return 0;
+    }
+    desired = current;
+    memcpy((unsigned char *)&desired + at + 1, &t, 4);
+    return gate_code_swap128(line, current, desired);
+}
+static int lxaj_pins(const lxaj_site *s) {
+    for (unsigned k = 0; k < 3; k++) {
+        if (!site_ok(site_named(s->pins[k]))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static int lxaj_installed_count(void) {
+    int n = 0;
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        n += lxaj_sites[i].installed != 0;
+    }
+    return n;
+}
+static void lxaj_jump(unsigned char out[14]) {
+    const void *to = (const void *)lxaj_queue;
+    out[0] = 0xff;
+    out[1] = 0x25;
+    memset(out + 2, 0, 4);
+    memcpy(out + 6, &to, 8);
+}
+static int lxaj_page_ok(void) {
+    unsigned char want[14];
+    if (!lxaj_page) {
+        return 0;
+    }
+    lxaj_jump(want);
+    return !memcmp(lxaj_page, want, 14);
+}
+/* gate.area_jobs(1), before the first admitted frame on the UI thread. 1: every site is in (also on an identical rerun). */
+static int lxaj_arm(void) {
+    if (lxaj_installed_count() == (int)LXAJ_SITES) {
+        return stats.active;
+    }
+    if (!stats.active || (boot_mode && boot_phase) || stats.issued || GetCurrentThreadId() != ui_thread) {
+        lxaj_why = "guard";
+        return 0;
+    }
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        if (lxaj_state(&lxaj_sites[i]) != 0) {
+            lxaj_why = "site";
+            return 0;
+        }
+        if (!lxaj_pins(&lxaj_sites[i])) {
+            lxaj_why = "pins";
+            return 0;
+        }
+    }
+    if (!lxaj_page) {
+        lxaj_page = gate_near_page(LX(lxaj_sites[0].call));
+    }
+    if (!lxaj_page || mprotect(lxaj_page, GATE_PAGE, PROT_READ | PROT_WRITE)) {
+        lxaj_why = "page";
+        return 0;
+    }
+    memset(lxaj_page, 0xcc, GATE_PAGE);
+    lxaj_jump(lxaj_page);
+    if (mprotect(lxaj_page, GATE_PAGE, PROT_READ | PROT_EXEC)) {
+        lxaj_why = "page";
+        return 0;
+    }
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        lxaj_sites[i].inlined = 0;
+    }
+    lxaj_forwarded = lxaj_failed = 0;
+    lxaj_tick = UINT64_MAX;
+    lxaj_ordinal = 0;
+    /* the site field first: a job asked the moment the call is ours finds its site installed */
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        lxaj_sites[i].installed = 1;
+        if (!lxaj_swap(&lxaj_sites[i], LX(LXAJ_QUEUE_VA), lxaj_page)) {
+            lxaj_sites[i].installed = 0;
+            lxaj_why = "cas";
+            break;
+        }
+    }
+    if (lxaj_installed_count() != (int)LXAJ_SITES) {
+        for (unsigned i = 0; i < LXAJ_SITES; i++) {
+            if (lxaj_sites[i].installed && lxaj_swap(&lxaj_sites[i], lxaj_page, LX(LXAJ_QUEUE_VA))) {
+                lxaj_sites[i].installed = 0;
+            }
+        }
+        return 0;
+    }
+    lxaj_why = "-";
+    return 1;
 }
 /* Every gate tick while installed: each call still ours, the page, the pins. */
 static int lxaj_check(void) {
-    if(!lxaj_page_ok()) {lxaj_why="page_changed";return 0;}
-    for(unsigned i=0;i<LXAJ_SITES;i++)
-        if(lxaj_sites[i].installed && (lxaj_state(&lxaj_sites[i])!=1 || !lxaj_pins(&lxaj_sites[i]))) {lxaj_why="site_changed";return 0;}
+    if (!lxaj_page_ok()) {
+        lxaj_why = "page_changed";
+        return 0;
+    }
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        if (lxaj_sites[i].installed && (lxaj_state(&lxaj_sites[i]) != 1 || !lxaj_pins(&lxaj_sites[i]))) {
+            lxaj_why = "site_changed";
+            return 0;
+        }
+    }
     return 1;
 }
 static void lxaj_restore(void) {
-    for(unsigned i=0;i<LXAJ_SITES;i++)
-        if(lxaj_sites[i].installed && lxaj_state(&lxaj_sites[i])==1 && lxaj_swap(&lxaj_sites[i],lxaj_page,LX(LXAJ_QUEUE_VA))) lxaj_sites[i].installed=0;
+    for (unsigned i = 0; i < LXAJ_SITES; i++) {
+        if (lxaj_sites[i].installed && lxaj_state(&lxaj_sites[i]) == 1 &&
+            lxaj_swap(&lxaj_sites[i], lxaj_page, LX(LXAJ_QUEUE_VA))) {
+            lxaj_sites[i].installed = 0;
+        }
+    }
 }
-static int lxaj_status(char *out,size_t capacity) {
-    const int n=snprintf(out,capacity,"installed=%d/%u why=%s inlined=%lld/%lld/%lld forwarded=%lld failed=%lld",lxaj_installed_count(),
-                         LXAJ_SITES,lxaj_why,(long long)lxaj_sites[0].inlined,(long long)lxaj_sites[1].inlined,(long long)lxaj_sites[2].inlined,
-                         (long long)lxaj_forwarded,(long long)lxaj_failed);
-    return n>0 && (size_t)n<capacity?n:0;
+static int lxaj_status(char *out, size_t capacity) {
+    const int n = snprintf(out, capacity,
+                           "installed=%d/%u why=%s inlined=%lld/%lld/%lld forwarded=%lld failed=%lld",
+                           lxaj_installed_count(), LXAJ_SITES, lxaj_why, (long long)lxaj_sites[0].inlined,
+                           (long long)lxaj_sites[1].inlined, (long long)lxaj_sites[2].inlined,
+                           (long long)lxaj_forwarded, (long long)lxaj_failed);
+    return n > 0 && (size_t)n < capacity ? n : 0;
 }
-static int lua_area_jobs(lua_State *L) {p_lua_pushnumber(L,p_lua_tonumber(L,1)==1.0 && accept_ui() && lxaj_arm());return 1;}
+static int lua_area_jobs(lua_State *L) {
+    p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && lxaj_arm());
+    return 1;
+}
 static int lua_area_jobs_status(lua_State *L) {
-    char out[192];const int n=lxaj_status(out,sizeof(out));
-    if(n) p_lua_pushlstring(L,out,(size_t)n);else p_lua_pushnil(L);return 1;
+    char out[192];
+    const int n = lxaj_status(out, sizeof(out));
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
 }

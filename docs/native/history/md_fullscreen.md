@@ -1,0 +1,93 @@
+# MD full screen: history
+
+What was found, and why the code is the way it is. The module:
+`src/native/engine/presentation/ui/menus/md_fullscreen.h`. Newest last.
+
+## What X4 does with a full-screen cutscene (X4 9.00, read from the image)
+
+A full-screen cutscene is `play_cutscene` without targetmonitor and without a render target: the camera shot of a
+story scene.
+
+- Start: Cutscenes::PlayCutsceneAction 0x10d25e0 makes the cutscene (0x540 bytes, constructor 0x10e71b0) and puts it
+  into the cutscene manager's list ([0x3d19900]+0x30, node[0] next, node[2] the cutscene; count +0x38), a cinematic
+  one into +0x40 too. The cutscene: +8 its ID, +0x4e8 started, +0x4e9 full screen (no render target of type 5), +0x4ea
+  letterbox, +0x4eb cinematic mode, +0x4ec its presentation entered, +0x4ed abortable, +0x530 the sound camera's
+  mode. Its camera shots are a tree at +0x2d0 (root +0x2d8, a node's +8 left, +0x10 right, +0x40 the shot); a shot's
+  +0x18 is its U::OverlayCamera (vtable 0x2bae0b8), +0x48 its U::EnvironmentCamera (0x2bae0f8), +0x50 its
+  Cutscenes::Shot, whose +0x70 is the cutscene.
+- Frame: the manager's frame update 0x10f1930 (from U::UniverseFrameUpdate at 0x9fe407: simulation, every client at
+  one tick) runs the list's pass 0x10f1a50 (each cutscene's update 0x10e9a60: its shots' updates 0x10d7f60 /
+  0x10e22f0 make the shot's cameras at their first pass, put {shot: 100, on} into each camera's activity tree +0x790
+  and set the manager's +0xb0 / +0xb8 to them), the finished list's pass, then 0x10ea140 for every cutscene of the
+  list (the call at 0x10f1974).
+- Present: 0x10ea140, once per full-screen cutscene (+0x4e9 set, +0x4ec clear), is the whole presentation. The player
+  camera [g_Universe+0x3d0] and its environment camera [+0x3d8] get {cutscene: 100, off} in their activity trees
+  (0xa4deb0, then 0x9829f0: the entry of the highest priority sets the camera's +0x870, which the render reads;
+  Camera::vfunc3 0x983160: an inactive camera draws nothing). The UI hides three HUD layers for the cutscene's ID (UI
+  controller slot 67, 0xb3fc80). The input object pushes the cutscene's context 0xe (0x1252950, priority 500 or 400)
+  and takes the keys STOP_CUTSCENE 0xa5 (abortable only), the letterbox, the cinematic camera's channels and its map
+  key (0x1255610, handler 0x10f2180). The cursor goes off; then +0x4ec = 1. Its end is a block of the list's pass
+  (0x10f1bf2: cmp [r15+0x4e9],0; je over it): the same undone (0xde470, 0x12558d0, 0x1252af0, 0x982910, slot 69
+  0xb3fd90), then +0x450 = 0, before the cutscene's destructor. Nothing else reads +0x4e9 or +0x4ec.
+- Sound: the listener's camera 0x9f9ee0 (U::Player 0x70bc10 sets the sound manager's listener room from it; the
+  emitters' transforms 0x3e8470, a bullet's) takes the camera 0x10f2110 names: the manager's +0xb0 while the first
+  cutscene of the list with a letterbox or cinematic mode has a sound camera mode 0, else none.
+
+Every other reader of the manager is the simulation's or is routed already: +0xb0 (MD's isinfullscreencutscene,
+U::Player's update 0x7113e0 at 0x713041, the scenes, traffic and highway helpers 0x9fc950.., the bullets' cadence)
+stays as X4 leaves it, and so do both lists, every cutscene's own bytes and its shots. view_cameras makes the shots'
+viewers for the attention from the same list; the camera events that a camera's activity change posts at once
+(0x97dff0) are this client's own under native_gate_view_triggers 'block'.
+
+## Owner-only presentation (late Nov)
+
+On every client, deterministic in what it changes (only this client's cameras, UI and input):
+- Owner: md_media's action hook notes the cutscenes the action put into the list with +0x4e9 set, with the slot whose
+  own cue's frame made them (`mpp_show_slot`: slot k's scope with an owned frame, or a cue of slot 1's own). Made in
+  nobody's frame a cutscene is everybody's, as before. At most MFS_MAX at once; a full table leaves the next one
+  everybody's (counted).
+- On a client that is not the owner's: the call at 0x10f1974 comes here (slots' near page) and X4's 0x10ea140 does not
+  run for that cutscene. The player's cameras stay on; the HUD, the input context, the keys and the cursor stay this
+  client's; +0x4ec is set as X4 sets it. Every camera of its shots gets {key: priority 0x7fffffff, off} in its activity
+  tree (X4's 0xa4deb0 and 0x9829f0, in the same frame the shot made it): it draws nothing here. The end block is
+  jumped over (0x10f1c00 -> stub: X4's mov edx,2 or 0x10f1d98, where +0x450 = 0 runs as always). The listener's camera
+  answers none for it (0x9f9f42 -> stub, rax..r11 kept: the caller holds r9..r11 across X4's call): this client's own
+  camera, as without the scene.
+- On the owner's client: X4's presentation and its end, unchanged: the shot, the hidden HUD, the cutscene's input
+  context and keys, exactly as a game of one shows it to its player. The thread's simulation RNG word is held around
+  them (and around the cameras' changes on the others): what runs on one client only must not move it (rng_moved=
+  counts a draw that was put back).
+- Pinned (refused on another build): the presentation 0x10ea140 (the pin of virtual_players), the manager's frame
+  update 0x10f1930, the list's pass 0x10f1a50 (both sites as X4 has them), the listener's camera 0x9f9ee0, 0x10f2110,
+  the activity tree's insert 0xa4deb0 and recompute 0x9829f0, a cutscene's update 0x10e9a60 (the shots' tree) and both
+  shot updates up to their cameras (0x10d7f60, 0x10e22f0).
+
+## The cutscene's keys ride the stock record
+
+The presentation registers X4's handler 0x10f2180 (input+0x63e0, the actions' multimap) for STOP_CUTSCENE 0xa5
+(abortable scenes; the key Escape while the cutscene's context 0xe is on), the letterbox 0x164, the cinematic camera's
+channels 0x165..0x168 and lock 0x16a, and 0x71 (the map key, which ends a cinematic mode). The handler changes the
+simulation: 0xa5 stops the first abortable cutscene of the list (0x10f1800: +0x200, reason 2, into the finished list;
+with a cinematic one 0x10f16f0 as well), 0x71 the cinematic ones; both post deactivate_cinematic_camera to the player
+entity (0x9fbd40, which also raises cinematic_camera_deactivated in the UI: the docked menu comes back); 0x164 flips
+the manager's +0xc0 and every cutscene's +0x4ea; the others signal the player entity. Run by the client whose key it
+was, alone, it parted the worlds. With this module they ride the stock record (pilot_stock: their verdict is replay,
+the record carries them as actions):
+- Capture: this client's dispatch of one of these IDs (a key, or a scripted input_local) runs the ID's other handlers
+  at once, as a presentation ID (the map opens), and records the ID in its own slot's record when X4's handler is
+  registered here, that is when this client presents the scene: the owner's Escape skips its scene. Another player's
+  Escape is not this ID at all (its own menu: the cutscene's context is not on there), and one that comes as this ID
+  anyway runs X4's other handlers only (unpresented=).
+- Apply: every client, at the record's tick in its slot's own replay (slot 1 canonical, slot k in its scope): X4's
+  handler once for the ID, whatever this client registered. A stop takes the first abortable scene that is the slot's
+  own or nobody's: another slot's abortable scenes are masked (+0x4ed) for the call, so player 2's Escape never ends
+  player 1's scene. The UI's cinematic_camera_deactivated is raised on the key's own client only (0x9fbed0 -> stub).
+
+## Saves during a scene
+
+X4 refuses every client's save while any cutscene is in its list (reason 9); the probe's waiting save names whose
+scene it waits for (`mfs_live_owner`).
+
+## Not covered
+
+A joiner during a scene presents it (the join package carries no owner).

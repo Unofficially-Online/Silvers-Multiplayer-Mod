@@ -134,7 +134,7 @@ capture tick + agreed delay d; the capture tick is reconstructed from its low
 16 bits relative to the current tick. Blob multiplexing on the coming input
 wire must be agreed with its owner; this record is self-identifying (byte 0).
 
-3. PROTOTYPE (lockstep_pilot_inputs.h, lockstep_pilot_inputs_lua.h)
+3. PROTOTYPE (players/input/pilot_inputs.h, players/input/pilot_inputs/pilot_inputs_lua.h)
 
 Arming (before loading, boot snapshot only; requires serial pathing and saved
 identities; refuses the request observer, which owns the same entry):
@@ -180,7 +180,7 @@ Pins (full function SHA256, checked before use; all match the image):
   ced70/184; capture 9fc550/277, d8e5b0/4712, b09880/91, ea7600/77, ea7650/56;
   suppression 179760/54, 175a00/66, d9cc30/53, d8d9d0/493.
 
-Tests: test_lockstep_pilot_inputs.h (codec, script, mapping, manifest/config,
+Tests: players/input/tests/test_pilot_inputs.h (codec, script, mapping, manifest/config,
 staging ring with late/duplicate/conflict/echo, frame table with missing/delay
 mismatch/lost controls/unresolved ships, value substitution and pass-through,
 receipt, dispatch routing through a stub returning to the real Steering site,
@@ -298,7 +298,7 @@ staged, none missing or late), C slots ae79c/176ad5 scripted with parked local
 controls (the parked player ship was driven on both clients, controls restored
 at stop); census 0 divergence in all three. How-to: docs/LOCKSTEP-SANDBOX.txt.
 
-Capture while parked (section 4 option a), lockstep_pilot_device.h: a
+Capture while parked (section 4 option a), players/input/pilot_device.h: a
 mod-owned sampler at the existing capture point, default off
 (gate.pilot_device(kind, pad, invert); native_gate_pilot_device 'kbm' |
 'xinput' | 'both', per client slot). Keyboard/mouse only while this process
@@ -314,7 +314,7 @@ trigger bit 0 for primary fire, soft target as before). No hook, no engine
 call, no engine write. Bindings from libraries/inputmap.xml (default profile)
 plus documented pad additions; axis signs are assumed and have an invert mask.
 
-Camera follow, lockstep_pilot_camera.h (gate.pilot_camera_follow /
+Camera follow, players/camera/pilot_camera.h (gate.pilot_camera_follow /
 gate.pilot_camera(tick); native_gate_pilot_camera_follow, needs the render RNG
 split): the stock target view SetPlayerCameraTargetView 0x1b9230 -> 0x9faad0,
 guarded by IsPlayerCameraTargetViewPossible 0x1b3750 (same worker with
@@ -444,7 +444,7 @@ menu's pause interacts with the gate.
 10. X4'S OWN CONTROLS BUILT (29 October 2026, offline; default off, stop 113)
 
 native_gate_pilot_capture_source = 'native' (per client; builder --controls
-native), src/native/engine/lockstep_pilot_native.h. Design: flight control
+native), src/native/engine/players/input/pilot_native.h. Design: flight control
 0x2f4b828 stays 0 at rest on every client (the parked semantics already proven
 in sandbox3-smoke), and only the stock input code that is gated on it runs with
 it set, for its own call. Static findings behind this (build 9.00):

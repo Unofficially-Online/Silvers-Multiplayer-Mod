@@ -1,0 +1,270 @@
+//! Region camera's numbers the Rust parts use: the page layout and the groups (region_camera/types.h), compared
+//! with C's macros at every test program's start (c_api.rs `constants`).
+
+/// Stand-ins: one per view point (view_points' VIEW_MAX).
+pub const STANDINS: usize = 8;
+
+/// The stand-in cutscene manager on our page (C's RC_MANAGER); its camera at +CAMERA_IN_MANAGER.
+pub const MANAGER: usize = 0x100;
+/// The second stand-in manager (C's RC_MANAGER2): view point 2's camera at +CAMERA_IN_MANAGER.
+pub const MANAGER2: usize = 0x200;
+/// The shadow universe (C's RC_SHADOW): the view point at +PLAYER_IN_UNIVERSE, the stand-in camera at
+/// +CAMERA_IN_UNIVERSE.
+pub const SHADOW: usize = 0x400;
+
+/// Where X4's cutscene manager holds its camera (mirrored on our page).
+pub const CAMERA_IN_MANAGER: usize = 0xb0;
+/// Where X4's universe holds the player (mirrored on our page).
+pub const PLAYER_IN_UNIVERSE: usize = 0x230;
+/// Where X4's universe holds the camera (mirrored on our page).
+pub const CAMERA_IN_UNIVERSE: usize = 0x3d0;
+
+/// View point 1's stand-in camera pair on our page (C's RC_CAMERAS).
+pub const CAMERAS: usize = 0x1000;
+/// The effect deferral rows kept (C's RC_EFFECT_ROW_RING).
+pub const EFFECT_ROWS: usize = 65536;
+/// The stub of the effect camera (C's RC_EFFECT_CAMERA_CALL).
+pub const EFFECT_CAMERA_CALL: u32 = 56;
+
+/// A stand-in camera's two view banks, this far apart (C's RC_BANK).
+pub const BANK: usize = 0x2b0;
+/// A stand-in camera's size: the second of a pair follows the first (C's RC_CAMERA_SIZE).
+pub const CAMERA_SIZE: usize = 0x1000;
+
+/// The object a policy site's thunk reads (C's RC_OBJ_*).
+pub mod object {
+    /// No object: a site without a thunk (C's RC_OBJ_NONE).
+    pub const NONE: u32 = 0;
+    /// r12: a component (C's RC_OBJ_R12).
+    pub const R12: u32 = 1;
+    /// r12: a mass traffic object, asked through its zone (C's RC_OBJ_R12_TRAFFIC).
+    pub const R12_TRAFFIC: u32 = 2;
+    /// rdi: a component (C's RC_OBJ_RDI).
+    pub const RDI: u32 = 3;
+}
+
+/// The global a site's load reads (C's RC_SLOT_*): the policy's sites read the manager or g_Universe.
+pub mod slot {
+    /// First cutscene manager slot.
+    pub const MANAGER: u32 = 0;
+    /// Second cutscene manager slot.
+    pub const MANAGER2: u32 = 2;
+    /// Shadow settings slot for effect distance.
+    pub const SETTINGS: u32 = 3;
+    /// g_Universe: the pick answers the stand-in's shadow universe (C's RC_SLOT_UNIVERSE).
+    pub const UNIVERSE: u32 = 1;
+}
+
+/// The written sites (C's RC_SITES).
+pub const SITES: usize = 26;
+/// The room of one policy thunk on the stub page (C's RC_THUNK_SIZE).
+pub const THUNK_SIZE: usize = 0xa0;
+
+/// The redirected calls the policy's traffic hooks stand in for (C's rc_calls indices RC_*_CALL).
+pub mod call {
+    /// The pass's zone test of a component against the camera (C's RC_ZONE_TEST_CALL).
+    pub const ZONE_TEST: u32 = 12;
+    /// The lane builder's camera in the frame zone (C's RC_LANE_CAMERA_CALL).
+    pub const LANE_CAMERA: u32 = 13;
+    /// A traffic object switched on, from the pass (C's RC_ACTIVATE_CALL; the two updates follow it).
+    pub const ACTIVATE: u32 = 14;
+    /// The lane build's objects with cached waypoints (C's RC_COLLECT_CALL).
+    pub const COLLECT: u32 = 17;
+}
+
+/// Camera mode using the latched views (C's RC_VIEW).
+pub const VIEW_MODE: i32 = 1;
+/// The fixed camera distance while the effects group is held or installed (RC_EFFECT_DISTANCE).
+pub const EFFECT_DISTANCE: f32 = 0.5;
+
+/// Indices in the armed and installed group masks and the group name table.
+pub mod group {
+    /// Effect rows group (RC_EFFECT_ROWS).
+    pub const EFFECT_ROWS: u32 = 4;
+    /// Highway speed group (RC_HIGHWAY_SPEED).
+    pub const HIGHWAY_SPEED: u32 = 14;
+    /// Traffic views group (RC_TRAFFIC_VIEWS).
+    pub const TRAFFIC_VIEWS: u32 = 18;
+    /// Field scan group (RC_FIELD_SCAN).
+    pub const FIELD_SCAN: u32 = 24;
+    /// Quiet cells group (RC_QUIET_CELLS).
+    pub const QUIET_CELLS: u32 = 25;
+    /// Fields group (RC_FIELDS).
+    pub const FIELDS: u32 = 1;
+    /// Highway group (RC_HIGHWAY).
+    pub const HIGHWAY: u32 = 5;
+    /// Scenes group (RC_SCENES).
+    pub const SCENES: u32 = 6;
+    /// Policy group (RC_POLICY).
+    pub const POLICY: u32 = 8;
+    /// Shape refresh group (RC_SHAPE_REFRESH).
+    pub const SHAPE_REFRESH: u32 = 9;
+    /// Sound group (RC_SOUND).
+    pub const SOUND: u32 = 15;
+    /// View scenes group (RC_VIEW_SCENES).
+    pub const VIEW_SCENES: u32 = 16;
+    /// Traffic pass group (RC_TRAFFIC_PASS).
+    pub const TRAFFIC_PASS: u32 = 20;
+    /// Field stores group (RC_FIELD_STORES).
+    pub const FIELD_STORES: u32 = 21;
+    /// Region sim group (RC_REGION_SIM).
+    pub const REGION_SIM: u32 = 22;
+    /// Effect views group (RC_EFFECT_VIEWS).
+    pub const EFFECT_VIEWS: u32 = 23;
+    /// The region pass's sites (C's RC_REGION).
+    pub const REGION: u32 = 0;
+    /// The mass traffic pass's sites (C's RC_TRAFFIC).
+    pub const TRAFFIC: u32 = 2;
+    /// SetParent's context call, which runs in both passes (C's RC_CONTEXT).
+    pub const CONTEXT: u32 = 7;
+    /// Camera distance for effects (C's RC_EFFECTS).
+    pub const EFFECTS: u32 = 3;
+    /// Region field filling for the active views (C's RC_FIELD_FILL).
+    pub const FIELD_FILL: u32 = 17;
+    /// Early and late traffic rows (C's RC_TRAFFIC_ROWS).
+    pub const TRAFFIC_ROWS: u32 = 19;
+    /// Number of group names in the status row (C's RC_GROUPS).
+    pub const COUNT: u32 = 26;
+}
+
+/// Links kept per view point in the pose copy, and walked per chain when asked (C's RC_POSE_DEPTH; deeper chains
+/// are cut silently, as in C).
+pub const POSE_DEPTH: usize = 17;
+
+/// Stub of 0xeea8a0's Sector ask (C's RC_RSIM_SECTOR_CALL).
+pub const RSIM_SECTOR_CALL: u32 = 57;
+/// Stub of 0xeea8a0's Cluster ask (C's RC_RSIM_CLUSTER_CALL).
+pub const RSIM_CLUSTER_CALL: u32 = 58;
+/// Stub of 0xeea8a0's position ask (C's RC_RSIM_POSITION_CALL).
+pub const RSIM_POSITION_CALL: u32 = 59;
+/// Stub of EffectField::vfunc10's distance ask (C's RC_RSIM_EFFECT_CALL).
+pub const RSIM_EFFECT_CALL: u32 = 67;
+
+/// Stub of Body_UpdateShape's refresh call 0xbffb7 (C's RC_SHAPE_UPDATE_CALL).
+pub const SHAPE_UPDATE_CALL: u32 = 18;
+/// Stub of the refresh interval call 0xc2dac (C's RC_SHAPE_INTERVAL_CALL).
+pub const SHAPE_INTERVAL_CALL: u32 = 19;
+/// Stub of a sound's FloatState draw 0x14eefdf; the next one (40) is its choice 0x14eeee5 (C's RC_SOUND_CALL).
+pub const SOUND_CALL: u32 = 39;
+/// Slots of the aligned object keys' table (insert-only; C's RC_SHAPE_KEYS).
+pub const SHAPE_KEYS: usize = 262_144;
+/// The refresh interval's random word domain, "SHAPEDUE" (C's RC_SHAPE_RNG_DOMAIN).
+pub const SHAPE_RNG_DOMAIN: u64 = 0x5348_4150_4544_5545;
+/// Stub of ShipExtraSmall::vfunc876's soft target getter 0x7e5346 -> 0x9fcd70 (C's RC_XS_TARGET_CALL).
+pub const XS_TARGET_CALL: u32 = 35;
+/// Stub of vfunc876's IsExternalViewActive 0x7e5412 -> 0x9fc0e0 (C's RC_XS_EXTERNAL_CALL).
+pub const XS_EXTERNAL_CALL: u32 = 20;
+/// Stub of vfunc876's GetCachedDistanceSqToCamera 0x7e541e -> 0x3e40a0 (C's RC_XS_DISTANCE_CALL).
+pub const XS_DISTANCE_CALL: u32 = 21;
+/// The camera probe's first stub (the Crystal pass's distance 0x73f6a3; C's RC_PROBE_CALL); sites follow it.
+pub const PROBE_CALL: u32 = 22;
+/// The camera probe's sites, stubs PROBE_CALL.. (C's RC_PROBE_SITES).
+pub const PROBE_SITES: usize = 13;
+/// Stub of Highway::vfunc674's GetOffset 0x5f4d7a; 37 and 38 are the spline parameter's setter calls 0x5f4fee and
+/// 0x9fe3fd (C's RC_HWROW_CALL).
+pub const HWROW_CALL: u32 = 36;
+/// Rows the highway rows' ring keeps (C's RC_HWROW_RING).
+pub const HWROW_RING: usize = 65536;
+/// Stub of the refresh's resource area call 0xee6d32 (0x78a690; C's RC_FILL_AREA_CALL).
+pub const FILL_AREA_CALL: u32 = 42;
+/// Stub of the render pass's refresh call 0xeeb98a (0xee6a80; C's RC_FILL_REFRESH_CALL).
+pub const FILL_REFRESH_CALL: u32 = 43;
+/// The resource area's random word domain (C's RC_FILL_AREA_DOMAIN).
+pub const FILL_AREA_DOMAIN: u64 = 0x5834_4c46_4152_4541;
+/// field_fill's random word domain of a frame (C's RC_FILL_DOMAIN).
+pub const FILL_DOMAIN: u64 = 0x5834_4c46_4945_4c44;
+/// The active list's entries one fill copies (C's RC_FILL_ENTRIES).
+pub const FILL_ENTRIES: usize = 8192;
+/// The rows of field_stores' table of cells with content (C's RC_FS_CELLS; open addressing, a power of 2).
+pub const FS_CELLS: usize = 65536;
+/// Stub of RegionManager::Run's store pass call 0xef325e (0xeea8a0; C's RC_FS_RUN_CALL).
+pub const FS_RUN_CALL: u32 = 62;
+/// Stub of RegionManager::Run's removed fields' call 0xef324a (0xef2e90; C's RC_FS_REMOVED_CALL).
+pub const FS_REMOVED_CALL: u32 = 63;
+/// Stub of the store pass's cell generation call 0xeeb350 (0xee7290; C's RC_FS_GENERATE_CALL).
+pub const FS_GENERATE_CALL: u32 = 64;
+/// Stub of the generation's exclusion call 0xee9029 (0xeed4c0; C's RC_FS_EXCLUDE_CALL).
+pub const FS_EXCLUDE_CALL: u32 = 65;
+/// Stub of the field's record return call 0xedca2f (0xeed700; C's RC_FS_RETURN_CALL).
+pub const FS_RETURN_CALL: u32 = 66;
+/// The memory of one extra store, X4's store constructed in it (C's RC_FS_STORE_BYTES).
+pub const FS_STORE_BYTES: usize = 0x1000;
+/// The pointer set of one relist: twice the active list's size at most (C's RC_FS_LISTED; a power of 2).
+pub const FS_LISTED: usize = 16384;
+/// Stub of Field::vfunc10's Camera::GetOffset call 0xedc629 (C's RC_FV_OFFSET_CALL).
+pub const FV_OFFSET_CALL: u32 = 60;
+/// Stub of Field::vfunc10's GetTransformRelativeTo call 0xedc734 (C's RC_FV_GTR_CALL).
+pub const FV_GTR_CALL: u32 = 61;
+/// The camera offset that keeps nothing (view point 1 in a highway; C's RC_FV_FAR).
+pub const FV_FAR: f32 = 1.0e18;
+
+/// The site groups the row arms ask for (C's enum of groups, bits of rc_armed_groups).
+pub mod row_group {
+    /// The mining pass's sites (C's RC_MINING).
+    pub const MINING: u32 = 10;
+    /// ShipExtraSmall's detail sites (C's RC_XS).
+    pub const XS: u32 = 11;
+    /// Crystal, walk, booster and zone probes (C's RC_PROBE).
+    pub const PROBE: u32 = 12;
+    /// The highway rows' sites (C's RC_HIGHWAY_ROWS).
+    pub const HIGHWAY_ROWS: u32 = 13;
+}
+
+/// Second shadow universe on the stand-in page (RC_SHADOW2).
+pub const SHADOW2: usize = 2048;
+/// Second pair of stand-in cameras (RC_CAMERAS2).
+pub const CAMERAS2: usize = 12288;
+/// Call sites checked for ownership (RC_CALLS).
+pub const CALLS: u32 = 69;
+/// Jump sites checked for ownership (RC_JUMPS).
+pub const JUMPS: u32 = 10;
+
+/// The gate's stop reasons for region camera ownership failures.
+pub mod stop {
+    /// General ownership or pin failure.
+    pub const GENERAL: u32 = 165;
+    /// Mining group failure.
+    pub const MINING: u32 = 166;
+    /// Small ship detail group failure.
+    pub const XS: u32 = 167;
+    /// Camera probe group failure.
+    pub const PROBE: u32 = 168;
+    /// Highway rows group failure.
+    pub const HIGHWAY_ROWS: u32 = 169;
+}
+
+/// The ordinary join point fails on this many waits for idle passes (RC_INSTALL_WAITS).
+pub const INSTALL_WAITS: u64 = 600;
+
+/// Effect settings shadow on the stand-in page.
+pub const SETTINGS_SHADOW: usize = 0x40;
+/// Policy thunks start here on the stub page.
+pub const THUNKS: usize = 0x900;
+/// Jump thunks follow the policy thunks.
+pub const JUMP_STUBS: usize = 0x1000;
+/// Space per call stub.
+pub const CALL_STRIDE: u32 = 0x20;
+/// Space per jump stub.
+pub const JUMP_STRIDE: u32 = 0x80;
+/// Number of ranges verified by the pin checker.
+pub const PIN_COUNT: usize = 161;
+
+/// Size in bytes of the shared data page.
+pub const PAGE_SIZE: usize = 0x16000;
+/// Size in bytes of the executable stub page.
+pub const STUB_SIZE: usize = 0x2000;
+
+/// Number of policy thunks between the direct calls and the jump area.
+pub const THUNK_SITES: u32 = 10;
+/// Index of the density call in the field scan.
+pub const SCAN_CALL: u32 = 68;
+/// View scene step during the universe frame.
+pub const VIEW_STEP_CALL: u32 = 41;
+/// Scene anchor lookup during a context switch.
+pub const VIEW_ANCHOR_CALL: u32 = 54;
+/// Entries in the policy pick ring.
+pub const PICK_ROWS: u64 = 65536;
+
+const _: () = assert!(CALLS * CALL_STRIDE <= THUNKS as u32);
+const _: () = assert!(THUNKS as u32 + THUNK_SITES * THUNK_SIZE as u32 <= JUMP_STUBS as u32);
+const _: () = assert!(JUMP_STUBS as u32 + JUMP_STRIDE * JUMPS <= STUB_SIZE as u32);

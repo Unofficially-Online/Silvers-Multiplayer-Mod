@@ -1,0 +1,85 @@
+# Facts of the scripts lane (determinism/scripts, paths, navigation), entered by the lane's owner
+# (RESHAPE\FACTS-SELF-SERVICE.md); proposed until a blind reading finds them right at a use.
+
+class steering_flight_control_model
+field dock_allowed  0x68  type=i32  status=proposed  -- int set by the constructor 0xec40c0; the Steering step 0xec7200 clears +0x6e while it is 0, takes its dock branch only when it is not 0 and copies it to +0x318
+
+class navigation_controller
+pin update_head  0xea77f0  len=0x20  in=update  status=proposed  -- the first 32 bytes of NavigationController's per-frame update (vfunc 33), checked before its vtable entry is swapped
+pin update_params_schedule  0xea7866  len=0x147  in=update  status=proposed  -- the parameter scheduling block of NavigationController's per-frame update (327 bytes, holding two of nav_cadence's four branch sites), hashed with every site read as its original branch
+pin update_probe_schedule  0xea7bd9  len=0x87  in=update  status=proposed  -- the probe scheduling block of the per-frame update (135 bytes, holding the other two branch sites), hashed with every site read as its original branch
+const refresh_limit_load_opcode  0x5100ff2  status=proposed  -- the four bytes at refresh_limit_load as one little-endian word: f2 0f 10 05, movsd xmm0,[rip+disp32] (the disp32 follows); path_stamp reads the limit only behind it
+
+class gravidar
+pin run_whole  0x10ae0e0  len=0x124e  in=run  status=proposed  -- the whole of AI::Gravidar::Run 0x10ae0e0 (slot 1, the radar thread loop), 4686 bytes, hashed before the publish call is moved to the thunk
+pin publish_results_whole  0x10b12c0  len=0x13d  in=publish_results  status=proposed  -- the whole of the Gravidar publish 0x10b12c0 (317 bytes) that MoveWorker::Run calls first in every frame
+pin apply_list_whole  0x10abc70  len=0x445  in=apply_list  status=proposed  -- the whole of the Gravidar list apply 0x10abc70 (1093 bytes) that writes a unit's +0x10, +0x4c and +0x54; gravidar_shadow's copies stand on it
+
+class active_gravidar_unit
+pin apply_scan_entry_whole  0x10acd70  len=0x8d6  in=apply_scan_entry  status=proposed  -- the whole of slot 7 of AI::ActiveGravidarUnit 0x10acd70 (2262 bytes), hashed before its vtable entry is swapped
+pin copy_contacts_whole  0x10ac970  len=0x187  in=copy_contacts  status=proposed  -- the whole of the copy of an active unit's contacts into the avoidance cache 0x10ac970 (391 bytes), which reads gravidar_shadow's stand-in unit
+
+class find_space_in_range_action
+pin execute_whole  0xb8a890  len=0x6f3  in=execute  status=proposed  -- the whole of FindSpaceInRangeAction::Execute (1779 bytes: the range tree's layout, the filter and the store call), hashed before the store call is moved to the thunk
+pin store_result_whole  0xc602e0  len=0x21b  in=store_result  status=proposed  -- the whole of the range finds' result store (declaration, tree, exec), 539 bytes, whose in-order walk the sort relies on
+pin store_tree_components_whole  0xd2ada0  len=0x315  in=store_tree_components  status=proposed  -- the whole of the store's in-order walk of the range tree (789 bytes): the node layout and the successor step the sort rewrites along
+
+class std_vector
+field begin  0x0  status=proposed  -- the first element: the pick 0x5012f0 compares it with +8 for an empty candidate list and walks its entries from it
+field end  0x8  status=proposed  -- one past the last element: the pick 0x5012f0's empty test against +0
+
+class small_vector
+field items  0x0  status=proposed  -- the items inline while CAPACITY holds the inline capacity, else the pointer to them: the ware sort 0x316f60 walks param or *param by +0x20 == 4
+
+class value
+field script_value_type  0x0  status=proposed  -- a script Value's type tag (int at +0: 0x47 ware, 0x50 macro, 0x11 order ...), next to the payload at +8; the table comparator compares two Values' payloads at 0xcca8bf only once their tags matched (order_canon's detour reads it there)
+
+class node_chunk
+field count  0x0  status=proposed  -- nodes in a pool chunk (selection tables' node pool: pick_order walks count nodes of 0x30 bytes from NODES)
+field older  0x8  status=proposed  -- the next older chunk of a node pool (the table's CHUNKS list runs newest first, NULL-ended)
+
+class pathing_list_node
+field next  0x8  status=proposed  -- the next node of a pathing batch's member list (the sentinel's NEXT is the first member); UpdateBatch 0xeaecc0 follows it for the member count
+
+class job_payload
+field batch  0x0  status=proposed  -- the pathing batch a RunPass job payload carries (next to BODY at +8, the batch job 0xeaeb60)
+
+class sector
+const move_full_attention  0x5  type=int  status=proposed  -- U::Sector::Move 0x784230 runs its radar factor pass on the 1 s deadline with no draw when the sector's attention (+0x1ec) is above 4; below it the next deadline is 5 s plus a draw from the thread's word
+
+class player_controller
+slot assist_active  49  status=proposed  -- PlayerController vfunc49 0xd9bf70 (this, 0): the frame update's authority test 0xd98201 calls it through +0x188 and takes the Agent branch when it answers nonzero while flight control is parked and the ship is off a highway
+
+class avoidance_cache
+pin refresh_whole  0xeaf660  len=0xe57  in=refresh  status=proposed  -- the whole of the avoidance cache refresh 0xeaf660 (3671 bytes): its unit lookup call, the slot 2 call, the unit lock and the reads gravidar_shadow's stand-in unit answers
+
+class cue
+rva resume_after_load_evaluate_delay_return  0x1115bb2  status=proposed  -- the return of Cue_ResumeAfterLoad's call (E8 at 0x1115bad) of md_cue.evaluate_delay, which re-evaluates a saved cue's delay at load; md_resume_rng keys only draws from this caller
+pin enter_waiting_whole  0x111d090  len=0x2c6  in=enter_waiting  status=proposed  -- the whole of Cue_EnterWaiting (710 bytes) holding its direct call of CheckConditions at 0x111d296, hashed before that call is moved to the thunk
+pin raise_cue_event_whole  0x111e370  len=0x208  in=raise_cue_event  status=proposed  -- the whole of Cue_RaiseCueEvent (520 bytes) holding its per-listener call of CheckConditions at 0x111e505, hashed before that call is moved to the thunk
+pin create_instance_whole  0x1111a40  len=0x389  in=create_instance  status=proposed  -- the whole of Cue_CreateInstance (905 bytes: the new instance's vtable and its +0x160 parent), hashed before the cue's script event entry is swapped
+pin handle_script_event_whole  0x111f990  len=0x5  status=proposed  -- MD::Cue::HandleScriptEvent's five bytes: its tail jump into Cue_CheckConditions, hashed before the vtable entry naming it is swapped
+
+class entity_speak_data
+pin speak_next_line_whole  0x561330  len=0x6db  in=speak_next_line  status=proposed  -- the whole of SpeakNextLine (1755 bytes: the sound start, the text duration and the mute / sound path jumps), hashed before its entry is sent to the speech observer's thunk
+pin tick_whole  0x563d30  len=0x613  in=tick_head  status=proposed  -- the speech ticker from its head through the duration store and the audio-finished test (1555 bytes), hashed before the store or the finished test is sent to a stub
+pin speak_whole  0x561a10  len=0xb71  in=speak  status=proposed  -- the whole of the speech request entry (2929 bytes: the line vector, priority, recipients), hashed before its entry is sent to the enqueue observer's thunk
+pin on_speak_finished_whole  0x562590  len=0x533  in=on_speak_finished  status=proposed  -- the whole of OnSpeakFinished (1331 bytes: the speech events that wake MD cues), hashed before its entry is sent to the finish observer's thunk
+
+class speak_action
+pin execute_whole  0xbf1e80  len=0x2ae  in=execute  status=proposed  -- the whole of SpeakAction::Execute (686 bytes), whose speech request the enqueue observer credits to the running NPC action
+
+class text
+pin duration_whole  0x1263650  len=0xc3  status=proposed  -- the whole of the text duration function (195 bytes: a line's length from its text and the language factor), which every client must compute alike for the speak timer
+
+class ai_call_stack_context
+pin handle_script_event_whole  0x1062f70  len=0x236  in=handle_script_event  status=proposed  -- the whole of AICallStackContext::HandleScriptEvent (566 bytes: the call stack's interrupt handler conditions), hashed before the vtable entry naming it is swapped
+
+class exec_state
+pin run_range_head  0xb58ce0  len=0x2e5  in=run_range  status=proposed  -- ExecState's run-range function from its entry (741 bytes, the interrupt handler loop), hashed before its entry word is sent to the interrupt observer's thunk
+
+class ai_script_context
+pin handle_script_event_whole  0x1066750  len=0x157  in=handle_script_event  status=proposed  -- the whole of AIScriptContext::HandleScriptEvent (343 bytes: event delivery to the script's handlers), hashed before the vtable entry naming it is swapped for the interrupt event observer
+
+class exec_state
+pin step_whole  0xb58b00  len=0xa4  in=step  status=proposed  -- the whole of the ExecState step function (164 bytes: one script instruction), hashed before its entry is sent to the interrupt step observer's thunk

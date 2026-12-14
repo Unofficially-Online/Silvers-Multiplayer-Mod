@@ -1,0 +1,4 @@
+# Ships.
+
+class ship  base=controllable -- U::Ship
+function compute_attention  0x7d5110  -- its slot 703

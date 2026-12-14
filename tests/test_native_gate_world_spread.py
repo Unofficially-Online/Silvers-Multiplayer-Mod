@@ -1,7 +1,7 @@
 """Spread census (native_gate_world_hash_spread, tools/dev/native_gate_probe.lua X4LAN_WORLD_SPREAD_PLAN and its world hash block;
-src/native/engine/lockstep_world_hash.h world_spread_step). The probe under LuaJIT with a mocked gate, and the plan with a model of
+src/native/engine/session/world_hash.h world_spread_step). The probe under LuaJIT with a mocked gate, and the plan with a model of
 the native parts: every client reads every item once per cycle at the same tick, and a hot join's session and joiner make the same
-calls from the joiner's first frame on. The native parts themselves are tested in test_lockstep_world_golden.c (full capture = parts
+calls from the joiner's first frame on. The native parts themselves are tested in session/tests/test_world_golden.c (full capture = parts
 of a still world, byte for byte). Synthetic, no X4."""
 import re
 import unittest

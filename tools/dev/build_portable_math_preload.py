@@ -6,7 +6,10 @@ to (native_gate_portable_math). Off unless preloaded; see
 src/native/portable_math/preload/x4mp_portable_math.c.
 
   python tools/dev/build_portable_math_preload.py [--zig <zig 0.15.2>] [--cc gcc]
-         [--test] [--wsl Ubuntu-24.04]
+         [--test] [--wsl Ubuntu-24.04] [--rust]
+
+--rust selects the shared Rust archive for the preload and its tests. It requires rustc
+with the x86_64-unknown-linux-gnu target, in WSL when --wsl is given. C remains the default.
 
 Without --cc the library is built with Zig for x86_64-linux-gnu.2.17 (oldest glibc
 symbol versions, so it also loads inside older Steam runtimes). --test builds the
@@ -65,11 +68,24 @@ def run(command, wsl=None, env=None, check=True):
     return subprocess.run(command, check=check, capture_output=True, text=True, env=env)
 
 
+def rust_archive(wsl):
+    """Build just the portable library, without the Windows gate or engine crates."""
+    source = ROOT / 'src/native/rust/portable_math_preload.rs'
+    archive = OUT / 'libx4mp_math.a'
+    result = run(['rustc', '--edition=2024', '--crate-type=staticlib', '--target=x86_64-unknown-linux-gnu',
+                  '-Cpanic=abort', '-Copt-level=2', '-Crelocation-model=pic', '-Clto=fat', '-Ccodegen-units=1',
+                  unix_path(source, wsl), '-o', unix_path(archive, wsl)], wsl, check=False)
+    if result.returncode:
+        raise SystemExit(result.stdout + result.stderr)
+    return archive
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--zig', type=Path, help='Zig 0.15.2 (default: X4LAN_ZIG when set)')
     parser.add_argument('--cc', help='host C compiler for the test program and a second library build')
     parser.add_argument('--test', action='store_true')
+    parser.add_argument('--rust', action='store_true', help='use the Rust portable math library')
     parser.add_argument('--wsl', help='Windows host: build and run the Linux test in this WSL distribution')
     parser.add_argument('--elf', type=Path, help='with --test: the pinned Linux X4, for the decimal-reader patch test (read only)')
     args = parser.parse_args()
@@ -82,6 +98,10 @@ def main():
     if exported_names() != target_names():
         raise SystemExit(f'exports {exported_names()} != patch targets {target_names()}')
     OUT.mkdir(parents=True, exist_ok=True)
+    wsl = args.wsl if os.name == 'nt' else None
+    archive = rust_archive(wsl) if args.rust else None
+    flags = FLAGS + (['-DX4MP_RUST_PORTABLE_MATH', '-Wl,--exclude-libs,libx4mp_math.a'] if archive else [])
+    library = [LIBRARY[0], archive] if archive else LIBRARY
     libraries = []
     if args.zig:
         version = subprocess.check_output([str(args.zig), 'version'], text=True).strip()
@@ -89,7 +109,7 @@ def main():
             raise SystemExit(f'expected Zig 0.15.2, found {version}')
         lib = OUT / 'libx4mp_portable_math.so'
         subprocess.run([str(args.zig), 'cc', '-target', 'x86_64-linux-gnu.2.17', '-shared', '-fPIC', '-fvisibility=hidden',
-                        *FLAGS, *map(str, LIBRARY), '-o', str(lib)], check=True)
+                        *flags, *map(str, library), '-o', str(lib)], check=True)
         libraries.append(('zig', lib))
         print(lib)
     if not args.test:
@@ -98,17 +118,16 @@ def main():
         return
     if os.name == 'nt' and not args.wsl:
         raise SystemExit('--test on Windows needs --wsl DISTRO')
-    wsl = args.wsl if os.name == 'nt' else None
     cc = args.cc or 'cc'
     host_lib = OUT / 'libx4mp_portable_math-host.so'
-    run([cc, '-shared', '-fPIC', '-fvisibility=hidden', *FLAGS, *[unix_path(p, wsl) for p in LIBRARY],
+    run([cc, '-shared', '-fPIC', '-fvisibility=hidden', *flags, *[unix_path(p, wsl) for p in library],
          '-o', unix_path(host_lib, wsl)], wsl)
     libraries.append(('host', host_lib))
-    sources = [unix_path(SOURCE / 'preload/test_preload.c', wsl), unix_path(SOURCE / 'portable_math.c', wsl)]
+    sources = [unix_path(SOURCE / 'preload/test_preload.c', wsl), unix_path(archive or SOURCE / 'portable_math.c', wsl)]
     variants = {'pie': ['-pie', '-fPIE'], 'nopie': ['-no-pie', '-fno-pie'], 'bindnow': ['-Wl,-z,now']}
     for name, extra in variants.items():
         exe = OUT / f'test_preload-{name}'
-        run([cc, *FLAGS, *extra, *sources, '-o', unix_path(exe, wsl), '-lm', '-ldl'], wsl)
+        run([cc, *flags, *extra, *sources, '-o', unix_path(exe, wsl), '-lm', '-ldl'], wsl)
         glibc = run([unix_path(exe, wsl), 'glibc'], wsl, check=False)
         print(f'{name} glibc: {glibc.stdout.strip().splitlines()[-1]}')
         if glibc.returncode:
@@ -139,7 +158,8 @@ def main():
                 raise SystemExit(f'{flag} outside X4: exit {result.returncode}, log {refused!r}')
     print('engine patches requested outside the pinned X4: refused before any read (exit 97)')
     reciprocal = OUT / 'test_preload_reciprocal'
-    run([cc, *FLAGS, '-pie', '-fPIE', unix_path(SOURCE / 'preload/test_preload_reciprocal.c', wsl), '-o', unix_path(reciprocal, wsl),
+    run([cc, *flags, '-pie', '-fPIE', unix_path(SOURCE / 'preload/test_preload_reciprocal.c', wsl),
+         *([unix_path(archive, wsl)] if archive else []), '-o', unix_path(reciprocal, wsl),
          '-ldl', '-lm'], wsl)
     result = run([unix_path(reciprocal, wsl)], wsl, check=False)
     print(result.stdout.strip())
@@ -159,8 +179,8 @@ def main():
             if check.returncode:
                 raise SystemExit(check.stdout + check.stderr)
         exe = OUT / 'test_preload_decimal'
-        run([cc, *FLAGS, '-pie', '-fPIE', unix_path(SOURCE / 'preload/test_preload_decimal.c', wsl),
-             unix_path(SOURCE / 'portable_decimal.c', wsl), '-o', unix_path(exe, wsl), '-ldl'], wsl)
+        run([cc, *flags, '-pie', '-fPIE', unix_path(SOURCE / 'preload/test_preload_decimal.c', wsl),
+             unix_path(archive or SOURCE / 'portable_decimal.c', wsl), '-o', unix_path(exe, wsl), '-ldl'], wsl)
         for tag, lib in libraries:
             result = run([unix_path(exe, wsl), unix_path(args.elf, wsl), unix_path(lib, wsl)], wsl, check=False)
             print(f'{tag}: {result.stdout.strip()}')

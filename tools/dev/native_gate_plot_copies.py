@@ -4,7 +4,7 @@ User decision, 16 Nov: in factions mode every player's faction gets its own head
 station object, with its own research. X4 has one headquarters plot per game (md X4Ep1_Mentor_Subscriptions: the signal
 leak, the anomaly, Boso Ta, the station made by create_station with a safe position, the research missions), one script
 with one state. A start's story is given to one slot by claiming the script's static root cue for it
-(native_gate_session_start.py story_patch; lockstep_mission_owners.h 'story'); an instance per player is not possible
+(native_gate_session_start.py story_patch; players/missions/mission_owners.h 'story'); an instance per player is not possible
 (inside an instance a cue name of a branch not started yet is the static cue's). So a second player gets a second
 script: a copy of the stock file under another script name, begun and claimed for that slot like a start's story.
 
@@ -119,7 +119,7 @@ PLOTS = {
              # then its own wingmate setup (the wingmate made or brought to the player's ship, protecting it), for the
              # wingmate's tests (native_gate_player_escort.xml; script ops escort_look, escort_target, escort_colour); then
              # its own cover ability step (the cover ability for player.ship, the Yaki's, as the story's Ch22 gives it:
-             # md.Cover.RegisterCoverAbility on the player's entity), for the cover's tests (lockstep_cover_slots.h;
+             # md.Cover.RegisterCoverAbility on the player's entity), for the cover's tests (players/slots/cover_slots.h;
              # script ops cover_look, cover_ui, cover_button, cover_key, cover_blow)
              'debug': ('Activate_Story', 'DEBUG_Setup_Wingmate', 'DEBUG_New_Cover_Ability')},
 }

@@ -311,5 +311,35 @@ class Window(unittest.TestCase):
         self.assertGreater(large[1], small[1])
 
 
+
+class ProgressWindowZOrderTest(unittest.TestCase):
+    """Several launchers' progress windows on one PC (13 Dec: "the loading bars fight to get on top of the other
+    window"): a window raises itself to the top when it appears or when a window other than a progress window covers
+    it, never at every update only to pass the other progress windows. Synthetic: user32 mocked."""
+
+    def flags_of_updates(self, covered_answers):
+        from unittest import mock
+        app = progresswin.App('unused.json', 0)
+        app.hwnd = 7
+        calls = []
+        user32 = mock.MagicMock()
+        user32.SetWindowPos.side_effect = lambda hwnd, after, x, y, w, h, flags: calls.append((after, flags))
+        answers = iter(covered_answers)
+        with mock.patch.object(progresswin, 'user32', user32), mock.patch.object(progresswin, 'W', mock.MagicMock(HWND=lambda v: v)), \
+                mock.patch.object(progresswin, 'covered', lambda hwnd: next(answers)), \
+                mock.patch.object(app, 'read'), mock.patch.object(app, 'decide', return_value=(True, False, False)), \
+                mock.patch.object(app, 'place', return_value=(0, 0, 900, 300)):
+            for _ in range(len(covered_answers) + 1):   # the first one shows the window: no question asked
+                app.update()
+        return calls
+
+    def test_raised_when_shown_and_when_covered_never_else(self):
+        calls = self.flags_of_updates([False, False, True, False])
+        topmost = [after == progresswin.HWND_TOPMOST and not flags & progresswin.SWP_NOZORDER for after, flags in calls]
+        self.assertEqual(topmost, [True, False, False, True, False])
+        for after, flags in calls:
+            self.assertTrue(flags & progresswin.SWP_NOACTIVATE)
+
+
 if __name__ == '__main__':
     unittest.main()

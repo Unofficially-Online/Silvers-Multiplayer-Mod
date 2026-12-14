@@ -1,0 +1,311 @@
+/* UI faction, part: capture: the guard's hook. */
+
+/* ---- Capture: the guard's hook, a local phase of this client's UI ---- */
+
+/* A record being written; why is set at the first failure and stops every later write. */
+static void uifac_put(uifac_writer *w, const void *p, unsigned k) {
+    if (w->why) {
+        return;
+    }
+    if (k > w->cap - w->n) {
+        w->why = "too_long";
+        return;
+    }
+    memcpy(w->b + w->n, p, k);
+    w->n += k;
+}
+static void uifac_put8(uifac_writer *w, unsigned v) {
+    unsigned char b = (unsigned char)v;
+    uifac_put(w, &b, 1);
+}
+static void uifac_put32(uifac_writer *w, uint32_t v) {
+    unsigned char b[4];
+    for (unsigned i = 0; i < 4; i++) {
+        b[i] = (unsigned char)(v >> (8 * i));
+    }
+    uifac_put(w, b, 4);
+}
+static int uifac_read(const void *from, void *to, size_t n, uifac_writer *w) {
+    if (w->why) {
+        return 0;
+    }
+    if (!from || !read_local(from, to, n)) {
+        w->why = "memory";
+        return 0;
+    }
+    return 1;
+}
+/* A C string from the menu's memory, by guarded reads: 1, or 0 when unreadable or too long. */
+static int uifac_cstr(const char *s, char *out, unsigned *length) {
+    unsigned n = 0;
+    while (s) {
+        unsigned char chunk[32];
+        unsigned want = 32;
+        if (!read_local(s + n, chunk, want)) {
+            if (!read_local(s + n, chunk, 1)) {
+                return 0;
+            }
+            want = 1;
+        }
+        for (unsigned i = 0; i < want; i++) {
+            if (!chunk[i]) {
+                out[n] = 0;
+                *length = n;
+                return 1;
+            }
+            if (n >= UIFAC_STRING_MAX) {
+                return 0;
+            }
+            out[n++] = (char)chunk[i];
+        }
+    }
+    return 0;
+}
+static void uifac_string(uifac_writer *w, const char *s, int nullable) {
+    char text[UIFAC_STRING_MAX + 1];
+    unsigned length = 0;
+    if (w->why) {
+        return;
+    }
+    if (!s) {
+        if (nullable) {
+            uifac_put8(w, UIFAC_STR_NULL);
+        } else {
+            w->why = "string";
+        }
+        return;
+    }
+    if (!uifac_cstr(s, text, &length)) {
+        w->why = "string";
+        return;
+    }
+    uifac_put8(w, length);
+    uifac_put(w, text, length);
+}
+static unsigned uifac_count(uint64_t v, uifac_writer *w) {
+    if (v > UIFAC_ARRAY_MAX) {
+        if (!w->why) {
+            w->why = "array";
+        }
+        return 0;
+    }
+    return (unsigned)v;
+}
+static void uifac_strings(uifac_writer *w, const char *const *list, uint64_t count) {
+    unsigned n = uifac_count(count, w);
+    if (n && !list && !w->why) {
+        w->why = "array";
+    }
+    uifac_put8(w, n);
+    for (unsigned i = 0; i < n && !w->why; i++) {
+        const char *s = NULL;
+        if (uifac_read(list + i, &s, 8, w)) {
+            uifac_string(w, s, 0);
+        }
+    }
+}
+/* A float argument in xmm0..3, where the guard's shared routine saved them below the frame. */
+static uint32_t uifac_xmm(const uint64_t *frame, unsigned i) {
+    uint32_t v = 0;
+    memcpy(&v, (const unsigned char *)frame - 0x40 + 16 * i, 4);
+    return v;
+}
+/* The call's arguments into the record, by the claim's spec: 1, or 0 and w->why. */
+static int uifac_encode(const uifac_claim *c, const uint64_t *frame, uifac_writer *w) {
+    for (unsigned i = 0; c->spec[i] && !w->why; i++) {
+        uint64_t a = uiguard_arg(frame, i);
+        switch (c->spec[i]) {
+            case 'I':
+                if (!a || !uirep_component(a) || !uirep_check_of(a)) {
+                    w->why = "unmapped";
+                } else {
+                    unsigned char ref[UIREP_REF];
+                    uirep_put_ref(ref, a);
+                    uifac_put(w, ref, UIREP_REF);
+                }
+                break;
+            case 'r':
+            case 'i':
+                uifac_put32(w, (uint32_t)a);
+                break;
+            case 's':
+            case 'F':
+                uifac_string(w, (const char *)(uintptr_t)a, 0);
+                break;
+            case 'b':
+                uifac_put8(w, (a & 0xffu) != 0);
+                break;
+            case 'f':
+                uifac_put32(w, i >= 4 ? (uint32_t)a : uifac_xmm(frame, i));
+                break;
+            case 'd':
+                if (i < 4) {
+                    w->why = "double";
+                } else {
+                    uifac_put32(w, (uint32_t)a);
+                    uifac_put32(w, (uint32_t)(a >> 32));
+                }
+                break;
+            case 'n':
+                break;
+            case 'B': {
+                uifac_blacklist b;
+                if (!uifac_read((const void *)(uintptr_t)a, &b, sizeof(b), w)) {
+                    break;
+                }
+                uifac_put32(w, b.id);
+                uifac_string(w, b.type, 0);
+                uifac_string(w, b.name, 0);
+                uifac_put8(w, b.usemacrowhitelist != 0);
+                uifac_strings(w, b.macros, b.nummacros);
+                uifac_put8(w, b.usefactionwhitelist != 0);
+                uifac_strings(w, b.factions, b.numfactions);
+                uifac_string(w, b.relation, 1);
+                uifac_put8(w, b.hazardous != 0);
+                break;
+            }
+            case 'G': {
+                uifac_fightrule g;
+                if (!uifac_read((const void *)(uintptr_t)a, &g, sizeof(g), w)) {
+                    break;
+                }
+                unsigned n = uifac_count(g.numfactions, w);
+                if (n && !g.factions && !w->why) {
+                    w->why = "array";
+                }
+                uifac_put32(w, (uint32_t)g.id);
+                uifac_string(w, g.name, 0);
+                uifac_put8(w, n);
+                for (unsigned e = 0; e < n && !w->why; e++) {
+                    uifac_fsetting s;
+                    if (!uifac_read(g.factions + e, &s, sizeof(s), w)) {
+                        break;
+                    }
+                    uifac_string(w, s.faction, 0);
+                    uifac_string(w, s.civilian, 1);
+                    uifac_string(w, s.military, 1);
+                }
+                break;
+            }
+            case 'T': {
+                uifac_traderule t;
+                if (!uifac_read((const void *)(uintptr_t)a, &t, sizeof(t), w)) {
+                    break;
+                }
+                uifac_put32(w, t.id);
+                uifac_string(w, t.name, 0);
+                uifac_strings(w, t.factions, t.numfactions);
+                uifac_put8(w, t.iswhitelist != 0);
+                break;
+            }
+            case 'L': {
+                uifac_logo l;
+                if (!uifac_read((const void *)(uintptr_t)a, &l, sizeof(l), w)) {
+                    break;
+                }
+                uifac_string(w, l.file, 1);
+                uifac_string(w, l.icon, 1);
+                uifac_put8(w, l.ispersonal != 0);
+                break;
+            }
+            case 'O': {
+                unsigned n = uifac_count(uiguard_arg(frame, i + 1), w);
+                if (n && !a && !w->why) {
+                    w->why = "array";
+                }
+                uifac_put8(w, n);
+                for (unsigned e = 0; e < n && !w->why; e++) {
+                    uifac_supply s;
+                    if (!uifac_read((const uifac_supply *)(uintptr_t)a + e, &s, sizeof(s), w)) {
+                        break;
+                    }
+                    uifac_string(w, s.macro, 1);
+                    uifac_put32(w, (uint32_t)s.amount);
+                }
+                break;
+            }
+            default:
+                w->why = "spec";
+                break;
+        }
+    }
+    return !w->why;
+}
+/* A whole record goes out as parts, all of them or none: 1, or 0 and why (nothing ran anywhere). */
+static int uifac_send(const unsigned char *record, unsigned n, const char **why) {
+    unsigned parts = (n + UIFAC_PART_DATA - 1) / UIFAC_PART_DATA, pushed = 0;
+    if (!n || parts > UIFAC_PARTS_MAX) {
+        *why = "too_long";
+        return 0;
+    }
+    if (UIREP_QUEUE - uirep_queue_count < parts) {
+        *why = "queue_full";
+        return 0;
+    }
+    for (unsigned p = 0; p < parts; p++) {
+        unsigned char part[UIREP_EVENT_MAX];
+        unsigned at = p * UIFAC_PART_DATA, k = n - at < UIFAC_PART_DATA ? n - at : UIFAC_PART_DATA;
+        part[0] = uifac_seq;
+        part[1] = (unsigned char)p;
+        part[2] = (unsigned char)parts;
+        memcpy(part + UIFAC_PART_HEAD, record + at, k);
+        if (!uirep_push(UIFAC_OP_PART, part, UIFAC_PART_HEAD + k)) {
+            break;
+        }
+        ++pushed;
+    }
+    ++uifac_seq;
+    if (pushed != parts) {
+        InterlockedIncrement64(&uifac_dropped);
+        *why = pushed ? "torn" : "refused";
+        return 0;
+    }
+    InterlockedIncrement64(&uifac_records_out);
+    InterlockedExchangeAdd64(&uifac_parts_out, (LONG64)parts);
+    return 1;
+}
+/* The claimed call in a local phase: 1 = handled (*ret the menu's answer); X4's function never runs here.
+ * A refusal answers 0 and is a row of this client (UI_FACTION_REFUSED) with the info line. */
+static int uifac_claim_decide(unsigned index, const uint64_t *frame, uint64_t *ret) {
+    const uifac_claim *c = index < UIGUARD_MAX ? uifac_claim_at[index] : NULL;
+    if (!c || !uifac_armed || !(uirep_families & UIREP_FAMILY_FACTION)) {
+        return 0;
+    }
+    unsigned slot = pstk_capture_slot;
+    void *faction = NULL;
+    *ret = 0;
+    if (slot < 1 || slot > PILOT_SLOTS) {
+        uifac_note(c->name, "slot");
+        return 1;
+    }
+    if (c->entity) {
+        int relation = uifac_slot_relation(slot, &faction);
+        if (relation < 0 || (relation && !pss_slot_ready(slot))) {
+            uifac_note(c->name, relation < 0 ? "no_faction" : "player_entity");
+            return 1;
+        }
+    }
+    static unsigned char record[UIFAC_RECORD_MAX];
+    uifac_writer w = {record, 0, sizeof(record), NULL};
+    uint32_t token = 0;
+    uifac_put8(&w, (unsigned)(c - uifac_claims));
+    if (c->pred == UIFAC_PRED_TOKEN) {
+        token = UIFAC_TOKEN | ((uint32_t)slot << 16) | ((uifac_token_seq % 0xffffu) + 1u);
+        uifac_put32(&w, token);
+    }
+    const char *why = NULL;
+    if (!uifac_encode(c, frame, &w)) {
+        uifac_note(c->name, w.why);
+        return 1;
+    }
+    if (!uifac_send(record, w.n, &why)) {
+        uifac_note(c->name, why);
+        return 1;
+    }
+    if (token) {
+        ++uifac_token_seq;
+    }
+    InterlockedIncrement64(&uifac_captured);
+    *ret = c->pred == UIFAC_PRED_TOKEN ? token : c->pred == UIFAC_PRED_TRUE ? 1 : 0;
+    return 1;
+}

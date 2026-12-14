@@ -83,7 +83,7 @@ class WireThreeProbeTests(unittest.TestCase):
             self.setUp(config);self.lua.execute(SOURCE)
 
     def test_two_player_fixtures_refuse_wire_3(self):
-        for extra in ("native_gate_command_test='pvp'", "native_gate_player_probe='observe'", 'native_gate_docking_state=true',
+        for extra in ("native_gate_command_test='pvp'", 'native_gate_docking_state=true',
                       'native_gate_management_test=true', 'native_gate_construction_test=true', 'native_gate_creation_rng_schema=1',
                       'native_gate_registry_creation_schema=1', 'native_gate_docking_shape_rng=true'):
             self.setUp("slot='p1',native_gate_clients=2,"+extra)

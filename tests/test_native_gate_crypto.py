@@ -39,7 +39,7 @@ except ImportError:
 TOKEN = 'a0a1a2a3a4a5a6a7a8a9aaabacadaeaf'
 SID = bytes.fromhex(TOKEN)
 # Golden values of our layouts on fixed inputs; the same strings are pinned in
-# src/native/engine/test_lockstep_wire_crypto.c.
+# src/native/engine/core/net/tests/test_wire_crypto.c.
 GOLDEN = {
     'seal': '58344331010200000500000000000000483ec75c587d76b2f4de4678099fa13a6c55cc07a621a492',
     'subkey0': 'a93111c7fd91f1275f5e269aefed5a1aa351aa3e58c90748ab727a5dafce9a61',

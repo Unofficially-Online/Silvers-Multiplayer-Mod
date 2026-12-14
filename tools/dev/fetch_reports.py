@@ -355,7 +355,7 @@ def summary(folder, out=print):
         # the step watch's lines (STEP_HANG) and what the gate did at the world's teardown or the quit (EXIT_NOTE): no crash
         crash = [line for line in lines if 'NATIVE_GATE STEP_HANG' not in line and 'NATIVE_GATE EXIT_NOTE' not in line]
         notes = [line for line in lines if 'NATIVE_GATE EXIT_NOTE ' in line]
-        hangs = [line for line in lines if 'NATIVE_GATE STEP_HANG ' in line]   # the step watch's (lockstep_step_watch.h)
+        hangs = [line for line in lines if 'NATIVE_GATE STEP_HANG ' in line]   # the step watch's (diagnostics/watches/step_watch.h)
         if crash:
             out(f'crash: {chr(10).join(crash).strip()[:200]}')
         if hangs:
@@ -367,7 +367,7 @@ def summary(folder, out=print):
     logs_summary(folder, out)
 
 
-CENSUS_HEAD = re.compile(r'WORLD_RECORD_[12] tick=(\d+) ')
+CENSUS_HEAD = re.compile(r'WORLD_RECORD_1 tick=(\d+) ')
 
 
 def census_in(folder):
@@ -440,11 +440,9 @@ def compare_sides(sides, out=print, x4=None, limit=12):
                f'roots {", ".join(split["roots"]) or "-"}, {len(split["objects"])} object(s)'))
         if split is not None:
             names = tool.class_names(x4, {o[2] for o in split['objects'][:limit]}) if x4 else {}
-            for saved, side, kind, parent, domains, *raw in split['objects'][:limit]:
+            for saved, side, kind, parent, domains in split['objects'][:limit]:
                 out(f'  {saved} {names.get(kind, kind)} parent {parent} {"/".join(domains)}'
                     + ('' if side == 'both' else f' (changed on slot {first if side == "a" else other} only)'))
-                for field, (p, q) in ((raw[0] if raw else None) or {}).items():   # record 2: the two numbers
-                    out(f'      {field}: slot {first} {tool.raw_value(p)}, slot {other} {tool.raw_value(q)}')
     return found
 
 

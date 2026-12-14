@@ -73,7 +73,7 @@ PRIVACY_BUILD = 634655          # the first X4 build with the notice
 # An acknowledged player's profile on a build with the notice: no config upgrade, and the session value a profile whose
 # upgrade ran holds: effectdistance 0.50, X4's own for a profile without it (the loader's 0.5 at 0x121efbd; live on the
 # hotfix, 3 Dec: a launcher profile after the upgrade). Until 0.25.1 this named 0.30: an acknowledged player's effects
-# were culled nearer than every other player's (the desync of game 1c48af2a; lockstep_region_camera.h 'Effect
+# were culled nearer than every other player's (the desync of game 1c48af2a; determinism/attention/region_camera.h 'Effect
 # distance', where the gate now gives the simulation 0.5 whatever the setting).
 ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.50')]
 
@@ -83,16 +83,16 @@ SESSION_CONFIG = frozenset({
     # what the simulation does. effectdistance: an EffectObject (muzzle flash, impact, short explosion) is a component of
     # the simulation, and its creation 0xd717a0 skips one farther from the camera than its visible distance, which
     # SpawnEffect's placement 0xd71340 makes from (100 + 4900 * effectdistance) x the effect's own (X4 9.00 0xd715fe):
-    # a different value creates other objects (IDs, RNG draws) on one client (lockstep_region_camera.h 'effects').
+    # a different value creates other objects (IDs, RNG draws) on one client (determinism/attention/region_camera.h 'effects').
     # Population: chardensity, trafficdensity (mass traffic is the session's, native_gate_mass_traffic 'sync').
     # lodfactor is NOT here: it only scales the drawn level of detail (below), so a player's own value comes over.
     'effectdistance', 'chardensity', 'trafficdensity', 'gamespeed',
     # nosound changes what X4 runs (speech timing; the speech checks count lines): test clients are muted in the mixer
     'nosound', 'speaktargetname',
-    # flight and combat options X4 reads in the replayed player control path (lockstep_pilot_stock.h pstk_settings_using
+    # flight and combat options X4 reads in the replayed player control path (players/input/pilot_stock.h pstk_settings_using
     # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
     'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
-    'emergencyeject', 'fpusecameraforward', 'orderqueue',
+    'emergencyeject', 'fpusecameraforward',
     # sticky full throttle (config.xml only, no menu line): PlayerController::vfunc33 0xd97e80, the step of every slot's
     # ship, reads it and then holds the throttle setpoint at full after a short full-throttle input (9 Dec sweep): a
     # player's own value would run on every slot's ship on that PC alone. Never imported: X4's default (off) everywhere.
@@ -113,7 +113,15 @@ SESSION_CONFIG = frozenset({
 # None is in the stock pilot's settings fingerprint or held (lockstep_pilot_stock.h pstk_options / pstk_input_fields).
 # A start whose STAMP took them out (its 'session_config' names them, or it is older than that list) left in the
 # multiplayer config X4's default or a change the player was told would not be kept: not carried over as his (below).
-FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedcontrollermode'})
+# - orderqueue (13 Dec, the owner: "the priority order popup keeps showing"): X4's map asks its question about queued
+#   orders (do new orders clear the queue, and which modifier key queues or gives a priority order) every time it opens
+#   while config.xml has no orderqueue element, and as the session's the element was never there: every new session
+#   (each round, resync, install) asked again, and the answer went with the next prepare. X4 9.00 reads the setting only
+#   in GetOrderQueueOption / SetOrderQueueOption (UI Lua: the interaction menu's "clear the queue by default", the
+#   options menu): a preference of the player's own clicks, whose orders reach every client as that player's commands.
+#   Now the player's own answer comes over; a player without one gets profile.config_xml's 'keep' (what X4's
+#   interaction menu does while the setting is unset, as every session did until now), so the question never shows.
+FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'orderqueue'})
 # profile.config_xml: a menu keeps the ship flying; the target's name is not read aloud (speaktargetname, X4's default on:
 # U::Player 0x705b80 queues that line on the player's computer only when THIS PC's input steers by mouse (input +0x9053)
 # or the player stands, so the line, the computer's busy state and the MD instances its end makes were on one PC only:
@@ -126,14 +134,14 @@ FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false',
 # display; switched to borderless in the game, the cursor no longer met what it clicked. X4 writes no res_width or
 # res_height until the player picks a resolution, so most own configs lack them.
 BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 'antialiasing', 'vsync', 'confinemouse'})
+# The base's defaults a player's own value replaces (profile.config_xml): written from the base when the own config has
+# none, and then not carried as a setting of the multiplayer profile unless the player changed it in a game.
+BASE_DEFAULTS = frozenset({'orderqueue'})
 
 # inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). Yaw into roll and
 # the inverted mouse roll (input+0x905c) enter the stock control path's settings fingerprint (probes of 1 Dec,
 # docs/LAUNCHER.md "Own settings"): d95180 mixes the yaw into the roll and flips it by the mouse inversions on every client.
-# The inverted sideways mouse (input+0x905b) is in it too; the probes left it out. The throttle axis' mode
-# (bidirectionalthrottle, +0x8e20) was until 9 Dec: X4's case 4 of d87f70 turns a one-way lever's value into (v+1)/2 on
-# every PC that replays it. Since then the capturing PC records what its own switch makes of the value and every PC
-# replays it two-way (lockstep_pilot_stock.h pstk_throttle_record, pstk_throttle_two_way): each player's own.
+# The inverted sideways mouse (input+0x905b) and the throttle axis' mode (+0x8e20) are in it too; the probes left them out.
 # The stick's and direct mouse steering's roll inversions do not (each player's own since 9 Dec): they are members of X4's
 # set of inverted ranges (input+0x6340: STEERING_ROLL 3, DIRECT_MOUSE_STEERING_ROLL 0x1f), which X4 reads on the player's
 # own PC only, before anything is recorded: its device layer (1253910) flips a joystick, pad or mouse axis bound to the
@@ -148,7 +156,7 @@ BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 
 # cases for a pad's STEERING_PRIMARY / SECONDARY, d88151 / d881b0, which pick yaw or roll; since 6 Dec those two ranges are
 # never replayed: the player's own PC makes the same choice with its own switch and records the yaw or roll axis it gave,
 # lockstep_pilot_stock.h pstk_axis_dispatch, and every PC replays that axis, whose case reads no switch).
-SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_roll'})
+SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle', 'invert_mouse_roll'})
 # Params that were the session's before and are each player's own now (adaptive joystick steering, the stick's and direct
 # mouse steering's roll inversions, 9 Dec). A start whose STAMP took them out (its 'session_params' names them, or it is
 # older than that list) left a value in the multiplayer file that was X4's default or one the player was told would not
@@ -157,10 +165,7 @@ SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_r
 # X4's own input profiles say inverted (all 13 for direct mouse steering, 11 for the stick: the two VKB ones say not), so
 # for nearly every player a stick, pad or direct mouse roll went the other way in every multiplayer game than in his
 # single player.
-# bidirectionalthrottle the same way: a missing line is two-way, and six of X4's own HOTAS and stick profiles say one-way: a
-# one-way lever at rest asked for full reverse in multiplayer, its middle for a stop.
-FORMER_SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'invert_steering_roll', 'invert_direct_mouse_steering_roll',
-                                   'bidirectionalthrottle'})
+FORMER_SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'invert_steering_roll', 'invert_direct_mouse_steering_roll'})
 
 
 last_held = []   # the enforced settings the player changed in the last multiplayer game (apply()), for the page's notice
@@ -174,7 +179,7 @@ HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interv
               'toggleboost2': 'Toggle boost', 'forceshootatcursor': 'Shoot at the cursor', 'emergencyeject': 'Emergency eject',
               'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue',
               # SESSION_PARAMS (inputmap.xml)
-              'invert_mouse_yaw': 'Invert mouse yaw',
+              'invert_mouse_yaw': 'Invert mouse yaw', 'bidirectionalthrottle': 'Bidirectional throttle',
               'yaw_into_roll': 'Yaw into roll', 'invert_mouse_roll': 'Invert mouse roll'}
 # Session settings X4 writes into a config by itself (its upgrade of a config without configversion sets effectdistance
 # and aimassist; the notice flag): found in the multiplayer config without the import having written them, they are
@@ -359,8 +364,8 @@ def merge_config(base_text, own_data, kept_data=None, player=False, stamp=None):
         try:
             kept = [(tag, el) for tag, el in config_elements(kept_data) if tag not in SESSION_CONFIG and tag not in mine
                     and tag not in was_session
-                    and not (player and tag in BASE_WINDOW and from_game is not None and tag not in from_game
-                             and tag in wrote)
+                    and not (player and (tag in BASE_WINDOW or tag in BASE_DEFAULTS) and from_game is not None
+                             and tag not in from_game and tag in wrote)
                     and not (player and tag in BASE_WINDOW and from_game is None
                              and same_value((el.text or '').strip(), wrote.get(tag)))]
         except ValueError:

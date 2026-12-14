@@ -44,7 +44,7 @@ WINDOW = ('--set', 'native_gate_pilot_window={1500,72000}')   # the J1/J2 window
 
 
 def write_saver_files(folder, slot, tick, clients=3, lookahead=K, tick_hz=HZ, sections=None, flags=1, fixture='111111121111'):
-    """j<T>.xml.gz and j<T>.x4join as lockstep_join.h writes them for one saver; returns (package bytes, read package). The
+    """j<T>.xml.gz and j<T>.x4join as session/join/join.h writes them for one saver; returns (package bytes, read package). The
     fixture views: the session's view of each snapshot fixture actor at T (j1-9: actor 8 a wreck, drift)."""
     folder.mkdir(parents=True, exist_ok=True)
     save = f'<savegame slot="{slot}" tick="{tick}"/>'.encode()
@@ -415,7 +415,7 @@ class UdpClient:
 
 
 class Saver(jt.Client):
-    """A saver that writes the join files into its lane profile, as lockstep_join.h does, and announces them."""
+    """A saver that writes the join files into its lane profile, as session/join/join.h does, and announces them."""
     def __init__(self, slot, folder, packages):
         super().__init__(slot, 3, K, None, saver_packages=packages)
         self.folder = folder

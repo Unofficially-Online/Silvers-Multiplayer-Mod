@@ -44,9 +44,9 @@ update 0x1444c70 at 0x13e33a2, obtains time through clock_gettime(4), compares
 against manager+0x3a8 at 0x13e3416, and changes the remaining agents' cheap flag.
 The clock API and layout differ; the causal scheduling mechanism agrees.
 
-Current source: lockstep_agent.h recognizes only twelve actor/agent identities.
+Current source: determinism/navigation/agent.h recognizes only twelve actor/agent identities.
 Unrecognized agents call the original update with the native cheap flag and
-native thread RNG. lockstep_gate.c joins pathing early, which removes overlap
+native thread RNG. core/gate.c joins pathing early, which removes overlap
 with the universe update but does not remove the batch's internal budget choice.
 
 Diagnostic: at this existing call site, collect bounded records keyed by saved
@@ -156,7 +156,7 @@ The naming definition at +0x160 is distinct from the execution definition at
 
 6. IMPORTED-WORLD HASH FIELD REVIEW
 
-This second pass checked the Windows field semantics in lockstep_world_hash.h.
+This second pass checked the Windows field semantics in session/world_hash.h.
 The reviewed source SHA256 is
 0c836c405357f3ee8e71d278448cdbf5e177825de7f76115407173bcb99ea14d.
 This is a field review, not a live concurrency or complete-world-state proof.

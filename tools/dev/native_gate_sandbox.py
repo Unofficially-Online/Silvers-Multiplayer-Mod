@@ -8,17 +8,17 @@ way menus park it, so menus and the map are tolerated) and the mod-owned device
 sampler captures the local record. --controls native (default off) instead gives each
 client X4's own controls from start-2: the stock input processing fills the capture,
 the Agent keeps motion authority and flight actions that change ship state are refused
-(lockstep_pilot_native.h, stop reason 113). --controls stock (default off) flies slot 1,
+(players/input/pilot_native.h, stop reason 113). --controls stock (default off) flies slot 1,
 the ship both clients sit in, with X4's own player control path on every client: client 1's
 stock input dispatch stream is recorded and replayed through the stock dispatchers on every
-client at the admitted tick (lockstep_pilot_stock.h, stop reason 155); client 2 keeps the
+client at the admitted tick (players/input/pilot_stock.h, stop reason 155); client 2 keeps the
 device sampler for slot 2. --stock-slots all flies slot 2 through the stock path too: client
 2 records its own stock dispatch stream and every client runs X4's player control path for
-slot 2 with its own player and PlayerController in a slot scope (lockstep_pilot_slots.h, stop
+slot 2 with its own player and PlayerController in a slot scope (players/slots/pilot_slots.h, stop
 reason 161). --stock-script demo adds a scripted stock input sequence on client 1,
 --stock-script2 demo2 one on client 2 (the stock smokes without a human). --present (with --stock-slots
 all) makes client k's stock camera, HUD and UI present slot k's ship as the player
-(lockstep_pilot_present.h, stop reason 162); --present camera leaves the HUD's anchor out. --script-pilots flies both slots from the
+(players/slots/pilot_present.h, stop reason 162); --present camera leaves the HUD's anchor out. --script-pilots flies both slots from the
 deterministic script (no human input needed: the native-controls smoke).
 How-to: docs/LOCKSTEP-SANDBOX.txt.
 
@@ -31,10 +31,7 @@ Defaults (snapshot capture 005):
                              client 2 flies it with an XInput pad. Keep both slot ships in
                              one sector (physics scene per local sector is not yet keyed).
   cameras                    both clients stay in the cockpit of slot 1 (both occupy it), so
-                             both views are identical. --camera-follow (variant 2) makes
-                             client 2 watch its own ship through the stock target view; the
-                             attention viewpoints (native_gate_view_points='players') are in
-                             every build, but other camera/player-position reads remain.
+                             both views are identical.
   --battle engage            (default) the scripted 6v6 runs: slot 2's Attack order keeps its
                              Steering model alive (it is hunted by Xenon actor 9 and its own
                              AI shoots back). --battle calm never sends Engage, but then the
@@ -62,7 +59,7 @@ FIXTURES = ('0000000000176a13', '0000000000176a74', '0000000000176ad5', '0000000
             '0000000000176c59', '0000000000176c77', '0000000000176c95', '0000000000176cb3', '0000000000176cd1', '0000000000176cef')
 DEVICES = ('kbm', 'xinput', 'both', 'none')
 INVERT = ('pitch', 'yaw', 'roll', 'strafe_x', 'strafe_y')
-PILOT_TICK_MAX = 8388607   # pilot window bound (lockstep_pilot_inputs.h)
+PILOT_TICK_MAX = 8388607   # pilot window bound (players/input/pilot_inputs.h)
 PILOT_WINDOW_PEOPLE = 72000   # default last tick with people at the controls: 40 minutes at 30 Hz
 PILOT_WINDOW_DEFAULT = 18000
 # Keys the sandbox block sets; base lines with these keys are replaced.
@@ -70,10 +67,10 @@ OWNED = re.compile(r'native_gate_pilot_[a-z_]+|native_gate_world_hash_stride|nat
                    r'native_gate_bullet_cadence|native_gate_nav_cadence|native_gate_weapon_diag|native_gate_actor_diag|native_gate_trace_stride|'
                    r'native_gate_battle_engage|native_gate_clients|native_gate_view_points|native_gate_actor_rng_all')
 # Base options that cannot run with wire piloting, or would steer the sandbox.
-REFUSED = ('native_gate_command_test', 'native_gate_management_test', 'native_gate_construction_test', 'native_gate_player_probe',
+REFUSED = ('native_gate_command_test', 'native_gate_management_test', 'native_gate_construction_test',
            'native_gate_docking_state', 'native_gate_docking_shape_rng', 'native_gate_docking_shape_refresh',
-           'native_gate_creation_rng_schema', 'native_gate_registry_creation_schema', 'native_gate_player_request_observer',
-           'native_gate_player_tour', 'native_gate_camera_perturb', 'native_gate_big_war',
+           'native_gate_creation_rng_schema', 'native_gate_registry_creation_schema',
+           'native_gate_player_tour', 'native_gate_big_war',
            'native_gate_big_spawn')
 # Diagnostic row output only (the keyed streams stay): about 40 % of the per-tick log
 # volume of the full stack; dropped unless --full-logs.
@@ -120,8 +117,6 @@ def sandbox_lines(args):
     slots_all = stock and args.stock_slots == 'all'
     if args.present and not slots_all:
         raise ValueError('--present needs --controls stock --stock-slots all')
-    if args.present and args.camera_follow:
-        raise ValueError('--present excludes --camera-follow (client 2 sits in its own ship with X4\'s own camera)')
     if args.stock_script2 and not slots_all:
         raise ValueError('--stock-script2 needs --stock-slots all (client 2 captures only when slot 2 is a stock slot)')
     if stock:
@@ -149,14 +144,14 @@ def sandbox_lines(args):
     if native:
         # X4's own controls on every client (no device sampler); the occupied slot's
         # record carries the stock scheme's own requests unless --no-native-requests.
-        lines.append('-- native controls: lockstep_pilot_native.h (stop reason 113); flight actions are refused and logged')
+        lines.append('-- native controls: players/input/pilot_native.h (stop reason 113); flight actions are refused and logged')
         lines.append("X4LAN_CONFIG.native_gate_pilot_capture_source = 'native'")
         if not args.native_requests:
             lines.append('X4LAN_CONFIG.native_gate_pilot_native_requests = false')
     elif stock and slots_all:
         # Every client captures its own slot's stock dispatch stream (no device); every
         # client replays slot 1 on the canonical player and slot 2 in slot 2's scope.
-        lines += ["-- stock piloting: lockstep_pilot_stock.h (stop reason 155), slots 2..N lockstep_pilot_slots.h (161);"
+        lines += ["-- stock piloting: players/input/pilot_stock.h (stop reason 155), slots 2..N players/slots/pilot_slots.h (161);"
                   " both slots fly through X4's own controls on every client",
                   'X4LAN_CONFIG.native_gate_pilot_stock = true',
                   "X4LAN_CONFIG.native_gate_pilot_stock_slots = 'all'",
@@ -167,13 +162,12 @@ def sandbox_lines(args):
             lines.append(f'X4LAN_CONFIG.native_gate_pilot_stock_script = {lua_list(scripts)}')
         if args.present:
             lines.append('X4LAN_CONFIG.native_gate_pilot_present = ' + ('true' if args.present == 'hud' else "'camera'"))
-            lines.append("X4LAN_CONFIG.native_gate_camera_anchor = nil  -- a play base's chase camera: X4's own camera instead")
             lines.append("-- --present: the fixture fighter shows no cockpit and this builder cannot move a scout here; "
                          "use native_gate_players.py --source stock --present")
     elif stock:
         # Client 1 captures its stock dispatch stream (no device); every client replays
         # it for slot 1 through X4's own handlers. Client 2 samples slot 2 with its device.
-        lines += ["-- stock piloting: lockstep_pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
+        lines += ["-- stock piloting: players/input/pilot_stock.h (stop reason 155); slot 1 flies through X4's own controls on every client",
                   'X4LAN_CONFIG.native_gate_pilot_stock = true',
                   "X4LAN_CONFIG.native_gate_pilot_capture_source = {'stock','device'}",
                   f'X4LAN_CONFIG.native_gate_pilot_device = {lua_list(["false", device[1]])}',
@@ -194,12 +188,6 @@ def sandbox_lines(args):
     lines.append('X4LAN_CONFIG.native_gate_pilot_ship_state = true')
     if args.observe_native and not args.capture_log:
         raise ValueError('--observe-native needs the capture rows')
-    if args.camera_follow:
-        # Variant 2. Slot 1 is the occupied ship: its cockpit is already right; only
-        # client 2 follows. Needs the simulation-viewpoint fix (not on this branch).
-        follow = ['false' if args.slot1 == PLAYER_SHIP or not args.follow1 else 'true', 'true']
-        lines.append('-- camera follow: client cameras differ; attention uses view_points, other camera reads remain')
-        lines.append(f'X4LAN_CONFIG.native_gate_pilot_camera_follow = {lua_list(follow)}')
     predict = [args.predict1, args.predict2]
     if any(mode != 'off' for mode in predict):
         # Presentation prediction on the named client(s) only; never in the declared state.
@@ -413,9 +401,6 @@ def build_parser():
     common.add_argument('--world-stride', type=int, default=1800, help='world census capture stride (~3 s per capture)')
     common.add_argument('--battle', choices=('calm', 'engage'), default='engage')
     common.add_argument('--trace-stride', type=int, default=60, help='log per-actor diagnostic rows every N ticks (log volume only)')
-    common.add_argument('--camera-follow', action='store_true',
-                        help='variant 2: client 2 watches its own ship (needs the simulation-viewpoint fix; desyncs without it)')
-    common.add_argument('--follow1', action='store_true', help='also follow slot 1 on client 1 (only if slot 1 is not the player ship)')
     common.add_argument('--no-capture-log', dest='capture_log', action='store_false', help='omit PILOT_CAPTURE rows')
     common.add_argument('--observe-native', action='store_true',
                         help='also log the native processed channels in each PILOT_CAPTURE row (observation only)')

@@ -69,7 +69,7 @@ and LOCKSTEP-UI-REPLAY-20261030.txt.
   (InteractMenu.buttonCancelConstruction / buttonCancelAllConstruction, the user question's confirm): in no inventory [found].
   Removing a plot or build storage (RemoveBuildPlot2, RemoveBuildStorage) is claimed by the build family already.
 
-2. MECHANISM (src/native/engine/lockstep_ui_construct.h, lockstep_ui_build.h, tools/dev/native_gate_ui_build_core.lua)
+2. MECHANISM (src/native/engine/presentation/ui/menus/ui_construct.h, presentation/ui/menus/ui_build.h, tools/dev/native_gate_ui_build_core.lua)
 2a The record. SetConstructionSequenceFromConstructionMap is claim 29 of the family (spec "IQ": the container as a portable
   reference, Q the holomap's plan). In a local phase the claim answers nothing (void), X4's function does not run, and the
   record is written: version 1 | the station's planned sequence's fingerprint (Container vfunc +0x1200, 0x3f48a0: every
@@ -163,7 +163,7 @@ and LOCKSTEP-UI-REPLAY-20261030.txt.
     by tag and faction, a player's local plan carries neither].
 
 5. VERIFIED AND NOT
-  C (src/native/engine/test_lockstep_ui_construct.h, in build_native_gate.py --test): on stand-ins behind the guard's real hook,
+  C (src/native/engine/presentation/ui/menus/tests/test_ui_construct.h, in build_native_gate.py --test): on stand-ins behind the guard's real hook,
   the build family's batches and parts: X4's connection lookup on sorted tables (lower case, misses); a three-module edited plan
   (an existing module, a new one with a two-turret / one-group loadout and a denormal in its transform, one with an upper-case
   connection name) captured as one record, nothing run; two clients apply it: X4's constructor sees the same source sequence
@@ -255,12 +255,12 @@ and LOCKSTEP-UI-REPLAY-20261030.txt.
   errors after a click, the X4 log's SetConstructionSequenceFromConstructionMap lines, screenshots of the planned station on both.
 
 8. FILES
-  New: src/native/engine/lockstep_ui_construct.h, test_lockstep_ui_construct.h, tests/test_native_gate_ui_construct.py, this report.
-  Changed: lockstep_ui_build.h (two claims, the scoped claims, the plot faction ID, the scoped Lua records, the plan apply and
-  the faction scope in the step, receipt :C, status plan=/cid=, pins and binding at the arming), lockstep_ui_build_lua.h
-  (gate.ui_build's faction IDs, ui_build_add's scope flag, ui_build_step's scope value, gate.ui_build_plan), lockstep_ui_replay.h
-  (the UI move's two calls), lockstep_gate.c (the probe flag's edge, the method), lockstep_ui_guard_table.h (regenerated: 285),
-  test_lockstep_ui_build.h and test_lockstep_gate.c (signatures, stand-ins, the new tests), tools/dev/ui_guard_inventory.py,
+  New: src/native/engine/presentation/ui/menus/ui_construct.h, presentation/ui/menus/tests/test_ui_construct.h, tests/test_native_gate_ui_construct.py, this report.
+  Changed: presentation/ui/menus/ui_build.h (two claims, the scoped claims, the plot faction ID, the scoped Lua records, the plan apply and
+  the faction scope in the step, receipt :C, status plan=/cid=, pins and binding at the arming), presentation/ui/menus/ui_build/ui_build_lua.h
+  (gate.ui_build's faction IDs, ui_build_add's scope flag, ui_build_step's scope value, gate.ui_build_plan), presentation/ui/replay/ui_replay.h
+  (the UI move's two calls), core/gate.c (the probe flag's edge, the method), presentation/ui/replay/ui_guard_table.h (regenerated: 285),
+  presentation/ui/menus/tests/test_ui_build.h and core/tests/test_gate.c (signatures, stand-ins, the new tests), tools/dev/ui_guard_inventory.py,
   tools/dev/native_gate_ui_build_core.lua (scopes, construction, hire, unblock, layouts, the scope at the apply, plots, script
   ops), tools/dev/native_gate_probe.lua (faction IDs, cdefs, tools), tests/test_native_gate_ui_build.py (31 claims),
   docs/LOCKSTEP-REGISTRY.txt (the build family's line, op 0x50, the claimers).

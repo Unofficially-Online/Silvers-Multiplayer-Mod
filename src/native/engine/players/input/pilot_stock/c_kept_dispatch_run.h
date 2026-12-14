@@ -1,0 +1,200 @@
+/* Pilot stock, part: this client's input dispatch in stock mode, from the local run on (kept C). */
+
+/* A presentation id through every handler X4 holds for it, as this client's own (in a presenting
+ * client's scope). */
+static void pstk_local_run(unsigned kind, unsigned char *map, int id, uint32_t value) {
+    int presented = pres_local_enter();
+    InterlockedIncrement(&uirep_dispatch_depth);
+    pstk_walk(map + 0x40 * kind, kind, id, value);
+    InterlockedDecrement(&uirep_dispatch_depth);
+    pres_local_leave(presented);
+}
+
+/* ---- Mouselook while walking ---- */
+
+/* Mouselook with slot 1 walking (pilot_foot): the camera's handlers here, the walking one in the replay. */
+static void pstk_dispatch_split(unsigned char *map, int id, uint32_t value) {
+    if (!pfoot_split_now()) { /* seated, nobody walking: a presentation id as before */
+        if (pstk_engages(PSTK_RANGE, value) && !pstk_focused()) {
+            InterlockedIncrement64(&pstk_local_unfocused);
+            return;
+        }
+        pstk_local_note(PSTK_RANGE, id, 0);
+        if (pres_slot && pilot_slots[pres_slot - 1].dead && !pres_has_seat()) {
+            InterlockedIncrement64(&pstk_dropped);
+            return;
+        }
+        pstk_local_run(PSTK_RANGE, map, id, value);
+        return;
+    }
+    if (pstk_engages(PSTK_RANGE, value) && !pstk_focused()) {
+        InterlockedIncrement64(&pstk_local_unfocused); /* the camera's part: focus rule */
+    } else {
+        int presented = pres_local_enter();
+        pnat_node *upper = NULL, *n = pnat_first((pnat_node *)(map + 0x40 * PSTK_RANGE), id, &upper);
+        InterlockedIncrement(&uirep_dispatch_depth);
+        while (n && n != upper) {
+            pnat_node *next = pnat_next(n);
+            if (n->handler != pfoot_handler_ptrs[1]) {
+                pstk_call(n->handler, PSTK_RANGE, id, value);
+            }
+            n = next;
+        }
+        InterlockedDecrement(&uirep_dispatch_depth);
+        pres_local_leave(presented);
+    }
+    InterlockedIncrement64(&pfoot_split_local);
+    /* slot 1's, or this client's own walking slot's */
+    if (pstk_capturing && (pstk_capture_slot == 1 || pfoot_own_walking())) {
+        if (pstk_engages(PSTK_RANGE, value) && !pstk_focused()) {
+            InterlockedIncrement64(&pstk_unfocused);
+            return;
+        }
+        if (pstk_engages(PSTK_RANGE, value) && !pfoot_look_record()) {
+            return; /* its own device state decides here, not in the update */
+        }
+        if (pstk_record_event(PSTK_RANGE, (unsigned)id, value)) {
+            InterlockedIncrement64(&pfoot_split_recorded);
+        }
+    }
+}
+
+/* ---- The pad's steering axis ---- */
+
+/* The steering axis a pad sends: X4's handler makes STEERING_PRIMARY (0x15) or SECONDARY (0x16) the yaw or
+ * the roll axis by the player's settings and the ship's steering mode. The owner's client makes the same
+ * choice and records the axis it gives (STEERING_YAW 1 or STEERING_ROLL 3), so every client replays it as it
+ * is. Slot k's mode is its stored bank's and its toggle its own player's. */
+static unsigned char pstk_axis_drives[2]; /* the axis each range drives now */
+/* pstk_cursor_own: cursor calls that had the own slot's mode or toggle in place of player 1's other one */
+static volatile LONG64 pstk_axis_recorded, pstk_axis_zeroed, pstk_cursor_own;
+static unsigned pstk_axis_of(int id, int adaptive, unsigned char toggle, unsigned char mode) {
+    const int yaw = adaptive ? mode != toggle : !toggle;
+    return yaw == (id == PSTK_AXIS_PRIMARY) ? PSTK_AXIS_YAW : PSTK_AXIS_ROLL;
+}
+static int pstk_axis_inverted(const unsigned char *input, int axis) {
+    unsigned char *node = NULL;
+    int id = 0, found = 0;
+    if (!read_local(input + PSTK_STEER_INVERTED + 8, &node, 8)) {
+        return 0;
+    }
+    for (unsigned steps = 0; node && steps < 64; steps++) {
+        if (!read_local(node + 0x1c, &id, 4)) {
+            return 0;
+        }
+        if (id == axis) {
+            found = 1;
+        }
+        if (!read_local(node + (id < axis ? 0x10 : 8), &node, 8)) {
+            return found;
+        }
+    }
+    return found;
+}
+/* Slot's own steering mode and axis toggle (player 1's: the image's bank and X4's player). */
+static void pstk_steer_own(unsigned slot, unsigned char *mode, unsigned char *toggle) {
+    unsigned char *player = slot >= 2 ? pslot_own_player(slot) : pnat_player();
+    if (slot < 2 || !pslot_bank_u8(slot, PSTK_STEER_MODE, mode)) {
+        *mode = *PNAT_U8(PSTK_STEER_MODE);
+    }
+    if (!player || !read_local(player + PSTK_STEER_TOGGLE, toggle, 1)) {
+        *toggle = 0;
+    }
+}
+static void pstk_axis_dispatch(int id, uint32_t value) {
+    unsigned char *input = NULL, adaptive[3] = {0}, mode = 0, toggle = 0;
+    float f;
+    memcpy(&f, &value, 4);
+    if (!pstk_capturing) {
+        InterlockedIncrement64(&pstk_dropped);
+        return;
+    }
+    if (!isfinite(f) || !read_local(X4B(pnat_base, PNAT_INPUT), &input, 8) || !input ||
+        !read_local(input + 0x9129, adaptive, 3)) {
+        InterlockedIncrement64(&pstk_dropped);
+        return;
+    }
+    if (pstk_engages(PSTK_RANGE, value) && !pstk_focused()) {
+        InterlockedIncrement64(&pstk_unfocused);
+        return;
+    }
+    pstk_steer_own(pstk_capture_slot, &mode, &toggle);
+    const unsigned i = id == PSTK_AXIS_SECONDARY,
+                   axis = pstk_axis_of(id, adaptive[0] || adaptive[2], toggle, mode),
+                   was = pstk_axis_drives[i];
+    if (was && was != axis && pstk_axis_drives[!i] != was && pstk_record_event(PSTK_RANGE, was, 0)) {
+        InterlockedIncrement64(&pstk_axis_zeroed);
+    }
+    pstk_axis_drives[i] = (unsigned char)axis;
+    if (f != 0.0f && pstk_axis_inverted(input, (int)axis)) {
+        f = -f;
+    }
+    memcpy(&value, &f, 4);
+    if (pstk_record_event(PSTK_RANGE, axis, f == 0.0f ? 0 : value)) {
+        InterlockedIncrement64(&pstk_axis_recorded);
+    }
+}
+
+/* ---- The dispatch ---- */
+
+/* A dispatch on this client: presentation ids run (a presenting client acts as its own slot's player), replay
+ * ids are recorded (the capturing client) or dropped, refused ids are logged. map: the dispatcher's
+ * argument. */
+static void pstk_dispatch(unsigned kind, unsigned char *map, int id, uint32_t value) {
+    if (pfoot_armed && pnat_is_live() && pfoot_id(kind, id) == PFOOT_SPLIT_ID) {
+        pstk_dispatch_split(map, id, value);
+        return;
+    }
+    if (pnat_is_live() && mfs_key_replayed(kind, id)) { /* a cutscene's key */
+        (void)mfs_key_local(map, id, 0);
+        return;
+    }
+    if (kind == PSTK_RANGE && (id == PSTK_AXIS_PRIMARY || id == PSTK_AXIS_SECONDARY) && pnat_is_live()) {
+        pstk_axis_dispatch(id, value);
+        return;
+    }
+    unsigned verdict =
+            pnat_is_live() ? pstk_verdict_slot(kind, id, pstk_capturing ? pstk_capture_slot : 1) : PSTK_LOCAL;
+    if (verdict == PSTK_LOCAL) {
+        if (pstk_engages(kind, value) && !pstk_focused()) { /* the focus rule; a release runs */
+            InterlockedIncrement64(&pstk_local_unfocused);
+            return;
+        }
+        pstk_local_note(kind, id, 0);
+        /* A presenting client whose slot is dead, not in a suit: no player to act as (X4's is slot 1's). */
+        if (pres_slot && pilot_slots[pres_slot - 1].dead && !pres_has_seat()) {
+            InterlockedIncrement64(&pstk_dropped);
+            return;
+        }
+        pstk_local_run(kind, map, id, value);
+        return;
+    }
+    if (verdict == PSTK_REFUSE) {
+        int shown = kind == PSTK_ACTION ? 1 : kind == PSTK_STATE ? (int)value : 0;
+        if (kind == PSTK_RANGE) {
+            float f;
+            memcpy(&f, &value, 4);
+            shown = fabsf(f) >= 0.1f ? (f > 0 ? 1 : -1) : 0;
+        }
+        /* Fire never runs in X4's own path here: with pilot fire its held state rides the record. */
+        pnat_fire_input(kind, id, shown != 0);
+        if (pfoot_armed && pfoot_id(kind, id) == PFOOT_REFUSE_ID) {
+            InterlockedIncrement64(&pfoot_refused_pick);
+        }
+        if (pfire_armed && pstk_is_fire(kind, id)) {
+            return;
+        }
+        pnat_refuse(kind, id, shown);
+        return;
+    }
+    if (pstk_capturing && pstk_engages(kind, value) && !pstk_focused()) {
+        InterlockedIncrement64(&pstk_unfocused);
+        return;
+    }
+    if (pstk_capturing) {
+        itime_mark(ITIME_KEYS, stats.issued);
+        pstk_record_event(kind, (unsigned)id, value);
+    } else {
+        InterlockedIncrement64(&pstk_dropped);
+    }
+}

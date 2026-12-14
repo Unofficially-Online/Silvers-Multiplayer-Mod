@@ -25,7 +25,7 @@ Static facts below come from two RE passes (firing; hit pipeline) checked
 against the binary with capstone and SHA-256 pins; every pin is verified
 against X4.exe 9.00 in the native-image test.
 
-A. PILOT FIRING (lockstep_pilot_fire.h)
+A. PILOT FIRING (players/slots/pilot_fire.h)
 
 Native mechanism (RE, high unless noted). Every weapon owns its fire decision
 through its shoot controller (weapon+0x318). Weapon::Move 0x8132d0 runs
@@ -107,7 +107,7 @@ every client alike), and each re-take posts the stock shoot events again. A
 client-local UI change of a non-occupied slot ship's weapon modes would be
 taken for the simulation; such a UI change diverges the world by itself.
 
-B. HIT CLAIMS, NATIVE SIDE (lockstep_hit_native.h)
+B. HIT CLAIMS, NATIVE SIDE (determinism/physics/hit_native.h)
 
 Hook. U::Bullet::UpdateFlight 0xd4f240 keeps the bullet in R14 for the whole
 function (mov r14, rcx at 0xd4f292, no other write). Its nearest-hit ray cast
@@ -150,7 +150,7 @@ other non-claimable objects stay native. A blanked segment passes through
 the slot ship and anything behind it within that one segment (v1).
 Owner evaluation (this client, its own slot ship, once per projectile):
 - incoming: the projectile's segment is moved from the displayed pose D of
-  the previous tick (lockstep_pilot_predict.h; identity without prediction)
+  the previous tick (players/input/pilot_predict.h; identity without prediction)
   into the body pose S = the ship's read bank (the pose before this tick's
   join, assumed to be the physics body's pose during the walk) and cast again;
   a hit on the own ship is a claim, point in the ship's frame;
@@ -162,10 +162,10 @@ The extra casts are read-only queries in UpdateFlight's own context (same
 thread and locks); that they have no side effect is assumed, not proven.
 Claims and timing: up to 8 per tick are proposed with report t (observe = t)
 in the hits section; admitted at t+1 on every client; incoming apply at t+1,
-outgoing at t+d (lockstep_hit_claims.h rules). Resolution in slot 6, after the
+outgoing at t+d (determinism/physics/hit_claims.h rules). Resolution in slot 6, after the
 admission of every slot and before this tick's capture, in (policy rank,
 observe tick, slot, index) order with the validation of
-lockstep_hit_claims.h on live engine state: projectile found again through
+determinism/physics/hit_claims.h on live engine state: projectile found again through
 the registry (Find), not a beam/piercer, hit count below its limit, its
 position extrapolated as the controller does (start + v (now - t0)); target
 found from its portable ID with a read bank in the projectile's zone, rows in
@@ -203,7 +203,7 @@ C. INPUT MULTIPLEXER (merged with the coordinator's fa76683a / 112bd45d)
 
 The blob is packed and split by the probe's input multiplexer
 (tools/dev/native_gate_inputs_core.lua, the Lua mirror of the container in
-lockstep_hit_claims.h; reports/LOCKSTEP-INPUT-MUX-20261029.txt).
+determinism/physics/hit_claims.h; reports/LOCKSTEP-INPUT-MUX-20261029.txt).
 gate.input_mux/input_split stay available as the C reference of the format.
 Native claims register their own 'hits' section (owner hits_native) when
 the pilot slots arm (arm_pilot_section); 'carry' stays the Lua test carrier.

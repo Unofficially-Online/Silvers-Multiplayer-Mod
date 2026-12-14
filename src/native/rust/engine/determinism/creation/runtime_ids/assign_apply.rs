@@ -1,0 +1,50 @@
+//! The allocation hook (world_created's created_assign with the module on): the stack, the route, X4's
+//! AssignNewID exactly once on the chosen list, the notes; GetLastError kept around our own work.
+use x4::Address;
+use x4::c::{Opaque, c_char};
+
+use super::lists_apply::{ASSIGN_UI, ASSIGN_VIEW};
+use super::state::STATE;
+use super::types::{AssignFn, CUE, ROUTE_SHARED, ROUTE_UI, ROUTE_VIEW, STACK};
+use super::{c_api, callers_count, frames_read, names_read, routes_resolve, rows_log};
+
+/// Assign `object` its runtime ID; `caller` is AssignNewID's caller (C's rid_assign).
+pub fn assign(object: Opaque, caller: Address) -> u64 {
+    let error = x4::os::last_error();
+    let mut frames = [0u32; STACK];
+    let count = frames_read::frames_of(caller, &mut frames);
+    let thread = c_api::created_thread_class();
+    let frames = &frames[..count];
+    let route = routes_resolve::route_of(frames);
+    if STATE.sealed.get() != 0 && c_api::unwind_compare_on() != 0 {
+        routes_resolve::compare_route(frames);
+    }
+    let mut cue = [0 as c_char; CUE];
+    if STATE.sealed.get() != 0 && names_read::is_cue(frames) {
+        names_read::cue_name(&mut cue);
+    } else if STATE.sealed.get() != 0 && names_read::is_ai(frames) {
+        names_read::ai_name(&mut cue);
+    }
+    x4::os::set_last_error(error);
+    let mut assign: Option<AssignFn> = Some(match route {
+        ROUTE_UI => ASSIGN_UI,
+        ROUTE_VIEW => ASSIGN_VIEW,
+        _ => routes_resolve::assign_original(),
+    });
+    if route == ROUTE_SHARED {
+        // A hot joiner's load (session/join/join_ids.h).
+        assign = c_api::join_ids_route(assign, frames.first().copied().unwrap_or(0));
+    }
+    let result = c_api::created_assign_execute(assign, object);
+    let after = x4::os::last_error();
+    let name_length = cue.iter().position(|&c| c == 0).unwrap_or(CUE);
+    let name: [u8; CUE] = cue.map(|c| c as u8);
+    let name = if cue[0] != 0 { Some(&name[..name_length]) } else { None };
+    let key = callers_count::note_caller(frames, route, thread, name);
+    rows_log::row_note(key, thread, route, result);
+    if let Some(observer) = STATE.assign_observer.get() {
+        observer(route, result);
+    }
+    x4::os::set_last_error(after);
+    result
+}

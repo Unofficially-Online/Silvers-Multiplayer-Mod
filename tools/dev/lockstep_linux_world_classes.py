@@ -1,6 +1,6 @@
 """Generate the class table of the Linux world hash (offline, read-only).
 
-The Windows world hash (src/native/engine/lockstep_world_hash.h) writes each imported
+The Windows world hash (src/native/engine/session/world_hash.h) writes each imported
 object's vtable RVA into every domain hash and each movement controller's vtable RVA into
 the motion hash, and derives class flags (destructible 36, positional 77, object 73) from
 the X4.exe IsRealClass stub. A Linux client must hash the same values, so its gate maps
@@ -48,7 +48,7 @@ from lockstep_linux_map import ElfImage, PeImage, WINDOWS_BUILD, LINUX_BUILD  # 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'src/native/engine/linux/gate_world_classes.h'
 BASE = 0x140000000
-WIN_STUB_SHA = '95552e650460a140f624748f17306613061330a17be9794f9e1e1d21abfb2fa0'  # lockstep_world_hash.h
+WIN_STUB_SHA = '95552e650460a140f624748f17306613061330a17be9794f9e1e1d21abfb2fa0'  # session/world_hash.h
 WIN_STUB_SLOT, LIN_STUB_SLOT = 0x11e0, 0x11e8
 WIN_GETTER_SLOT = 0x30
 FAMILY = {'none': 0, 'nav': 1, 'dock': 2, 'undock': 3, 'static': 4, 'movement': 5, 'other': 6}
@@ -112,7 +112,7 @@ def win_qword(pe, rva):
 
 
 def win_flags(pe, vtable):
-    """world_class_flags of lockstep_world_hash.h, on the file image."""
+    """world_class_flags of session/world_hash.h, on the file image."""
     function = (win_qword(pe, vtable + WIN_STUB_SLOT) or 0) - BASE
     code = pe.read(function, 36) if function > 0 else None
     if code:

@@ -61,6 +61,16 @@ class MpMenu(unittest.TestCase):
     def rows(self, g):
         return [g.drawn[i] for i in range(1, len(g.drawn) + 1)]
 
+    def test_streamline_lobby_still_keeps_x4_open(self):
+        lua, _, menu, _, _ = self.run_block(cfg_extra='; cfg.lobby={}; cfg.native_gate_inplace_left=8')
+        start = PROBE.index('function ticklog.status(name,tick,getter,missing)')
+        lua.execute(PROBE[start:PROBE.index('\nend', start) + 4])
+        words = 'X4 closes and comes back by itself'
+        lua.execute("ticklog.status('RENDER_MIDSTEP',1,function() return 'armed=1 sl=0000 tokens=0' end)")
+        self.assertIn('stays open', menu.inplace_words(words))
+        lua.execute("ticklog.status('RENDER_MIDSTEP',3,function() return 'armed=1 sl=1000 tokens=1' end)")
+        self.assertIn('stays open', menu.inplace_words(words))
+
     def requests(self, g):
         return [g.requests[i] for i in range(1, len(g.requests) + 1)]
 
@@ -181,7 +191,10 @@ gate.sound_census = function(max) return census end
                             (g.logs[i] for i in range(1, len(g.logs) + 1))))
 
     def test_the_onupdate_handler_runs_the_menu_tick(self):
-        handler = PROBE[END:PROBE.index('\nend)\n', END)]
+        update = PROBE[END:PROBE.index('\nend)\n', END)]
+        self.assertIn('ticklog.step()', update)
+        self.assertIn('pcall(gate.step_driver,ticklog.driver_mode,ticklog.step', update)
+        handler = PROBE[PROBE.index('function ticklog.step()', END):PROBE.index('\nend)\nif not x4lan_probe_loaded', END)]
         self.assertIn('pcall(mp_menu.tick)', handler)
         self.assertLess(handler.index('if not mp_menu then'), handler.index('pcall(mp_menu.tick)'))
 
@@ -275,6 +288,38 @@ class SessionEnd(unittest.TestCase):
     def logs(self, g):
         return [g.logs[i] for i in range(1, len(g.logs) + 1)]
 
+    def test_a_ui_reload_after_the_end_brings_the_ended_page_back(self):
+        # live 13 Dec (0.26.5.9): X4 reloaded its UI 0.4 s after a resync's end; the probe booted again without its ended
+        # page and never read the launcher's menu word. The gate copy keeps the end (gate.ended_note).
+        note = "; gate.ended_note = function(c, r) if c then noted = {c, r}; return 1 end if noted then return noted[1], noted[2], 1830 end end"
+        lua, install, state, end_tick = self.run_block("; cfg.lobby = {files = {}, session = true}" + note)
+        g = lua.globals()
+        install()
+        g.ticklog.session_ended('resync', 0)
+        self.assertEqual((g.noted[1], g.noted[2]), ('resync', 0))
+        # the reload: a new Lua state, the same gate copy (its note), the gate stopped, X4 still in the game
+        lua2, install2, state2, end_tick2 = self.run_block(
+            "; cfg.lobby = {files = {}, session = true}; active = 0; noted = {'resync', 0}" + note)
+        g2 = lua2.globals()
+        install2()
+        state2.session_watch()
+        resumed = [t for t in self.logs(g2) if t.startswith('SESSION_ENDED')]
+        self.assertEqual(len(resumed), 1)
+        self.assertTrue(resumed[0].startswith('SESSION_ENDED_RESUMED slot=p2 cause=resync reason=0 tick=1830 why=ui_reload'))
+        self.assertEqual([g2.requests[i] for i in range(1, len(g2.requests) + 1)
+                          if 'LOBBY REQUEST' in g2.requests[i]], [])   # its LEAVE was said before the reload
+        self.assertEqual(state2.ended.cause, 'resync')
+        end_tick2()
+        self.assertEqual(g2.pauses, 1)
+        state2.session_watch()   # once
+        self.assertEqual(len([t for t in self.logs(g2) if t.startswith('SESSION_ENDED_RESUMED')]), 1)
+        # no note (a new copy's game) or a live gate: nothing resumed
+        for extra in ("; active = 0", "; active = 1; noted = {'resync', 0}" + note):
+            lua3, install3, state3, _ = self.run_block("; cfg.lobby = {files = {}, session = true}" + extra)
+            install3()
+            state3.session_watch()
+            self.assertIsNone(state3.ended)
+
     def test_a_stop_pauses_opens_the_ended_page_and_keeps_both(self):
         # the HUD's top-level tab is open (as nearly always in flight): it does not hold the page back
         lua, install, state, end_tick = self.run_block("; cfg.lobby = {files = {}, session = true}; "
@@ -334,8 +379,8 @@ class SessionEnd(unittest.TestCase):
 
     def test_after_a_stop_the_host_restarts_everyone_from_the_newest_save(self):
         """10 Dec, the owner (a double click on the pilot seat stopped the session with reason 155 on both games; nothing
-        could be saved, the save said "(not local)") asked for a /restart-like command for the times a
-        game breaks. The ended page of an x4ls play game names the newest save the launcher has and gives the
+        could be saved, the save said "(not local)"): "can we have a similar /restart like command for situations like last
+        time where the game breaks". The ended page of an x4ls play game names the newest save the launcher has and gives the
         host Restart from the last save (one press: the session is over already); a save asked now gets plain words; the
         launcher's restart notice reaches every client once."""
         state = 'return {phase="play",text="",save={label="Autosave",tick=18000,hhmm="16:12",at=1000}}'

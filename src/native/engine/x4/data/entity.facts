@@ -1,0 +1,5 @@
+# People: the player object and NPCs.
+
+class entity  base=component -- U::Entity: a person; the local player object is one
+field occupied_begin  0x308  type=address  -- the containers it occupies: the list's first entry
+field occupied_end  0x310  type=address  -- one past the list's last entry

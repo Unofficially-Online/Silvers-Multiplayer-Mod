@@ -1,0 +1,70 @@
+/* View scenes, part: the types and numbers tests and neighbours use (outside the Rust switch). */
+
+#define VSC_ENTRIES (VIEW_MAX - 1u)   /* B and the new scenes: one per sector other than view point 1's */
+_Static_assert(
+        VSC_EXTRA == VSC_ENTRIES - 1u,
+        "VSC_EXTRA (determinism/physics/contact.h): the new scenes C, D (always) and E..H (more than four pilot slots)");
+#define VSC_GRACE 600u
+#define VSC_BODIES 0x10000u
+#define VSC_SCENE_A X4_RVA_PHYSICS_SCENE_MAIN
+#define VSC_SCENE_B X4_RVA_PHYSICS_SCENE_CUTSCENE
+#define VSC_ZONE 0x83fe70u
+#define VSC_ZONE_SLOT 0x2b67df8u
+#define VSC_HIGHWAY 0x5f9680u
+#define VSC_HIGHWAY_SLOT 0x2b0af58u
+#define VSC_CTOR 0xba090u
+#define VSC_ANCHOR 0xbd410u
+#define VSC_STEP X4_RVA_PHYSICS_SCENE_STEP
+
+typedef void *(*vsc_ctor_fn)(void *, void *, uint64_t, uint32_t, uint32_t, uint32_t);
+typedef void (*vsc_anchor_fn)(void *, void **, unsigned char);
+typedef void (*vsc_step_fn)(void *, double);
+typedef void *(*vsc_zone_fn)(void *);
+typedef struct {
+    char text[16];
+    uint64_t size, capacity;
+} vsc_name_t; /* std::string, inline */
+typedef struct {
+    void *scene;
+    void *volatile sector;
+    void *point;
+    uint64_t released;
+    uint32_t view;
+} vsc_entry_t;
+
+/* Rows of X4's answers in a slot's scope (rows.h). */
+#define VSC_ASK_ROWS 24u
+#define VSC_ASK_FRAMES 12u
+typedef struct {
+    uint64_t tick, zone, sector, own;
+    unsigned scope, home, frames;
+    const char *native;
+    char cue[56];
+    uint32_t rva[VSC_ASK_FRAMES];
+} vsc_ask;
+
+/* The walking character (walk.h). */
+#define VSC_FPC_OWNER X4_OFF_MOVEMENT_CONTROLLER_OWNER
+#define VSC_FPC_MADE 0x81u
+#define VSC_FPC_CHARACTER 0x270u
+#define VSC_CV_SYSTEM X4_OFF_CHARACTER_VIRTUAL_SYSTEM
+#define VSC_CV_INNER X4_OFF_CHARACTER_VIRTUAL_INNER_BODY_ID
+#define VSC_SCENE_SYSTEM 0x20u
+
+/* A zone's reference words (anchor.h; the kept C part): its state and its reference count, X4 LONGs. */
+#define VSC_ZONE_STATE_WORD(zone) ((volatile LONG *)((zone) + 0x44))
+#define VSC_ZONE_COUNT_WORD(zone) ((volatile LONG *)((zone) + 0x40))
+
+/* The ask rows' capture of X4's frames (rows.h; the kept C part): at most VSC_ASK_FRAMES of the first 40
+ * frames of the current stack that lie in X4's image, as RVAs into rva[], counted in frames. */
+#define VSC_ASK_CAPTURE(rva, frames)                                                       \
+    void *at[40];                                                                          \
+    const USHORT got = image ? unwind_capture(0, 40, at, NULL) : 0;                        \
+    for (unsigned i = 0; i < got && (frames) < VSC_ASK_FRAMES; i++) {                      \
+        if ((unsigned char *)at[i] >= image && (unsigned char *)at[i] < X4P(0x1bc0000u)) { \
+            (rva)[(frames)++] = (uint32_t)(X4R((uintptr_t)at[i]));                         \
+        }                                                                                  \
+    }
+
+/* The kept C part both builds see (the Rust imports call it; the C build leaves it unused). */
+#include "determinism/attention/view_scenes/c_kept.h"

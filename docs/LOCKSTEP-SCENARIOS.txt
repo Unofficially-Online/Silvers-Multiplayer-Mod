@@ -233,7 +233,7 @@ long-horizon class, not the missions: script rows decoded with the script RNG ev
   of long-L4, same tick and owner) -> zone 0x29 root group at the 900 capture.
 Both are Gravidar contact-set differences while every imported and created object agreed,
 so the differing contact is something the census does not compare (temporary objects,
-mass traffic). native_gate_gravidar_watch (read-only, lockstep_gravidar.h) records the
+mass traffic). native_gate_gravidar_watch (read-only, determinism/scripts/radar/gravidar.h) records the
 watched units' contact sets per keyed apply; census_gravidar.py names the contact.
 sc-highway (warp, target highway, 1500 ticks): HIGHWAY lines differ from tick 120 in convoy
 ship 3 only (created at tick 41, 2 m / 3 m/s apart; world seed 80002945503490bc at the 300
@@ -261,7 +261,7 @@ domain), plus the same scripts as sc-missions (9f126 has_scanned 328/420, class 
 computer (decoded from the script key): speech completion follows audio playback, i.e.
 wall-clock time. speech lines (actor, page, line, interrupted, game ms) are now logged
 by both fixtures; a game-time completion for all saved speakers would extend the NPC
-deadline experiment (lockstep_npc_deadline.h).
+deadline experiment (determinism/scripts/npc/npc_deadline.h).
 
 sc-highway-fly2 (fly, beacon, 1200 ticks): the first in-session difference is the PLAYER
 ship, not the convoy: at the tick-240 sample its speed is 177 vs 176 m/s with equal

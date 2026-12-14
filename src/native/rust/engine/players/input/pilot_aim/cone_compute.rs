@@ -1,0 +1,74 @@
+//! X4's aim cone (0x7e8883..0x7e8a15) and its dot product, restated with exact roots: the cosine between the
+//! directions from the slot's player to the aimed point and to the target's aim point nearest the gun.
+use x4::Address;
+use x4::math::sqrtf;
+
+use super::c_api;
+use super::state::{STATE, count_loud};
+use super::types::EPSILON;
+
+/// X4's order of a dot product: x + (y + z) (paim_dot).
+pub fn dot(a: &[f32; 3], b: &[f32; 3]) -> f32 {
+    a[0] * b[0] + (a[1] * b[1] + a[2] * b[2])
+}
+
+/// The cone test of point `q` for `target` and `gun` in frame `space` (paim_cone): Some(cosine) when the inputs
+/// were readable (the cosine clamped to [-1, 1], a NaN to -1), None (counted) otherwise.
+pub fn cone_cosine(slot: u32, q: &[f32; 3], target: Address, gun: Address, space: Address) -> Option<f32> {
+    let player = c_api::slot_player(slot);
+    let point = if player.is_null() || !c_api::point_set() || !c_api::transform_set() {
+        Address::NULL
+    } else {
+        c_api::aim_point(target, gun)
+    };
+    if point.is_null() {
+        count_loud(&STATE.counts.cone_unread);
+        return None;
+    }
+    let t = c_api::frame_of(target, space);
+    let at = c_api::apply_at(&t, point);
+    let o = c_api::frame_of(player, space);
+    let mut a = [0.0f32; 3];
+    let mut b = [0.0f32; 3];
+    for i in 0..3 {
+        a[i] = q[i] - o[i];
+        b[i] = at[i] - o[i];
+    }
+    if STATE.quiet.get() == 0 {
+        STATE.last_origin.set([o[0], o[1], o[2]]);
+        STATE.last_at.set(at);
+    }
+    // Exact roots where X4 uses rsqrtss, which differs between processors.
+    let na = 1.0f32 / sqrtf(dot(&a, &a) + EPSILON);
+    let nb = 1.0f32 / sqrtf(dot(&b, &b) + EPSILON);
+    for i in 0..3 {
+        a[i] *= na;
+        b[i] *= nb;
+    }
+    let mut c = dot(&a, &b);
+    c = if c > 1.0 { 1.0 } else { c };
+    c = if c > -1.0 { c } else { -1.0 };
+    if STATE.quiet.get() == 0 {
+        STATE.last_cosine.set(c);
+    }
+    Some(c)
+}
+
+/// C's paim_cone: the cosine into `cosine` when computed; true when it is above the config's cone.
+pub fn cone(
+    slot: u32,
+    q: &[f32; 3],
+    target: Address,
+    gun: Address,
+    space: Address,
+    cone: f32,
+    cosine: &mut f32,
+) -> bool {
+    match cone_cosine(slot, q, target, gun, space) {
+        Some(c) => {
+            *cosine = c;
+            c > cone
+        }
+        None => false,
+    }
+}

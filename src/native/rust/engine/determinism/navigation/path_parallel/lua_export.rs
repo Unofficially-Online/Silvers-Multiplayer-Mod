@@ -1,0 +1,94 @@
+//! The Lua methods gate.path_parallel, gate.path_keyed and gate.path_parallel_status (UI thread; C:
+//! path_parallel/path_parallel_lua.h). gate.path_parallel also arms path_lean, path_stamp and path_pass.
+use x4::float::{floor, to_u32_c, to_u64_c};
+use x4::lua::Lua;
+
+use super::c_api;
+use super::site_patch::{arm, keyed_arm};
+use super::status_write::write_status;
+use super::types::{ALTS, MAX_HELPERS, ORDER_FORWARD, ORDER_REVERSE, ORDER_SIZE};
+
+/// The status method's buffer (C's `char out[1536]`).
+const OUT: usize = 1536;
+/// gate.path_keyed's largest number.
+const KEYED_LIMIT: f64 = 100_000.0;
+/// The largest step `from` may name.
+const FROM_LIMIT: f64 = 1e9;
+
+/// The orders' words (nil: the size order).
+const ORDERS: [(&[u8], i32); 3] =
+    [(b"size", ORDER_SIZE), (b"forward", ORDER_FORWARD), (b"reverse", ORDER_REVERSE)];
+
+/// A whole number from 0 to `limit`.
+fn whole(value: f64, limit: f64) -> bool {
+    value.is_finite() && value >= 0.0 && value <= limit && floor(value) == value
+}
+
+/// A text argument as one of `words` (its value), nil as `none`, any other text as -1.
+fn word(lua: &Lua, index: i32, none: i32, words: &[(&[u8], i32)]) -> i32 {
+    match lua.text(index) {
+        None => none,
+        Some(text) => words.iter().find(|(w, _)| *w == text).map_or(-1, |&(_, value)| value),
+    }
+}
+
+/// gate.path_parallel(H, order, lean, stamp, pass, from): native_gate_path_parallel; 1 armed. Stamp and pass
+/// are a client's own choice: one that cannot be armed stays off, and the session plays.
+pub fn path_parallel(lua: &mut Lua) -> i32 {
+    let h = lua.number(1);
+    let order = word(lua, 2, ORDER_SIZE, &ORDERS);
+    let mode = word(lua, 3, 0, &[(b"lean", 1), (b"check", 2)]);
+    let stamp = word(lua, 4, 0, &[(b"stamp", c_api::stamp_on()), (b"check", c_api::stamp_check())]);
+    let mut ok =
+        c_api::accept_ui() != 0 && whole(h, f64::from(MAX_HELPERS)) && order >= 0 && mode >= 0 && stamp >= 0;
+    let own = word(lua, 5, 0, &[(b"own", 1), (b"check", 2)]);
+    let from = lua.number(6);
+    ok = ok && own >= 0 && whole(from, FROM_LIMIT) && arm(to_u32_c(h), order);
+    if ok && stamp != 0 {
+        c_api::stamp_arm(stamp);
+    }
+    if ok && own != 0 {
+        c_api::pass_arm(own);
+    }
+    if ok {
+        c_api::set_lean_mode(mode);
+        c_api::set_pass_from(to_u64_c(from));
+    }
+    lua.push_flag(ok);
+    1
+}
+
+/// gate.path_keyed(P, N, every, count, P1, ..): native_gate_path_keyed, native_gate_path_deal (N; 0: off) and
+/// native_gate_path_keyed_test (every, count and the alternative turns); a missing argument reads 0.
+pub fn path_keyed(lua: &mut Lua) -> i32 {
+    let mut v = [0u32; 4 + ALTS];
+    let mut ok = c_api::accept_ui() != 0;
+    for (i, slot) in v.iter_mut().enumerate() {
+        if !ok {
+            break;
+        }
+        let d = lua.number(i as i32 + 1);
+        if whole(d, KEYED_LIMIT) {
+            *slot = to_u32_c(d);
+        } else {
+            ok = false;
+        }
+    }
+    let alts = [v[4], v[5], v[6], v[7]];
+    lua.push_flag(ok && keyed_arm(v[0], v[1], v[2], &alts, v[3]));
+    1
+}
+
+/// gate.path_parallel_status(): the PATH_PARALLEL row, or nil.
+pub fn path_parallel_status(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; OUT];
+    lua.push_status_row(c"path_parallel_status", &mut out, |row| {
+        if c_api::accept_ui() != 0 {
+            write_status(row);
+            row.end()
+        } else {
+            0
+        }
+    });
+    1
+}

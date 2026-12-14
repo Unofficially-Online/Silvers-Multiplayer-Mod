@@ -1,0 +1,203 @@
+/* UI compslot, part: a received UICS_OP event's check, and its apply on every client at one tick.
+ * Slot 1 canonically, slot k in its scope. A click whose state changed by then is stale. */
+
+/* ---- The apply ---- */
+
+/* A received event: its length, its name and a class this build lets the slot use. */
+static int uics_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n,
+                         const char **why) {
+    (void)op;
+    if (!uics_armed || n < UIREP_REF + 1 + 4 + 1 + 1u || data[UIREP_REF + 5] < 1 ||
+        data[UIREP_REF + 5] > UICS_NAME_MAX || n < UIREP_REF + 6u + data[UIREP_REF + 5]) {
+        *why = "ui_compslot";
+        return 0;
+    }
+    uint32_t klass = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        klass |= (uint32_t)data[UIREP_REF + 1 + i] << (8 * i);
+    }
+    const unsigned at = UIREP_REF + 6u + data[UIREP_REF + 5]; /* a hack: the type's id follows the name */
+    if (klass == UICS_CLASS_HACK
+                ? (n < at + 2u || data[at] < 1 || data[at] > UICS_TYPE_MAX || n != at + 1u + data[at])
+                : n != at) {
+        *why = "ui_compslot";
+        return 0;
+    }
+    if (!uics_verdict(slot, klass)) {
+        *why = "ui_compslot_class";
+        return 0;
+    } /* a class this build does not let the slot use */
+    return 1;
+}
+/* A placed bomb's action of slot k: X4's own perform as slot k's player, in its scope only; outside it
+ * nothing anywhere. */
+static int uics_bomb_run(unsigned slot, uint64_t runtime, const char *name, unsigned action, uint32_t klass,
+                         const char **why) {
+    if (pstk_scope_slot != slot) {
+        InterlockedIncrement64(&uics_stale);
+        InterlockedIncrement64(&uics_bomb_stale);
+        return 1;
+    }
+    if (!uics_call(UICS_APPLY, runtime, name, action, klass)) {
+        *why = "ui_compslot_fault";
+        return 0;
+    }
+    InterlockedIncrement64(uics_ran ? &uics_applied : &uics_stale);
+    InterlockedIncrement64(uics_ran ? &uics_bomb_applied : &uics_bomb_stale);
+    return 1;
+}
+/* The apply: slot 1 canonical, slot k in its scope (uirep_run_native). */
+static int uics_run(unsigned slot, const unsigned char *data, const char **why) {
+    uint64_t runtime = 0;
+    unsigned char *component = NULL;
+    char name[UICS_NAME_MAX + 1];
+    uint32_t klass = 0;
+    const int resolved = uirep_resolve(data, &runtime, &component);
+    if (resolved < 0) {
+        *why = "ui_ref_mismatch";
+        return 0;
+    }
+    if (!resolved) {
+        InterlockedIncrement64(&uics_stale);
+        return 1;
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        klass |= (uint32_t)data[UIREP_REF + 1 + i] << (8 * i);
+    }
+    const unsigned length = data[UIREP_REF + 5];
+    memcpy(name, data + UIREP_REF + 6, length);
+    name[length] = 0;
+    if (klass == UICS_CLASS_HACK) {
+        /* The question's Yes (header, hack): X4's export, which hacks as X4's player, slot 1's canonically
+         * and slot k's in its scope. A slot 2..N that no longer walks, or outside its scope, does nothing
+         * anywhere. */
+        void (*hack)(const void *, const char *) =
+                uics_hack_test
+                        ? uics_hack_test
+                        : (uics_hack_index < UIGUARD_MAX
+                                   ? (void (*)(const void *, const char *))uiguard_tramp[uics_hack_index]
+                                   : NULL);
+        const unsigned typed = data[UIREP_REF + 6 + length];
+        char type[UICS_TYPE_MAX + 1];
+        int fault = 0;
+        const uics_slot_arg target = {runtime, name};
+        memcpy(type, data + UIREP_REF + 7 + length, typed);
+        type[typed] = 0;
+        if (!hack || (slot >= 2 && (pstk_scope_slot != slot || !pfslot_walking_fpc(slot)))) {
+            InterlockedIncrement64(&uics_stale);
+            InterlockedIncrement64(&uics_hack_stale);
+            return 1;
+        }
+        __try {
+            hack(&target, type);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            fault = 1;
+        }
+        if (fault) {
+            InterlockedIncrement64(&uics_faults);
+            *why = "ui_compslot_fault";
+            return 0;
+        }
+        InterlockedIncrement64(&uics_applied);
+        InterlockedIncrement64(&uics_hack_applied);
+        return 1;
+    }
+    if (klass == UICS_CLASS_TELEPORT) {
+        return uics_goto_run(slot, runtime, data[UIREP_REF], why); /* "Go to Ship" (header, go to) */
+    }
+    if (slot >= 2 && klass == UICS_CLASS_TRANSPORT) {
+        /* A walking slot's travel to a place: X4's own export in the slot's scope, where its player is X4's
+         * player. The event it posts is noted as the slot's (players/on_foot/pilot_foot_transport.h). Never a
+         * zone: a slot's spacesuit is the airlock class below. */
+        void (*transport)(const void *) =
+                uics_transport_test ? uics_transport_test
+                                    : (uics_transport_index < UIGUARD_MAX
+                                               ? (void (*)(const void *))uiguard_tramp[uics_transport_index]
+                                               : NULL);
+        const uics_slot_arg target = {runtime, name};
+        int fault = 0;
+        if (!transport || !pftr_installed || uics_is_zone(component) || !pfslot_walking_fpc(slot) ||
+            pstk_scope_slot != slot) {
+            InterlockedIncrement64(&uics_stale);
+            return 1;
+        }
+        pftr_note(slot, runtime);
+        __try {
+            transport(&target);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            fault = 1;
+        }
+        if (fault) {
+            InterlockedIncrement64(&uics_faults);
+            *why = "ui_compslot_fault";
+            return 0;
+        }
+        InterlockedIncrement64(&uics_applied);
+        return 1;
+    }
+    if (slot >= 2 && uics_is_bomb(klass)) {
+        return uics_bomb_run(slot, runtime, name, data[UIREP_REF], klass, why);
+    }
+    /* Never X4's action for another player than its own: the slot's way out is the death module's. */
+    if (slot >= 2) {
+        InterlockedIncrement64(uics_slot_airlock(slot, klass, component) && pvehk_ask(slot, stats.issued)
+                                       ? &uics_applied
+                                       : &uics_stale);
+        return 1;
+    }
+    /* Slot 1's "Use Spacesuit": X4's export, its eject (header, terminal). */
+    if (klass == UICS_CLASS_TRANSPORT) {
+        void (*transport)(const void *) =
+                uics_transport_test ? uics_transport_test
+                                    : (uics_transport_index < UIGUARD_MAX
+                                               ? (void (*)(const void *))uiguard_tramp[uics_transport_index]
+                                               : NULL);
+        const int zone = uics_is_zone(component);
+        /* A place: its transporter connection's name. */
+        const uics_slot_arg target = {runtime, zone ? "" : name};
+        int fault = 0;
+        if (!transport) {
+            InterlockedIncrement64(&uics_stale);
+            return 1;
+        }
+        if (!zone) {
+            /* Slot 1's own travel: its event is not a slot's (players/on_foot/pilot_foot_transport.h). */
+            pftr_note(1, runtime);
+        }
+        __try {
+            transport(&target);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            fault = 1;
+        }
+        if (fault) {
+            InterlockedIncrement64(&uics_faults);
+            *why = "ui_compslot_fault";
+            return 0;
+        }
+        InterlockedIncrement64(&uics_applied);
+        if (zone) {
+            pveh_allow(stats.issued); /* the walking pass may adopt the suit */
+        }
+        return 1;
+    }
+    if (!uics_call(UICS_APPLY, runtime, name, data[UIREP_REF], klass)) {
+        *why = "ui_compslot_fault";
+        return 0;
+    }
+    InterlockedIncrement64(uics_ran ? &uics_applied : &uics_stale);
+    /* Slot 1's player is about to be in another vehicle: the walking pass may adopt it
+     * (players/slots/pilot_death.h). Not at a post of another player's ship (header, post aboard): its own
+     * ship stays its own there, and the walking pass knows the post (players/on_foot/pilot_foot.h
+     * pfoot_post_other). */
+    if (uics_ran && slot == 1 && klass == UICS_CLASS_CONTROL && uics_other_slot_seat(component)) {
+        InterlockedIncrement64(&uics_posts_aboard);
+        return 1;
+    }
+    if (uics_ran && slot == 1 && (klass == UICS_CLASS_AIRLOCK || klass == UICS_CLASS_CONTROL)) {
+        pveh_allow(stats.issued);
+    }
+    return 1;
+}

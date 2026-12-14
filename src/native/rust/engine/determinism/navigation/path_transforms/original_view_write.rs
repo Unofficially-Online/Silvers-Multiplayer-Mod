@@ -1,0 +1,51 @@
+//! The original-byte view (core/gate.c fp_patch_view): other modules' pins see X4's rel32 at our sites.
+use x4::Address;
+use x4::data::component;
+
+use super::state::STATE;
+use super::types::{SITE_CALLS, SITES};
+
+/// Bytes of a site's rel32.
+const REL_BYTES: usize = 4;
+
+/// The address of site `i`'s rel32.
+fn rel_at(i: usize) -> usize {
+    x4::image::address(SITE_CALLS[i].site.rva + 1).value()
+}
+
+/// `[source, source + bytes)` overlaps the rel32 of a site we patched (C's ptf_overlaps).
+pub fn overlaps(source: Address, bytes: usize) -> bool {
+    let done = STATE.done.get();
+    if done == 0 || x4::image::address(0).is_null() || source.is_null() {
+        return false;
+    }
+    let a = source.value();
+    let b = a.wrapping_add(bytes);
+    (0..SITES).any(|i| {
+        let s = rel_at(i);
+        (done >> i) & 1 != 0 && s < b && s + REL_BYTES > a
+    })
+}
+
+/// X4's original rel32 of every patched site written into `copy`, the `bytes` bytes of `[source, ..)` (C's
+/// ptf_unpatch_copy).
+pub fn original_write(source: Address, bytes: usize, copy: &mut [u8]) {
+    if !overlaps(source, bytes) {
+        return;
+    }
+    let a = source.value();
+    for (i, call) in SITE_CALLS.iter().enumerate() {
+        if (STATE.done.get() >> i) & 1 == 0 {
+            continue;
+        }
+        let site = x4::image::address(call.site.rva);
+        let hierarchy = x4::image::address(component::proposed::function::GET_WORLD_TRANSFORM.rva);
+        let rel = (x4::patch::rel32(site, hierarchy) as i32).to_le_bytes();
+        let s = rel_at(i);
+        for (k, byte) in rel.iter().enumerate() {
+            if s + k >= a && s + k < a.wrapping_add(bytes) {
+                copy[s + k - a] = *byte;
+            }
+        }
+    }
+}

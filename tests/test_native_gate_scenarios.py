@@ -154,7 +154,6 @@ class ProbeScheduleTests(unittest.TestCase):
                        'native_gate_missions=true;X4LAN_CONFIG.native_gate_player_tour=true',
                        'native_gate_highway=true;X4LAN_CONFIG.native_gate_player_tour=true',
                        'native_gate_highway=true;X4LAN_CONFIG.native_gate_pilot_inputs=true',
-                       "native_gate_highway=true;X4LAN_CONFIG.native_gate_player_probe='observe'",
                        'native_gate_highway=true;X4LAN_CONFIG.native_gate_player_orders=true'):
             with self.subTest(config=config):
                 lua = lua_with('X4LAN_CONFIG.' + config)
@@ -604,7 +603,7 @@ class StartSnapshotTests(unittest.TestCase):
             without_stride = BASE_CONFIG.replace('X4LAN_CONFIG.native_gate_world_hash_stride = 60\n', '') \
                                         .replace("X4LAN_CONFIG.native_gate_world_hash_watch = {'0000000000097720','00000000000979c1'}\n", '')
             self.assertNotIn('world_hash_watch', tool.rebased_config(without_stride, lines))
-            for key in ('native_gate_player_origin_token', 'native_gate_npc_pilot'):
+            for key in ('native_gate_npc_pilot',):
                 with self.assertRaises(ValueError):
                     tool.rebased_config(BASE_CONFIG + f'X4LAN_CONFIG.{key} = 1\n', lines)
             out, _ = tool.build_rebased(base_overlay(directory), path, Path(directory) / 'rebased')

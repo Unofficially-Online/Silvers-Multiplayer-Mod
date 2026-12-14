@@ -1,0 +1,10 @@
+# Inside stations and ships: rooms, walkable modules, cutscene anchors.
+
+class room  base=component -- U::Room: a room people walk in
+function compute_attention  0x76e520  -- its slot 703
+
+class walkable_module  base=component -- U::WalkableModule: a module with walkable interiors
+function compute_attention  0x80e590  -- its slot 703
+
+class cutscene_anchor  base=component -- U::CutsceneAnchor: where a cutscene's camera is placed
+function compute_attention  0x4b9cc0  -- its slot 703

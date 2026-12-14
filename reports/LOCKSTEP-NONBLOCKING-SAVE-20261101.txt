@@ -208,8 +208,8 @@ joiner's unpaced rate (L-FS4).
 7. SAVE -> LOAD EQUALITY (the open question)
 What this repository already shows about X4's load [F-prior from the cited headers and reports]:
 - blocked AI Waits: WaitAction::Reattach has no saved deadline and re-evaluates the duration at load
-  (lockstep_ai_wait_rng.h; 18,943 waits re-rolled in the census snapshot);
-- pending MD cue delays: Cue_ResumeAfterLoad evaluates the delay again (lockstep_md_resume_rng.h; 263 cues);
+  (determinism/scripts/ai_wait_rng.h; 18,943 waits re-rolled in the census snapshot);
+- pending MD cue delays: Cue_ResumeAfterLoad evaluates the delay again (determinism/scripts/md/md_resume_rng.h; 263 cues);
 - attention dues and nav parameter/probe deadlines come from the loading frames (gate_attention.h, gate_nav.h);
 - runtime IDs: objects made after the snapshot get IDs in load order on a loader, in creation order on the server
   (LOCKSTEP-LINUX-PORT-PLAN-20261030.txt, RUNTIME IDS); the census keys by saved ID, and a fork save writes its own IDs.

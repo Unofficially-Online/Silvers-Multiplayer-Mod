@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -243,7 +244,7 @@ class RefsTests(unittest.TestCase):
 
     def test_x4s_own_active_mission_is_taken_off_when_it_is_another_players(self):
         # The user's save of 7 Dec: X4's own active mission (player 1's after a continue) was player 2's cadet story, kept by a
-        # build before lockstep_mission_owners.h mpp_active_keep; player 1's HUD led to player 2's satellite after the load.
+        # build before players/missions/mission_owners.h mpp_active_keep; player 1's HUD led to player 2's satellite after the load.
         text = save_text().replace('<missions>\n', '<missions>\n<mission id="81" active="1" priority="3"/>\n<mission id="90"/>\n<mission id="95"/>\n')
         _, s, _, _ = self.judged(text)
         owners = refs.mission_owners(s, SCRIPTS, ('Story_Terran_Prelude', 'GS_Terran1_P2'))
@@ -456,3 +457,33 @@ class RefsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ScanSpansTests(unittest.TestCase):
+    """sync-4 (the resync's prepare): the wider C-speed passes (X4MP_SCAN_SPANS=1) find what the line by line scan finds:
+    the lines they pass over (non-player components, the MD's listeners, params and values outside <vars>, an AI script's
+    values without an object) change nothing the scan keeps."""
+
+    def test_the_spans_scan_equals_the_line_scan(self):
+        extra = ['<listener cue="41" object="[0x%x]"/>' % P[2], '<params>', '<param name="$x" type="component" value="[0x%x]"/>' % P[3],
+                 '</params>', '<value name="$NotAVar" type="component" value="[0x%x]"/>' % P[2]]
+        text = save_text()
+        text = text.replace('<cue id="41" name="SelectMission" state="waiting">\n',
+                            '<cue id="41" name="SelectMission" state="waiting">\n' + '\n'.join(extra) + '\n')
+        text = text.replace('<script id="11" name="order.patrol" label="start">\n',
+                            '<script id="11" name="order.patrol" label="start">\n<value name="$n" type="integer" value="3"/>\n')
+        text = text.replace('<connection connection="ships">\n', '<connection connection="ships">\n'
+                            '<component class="station" macro="m" owner="player" id="[0x%x]">\n</component>\n' % P[8])
+        self.assertIn('<listener cue="41"', text)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(root, ignore_errors=True))
+        objects = refs.objects_of(SLOTS)
+        for name, body in (('lf', text), ('crlf', text.replace('\n', '\r\n'))):
+            save = write(root / f'{name}.xml.gz', body)
+            line, spans = refs.scan(save, objects, spans=False), refs.scan(save, objects, spans=True)
+            self.assertEqual(vars(line), vars(spans), name)
+            self.assertTrue(line.md and line.ai and line.missions and line.players, name)   # the parts are all there
+        self.assertFalse(refs.spans_on({}))
+        self.assertTrue(refs.spans_on({'X4MP_SCAN_SPANS': '1'}))
+        with unittest.mock.patch.dict(os.environ, {'X4MP_SCAN_SPANS': '1'}):
+            self.assertEqual(vars(refs.scan(save, objects)), vars(line))

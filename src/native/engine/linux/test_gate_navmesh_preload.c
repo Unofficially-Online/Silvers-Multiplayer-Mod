@@ -16,7 +16,9 @@ static void *map_copied_elf(const char *path) {
     assert(fread(header, 1, sizeof(header), file) == sizeof(header));
     for (unsigned i = 0; i < 12; ++i) {
         const unsigned char *entry = header + 64 + 56 * i;
-        if (rd32(entry) != 1) continue;
+        if (rd32(entry) != 1) {
+            continue;
+        }
         uint64_t offset = rd64(entry + 8), address = rd64(entry + 16), length = rd64(entry + 32);
         assert(address >= LX_IMAGE_BASE && address + length <= FAKE_END);
         assert(!fseeko(file, (off_t)offset, SEEK_SET));
@@ -39,7 +41,9 @@ static void test_relocated_region(const unsigned char *original_region, const un
          address += NAVMESH_RECIPROCAL_REGION_SIZE) {
         other = mmap((void *)address, NAVMESH_RECIPROCAL_REGION_SIZE, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-        if (other != MAP_FAILED) break;
+        if (other != MAP_FAILED) {
+            break;
+        }
     }
     assert(other != MAP_FAILED && other != original_region);
     memcpy(other, original_region, NAVMESH_RECIPROCAL_REGION_SIZE);
@@ -47,7 +51,8 @@ static void test_relocated_region(const unsigned char *original_region, const un
     memcpy(worker, LX(NAVMESH_WORKER_START), sizeof(worker));
     for (unsigned i = 0; i < 3; ++i) {
         const navmesh_reciprocal_window *window = &navmesh_reciprocal_windows[i];
-        uintptr_t slot = (uintptr_t)other + NAVMESH_RECIPROCAL_CONSTANTS + window->index * NAVMESH_RECIPROCAL_SLOT;
+        uintptr_t slot =
+                (uintptr_t)other + NAVMESH_RECIPROCAL_CONSTANTS + window->index * NAVMESH_RECIPROCAL_SLOT;
         uintptr_t site = (uintptr_t)LX(window->address);
         int32_t forward, back;
         assert(navmesh_post_rel32(site + 5, slot, &forward));
@@ -56,8 +61,8 @@ static void test_relocated_region(const unsigned char *original_region, const un
         memcpy((void *)(slot + window->prefix_length + 1), &back, sizeof(back));
     }
     assert(!mprotect(other, NAVMESH_RECIPROCAL_REGION_SIZE, PROT_READ | PROT_EXEC));
-    assert(navmesh_post_normalize_reciprocal(worker, other, NAVMESH_RECIPROCAL_REGION_SIZE,
-                                             used, NAVMESH_RECIPROCAL_WINDOWS));
+    assert(navmesh_post_normalize_reciprocal(worker, other, NAVMESH_RECIPROCAL_REGION_SIZE, used,
+                                             NAVMESH_RECIPROCAL_WINDOWS));
     assert(hash_ok(worker, sizeof(worker), navmesh_worker_hash));
     assert(!munmap(other, NAVMESH_RECIPROCAL_REGION_SIZE));
 }
@@ -96,8 +101,10 @@ int main(int argc, char **argv) {
     assert(!navmesh_post_normalize_reciprocal(worker, NULL, size, used, NAVMESH_RECIPROCAL_WINDOWS));
     assert(!navmesh_post_normalize_reciprocal(worker, region, size - 1, used, NAVMESH_RECIPROCAL_WINDOWS));
     assert(!navmesh_post_normalize_reciprocal(worker, region + 1, size, used, NAVMESH_RECIPROCAL_WINDOWS));
-    assert(!navmesh_post_normalize_reciprocal(worker, region + GATE_PAGE, size, used, NAVMESH_RECIPROCAL_WINDOWS));
-    assert(!navmesh_post_normalize_reciprocal(worker, region, size, (const unsigned char *)(UINTPTR_MAX - 1), NAVMESH_RECIPROCAL_WINDOWS));
+    assert(!navmesh_post_normalize_reciprocal(worker, region + GATE_PAGE, size, used,
+                                              NAVMESH_RECIPROCAL_WINDOWS));
+    assert(!navmesh_post_normalize_reciprocal(worker, region, size, (const unsigned char *)(UINTPTR_MAX - 1),
+                                              NAVMESH_RECIPROCAL_WINDOWS));
     assert(!navmesh_post_normalize_reciprocal(worker, region, size, used, NAVMESH_RECIPROCAL_WINDOWS - 1));
     unsigned char used_copy[NAVMESH_RECIPROCAL_WINDOWS];
     memcpy(used_copy, used, sizeof(used_copy));
@@ -105,7 +112,8 @@ int main(int argc, char **argv) {
         const navmesh_reciprocal_window *window = &navmesh_reciprocal_windows[i];
         memcpy(worker, saved, sizeof(worker));
         used_copy[window->index] ^= 1;
-        assert(!navmesh_post_normalize_reciprocal(worker, region, size, used_copy, NAVMESH_RECIPROCAL_WINDOWS));
+        assert(!navmesh_post_normalize_reciprocal(worker, region, size, used_copy,
+                                                  NAVMESH_RECIPROCAL_WINDOWS));
         used_copy[window->index] ^= 1;
         /* Changed jump or int3 padding and a mixed original/patched state. */
         worker[window->address - NAVMESH_WORKER_START + 1] ^= 1;
@@ -117,7 +125,8 @@ int main(int argc, char **argv) {
         memcpy(worker + window->address - NAVMESH_WORKER_START, window->original, window->length);
         assert(!navmesh_post_normalize_reciprocal(worker, region, size, used, NAVMESH_RECIPROCAL_WINDOWS));
         /* Every selected slot must be exact, including its return jump/padding. */
-        unsigned char *slot = (unsigned char *)region + NAVMESH_RECIPROCAL_CONSTANTS + window->index * NAVMESH_RECIPROCAL_SLOT;
+        unsigned char *slot = (unsigned char *)region + NAVMESH_RECIPROCAL_CONSTANTS +
+                              window->index * NAVMESH_RECIPROCAL_SLOT;
         for (unsigned j = 0; j < 3; ++j) {
             size_t offset = j == 0 ? 0 : (j == 1 ? window->prefix_length + 1 : NAVMESH_RECIPROCAL_SLOT - 1);
             flip_test_byte(slot + offset);

@@ -1,5 +1,5 @@
 """The mass traffic locks' signal (native_gate_traffic_signal): the probe's arming, a refusal and the status row (LuaJIT, mock
-gate: synthetic). The calls and the lock are covered by src/native/engine/test_lockstep_traffic_signal.h; no X4 runs here."""
+gate: synthetic). The calls and the lock are covered by src/native/engine/determinism/threads/tests/test_traffic_signal.h; no X4 runs here."""
 from pathlib import Path
 import sys
 import unittest

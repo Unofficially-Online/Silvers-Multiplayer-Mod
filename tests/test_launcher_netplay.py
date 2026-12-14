@@ -906,7 +906,7 @@ class HostOnTheLan(FlowCase):
 
 class CommonLoad(FlowCase):
     """9 Dec (no long countdown before the load, only 3, 2, 1): a player is ready once its X4 shows
-    the page; with every page up the host's load second is netplay.LOAD_LEAD_S ahead (4-5 s), never a long number on
+    the page; with every page up the host's load second is netplay.LOAD_LEAD_S ahead (2-3 s), never a long number on
     the page. A player that did not say so (an older launcher, a page that never came) keeps the long wait; everyone
     gets the one second the host set. Mocked flows (fake master, fake backends), no X4."""
 

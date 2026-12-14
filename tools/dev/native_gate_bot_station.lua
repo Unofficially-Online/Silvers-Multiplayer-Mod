@@ -61,7 +61,7 @@
 -- Calls that change the world, each a person's and captured by the UI replay (none writes X4's state from Lua):
 -- SetSofttarget (the target family: the soft target writer takes any component), StartAutoPilot / StopAutoPilot (the
 -- autopilot family), the throttle states 13/14 and the candidate steering states by ctx.tap (the stock record's
--- replay set, lockstep_pilot_stock.h pstk_replay_states, which gate.pilot_stock_inject records for slot 1 and slots
+-- replay set, players/input/pilot_stock.h pstk_replay_states, which gate.pilot_stock_inject records for slot 1 and slots
 -- 2..N alike; released by the bot's own tap after M.BOT_TAP ticks and at its stop), the stop action 0x7b by
 -- gate.pilot_stock_inject (pstk_replay_actions), the guns by ctx.guns (gate.pilot_aim_script), MD God by ctx.cheat
 -- (AddUITriggeredEvent, the events family). The stock analog steering axes (ranges 1, 2) are not used: a range stays
@@ -151,7 +151,7 @@ M.STATION_KEY_STOP=0x7b          -- the stop action: X4's speed setpoint to 0 (a
 -- Candidate steering states, tapped one a reading to learn which turns the nose which way, until all four directions
 -- are known: the stock options' "Steering: Digital" list begins with 4, 5, 2, 3 and then 112..115 (the input maps name
 -- INPUT_STATE_STEER_LEFT/RIGHT/UP/DOWN; ego_gameoptions gameoptions.lua), all of them in the stock record's replay set
--- (lockstep_pilot_stock.h pstk_replay_states).
+-- (players/input/pilot_stock.h pstk_replay_states).
 M.STATION_STEER_KEYS={4,5,2,3,112,113,114,115}
 M.STATION_TURN_MIN=0.004         -- radians a tap must turn the nose to count
 M.STATION_ASK_TURN=0.02          -- radians an autopilot ask must turn the nose by the next reading to count as taken

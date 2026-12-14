@@ -13,7 +13,7 @@ do not pay for it and receive its results; the rest of the universe stays determ
 
 What this design concludes:
 - The part that makes it cheap is easy and is built (slice H1, default off): attention is already a function of an agreed view
-  point set (lockstep_view_points.h [S]); H1 makes that set depend on the object. Client k evaluates S's objects with its own
+  point set (determinism/attention/view_points/view_points.h [S]); H1 makes that set depend on the object. Client k evaluates S's objects with its own
   ship as a view point, every client evaluates everything outside S without it, and the other clients drop slot k entirely, so
   S runs at low attention there (no physics scene, no stand-in camera, linear flight, scripted combat). Ancestors of S and the
   rest of the cluster get the same levels on every client by construction.
@@ -59,7 +59,7 @@ Class: (A) already partitioned per owner/object by the gate, (B) can be partitio
 same rule on every client), (C) needs publication (client k's result, applied everywhere), (D) out of reach in the slices
 planned here.
 3a. Attention and its consumers.
-  - Attention of objects outside S: computed from the view points [F, lockstep_view_points.h: slot 703 implementations read
+  - Attention of objects outside S: computed from the view points [F, determinism/attention/view_points/view_points.h: slot 703 implementations read
     the player object and camera list; levels combine by maximum]. H1 evaluates outside objects without the owners' ships
     on every client [S] -> (A) in H1. S's ancestors (cluster, galaxy) and the other sectors of S's cluster are outside.
   - Attention change events: SetAttention posts ChangedAttentionEvent (MD sees event_object_changed_attention) and, across
@@ -67,12 +67,12 @@ planned here.
     signal leaks, missions) [F, attention study 3a]. At T the other clients drop S to low attention, client k does not: MD
     cues run on one side only and MD state is global -> (C) or (D). H1 leaves it open (expected leak, invisible to the
     census until it changes a component; section 8).
-  - Systems that follow the latched view point list [S, lockstep_region_camera.h, lockstep_view_scenes.h]: physics scenes
+  - Systems that follow the latched view point list [S, determinism/attention/region_camera.h, determinism/attention/view_scenes.h]: physics scenes
     (one per view point sector), stand-in cameras (region fill, mass traffic, effects, highway parameters), shape refresh
     intervals, XS detail, crystal and mining tests. All but mining filter by the object's sector, so the owner's point only
     ever matches inside S (A); mining filters by cluster and now skips the owner's point outside S in H1 [S] (A). The
     stand-in camera in S on client k fills cluster-level regions near it: region content is a child of a cluster-level
-    region, not of S [F, lockstep_region_rng.h: the hazard region is a cluster child] -> objects outside S by their parent
+    region, not of S [F, determinism/random/region_rng.h: the hazard region is a cluster child] -> objects outside S by their parent
     chain, created on one client only -> (B) at best (a region-to-sector assignment) [I]; H1 leaves it open.
 3b. Objects moving across the boundary.
   - Parent changes: every object's parent is a pointer at +0x70 [F, census]; a ship leaves S through a gate or accelerator
@@ -85,46 +85,46 @@ planned here.
     objects and move like ships (above) [F for the attention switch, attention study 3a; I for the rest].
 3c. Reads of S from outside, in the same step.
   - AI orders and searches: scripts anywhere hold references to objects in S (attack targets, trade partners, escort
-    leaders) and search across sectors (find_* candidate lists, sorted by lockstep_find_order.h [S]) -> (C): such a read must
+    leaders) and search across sectors (find_* candidate lists, sorted by determinism/scripts/find_order.h [S]) -> (C): such a read must
     see the published state. No hook point covers "any read of an object in S" [I] -> (D) in general.
   - Trade offers and economy: a station's offers are updated by UpdateTradeOffersEvent (Container::UpdateTradeOffers
-    0x4079e0 -> economy update 0x431f90) [F, lockstep_event_rng.h]; traders anywhere query them; money is per faction,
+    0x4079e0 -> economy update 0x431f90) [F, determinism/random/event_rng.h]; traders anywhere query them; money is per faction,
     universe-wide. The attention study's finding that production and trade bookkeeping never read attention [I there] means
     a station in S could stay lockstep-simulated on every client, if nothing high-attention-only touches it: S's ships trade
     with it (dock, transfer wares) at times that differ between high and low attention -> the station's cargo and money
     become owner-decided -> (C).
   - MD conditions and missions that name objects in S (kill targets, escort, deliveries): global cue state -> (C)/(D).
-  - Gravidar: sector entries hold one group per zone; a scan sees only its own sector [F, lockstep_gravidar_wide.h]; the
+  - Gravidar: sector entries hold one group per zone; a scan sees only its own sector [F, determinism/scripts/radar/gravidar_wide.h]; the
     applies set contact sets, live and player view flags (faction knowledge, map) and post event_gravidar_has_scanned into
-    the event queue [F, lockstep_ai_schedule.h] -> the flags and events of S's scans are owner-decided -> (C).
+    the event queue [F, determinism/scripts/radar/gravidar_round_robin.h] -> the flags and events of S's scans are owner-decided -> (C).
   - God and job spawns: the job engine spawns into sectors with the job's own generator state (JobSpawnSource 0xf06650,
-    ShipGenerator::Generate 0xc841b0) [F, lockstep_spawn_rng.h]; its quotas count ships, S's included [I] -> (C) for the
+    ShipGenerator::Generate 0xc841b0) [F, determinism/random/spawn_rng.h]; its quotas count ships, S's included [I] -> (C) for the
     counts, (B) for the spawn itself if the spawn sector is S.
   - Mass traffic: decided per zone above 'visible' near a camera (Zone::Move -> 0x83ef20) [F, attention study 3c]: inside S
     only on client k (A for the decision); the traffic objects take runtime IDs (below).
 3d. Engine-wide resources used inside S (not reads of S, but shared counters and streams).
   - Runtime IDs: one FIFO allocator for components, event listeners, connections, physics shapes, movement controllers...
-    (AssignNewID 0xcc220, 96 direct callers) [F, lockstep_runtime_ids.h]; the gate keeps the head identical and folds it into
+    (AssignNewID 0xcc220, 96 direct callers) [F, determinism/creation/runtime_ids.h]; the gate keeps the head identical and folds it into
     the declared state (RUNTIME_IDS barrier). Client k allocates for S's high-attention work (shapes on body creation, mass
     traffic, effects not on the local lists) what the others do not -> every later ID differs on client k. (B): a third
     local list for "work done inside an owned sector", chosen by a scope (below). H1 leaves it open: expected first leak.
   - Created identities: a created object's portable ID is keyed by (parent, type, macro) and a per-key ordinal per tick
-    [S, lockstep_world_created.h] -> S's creations never shift the keys of creations outside S (A). Objects created inside S
+    [S, determinism/creation/world_created.h] -> S's creations never shift the keys of creations outside S (A). Objects created inside S
     on one client only are inside S (excluded) as long as their parent is in S.
   - Keyed RNG streams: AI and MD scripts (per owner, context free), AI waits, MD timed/resume, events (per source, event
     class, due time), regions (per region), spawns (per generator state), weapon fire, warp, build, ... [S, the *_rng.h
     modules] -> (A): S's draws on client k do not move any outside stream.
   - The natural sim-thread word (TLS slot0+0x318), reseeded per frame: consumers that are not keyed draw from it in walk
     order (Object::Move above 'nearby' draws three values for random impulses [F, attention study 3b]; the region pass drew
-    from it before region_rng) [F, lockstep_region_rng.h] -> S's extra natural draws on client k shift every later natural
+    from it before region_rng) [F, determinism/random/region_rng.h] -> S's extra natural draws on client k shift every later natural
     draw in the frame. (B): an S scope saves the word and runs S's subtree on a word of its own. Open in H1.
   - JobThreadManager jobs: keyed by (submit tick, callback, category, per-callback submission ordinal, body) [S,
-    lockstep_job_rng.h] -> a job S submits on client k only shifts the ordinal of every later job of the same callback that
+    determinism/random/job_rng.h] -> a job S submits on client k only shifts the ordinal of every later job of the same callback that
     tick -> (B) with a sector component in the key. Open in H1.
-  - The event queue (one due-event queue, delivery order by lockstep_event_order.h [S]) and the AI director's schedule
-    (lockstep_ai_schedule.h [S]): S's events and wakes are interleaved with the outside's; with keyed delivery the order of
+  - The event queue (one due-event queue, delivery order by determinism/scripts/event_order.h [S]) and the AI director's schedule
+    (determinism/scripts/radar/gravidar_round_robin.h [S]): S's events and wakes are interleaved with the outside's; with keyed delivery the order of
     outside deliveries does not depend on S's [I] (A, to be confirmed by the census).
-  - The pathing pass: agents in batches, N full updates per batch (native_gate_path_budget) [S, lockstep_path_budget.h];
+  - The pathing pass: agents in batches, N full updates per batch (native_gate_path_budget) [S, determinism/navigation/path_budget.h];
     whether low-attention ships keep their agents in the same batches is not known [I]; if not, S changes which outside
     agents get the full update -> (B) (a budget per sector) or (C). Open; PATH_DETERMINISM walk= per client names it.
 3e. Player actions: the owner's own inputs (stock piloting record, UI replay) are lockstep inputs applied on every client
@@ -156,15 +156,15 @@ H5 handover by state transfer (section 7).
 
 5. RECORD FORMAT AND BANDWIDTH
 ------------------------------
-H1 record (input section 'hybrid', kind 0x59 'Y', registry section 5; lockstep_hybrid.h), little endian:
+H1 record (input section 'hybrid', kind 0x59 'Y', registry section 5; determinism/attention/hybrid.h), little endian:
   0 version 1 | 1 flags 0 | 2..5 the state's tick (u32) | 6..13 the sector's saved ID | 14..15 movers (u16) |
   16..23 digest of every mover's quantized entry | 24 entries n (0..P) | n x 36-byte entries:
   portable key (u64) | parent tag (u32, low half of the mixed portable key of its zone) | position in the parent's frame
   (3 x int32, mm) | rotation (3 x int16, x/y/z of the unit quaternion with w >= 0, Q15) | velocity (3 x int16, 1/4 m/s).
   A mover is a Positional member whose movement controller the census already decodes (the NavigationController's pathing
-  slot, or the two getter forms) [S, lockstep_world_hash.h]; the record carries exactly the census motion fields, rounded.
+  slot, or the two getter forms) [S, session/world_hash.h]; the record carries exactly the census motion fields, rounded.
   The round robin takes the next P movers by key each step; the record shrinks to the room the blob has left (squeezed=).
-The wire today: one blob of at most 240 bytes per slot and step [S, lockstep_wire.h], shared with stock piloting, UI replay,
+The wire today: one blob of at most 240 bytes per slot and step [S, core/net/wire.h], shared with stock piloting, UI replay,
 pilot records, orders, hit claims and octree reports: 7.2 KB/s per slot at 30 steps/s. The H1 record is 25 + 36 n bytes
 (n <= 5: 205 bytes), i.e. at most 49 kbit/s, and refreshes each of M movers every M/n steps (100 movers, n = 4: every 25
 steps, 0.8 s). The full state (every mover every step) is 25 + 36 M bytes per step [S]: M = 50 / 150 / 400 movers ->
@@ -182,7 +182,7 @@ parent_mismatch= (the local copy is in another zone), unread=, and the distance 
 low-attention copy at apply (err_mean_m=, err_max_m=): the live test's measure of how far low attention drifts from high.
 Later, in this order:
   display proxies: when a non-owner's camera is in S, draw S's movers at their published (extrapolated) poses through the
-    render layer's override hook (rdisp_override, lockstep_render_display.h [S]): display only, restored every frame, like
+    render layer's override hook (rdisp_override, presentation/render/render_display.h [S]): display only, restored every frame, like
     render frames stage 3. Cheap; makes "look at the other player's sector" show the owner's truth.
   frozen proxies (H3): S's objects on the other clients stop simulating and are written to the published state each step.
   Writing a pose into the engine needs the controller's pathing slots and the cached transforms written consistently [I];
@@ -235,7 +235,7 @@ H1: no handover. A player crossing stops the gate (187: owner_left, other_entere
 Key: native_gate_hybrid = {owners={k,...}, tick=T, poses=P} (owners: pilot slots 1..4 once each; T >= 2; P 0..5, default 4).
 Needs native_gate_view_points 'players', native_gate_pilot_slots, native_gate_clients (protocol 3/4 wire); the census filter
 needs native_gate_world_hash_stride. check_gate_options.py checks all of it.
-Gate (src/native/engine/lockstep_hybrid.h, stop reason 187; hooks in lockstep_view_points.h, lockstep_world_hash.h):
+Gate (src/native/engine/determinism/attention/hybrid.h, stop reason 187; hooks in determinism/attention/view_points/view_points.h, session/world_hash.h):
 - latch of the first tick >= T: S_k = class 0x58 ancestor of slot k's ship (the same on every client); two owners in one
   sector, a missing ship or a sector without saved ID refuse (the split never starts; stop 187 at the next gate tick);
 - every latch from T on: another client's owned slot is no view point; this client's owned slot is, and counts only inside
@@ -253,9 +253,9 @@ Gate (src/native/engine/lockstep_hybrid.h, stop reason 187; hooks in lockstep_vi
 - region camera: the cluster-level mining test skips the owner's point outside its sector (rc_shape_own).
 Probe (tools/dev/native_gate_probe.lua): validation at load, arming after view points (HYBRID_ARMED), the section, the frame
 call and HYBRID status at every status stride, HYBRID_CENSUS at captures, HYBRID_STOP. Offline tool tools/dev/census_hybrid.py.
-Tests: test_lockstep_hybrid.h (arming; owner and non-owner latch, attention split and chain refresh; members, record bytes,
+Tests: determinism/attention/tests/test_hybrid.h (arming; owner and non-owner latch, attention split and chain refresh; members, record bytes,
 squeeze, idempotence; apply on owner and non-owner with identical receipts, proxy error, missing count, every refusal; census
-roots against an independent SHA-256, absent members, rebuild; boundary whys), test_lockstep_region_camera.h (mining with the
+roots against an independent SHA-256, absent members, rebuild; boundary whys), determinism/attention/tests/test_region_camera.h (mining with the
 owner's point), tests/test_native_gate_inputs.py (the new kind in C, Lua and Python), tests/test_census_hybrid.py,
 tests/test_native_gate_check_options.py, tests/test_native_gate_probe.py, tests/test_lockstep_registry.py (input kinds).
 Cost of H1 itself [I]: per evaluation one +0x70 walk for the owner's point (fast reads); per step on the owner one pass over

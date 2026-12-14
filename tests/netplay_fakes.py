@@ -91,7 +91,7 @@ class FakeMaster:
 
     def api_create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto', direct=None, lan=None,
                         gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False, host_slot=None,
-                        host_name='', slot_names=None, new_slots=()):
+                        host_name='', slot_names=None, new_slots=(), rejoin_slots=()):
         game_id = 'g' + secrets.token_hex(3)
         code = 'K7QX-3FNA' if not self.games else 'M8RT-5HJK'
         self.games[game_id] = {'game_id': game_id, 'name': name, 'public': public, 'release': release,
@@ -158,7 +158,7 @@ class FakeMaster:
                 return answer
         raise MasterError('unknown', 'no game has this code', 404)
 
-    def api_join(self, game_id, release, code=None, name_key=None, name='', launcher='', beat_s=None):
+    def api_join(self, game_id, release, code=None, name_key=None, name='', launcher='', beat_s=None, slot=None):
         game = self.games.get(game_id)
         if game is None:
             raise MasterError('unknown', 'no such game', 404)

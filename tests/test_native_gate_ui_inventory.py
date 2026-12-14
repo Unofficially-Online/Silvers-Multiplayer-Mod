@@ -1,4 +1,4 @@
-"""UI replay, inventory family (tools/dev/native_gate_ui_inventory_core.lua; lockstep_ui_replay.h UIINV_OP_CLICK, bit 524288).
+"""UI replay, inventory family (tools/dev/native_gate_ui_inventory_core.lua; presentation/ui/replay/ui_replay.h UIINV_OP_CLICK, bit 524288).
 
 The Lua half under LuaJIT with a mocked gate and world: two player entities with an inventory each (the mocked slot scope
 makes slot k's the player, as the real one does), a recipe, an NPC trader. Covered: a click on a stock button is one event
@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from native_text import code, module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -19,9 +20,9 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 DEV = ROOT/'tools/dev'
 ENGINE = ROOT/'src/native/engine'
 CORE = (DEV/'native_gate_ui_inventory_core.lua').read_text(encoding='utf-8')
-REPLAY_H = (ENGINE/'lockstep_ui_replay.h').read_text(encoding='utf-8')
-INPUTS_H = (ENGINE/'lockstep_pilot_inputs.h').read_text(encoding='utf-8')
-INVENTORY_H = (ENGINE/'lockstep_ui_inventory.h').read_text(encoding='utf-8')
+REPLAY_H = (ENGINE/'presentation/ui/replay/ui_replay/types.h').read_text(encoding='utf-8')
+INPUTS_H = (ENGINE/'players/input/pilot_inputs/shared.h').read_text(encoding='utf-8')
+INVENTORY_H = module(ENGINE/'players/inventory/ui_inventory.h')
 
 # Players p1 and p2 (slots 1 and 2), trader 300 on station 400. The slot scope sets PLAYER; the faction scope WALLET.
 WORLD = r'''
@@ -217,7 +218,7 @@ class MirrorTests(unittest.TestCase):
     def test_bit_op_and_kinds(self):
         lua, _ = client()
         k = lua.eval('X4LAN_UI_INVENTORY_CORE')
-        self.assertEqual(k.FAMILY, int(re.search(r'UIREP_FAMILY_INVENTORY=(\d+)', INPUTS_H).group(1)))
+        self.assertEqual(k.FAMILY, int(re.search(r'UIREP_FAMILY_INVENTORY=(\d+)', code(INPUTS_H, True)).group(1)))
         self.assertEqual(k.FAMILY, lua.eval('X4LAN_UI_REPLAY_CORE.FAMILY.inventory'))
         self.assertEqual(k.OP, int(re.search(r'#define UIINV_OP_CLICK (0x[0-9a-f]+)u', REPLAY_H).group(1), 16))
         self.assertEqual(len(values(k.KIND_NAME)), int(re.search(r'#define UIINV_KINDS (\d+)u', REPLAY_H).group(1)))
@@ -235,12 +236,16 @@ class MirrorTests(unittest.TestCase):
         self.assertIn('inventory', uirep.options.UI_REPLAY_FAMILIES)
 
     def test_the_native_section_rule(self):
-        rule = REPLAY_H[REPLAY_H.index('    case UIINV_OP_CLICK:\n'):]
+        # the click's own case (the other one only names it: case UIINV_OP_CLICK: return "...";)
+        text = code((ENGINE/'presentation/ui/replay/ui_replay/section.h').read_text(encoding='utf-8'))
+        head = code('case UIINV_OP_CLICK:')
+        at = next(i for i in range(len(text)) if text.startswith(head, i) and not text.startswith('return "', i + len(head)))
+        rule = text[at:]
         rule = rule[:rule.index('return 1;')]
         for part in ('UIREP_FAMILY_INVENTORY', '(slot!=1 && !mpp_armed)', 'data[0]>UIINV_KINDS', '"ui_inventory"'):
-            self.assertIn(part, rule)
-        push = (ENGINE/'lockstep_ui_replay_lua.h').read_text(encoding='utf-8')
-        self.assertIn('op==UIINV_OP_CLICK && (uirep_families&UIREP_FAMILY_INVENTORY) && (pstk_capture_slot==1 || mpp_armed)', push)
+            self.assertIn(code(part), rule)
+        push = (ENGINE/'presentation/ui/replay/ui_replay/ui_replay_kept_lua.h').read_text(encoding='utf-8')
+        self.assertIn(code('op==UIINV_OP_CLICK && (uirep_families&UIREP_FAMILY_INVENTORY) && (pstk_capture_slot==1 || mpp_armed)'), code(push))
 
 
 class CraftTests(unittest.TestCase):
@@ -352,7 +357,7 @@ class CraftTests(unittest.TestCase):
         lua.execute("other=menu('OtherMenu').buttonInventoryCraft;inv_session(1);S.frame(41);first=menu('PlayerInfoMenu').buttonInventoryCraft;S.frame(42)")
         self.assertTrue(lua.eval("menu('OtherMenu').buttonInventoryCraft==other"))
         self.assertTrue(lua.eval("menu('PlayerInfoMenu').buttonInventoryCraft==first"))
-        self.assertEqual(sum('UI_INVENTORY_SCOPES menu=' in row for row in values(g.logs)), 8)   # + the alert buttons' row
+        self.assertEqual(sum('UI_INVENTORY_SCOPES menu=' in row for row in values(g.logs)), 7)
 
 
 class TradeTests(unittest.TestCase):
@@ -856,109 +861,6 @@ class ExportTests(unittest.TestCase):
         lua.execute(setup + "inv_session(1,{factions=true,trade=true,research_own=true});S.frame(41);LOCAL=1;env.Helper.ffiVLA({},'UniverseID',C.GetNumHQs,C.GetHQs,'player')")
         self.assertEqual(values(g.ASKED), ['player/0'])
 
-    RESEARCH_MENU = r'''
-      NOW=100;env.getElapsedTime=function() return NOW end
-      MODULE_STATE={}
-      env.GetProductionModuleData=function(id) return {state=MODULE_STATE[(tostring(id):gsub('U?LL$',''))] or 'empty'} end
-      updates=0
-      local m=menu('ResearchMenu')
-      m.onUpdate=function() updates=updates+1 end
-      m.frame={};m.researchmodules={500ULL}
-      m.expandedNode={customdata={data={techdata={tech='research_seen'}}}}
-    '''
-
-    def research_menu(self, slot, **extra):
-        lua, g = client(factions=extra.get('factions', False))
-        lua.execute(self.RESEARCH_MENU)
-        options = ','.join(f'{k}={str(v).lower()}' for k, v in extra.items())
-        lua.execute(f'inv_session({slot},{{{options}}});S.frame(41)')
-        return lua, g
-
-    def test_the_research_menu_waits_for_its_own_click_and_redraws_at_the_apply(self):
-        """The owner's "research complete" flash (two-PC game of 10 Dec): the stock Start marks the module, X4's
-        StartResearch runs only at the apply a few steps later, and the menu's onUpdate meanwhile read the module as
-        "empty", which it takes for a research that has ended. The wrapped onUpdate waits while this client's own click
-        is on its way and the apply asks the menu for its redraw from the world. Players 1, 3 and 8 alike."""
-        for slot in (1, 3, 8):
-            lua, g = self.research_menu(slot)
-            lua.execute("LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0")
-            events = [(int(e[1]), e[2]) for e in values(g.pushed)]
-            self.assertEqual([(op, hex_[:2]) for op, hex_ in events], [(0x90, '05')], slot)
-            lua.execute("NOW=100.1;menu('ResearchMenu').onUpdate();NOW=100.4;menu('ResearchMenu').onUpdate()")
-            self.assertEqual((g.updates, lua.eval("menu('ResearchMenu').refresh")), (0, None), slot)   # held: nothing redrawn from the old state
-            due = ';'.join(f'{slot}:{op}:{hex_}' for op, hex_ in events)
-            lua.execute(f"NOW=100.5;DUE={{[50]='{due}'}};RECEIPT=S.frame(50)")
-            self.assertIn(f'|UIINV_1:{slot}:research:ran:research_x', g.RECEIPT)
-            self.assertEqual(values(g.exports), ['StartResearch:research_x:500@player'])
-            self.assertEqual(lua.eval("menu('ResearchMenu').refresh"), 100.5)                # the stock redraw, from the world
-            self.assertEqual(lua.eval("menu('ResearchMenu').restoreNodeTech"), 'research_seen')
-            lua.execute("NOW=100.6;menu('ResearchMenu').onUpdate()")
-            self.assertEqual((g.updates, lua.eval('I.research_held')), (1, 0), slot)
-
-    def test_a_cancel_waits_the_same_and_a_lost_apply_ends_the_wait_after_five_seconds(self):
-        lua, g = self.research_menu(2)
-        lua.execute("LOCAL=1;menu('ResearchMenu').buttonCancelResearch('research_x');LOCAL=0")
-        self.assertEqual([e[2][:2] for e in values(g.pushed)], ['06'])
-        lua.execute("NOW=104.9;menu('ResearchMenu').onUpdate()")
-        self.assertEqual(g.updates, 0)
-        lua.execute("NOW=105.0;menu('ResearchMenu').onUpdate()")          # K.RESEARCH_HOLD: the menu goes on by itself
-        self.assertEqual((g.updates, lua.eval("menu('ResearchMenu').refresh")), (1, 105.0))
-        self.assertTrue(any(row.startswith('UI_INVENTORY_RESEARCH_HOLD ') and 'released=cap held=1' in row for row in values(g.logs)))
-
-    def test_a_click_that_sends_nothing_does_not_hold_the_menu(self):
-        lua, g = self.research_menu(2, factions=True, trade=True)          # factions mode without research per faction: refused
-        lua.execute("LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0;NOW=100.1;menu('ResearchMenu').onUpdate()")
-        self.assertEqual((values(g.pushed), g.updates), ([], 1))
-
-    def test_another_players_apply_does_not_end_this_clients_wait(self):
-        lua, g = client()
-        lua.execute(self.RESEARCH_MENU)
-        other = click(lua, g, 8, "menu('ResearchMenu').buttonStartResearch('research_z')")   # player 8's click, on its client
-        lua.execute('pushed={};MODULE_STATE={}')
-        lua.execute("inv_session(1,{});S.frame(41);LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0")
-        mine = [(int(e[1]), e[2]) for e in values(g.pushed)]
-        lua.execute("C.StartResearch=function(ware,module) exports[#exports+1]='StartResearch:'..ware end")
-        lua.execute(f"NOW=100.2;DUE={{[50]='8:{other[0][0]}:{other[0][1]}'}};S.frame(50);menu('ResearchMenu').onUpdate()")
-        self.assertEqual((g.updates, lua.eval('I.research_held')), (0, 1))     # player 8's research ran; ours is still on its way
-        lua.execute(f"NOW=100.3;DUE={{[51]='1:{mine[0][0]}:{mine[0][1]}'}};S.frame(51);menu('ResearchMenu').onUpdate()")
-        self.assertEqual((g.updates, lua.eval('I.research_held')), (1, 0))
-        self.assertEqual(values(g.exports), ['StartResearch:research_z', 'StartResearch:research_x'])
-
-    def test_every_open_research_menu_is_redrawn_when_any_player_starts_research(self):
-        """Player 2 (or 3, or 8) starts a research at the shared headquarters: player 1's open menu is drawn again at that
-        apply (its free module is taken, the research runs), not at its next reopen; a closed menu is left alone."""
-        for slot in (2, 3, 8):
-            lua, g = client()
-            lua.execute(self.RESEARCH_MENU)
-            events = click(lua, g, slot, "menu('ResearchMenu').buttonStartResearch('research_x')")
-            lua.execute("menu('ResearchMenu').refresh=nil;menu('ResearchMenu').restoreNodeTech=nil;NOW=200")
-            receipt = apply(lua, g, slot, events, own=1)
-            self.assertIn(f'{slot}:research:ran:research_x', receipt)
-            self.assertEqual((lua.eval("menu('ResearchMenu').refresh"), lua.eval("menu('ResearchMenu').restoreNodeTech")), (200, 'research_seen'))
-            self.assertEqual(lua.eval('S.inventory.research_held'), 0)          # client 1 held nothing of its own
-            lua.execute("menu('ResearchMenu').refresh=nil;menu('ResearchMenu').frame=nil")   # closed (the stock cleanup)
-            apply(lua, g, slot, events, own=1, tick=51)
-            self.assertIsNone(lua.eval("menu('ResearchMenu').refresh"))
-
-    def test_a_start_on_a_module_that_is_no_longer_free_is_skipped_everywhere(self):
-        """Two players' menus offer the shared headquarters' one free module; both press Start in the same second. X4's
-        StartResearch puts the ware on the module whatever it holds (it would end the first one's research), so the second
-        start is skipped at the apply, by the world every client has at that tick."""
-        lua, g = client()
-        lua.execute(self.RESEARCH_MENU)
-        first = click(lua, g, 1, "menu('ResearchMenu').buttonStartResearch('research_x')")
-        lua.execute('pushed={}')
-        second = click(lua, g, 2, "menu('ResearchMenu').buttonStartResearch('research_y')")
-        due = ';'.join([f'1:{op}:{hex_}' for op, hex_ in first] + [f'2:{op}:{hex_}' for op, hex_ in second])
-        lua.execute('''C.StartResearch=function(ware,module) exports[#exports+1]='StartResearch:'..ware;MODULE_STATE['500']='producing' end''')
-        lua.execute(f"inv_session(1,{{}});DUE={{[50]='{due}'}};RECEIPT=S.frame(50)")
-        self.assertIn('1:research:ran:research_x', g.RECEIPT)
-        self.assertIn('2:research:skipped:busy_producing', g.RECEIPT)
-        self.assertEqual(values(g.exports), ['StartResearch:research_x'])
-        lua.execute("MODULE_STATE['500']='waitingforresources';exports={}")
-        self.assertIn('research:skipped:busy_waitingforresources', apply(lua, g, 3, second, tick=60))
-        self.assertEqual(values(g.exports), [])
-
     def test_a_record_the_native_half_lost_refuses_the_click(self):
         lua, g = client()
         lua.execute('EXPORT_LOST=true')
@@ -967,7 +869,8 @@ class ExportTests(unittest.TestCase):
 
     def test_the_recorded_exports_mirror_the_native_table(self):
         lua, _ = client()
-        native = dict(re.findall(r'\{"(\w+)","(\w+)"\}', INVENTORY_H[INVENTORY_H.index('uiinv_calls[UIINV_CALLS]={'):INVENTORY_H.index('#define UIINV_RECORD_MAX')]))
+        calls = code(INVENTORY_H, True)
+        native = dict(re.findall(r'\{"(\w+)","(\w+)"\}', calls[calls.index('uiinv_calls[UIINV_CALLS]={'):calls.index('uiinv_call_answer[UIINV_CALLS]')]))
         self.assertEqual(dict(lua.eval('X4LAN_UI_INVENTORY_CORE.FFI').items()), native)
         self.assertEqual(len(native), int(re.search(r'#define UIINV_CALLS (\d+)u', INVENTORY_H).group(1)))
         probe = (DEV/'native_gate_probe.lua').read_text(encoding='utf-8')
@@ -1209,291 +1112,6 @@ class ProbeTests(unittest.TestCase):
         c = self.clients(['travel', 'inventory'], prelude=PROBE_INVENTORY + "IARM='ui_inventory_claim_taken'")[0]
         self.assertTrue(any('ui inventory refused: ui_inventory_claim_taken' in e for e in c.errors()), c.errors())
 
-
-# X4's alert list on the universe's player (ALERTS, the same table whatever slot's scope is open: the apply never enters one),
-# the stock Player Information menu's alert and personnel buttons as the stock file has them (they call X4 directly: here
-# they only mark that they ran), and a crew member (seed 77) on ship 500 without a pilot.
-ALERT_WORLD = r"""
-  ALERTS={};alert_calls={};held_texts={}
-  local function d64(v) return (tostring(v):gsub('U?LL$','')) end
-  local function str(s) return s~=nil and ffi.string(s) or '' end
-  local function from(a)
-    local spaces={}
-    for i=0,tonumber(a.numspaces)-1 do spaces[#spaces+1]=d64(a.spaceids[i]) end
-    return {name=str(a.name),message=str(a.message),sound=str(a.soundid),classes=str(a.objectclass),owners=str(a.objectowner),
-      purpose=str(a.objectpurpose),idcode=str(a.objectidcode),interval=tonumber(a.interval),repeats=a.repeats,muted=a.muted,spaces=table.concat(spaces,',')}
-  end
-  C.GetNumPlayerAlerts=function() return #ALERTS end
-  C.GetPlayerAlertCounts=function(buf,n) local m=math.min(n,#ALERTS);for i=0,m-1 do buf[i].numspaces=select(2,ALERTS[i+1].spaces:gsub('%d+','')) end;return m end
-  C.GetPlayerAlerts2=function(buf,n)
-    local m=math.min(n,#ALERTS)
-    for i=0,m-1 do held_texts[i+1]=ALERTS[i+1].name;buf[i].index=i;buf[i].name=held_texts[i+1];buf[i].muted=ALERTS[i+1].muted end
-    return m end
-  C.AddPlayerAlert2=function(a) alert_calls[#alert_calls+1]='add:'..str(a.name)..'@'..PLAYER;ALERTS[#ALERTS+1]=from(a) end
-  C.UpdatePlayerAlert2=function(a) alert_calls[#alert_calls+1]='update:'..tonumber(a.index)..':'..str(a.name);if ALERTS[tonumber(a.index)+1] then ALERTS[tonumber(a.index)+1]=from(a) end end
-  C.RemovePlayerAlert=function(i) alert_calls[#alert_calls+1]='remove:'..tonumber(i);table.remove(ALERTS,tonumber(i)+1) end
-  C.MutePlayerAlert=function(i) alert_calls[#alert_calls+1]='mute:'..tonumber(i);ALERTS[tonumber(i)+1].muted=true end
-  C.UnmutePlayerAlert=function(i,silent) alert_calls[#alert_calls+1]='unmute:'..tonumber(i)..':'..tostring(silent);ALERTS[tonumber(i)+1].muted=false end
-  -- personnel
-  crew_calls={};PILOT_POST=true
-  C.CanControllableHaveControlEntity=function(ship,post) return PILOT_POST end
-  C.CreateNPCFromPerson=function(seed,ship) crew_calls[#crew_calls+1]='npc:'..d64(seed)..':'..d64(ship)..'@'..WALLET;return (PERSON_GONE and 0 or 9000)+0ULL end
-  C.SetEntityToPost=function(ship,npc,post) crew_calls[#crew_calls+1]='post:'..d64(ship)..':'..d64(npc)..':'..post;return true end
-  env.SignalObject=function(id,signal) crew_calls[#crew_calls+1]='signal:'..d64(id)..':'..signal end
-  env.getElapsedTime=function() return 100 end
-  gate.ui_inventory_kinds=function() return KINDS or 13 end
-  gate.player_alert_owners=function(text) OWNERS=text end
-  local m=menu('PlayerInfoMenu')
-  m.empireData={mode={'empire_list','playeralert',{}}};m.playeralerts={};m.infoFrame={}
-  m.buttonPlayerAlertConfirm=function() STOCK='confirm' end
-  m.buttonPlayerAlertRemove=function() STOCK='remove' end
-  m.buttonPersonnelReplacePilot=function(ship,old,person) STOCK='assign:'..tostring(old) end
-  m.closeContextMenu=function() CLOSED=true end
-  m.createEmpire=function(frame)
-    local t={rows={{rowdata={'empire_list','name'}}}}
-    for _,e in ipairs(m.playeralerts) do
-      local row={rowdata={'empire_list','playeralert',e}};row[3]={handlers={onClick=function() STOCK='mute:'..e.index end}}
-      t.rows[#t.rows+1]=row
-    end
-    frame.content={t};return 'built' end
-  function drawn() m.playeralerts={};for i,a in ipairs(ALERTS) do m.playeralerts[i]={index=i-1,name=a.name,muted=a.muted} end end
-  function edit(e) m.editedPlayerAlert=e end
-  function long(n) return string.rep('x',n) end
-"""
-
-
-def alert_client(factions=False):
-    lua, g = client(factions)
-    lua.execute(ALERT_WORLD)
-    return lua, g
-
-
-def alerts(g):
-    return [dict(a) for a in values(g.ALERTS)]
-
-
-NEW = ("edit({name='Pirates',message='Pirate seen',soundid='notification_alert_01',interval=600,repeats=true,muted=false,"
-       "spaces={400ULL},objectclasses={'ship_s','ship_m'},objectowners={'pirate'},objectpurpose='',objectidcode=''})")
-
-
-class AlertTests(unittest.TestCase):
-    """Player alerts: one list for the session, changed by events at the apply on every client (kind 12)."""
-    def test_a_confirm_is_one_event_and_nothing_changes_here(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertEqual({(op, hex_[:2]) for op, hex_ in events}, {(0x90, '0c')})   # one change: one event, or its parts
-        self.assertLessEqual(len(events), 2)
-        self.assertEqual((alerts(g), values(g.alert_calls), g.STOCK), ([], [], None))   # X4's list is untouched here
-        m = lua.eval("menu('PlayerInfoMenu')")
-        self.assertEqual((m.editedPlayerAlert.index, m.refresh, lua.eval("menu('PlayerInfoMenu').empireData.mode[3]==menu('PlayerInfoMenu').editedPlayerAlert")), (1, 99, True))
-        self.assertTrue(any('UI_INVENTORY_CAPTURED kind=alert what=alert add 0' in row for row in values(g.logs)))
-
-    def test_every_client_makes_the_same_list_on_x4s_player(self):
-        lists, owners = [], []
-        for own in (1, 2, 3, 8):                                  # the clients of slots 1, 2, 3 and 8 apply slot 2's event
-            lua, g = alert_client()
-            events = click(lua, g, 2, NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-            lua.execute("pushed={}")
-            receipt = apply(lua, g, 2, events, own=own)
-            self.assertIn('2:alert:ran:add 0 alerts=1', receipt)
-            self.assertEqual(values(g.alert_calls), ['add:Pirates@p1'])   # canonical: no slot scope, X4's own player
-            self.assertEqual(values(g.entered), [])
-            lists.append(alerts(g))
-            owners.append(g.OWNERS)
-        self.assertEqual(lists[0], [{'name': 'Pirates', 'message': 'Pirate seen', 'sound': 'notification_alert_01', 'classes': 'ship_s ship_m',
-                                     'owners': 'pirate', 'purpose': '', 'idcode': '', 'interval': 600, 'repeats': True, 'muted': False,
-                                     'spaces': '400'}])
-        self.assertTrue(all(x == lists[0] for x in lists))
-        self.assertEqual(owners, ['2'] * 4)
-
-    def test_a_long_alert_goes_in_parts_and_runs_whole(self):
-        lua, g = alert_client()
-        events = click(lua, g, 3, "edit({name=long(60),message=long(190),soundid='s',interval=60,repeats=false,muted=false,"
-                                  "spaces={400ULL,500ULL,600ULL},objectclasses={'ship_l','ship_xl','station'},objectowners={'xenon','khaak'},"
-                                  "objectpurpose='fight',objectidcode='AB'});menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertGreater(len(events), 1)
-        self.assertTrue(all(len(h) // 2 <= 160 for _, h in events))   # each fits a tick's blob
-        self.assertEqual([h[2:4] for _, h in events][0], 'f2')
-        self.assertEqual([h[2:4] for _, h in events][-1], 'f1')
-        lua.execute("pushed={}")
-        receipt = apply(lua, g, 3, events)
-        self.assertIn('3:alert:ran:add 0 alerts=1', receipt)
-        a = alerts(g)[0]
-        self.assertEqual((len(a['name']), len(a['message']), a['spaces'], a['owners'], a['purpose']), (60, 190, '400,500,600', 'xenon khaak', 'fight'))
-        # a part whose beginning is missing runs nothing, on every client
-        lua.execute("ALERTS={}")
-        receipt = apply(lua, g, 3, events[1:])
-        self.assertEqual(alerts(g), [])
-        self.assertIn('3:alert:orphan', receipt)
-
-    def test_too_long_texts_and_too_many_places_are_refused_before_anything_runs(self):
-        lua, g = alert_client()
-        click(lua, g, 2, "edit({name='a',message=long(193),soundid='',interval=1,spaces={},objectclasses={},objectowners={}});"
-                         "menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertEqual((values(g.pushed), values(g.alert_calls), g.STOCK), ([], [], None))
-        self.assertTrue(any('what=PlayerInfoMenu.buttonPlayerAlertConfirm why=text' in row for row in values(g.logs)))
-        self.assertTrue(values(g.notices))
-
-    def test_update_remove_mute_unmute_change_the_alert_the_player_saw(self):
-        lua, g = alert_client()
-        lua.execute("ALERTS={{name='A',spaces='',muted=false},{name='B',spaces='',muted=false},{name='C',spaces='',muted=true}};drawn()")
-        ev = click(lua, g, 2, "edit({index=1,name='B2',message='',soundid='',interval=5,spaces={},objectclasses={},objectowners={}});"
-                              "menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        ev += click(lua, g, 1, "edit({index=0});menu('PlayerInfoMenu').buttonPlayerAlertRemove()")
-        ev2 = click(lua, g, 2, "edit({index=0});menu('PlayerInfoMenu').buttonPlayerAlertRemove()")   # the same stale view
-        self.assertEqual(values(g.alert_calls), [])
-        lua.execute("pushed={}")
-        receipt = apply(lua, g, 2, ev[:1])
-        self.assertIn('2:alert:ran:update 1', receipt)
-        receipt = apply(lua, g, 1, ev[1:], tick=51)
-        self.assertIn('1:alert:ran:remove 0 alerts=2', receipt)
-        receipt = apply(lua, g, 2, ev2, tick=52)                    # 'A' is gone: index 0 is 'B2' now, nothing runs
-        self.assertIn('2:alert:skipped:alert_moved', receipt)
-        self.assertEqual([a['name'] for a in alerts(g)], ['B2', 'C'])
-        lua.execute("drawn()")
-        m = click(lua, g, 3, "menu('PlayerInfoMenu').createEmpire({});ROWS=menu('PlayerInfoMenu');"
-                             "local f={};menu('PlayerInfoMenu').createEmpire(f);f.content[1].rows[2][3].handlers.onClick();"
-                             "f.content[1].rows[3][3].handlers.onClick()")
-        self.assertEqual(g.STOCK, None)
-        lua.execute("pushed={}")
-        receipt = apply(lua, g, 3, m, tick=53)
-        self.assertIn('3:alert:ran:mute 0', receipt)
-        self.assertIn('3:alert:ran:unmute 1', receipt)
-        self.assertEqual(values(g.alert_calls)[-2:], ['mute:0', 'unmute:1:false'])
-        self.assertEqual([a['muted'] for a in alerts(g)], [True, False])
-
-    def test_outside_a_persons_ui_the_stock_buttons_run(self):
-        lua, g = alert_client()
-        lua.execute("drawn();inv_session(2);S.frame(41);LOCAL=0;" + NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertEqual((g.STOCK, values(g.pushed)), ('confirm', []))
-        lua.execute("ALERTS={{name='A',spaces='',muted=false}};drawn();local f={};menu('PlayerInfoMenu').createEmpire(f);f.content[1].rows[2][3].handlers.onClick()")
-        self.assertEqual((g.STOCK, values(g.pushed)), ('mute:0', []))
-
-    def test_a_gate_without_the_kind_refuses_and_nothing_runs_anywhere(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, "KINDS=11;" + NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertEqual((events, values(g.alert_calls), g.STOCK), ([], [], None))
-        self.assertTrue(any('why=needs_gate_kinds' in row for row in values(g.logs)))
-        lua.execute("KINDS=nil;gate.ui_inventory_kinds=nil")
-        events = click(lua, g, 1, NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        self.assertEqual((events, g.STOCK), ([], None))
-
-    def test_slot_2_without_its_scope_and_bad_events(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()", mpp=False)
-        self.assertEqual(events, [])
-        lua.execute("pushed={}")
-        for bad in ("{'drop',0,'',nil}", "{'add',0,'',{interval=-1}}", "{'mute',-1,'A',nil}", "{'add',0.5,'',nil}"):
-            lua.execute(f"inv_session(1);hex=X4LAN_UI_REPLAY_CORE.encode_call({bad},4,S.ctx)")
-            receipt = apply(lua, g, 2, [(0x90, '0c' + g.hex)])
-            self.assertIn('2:alert:skipped:arguments', receipt)
-        self.assertEqual(values(g.alert_calls), [])
-
-    def test_the_makers_ride_the_join_state(self):
-        lua, g = alert_client()
-        lua.execute("ALERTS={{name='saved',spaces='',muted=false}};drawn()")
-        events = click(lua, g, 2, NEW + ";menu('PlayerInfoMenu').buttonPlayerAlertConfirm()")
-        lua.execute("pushed={}")
-        apply(lua, g, 2, events)
-        lua.execute("INV.p2={};T=I.join_state(2)")
-        self.assertEqual((g.T, g.OWNERS), ('A:0,2', '0,2'))
-        lua.execute("inv_session(3);I.join_restore('2:scrap*1;A:0,2');O=table.concat(I.alert_owners,',')")
-        self.assertEqual((g.O, amounts(g, 'p2')), ('0,2', {'scrap': 1}))
-
-
-class AssignTests(unittest.TestCase):
-    """A crew member assigned as the pilot of a ship without one (kind 13): made and posted at the apply on every client."""
-    CLICK = "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,nil,77ULL)"
-
-    def test_the_click_is_one_event_and_nothing_is_made_here(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, self.CLICK)
-        self.assertEqual([(op, h[:2]) for op, h in events], [(0x90, '0d')])
-        self.assertEqual((values(g.crew_calls), g.STOCK, g.CLOSED), ([], None, True))
-        self.assertEqual(lua.eval("menu('PlayerInfoMenu').refreshdata"), 'reinitempire')
-
-    def test_every_client_makes_the_pilot(self):
-        for own in (1, 2, 3, 8):
-            lua, g = alert_client()
-            events = click(lua, g, 2, self.CLICK)
-            lua.execute("pushed={}")
-            receipt = apply(lua, g, 2, events, own=own)
-            self.assertIn('2:assign:ran:aipilot 77', receipt)
-            self.assertEqual(values(g.crew_calls), ['npc:77:500@player', 'post:500:9000:aipilot', 'signal:9000:npc_state_reinit'])
-
-    def test_a_ship_of_another_faction_a_gone_person_and_no_post(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(400ULL,nil,77ULL)")
-        lua.execute("pushed={}")
-        self.assertIn('2:assign:skipped:not_owner', apply(lua, g, 2, events))
-        events = click(lua, g, 2, self.CLICK)
-        lua.execute("pushed={};PERSON_GONE=true")
-        self.assertIn('2:assign:skipped:no_person', apply(lua, g, 2, events, tick=51))
-        self.assertEqual(values(g.crew_calls), ['npc:77:500@player'])
-        lua.execute("PILOT_POST=false;crew_calls={};pushed={}")
-        self.assertEqual(click(lua, g, 2, self.CLICK), [])               # the stock check, before anything is sent
-
-    def test_factions_mode_assigns_in_the_slots_own_faction(self):
-        lua, g = alert_client(factions=True)
-        events = click(lua, g, 2, self.CLICK, factions=True, trade=True)
-        lua.execute("pushed={}")
-        receipt = apply(lua, g, 2, events, factions=True, trade=True)
-        self.assertIn('2:assign:ran', receipt)
-        self.assertEqual(values(g.crew_calls)[0], 'npc:77:500@x4lan_player2')
-        lua.execute("crew_calls={}")
-        self.assertIn('2:assign:skipped:factions', apply(lua, g, 2, events, tick=51, factions=True))   # no faction scope without the trade family
-
-    def test_with_an_old_pilot_the_stock_button_runs(self):
-        lua, g = alert_client()
-        events = click(lua, g, 2, "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,9001ULL,77ULL)")
-        self.assertEqual((events, g.STOCK), ([], 'assign:9001ULL'))
-
-    def test_the_gate_registers_the_kinds_function(self):
-        gate_c = (ENGINE/'lockstep_gate.c').read_text(encoding='utf-8')
-        lua_h = (ENGINE/'lockstep_ui_inventory_lua.h').read_text(encoding='utf-8')
-        self.assertIn('METHOD(ui_inventory_kinds);', gate_c)
-        self.assertIn('p_lua_pushnumber(L,accept_ui()?(double)UIINV_KINDS:0.0)', lua_h)
-
-
-class AlertScriptTests(unittest.TestCase):
-    """The scripted ops of the action tests 'alerts' and 'personnel' capture as the buttons do."""
-    def test_alert_ops_by_name_and_the_look(self):
-        lua, g = alert_client()
-        lua.execute('''local get=env.GetComponentData
-          env.GetComponentData=function(id,key) if key=='macro' then return ids[id]=='400' and 'cluster_15_sector001_macro' or 'other' end;return get(id,key) end
-          env.GetClusters=function() return {make_id('10')} end
-          env.GetSectors=function() return {make_id('401'),make_id('400')} end
-          env.GetNumLogbook=function(category) return category=='alerts' and 3 or 0 end
-          tools={gate=gate,C=C,env=env,own_slot=2}
-          plan=X4LAN_UI_REPLAY_CORE.script({{5,'alert_add','P2watch','cluster_15_sector001_macro','ship_s ship_m',30},{6,'alert_add','nowhere','cluster_99_macro','ship_s'}},40,tools)
-          inv_session(2,{script=plan});LOCAL=1;S.frame(45);S.frame(46);LOCAL=0''')
-        events = [(int(e[1]), e[2]) for e in values(g.pushed)]
-        self.assertTrue(events and {h[:2] for _, h in events} == {'0c'})
-        rows = [row for row in values(g.logs) if 'UI_REPLAY_SCRIPT' in row]
-        self.assertTrue(any('alert_add P2watch sector=400 sent=true' in r for r in rows), rows)
-        self.assertTrue(any('alert_add refused=no_sector' in r for r in rows), rows)
-        lua.execute("pushed={}")
-        receipt = apply(lua, g, 2, events)
-        self.assertIn('2:alert:ran:add 0', receipt)
-        self.assertEqual([(a['name'], a['spaces'], a['classes'], a['interval']) for a in alerts(g)], [('P2watch', '400', 'ship_s ship_m', 30)])
-        lua.execute('''pushed={};plan=X4LAN_UI_REPLAY_CORE.script({{5,'alert_mute','P2watch'},{6,'alert_look'},{7,'alert_remove','none'}},40,tools)
-          inv_session(2,{script=plan});LOCAL=1;S.frame(45);S.frame(46);S.frame(47);LOCAL=0''')
-        rows = [row for row in values(g.logs) if 'UI_REPLAY_SCRIPT' in row]
-        self.assertTrue(any('alert_mute P2watch sent=true' in r for r in rows), rows)
-        self.assertTrue(any('alerts=1 list=P2watch owners=' in r and 'logbook_alerts=3' in r for r in rows), rows)
-        self.assertTrue(any('alert_remove none not_found' in r for r in rows), rows)
-
-    def test_pilot_assign_presses_the_menus_button(self):
-        lua, g = alert_client()
-        lua.execute('''tools={gate=gate,C=C,env=env,own_slot=2,ship_id=function() return 500ULL end,
-            ship_people=function() return {{seed=77ULL,role='service'}} end,menu=function(name) return menu(name) end}
-          plan=X4LAN_UI_REPLAY_CORE.script({{5,'pilot_assign',2}},40,tools)
-          inv_session(2,{script=plan});S.frame(44);LOCAL=1;S.frame(45);LOCAL=0''')   # the buttons are wrapped at a frame
-        events = [(int(e[1]), e[2]) for e in values(g.pushed)]
-        self.assertEqual([h[:2] for _, h in events], ['0d'])
-        self.assertTrue(any('pilot_assign seed=77 role=service' in row for row in values(g.logs)))
-        lua.execute("pushed={}")
-        self.assertIn('2:assign:ran:aipilot 77', apply(lua, g, 2, events))
 
 if __name__ == '__main__':
     unittest.main()

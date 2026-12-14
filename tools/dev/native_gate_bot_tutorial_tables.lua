@@ -113,7 +113,7 @@ M.tutorial{name='deploy',number=5,title={30192,1},hold=true,steps={
  -- hears)
  {name='interact',hint=8221,seq={{verb='open',menu='MapMenu',param=MAP_PARAM},{verb='interact',object='target'}}},
  -- hint 8230 "deactivate the satellite": its 'detach' row (PerformCompSlotPlayerAction, then InteractMenu/perform
- -- 'detach'). Unless lockstep_ui_compslot.h lets that action's class through, the gate refuses the deactivation itself
+ -- 'detach'). Unless presentation/ui/menus/ui_compslot.h lets that action's class through, the gate refuses the deactivation itself
  -- as it refuses a person's click on it; the tutorial hears the menu's event either way
  {name='deactivate',hint=8230,verb='perform',action='detach'},
  {name='close_map',hint=8240,verb='close',menu='MapMenu'},

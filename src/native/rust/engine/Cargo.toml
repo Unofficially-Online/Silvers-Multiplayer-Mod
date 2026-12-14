@@ -1,0 +1,18 @@
+[package]
+name = "engine"
+description = "The gate's engine in Rust: every ported module at its purpose path (docs/NATIVE-RUST.md)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+x4 = { path = "../x4" }
+
+[lints]
+workspace = true

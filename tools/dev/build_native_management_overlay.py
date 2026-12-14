@@ -42,7 +42,7 @@ def compose(source: Path, output: Path, family='management', creation_trace=Fals
     for name in ('native_gate_command_test', 'native_gate_order_state', 'native_gate_snapshot_sha'):
         if not re.search(r'X4LAN_CONFIG\.'+name+r'\s*=', config):
             raise ValueError(f'management requires {name}')
-    for name in ('native_gate_world_hash_stride', 'native_gate_docking_state', 'native_gate_player_probe', 'native_gate_management_test', 'native_gate_construction_test', 'native_gate_creation_trace_schema', 'native_gate_creation_rng_schema', 'native_gate_creation_rng_manifest', 'native_gate_creation_rng_ack_schema', 'native_gate_registry_creation_schema'):
+    for name in ('native_gate_world_hash_stride', 'native_gate_docking_state', 'native_gate_management_test', 'native_gate_construction_test', 'native_gate_creation_trace_schema', 'native_gate_creation_rng_schema', 'native_gate_creation_rng_manifest', 'native_gate_creation_rng_ack_schema', 'native_gate_registry_creation_schema'):
         if re.search(r'X4LAN_CONFIG\.'+name+r'\s*=', config):
             raise ValueError(f'combined diagnostic not implemented: {name}')
     if family=='construction':

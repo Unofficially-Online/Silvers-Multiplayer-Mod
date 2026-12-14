@@ -1249,7 +1249,7 @@ health; the 3 timing objects are gone), at 900 2,491 (v8 2,509). The steering st
 STATIC CUE NAMES FROM THE CUE'S OWN FIELDS (offline, contrib/ferrite-cuenames after a6c41bd2; not run live): the
 script RNG's MD identity, md_resume_rng, md_timed_rng, guidance_local and the NPC traces named a static cue by walking its
 script's name map with an 8,192-step budget (~2,700 keys); the six large Story_* scripts hold 2,900-4,400, so their
-Start/Setup/... cues read as unnamed and drew native (hot join report 1.2). lockstep_cue_name.h now gives every module
+Start/Setup/... cues read as unnamed and drew native (hot join report 1.2). determinism/scripts/md/cue_name.h now gives every module
 the hot join's path "<script>.<root>.<...>.<cue>" from each level's own name (+0xc8) and the script's (+0x150 -> +0x18),
 one implementation (the join's key unchanged); pinned (Windows: the join's constructor/import ranges, now also checked
 by the modules; Linux: gate_sites.h cue_path_*). A root's name is the map's; a cue below a root now carries its
@@ -1320,7 +1320,7 @@ with equal inputs: Windows adds the push-out segment as ((|c|+R)+R)+((r+r)+|c|),
 ((|c|+R)+r)*2, and Windows multiplies by 1/d where Linux divides by d (emulated on both
 executables' own bytes with the live inputs; no FMA, x87 or approximate instruction).
 native_gate_fp_redirect_solver = 'redirect' (default off) sends both builds through one
-implementation of our own in Windows' order (lockstep_safe_pos.h). The exact-reciprocal
+implementation of our own in Windows' order (determinism/float/safe_pos.h). The exact-reciprocal
 generator now follows MSVC switch arms and leaf functions in general: 859 windows, 1335
 instructions, none left in the inventory (was 824/1272, 63 left). Live: fr27 vs
 vps-linux-FR27 (60 ticks) solver outputs, get_safe_pos and creations equal for 09262b,
@@ -1363,7 +1363,7 @@ BOTH PLAYERS SEE EACH OTHER (see3, cockpit eaa6c897 merged 10dd744c): the presen
 player kept slot 1's seat position inside slot k's cockpit room; for another ship model
 (ship_arg_s_fighter_01 vs the scout) that put the eye 0.39 m behind the pilot seat. The
 presentation scope now applies the seat difference from X4's own con_uianchor placement
-(0x75d110) to the FirstPersonController and the published pose (lockstep_pilot_eye.h;
+(0x75d110) to the FirstPersonController and the published pose (players/camera/pilot_eye.h;
 identity for the same model). Client 2 sees from the fighter's own cockpit with player 1's
 scout dead ahead; client 1 sees player 2's fighter (milestones/client2-sees-player1-ship-
 20261101.png, client1-sees-player2-ship-20261101.png); relay pass.

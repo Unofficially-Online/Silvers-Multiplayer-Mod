@@ -1,11 +1,12 @@
 """The dynamic step rate, relay side (tools/dev/native_gate_tick_rate.py, native_gate_relay.py --tick-dynamic): the schedule
 and its clock, the policy (down, up, hysteresis, behind, holds), and whole sessions of simulated clients over protocols 4
-and 5 that follow the permits' rate entries the way lockstep_tick_rate.h does, with every step checked by the relay. No game."""
+and 5 that follow the permits' rate entries the way core/tick_rate.h does, with every step checked by the relay. No game."""
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools/dev'))
@@ -40,7 +41,7 @@ class ScheduleTests(unittest.TestCase):
     def test_an_entry_comes_before_any_client_can_run_its_step(self):
         """A client runs up to a whole forwarding window past the permits it holds: the announcement must lie beyond it."""
         self.assertGreater(tick_rate.LEAD, adaptive.FORWARD_MAX)
-        gate = (ROOT/'src/native/engine/lockstep_tick_rate.h').read_text()
+        gate = (ROOT/'src/native/engine/core/tick_rate/types.h').read_text()
         self.assertIn(f'#define TRATE_LEAD {tick_rate.LEAD}u', gate)
 
     def test_hours_of_changing_rates_keep_an_honest_clock_inside_the_check(self):
@@ -102,7 +103,7 @@ class Room:
 class PolicyTests(unittest.TestCase):
     def test_the_measured_game_of_6_dec_runs_at_real_time_with_extra_frames(self):
         """35 steps a second, 36 ms of work on player 2: 0.75 of real time and no extra frame. Down in two seconds, and it stays."""
-        r = Room(tick_rate.RatePolicy(20, 60), 35, {1: lambda t: 24.0, 2: lambda t: 35.5})
+        r = Room(tick_rate.RatePolicy(20, 60, gentle=False, frames=1.0), 35, {1: lambda t: 24.0, 2: lambda t: 35.5})   # the old reserve
         r.run(2.5)
         self.assertLessEqual(r.hz, 28)
         hz = r.run(60)
@@ -114,8 +115,62 @@ class PolicyTests(unittest.TestCase):
         r.run(600)
         self.assertEqual(len(r.changes), n)
 
+    def test_the_reserve_given_to_the_steps(self):
+        """13 Dec (the owner: "lets give the reserve to the simulation"): the same game without the frame reserve runs
+        26-27 steps a second at real time (the steps alone fit), stays there, and the old reserve comes back by the knob
+        and at run time (set_frames, the relay's 'rate frames F')."""
+        self.assertEqual(tick_rate.FRAMES, 0.0)
+        self.assertEqual(tick_rate.RatePolicy(20, 60, gentle=False).frames, 0.0)
+        r = Room(tick_rate.RatePolicy(20, 60, gentle=False), 35, {1: lambda t: 24.0, 2: lambda t: 35.5})
+        hz = r.run(62.5)
+        self.assertIn(hz, (26, 27))
+        self.assertLessEqual(hz*35.5, 0.98*1000)                      # real time, the steps alone
+        self.assertLess(r.slow_s, 4.0)
+        n = len(r.changes)
+        r.run(600)
+        self.assertEqual(len(r.changes), n)
+        r.p.set_frames(1.0)
+        self.assertIn(r.run(30), (23, 24, 25))                        # the reserve back: down again
+        for bad in (-0.1, 1.6):
+            with self.assertRaises(ValueError):
+                r.p.set_frames(bad)
+        # Only the shared reserve is scaled: the gap between keeping and rising stays (no hunting at any scale).
+        for hz in (20, 25, 30, 43, 60):
+            for s in (0.0, 0.5, 1.0):
+                self.assertAlmostEqual(tick_rate.room_frames(hz, s)-tick_rate.keep_frames(hz, s),
+                                       tick_rate.room_frames(hz)-tick_rate.keep_frames(hz))
+
+    def test_the_gentle_rule(self):
+        """F3 (13 Dec): a step down goes to the highest rate that fits at KEEP, and a step up taken back doubles the wait to
+        go up only to GENTLE_UP_WAIT_MAX_S. A spike of two heavy windows from 31 a second (33 ms): the old rule falls to the
+        midpoint rate, the gentle one to the rate that fits; after flips the up wait stays within 20 s."""
+        work = {1: lambda t: 24.0, 2: lambda t: 33.0 if 60 <= t < 61.5 else 26.0}
+        old = Room(tick_rate.RatePolicy(20, 60, gentle=False), 31, work)
+        soft = Room(tick_rate.RatePolicy(20, 60), 31, work)
+        old.run(59.5); soft.run(59.5)
+        old.run(2.5); soft.run(2.5)
+        self.assertGreater(soft.hz, old.hz)                           # a stall cluster of 1.5 s: no step down at all
+        self.assertGreaterEqual(soft.hz, 30)
+        # A lasting load still takes it down, within 2.5 s, to the rate that fits at KEEP (and no lower than the old rule).
+        heavy = {1: lambda t: 24.0, 2: lambda t: 33.0 if t >= 60 else 26.0}
+        old = Room(tick_rate.RatePolicy(20, 60, gentle=False), 31, heavy)
+        soft = Room(tick_rate.RatePolicy(20, 60), 31, heavy)
+        old.run(59.5); soft.run(59.5)
+        old.run(3.0); soft.run(3.0)
+        self.assertLess(soft.hz, 31)
+        self.assertGreaterEqual(soft.hz, old.hz)
+        step = (33.0*15-1.3*33.0)/14                                  # the policy's busy: the window's longest step left out
+        self.assertLessEqual(soft.hz*step, 1000*tick_rate.KEEP)
+        p = tick_rate.RatePolicy(20, 60, gentle=True)
+        p.last = {'why': 'down'}
+        for i in range(8):
+            p.last_up = 100.0*i
+            p.last['why'] = 'down'
+            p.chosen(100.0*i+1, 25)
+        self.assertEqual(p.up_wait, tick_rate.GENTLE_UP_WAIT_MAX_S)
+
     def test_heavy_and_light_again(self):
-        r = Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 12.0, 2: lambda t: 38.0 if 120 <= t < 180 else 16.0}, noise=0.05)
+        r = Room(tick_rate.RatePolicy(20, 60, gentle=False), 25, {1: lambda t: 12.0, 2: lambda t: 38.0 if 120 <= t < 180 else 16.0}, noise=0.05)
         up = r.run(119.5)
         self.assertGreaterEqual(up, 42)                               # 16 ms and one frame of 4: 47 a second at 95 %
         low = r.run(6)
@@ -155,14 +210,14 @@ class PolicyTests(unittest.TestCase):
         """9 Dec: no rate below 25 unless the session cannot make it. 38 ms of work: 25 a second (26 ms of a 40 ms step
         left for nothing: no extra frame, the game at real time); 43 ms (23 a second at most): the floor gives way after
         FLOOR_SLOW_S, and comes back when the work does."""
-        r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
+        r = Room(tick_rate.RatePolicy(20, 60, gentle=False), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
         r.run(60)
         self.assertEqual(r.hz, 25)
         self.assertLess(r.slow_s, 4.0)
-        old = Room(tick_rate.RatePolicy(20, 60, floor=None), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
+        old = Room(tick_rate.RatePolicy(20, 60, gentle=False, floor=None, frames=1.0), 30, {1: lambda t: 16.0, 2: lambda t: 38.0})
         old.run(60)
         self.assertLess(old.hz, 25)                                   # the rule before: an extra frame a step below 25
-        r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 43.0 if 30 <= t < 120 else 30.0})
+        r = Room(tick_rate.RatePolicy(20, 60, gentle=False), 30, {1: lambda t: 16.0, 2: lambda t: 43.0 if 30 <= t < 120 else 30.0})
         r.run(29.5)
         self.assertGreaterEqual(r.hz, 27)
         r.run(3)
@@ -176,7 +231,7 @@ class PolicyTests(unittest.TestCase):
         self.assertGreaterEqual(r.hz, 26)
 
     def test_back_up_within_seconds_after_a_drop(self):
-        """9 Dec (asked for: the rate back up faster): after the work falls from 45 to 20 ms, the rate is at what the PCs have
+        """9 Dec (the owner: "goes back up faster"): after the work falls from 45 to 20 ms, the rate is at what the PCs have
         room for within five seconds, not in tenths over a minute."""
         r = Room(tick_rate.RatePolicy(20, 60), 30, {1: lambda t: 16.0, 2: lambda t: 45.0 if t < 30 else 20.0})
         r.run(30)
@@ -193,7 +248,7 @@ class PolicyTests(unittest.TestCase):
         stretches below it while the work stays above 39 ms (25 a second cannot fit it). Measured: before 23.1 a second, slower
         than real time 8.5 s; now 23.8, 13 s (the floor gives way where this PC cannot make 25)."""
         results = {}
-        for name, policy in (('before', tick_rate.RatePolicy(20, 60, floor=None, up_wait=5.0)), ('now', tick_rate.RatePolicy(20, 60))):
+        for name, policy in (('before', tick_rate.RatePolicy(20, 60, gentle=False, floor=None, up_wait=5.0)), ('now', tick_rate.RatePolicy(20, 60, gentle=False))):
             r = Room(policy, 30, {1: lambda t: 16.0, 2: self.game_work(self.GAME_0923)}, noise=0.05)
             results[name] = (self.mean_rate(r, 470), r.slow_s, len(r.changes))
         (before, before_slow, _), (now, now_slow, changes) = results['before'], results['now']
@@ -233,11 +288,11 @@ class PolicyTests(unittest.TestCase):
         self.assertGreaterEqual(Room(tick_rate.RatePolicy(20, 60), 25, {1: lambda t: 25.0}, frame_ms=0.0).run(120), 37)   # it draws none
 
     def test_behind_without_loads_steps_down_and_stale_or_other_rate_loads_do_not_count(self):
-        p = tick_rate.RatePolicy(20, 60)
+        p = tick_rate.RatePolicy(20, 60, gentle=False)
         got = [p.decide(t/2, 30, (1, 2), measured_hz=26.0, rates=FINE) for t in range(0, 4)]
         self.assertEqual(got, [None, None, None, 26])
         self.assertEqual(p.last['why'], 'behind')
-        q = tick_rate.RatePolicy(20, 60)
+        q = tick_rate.RatePolicy(20, 60, gentle=False)
         for t in range(0, 20):
             q.load(1, t/2, 0, 5000, 15, 5000, 25, 3000)
             q.load(2, t/2, 0, 5000, 15, 5000, 25, 3000)   # measured at another rate
@@ -247,7 +302,7 @@ class PolicyTests(unittest.TestCase):
 
 class Client:
     """A simulated client: reports each step with game and real time advanced by 1/rate, where the rate comes from the
-    permits' entries as lockstep_tick_rate.h applies them (adopted when the next epoch, switched at its step)."""
+    permits' entries as core/tick_rate.h applies them (adopted when the next epoch, switched at its step)."""
     def __init__(self, slot, base, version, clients, k, offset=0.0):
         self.slot, self.base, self.version, self.clients, self.k = slot, base, version, clients, k
         self.game, self.real = 20.0, 5.0+offset
@@ -353,6 +408,26 @@ class SessionTests(unittest.TestCase):
     def test_protocol_4_relay_and_clients_switch_together_down_then_up(self):
         b = relay.Barrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=3, lookahead=2, tick_hz=30)
         self.check_session(b, 3, 4, 2)
+
+    def test_the_control_lines_for_the_frame_reserve_and_the_gentle_rule(self):
+        """'rate frames F' and 'rate gentle 1|0' change the policy at run time (phases in one session), each with a
+        RATE_POLICY notice at the released step; a bad line is not taken; without --tick-dynamic nothing is taken."""
+        b = relay.Barrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=2, lookahead=2, tick_hz=30)
+        self.assertFalse(b.rate_control(['rate', 'frames', '1']))
+        b.enable_tick_dynamic(20, 35)
+        self.assertEqual((b.rate_policy.frames, b.rate_policy.gentle), (0.0, True))
+        self.assertTrue(b.rate_control(['rate', 'gentle', '0']))
+        self.assertFalse(b.rate_policy.gentle)
+        self.assertTrue(b.rate_control(['rate', 'frames', '0.5']))
+        self.assertTrue(b.rate_control(['rate', 'gentle', '1']))
+        self.assertEqual((b.rate_policy.frames, b.rate_policy.gentle), (0.5, True))
+        for bad in (['rate', 'frames', '2'], ['rate', 'frames', 'x'], ['rate', 'gentle', 'yes'], ['rate', 'hz', '30'], ['rate']):
+            self.assertFalse(b.rate_control(bad), bad)
+        notes = [n for n in b.take_notices() if 'RATE_POLICY' in n]
+        self.assertEqual(len(notes), 3)
+        self.assertIn('frames=0 gentle=0 controls=1', notes[0])
+        self.assertIn('frames=0.5 gentle=1 controls=3', notes[-1])
+        self.assertEqual((b.rate_policy.summary()['frames'], b.rate_policy.summary()['gentle']), (0.5, True))
 
     def test_protocol_4_with_a_stand_in_puts_the_mask_before_the_rate(self):
         b = relay.DropBarrier(TOKEN, ticks=4000, hold_tick=99, hold_seconds=0, relative_real=True, clients=3, lookahead=2, tick_hz=30,
@@ -579,9 +654,27 @@ class SessionTests(unittest.TestCase):
         b = relay.Barrier(TOKEN, clients=2, lookahead=2, tick_hz=30)
         self.assertEqual((b.rate_field(5), b.rate_at(9), b.rate_elapsed(30)), ('', 30, 1.0))   # off: the fixed wire
 
+    def test_cli_default_and_gentle_switch(self):
+        class Configured(Exception):
+            pass
+
+        def capture(barrier, lo, hi, **options):
+            raise Configured(tick_rate.RatePolicy(lo, hi, **options))
+
+        base = ['relay', '--port', '0', '--token', TOKEN, '--report', str(ROOT/'.local/never.json'),
+                '--tick-dynamic', '20:35', '--lookahead', '2', '--tick-hz', '30']
+        for extra, enabled in (([], True), (['--tick-dynamic-gentle'], True),
+                               (['--tick-dynamic-gentle', '1'], True), (['--tick-dynamic-gentle', '0'], False)):
+            with self.subTest(extra=extra), mock.patch.object(sys, 'argv', base + extra), \
+                    mock.patch.object(relay.Barrier, 'enable_tick_dynamic', capture), self.assertRaises(Configured) as raised:
+                relay.main()
+            policy = raised.exception.args[0]
+            self.assertEqual((policy.frames, policy.gentle), (0.0, enabled))
+
     def test_cli_refuses_bad_ranges(self):
         for extra in (['--tick-dynamic', '35:20'], ['--tick-dynamic', '20:35', '--tick-hz', '40'], ['--tick-dynamic', '20:35'],
-                      ['--tick-dynamic-busy', '0.9:0.8'], ['--tick-dynamic-plan', '35']):
+                      ['--tick-dynamic-busy', '0.9:0.8'], ['--tick-dynamic-plan', '35'],
+                      ['--tick-dynamic-gentle', '0'], ['--tick-dynamic-gentle', '2']):
             run = subprocess.run([sys.executable, str(ROOT/'tools/dev/native_gate_relay.py'), '--port', '0', '--token', TOKEN, '--report',
                                   str(ROOT/'.local/never.json'), *extra], capture_output=True, text=True, timeout=60)
             self.assertNotEqual(run.returncode, 0, extra)
